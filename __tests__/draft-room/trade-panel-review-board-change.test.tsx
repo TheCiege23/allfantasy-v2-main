@@ -75,6 +75,7 @@ describe('Chimmy analyze across a board change', () => {
       slotOrder={slotOrder}
       teamCount={3}
       rounds={4}
+      draftOrder={{ draftType: 'snake' }}
       currentUserRosterId="ra"
       onClose={() => {}}
       draftStateFingerprint={fingerprint}

@@ -41,6 +41,18 @@ describe('setTimerSeconds', () => {
     expect(hm.updateDraftConfigForLeague).toHaveBeenCalledWith('L', { timer_seconds: 120 })
   })
 
+  /** 2026-12-27: with the clock stopped, the seconds it was stopped at came back in place of the new length. */
+  it('restarting the current clock drops the seconds a stopped clock was holding', async () => {
+    await setTimerSeconds('L', 120, { resetCurrentTimer: true })
+    expect(hm.updateSessionWithArchive.mock.calls[0][1]).toMatchObject({ timerSeconds: 120, overnightFrozenPickSeconds: null, timerEndAt: expect.any(Date) })
+  })
+
+  it('Soft pause does not make a draft a slow one: the slow-draft length is left alone', async () => {
+    hm.timerMode = 'soft_pause'
+    await setTimerSeconds('L', 7200)
+    expect(hm.updateDraftConfigForLeague).toHaveBeenCalledWith('L', { timer_seconds: 7200 })
+  })
+
   it('a length with no preset is stored as custom', async () => {
     await setTimerSeconds('L', 47)
     expect(hm.lsUpdateMany).toHaveBeenCalledWith({ where: { leagueId: 'L' }, data: { pickTimerPreset: 'custom', pickTimerCustomValue: 47 } })

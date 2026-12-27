@@ -10,7 +10,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { canAccessLeagueDraft, getCurrentUserRosterIdForLeague } from '@/lib/live-draft-engine/auth'
 import { prisma } from '@/lib/prisma'
-import { draftPickTradeGraderSource, reviewDraftPickSwap } from '@/lib/live-draft-engine/draftPickTradeCanonicalReview'
+import { draftPickLabel, draftPickTradeGraderSource, reviewDraftPickSwap } from '@/lib/live-draft-engine/draftPickTradeCanonicalReview'
 import { openaiChatJson, parseJsonContentFromChatCompletion } from '@/lib/openai-client'
 import { getProviderStatus } from '@/lib/provider-config'
 import { sendPrivateTradeAIDM } from '@/lib/trade-ai-dm/TradeAIDMService'
@@ -129,9 +129,6 @@ export async function POST(
     )
   }
 
-  const dt = draftSession.draftType as 'snake' | 'linear' | 'auction'
-  const trr = Boolean(draftSession.thirdRoundReversal)
-
   /*
    * Receiver POV: you give receive*, you get give*. 🛑 THE ONE GRADE is the verdict (2026-11-26) — the
    * same one the builder and the offer DM read. Membership was verified by `canAccessLeagueDraft`, and the
@@ -147,20 +144,9 @@ export async function POST(
     slotOrder.find((s) => s.rosterId === proposerRosterId)?.displayName ?? proposal.proposerName ?? null,
   )
 
-  const giveOverallYou = resolveOverallForRoundSlot({
-    round: proposal.receiveRound,
-    slot: proposal.receiveSlot,
-    teamCount: draftSession.teamCount,
-    draftType: dt,
-    thirdRoundReversal: trr,
-  })
-  const receiveOverallYou = resolveOverallForRoundSlot({
-    round: proposal.giveRound,
-    slot: proposal.giveSlot,
-    teamCount: draftSession.teamCount,
-    draftType: dt,
-    thirdRoundReversal: trr,
-  })
+  // From your side: you give the pick they asked for.
+  const giveOverallYou = receiveOverallPick
+  const receiveOverallYou = giveOverallPick
 
   const structuredAnalysis = buildDraftPickTradeStructuredAnalysis({
     giveOverall: giveOverallYou,
@@ -201,7 +187,7 @@ export async function POST(
           {
             role: 'system',
             content:
-              'You analyze live fantasy draft pick trades (snake/redraft). Use only the JSON facts provided. If trade.leagueGrade is present it is THE AllFantasy grade for this offer and it is the verdict: explain it and never contradict it or call the trade better or worse than it says. If trade.gradeWithheld is present the offer is NOT graded: say why and never call it good, bad, fair or unfair. Return strict JSON: { "summary": string (2 short sentences), "confidence": number between 0 and 1 } reflecting how certain your wording is — not player predictions.',
+              'You analyze live fantasy draft pick trades (snake/redraft). Use only the JSON facts provided. Call each pick by its name field, exactly as given. If trade.leagueGrade is present it is THE AllFantasy grade for this offer and it is the verdict: explain it and never contradict it or call the trade better or worse than it says. If trade.gradeWithheld is present the offer is NOT graded: say why and never call it good, bad, fair or unfair. Return strict JSON: { "summary": string (2 short sentences), "confidence": number between 0 and 1 } reflecting how certain your wording is — not player predictions.',
           },
           {
             role: 'user',
@@ -217,23 +203,23 @@ export async function POST(
                 approximateNextOverall: picksMade + 1,
                 currentPick: currentPick
                   ? {
+                      name: draftPickLabel(draftSession, currentPick),
                       overall: currentPick.overall,
                       round: currentPick.round,
-                      slot: currentPick.slot,
                       onClockRosterId: currentPick.rosterId ?? null,
                     }
                   : null,
               },
               trade: {
                 youGive: {
+                  name: draftPickLabel(draftSession, { round: proposal.receiveRound, slot: proposal.receiveSlot }),
                   round: proposal.receiveRound,
-                  slot: proposal.receiveSlot,
                   overall: giveOverallYou,
                   ownerLabel: mySlotEntry?.displayName ?? 'You',
                 },
                 youReceive: {
+                  name: draftPickLabel(draftSession, { round: proposal.giveRound, slot: proposal.giveSlot }),
                   round: proposal.giveRound,
-                  slot: proposal.giveSlot,
                   overall: receiveOverallYou,
                   ownerLabel: partnerSlotEntry?.displayName ?? 'Partner',
                 },

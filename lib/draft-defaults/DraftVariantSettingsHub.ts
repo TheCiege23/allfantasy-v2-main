@@ -489,7 +489,7 @@ async function syncConfigToSession(leagueId: string, config: Partial<DraftRoomCo
     data.rounds = rounds
     Object.assign(data, roundListsAfterLengthChange(session, rounds))
   }
-  const prefersSlowTimer = uiSettings.timerMode === 'soft_pause' || uiSettings.timerMode === 'overnight_pause'
+  const prefersSlowTimer = uiSettings.timerMode === 'overnight_pause'
   if (config.timer_seconds !== undefined || config.slow_timer_seconds !== undefined) {
     const preferredTimerSeconds = prefersSlowTimer
       ? (config.slow_timer_seconds ?? config.timer_seconds)

@@ -272,7 +272,7 @@ export default function PirateAuditPreviewClient({ part, state }: { part: string
         <div className="af-draft-dark fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-3 backdrop-blur-md sm:p-4" role="dialog" aria-label="Draft pick trades">
           <div className="max-h-[min(92vh,960px)] w-full max-w-6xl overflow-hidden">
             <DraftPickTradePanel leagueId="pirate-audit" leagueName="Plunder Bay" draftSessionStatus="in_progress" pickTradeEnabled={state !== 'trade-off'} presentationVariant="redraft_snake"
-              slotOrder={slotOrder} teamCount={TEAMS.length} rounds={7} currentUserRosterId="r1" onClose={noop} tradePanelGeneration={1} />
+              slotOrder={slotOrder} teamCount={TEAMS.length} draftOrder={{ draftType: 'snake' }} rounds={7} currentUserRosterId="r1" onClose={noop} tradePanelGeneration={1} />
           </div>
         </div>
       )

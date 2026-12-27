@@ -55,6 +55,8 @@ function timerHasAuthority(s: DraftSessionSnapshot): boolean {
   return (
     s.timer?.status === 'running' ||
     s.timer?.status === 'expired' ||
+    // Soft pause / overnight: the draft goes on with its clock stopped. That is an answer, not a missing clock.
+    s.timer?.status === 'paused' ||
     Boolean(s.timerEndAt && String(s.timerEndAt).length > 0) ||
     Boolean(s.timer?.timerEndAt && String(s.timer.timerEndAt).length > 0)
   )
@@ -158,6 +160,7 @@ export function repairDraftSessionAuthority(
   }
   if (
     !work.timerEndAt &&
+    work.timer?.status !== 'paused' &&
     prev?.timerEndAt &&
     (work.status === 'in_progress' || work.status === 'paused') &&
     draftNeedsClock(work)

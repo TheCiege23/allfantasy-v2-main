@@ -15,6 +15,7 @@ const m = vi.hoisted(() => ({
   },
   updateVariant: vi.fn(),
   getVariant: vi.fn(),
+  reconcileClock: vi.fn(),
 }))
 
 vi.mock('next-auth', () => ({ getServerSession: vi.fn().mockResolvedValue({ user: { id: 'commish' } }) }))
@@ -49,6 +50,8 @@ vi.mock('@/lib/league-rules-explainer/publishRuleChanges', () => ({ publishRuleC
 vi.mock('@/lib/league/league-settings-draft-sync', () => ({ syncDraftSessionFromLeagueSettings: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('@/lib/tournament/divisions/leagueDraftTimeToTournament', () => ({ copyLeagueDraftTimeToTournament: vi.fn().mockResolvedValue('not_linked') }))
 vi.mock('@/lib/league/commissionerAccess', async () => (await import('../helpers/commissionerAccessMock')).accessFromLegacyMocks())
+
+vi.mock('@/lib/live-draft-engine/DraftSessionService', () => ({ reconcileOvernightDraftTimerForLeague: m.reconcileClock }))
 
 import { PATCH } from '@/app/api/leagues/[leagueId]/draft/settings/route'
 
@@ -132,5 +135,51 @@ describe('Overnight pause chosen in the draft room', () => {
     given(8 * 3600)
     expect((await patch({ slowDraftPauseEnabled: true, slowDraftPauseFrom: '22:00', slowDraftPauseTo: '08:00' })).status).toBe(200)
     expect(room()).toMatchObject({ timerMode: 'overnight_pause', slowDraftPauseWindow: { start: '22:00', end: '08:00' }, allowPicksDuringOvernightPause: true })
+  })
+})
+
+/** 2026-12-27: Soft pause saved, read as on, and the clock ran on to zero. */
+describe('Soft pause chosen in the draft room', () => {
+  const givenType = (draftType: string, ui: Record<string, unknown> = {}) => {
+    given(90, ui)
+    const variant = { config: { draft_type: draftType, rounds: 15, timer_seconds: 90 }, draftUISettings: { timerMode: 'per_pick', executionMode: 'live', ...ui }, sessionVariant: null, leagueSize: 12 }
+    m.getVariant.mockResolvedValue(variant)
+    m.updateVariant.mockResolvedValue(variant)
+  }
+
+  it.each(['snake', 'linear'])('stops the clock of a %s draft in the same save', async (type) => {
+    givenType(type)
+    expect((await patch({ timerMode: 'soft_pause' })).status).toBe(200)
+    expect(room()).toEqual({ timerMode: 'soft_pause' })
+    expect(m.reconcileClock).toHaveBeenCalledWith('L')
+    // After the write, or it would read the mode the league just left.
+    expect(m.reconcileClock.mock.invocationCallOrder[0]!).toBeGreaterThan(m.updateVariant.mock.invocationCallOrder[0]!)
+  })
+
+  it('starting the clock again does the same, the other way', async () => {
+    givenType('snake', { timerMode: 'soft_pause' })
+    expect((await patch({ timerMode: 'per_pick' })).status).toBe(200)
+    expect(m.reconcileClock).toHaveBeenCalledWith('L')
+  })
+
+  it('🛑 an auction is told to use Pause draft, and nothing is saved', async () => {
+    givenType('auction')
+    const res = await patch({ timerMode: 'soft_pause' })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ code: 'SOFT_PAUSE_NOT_FOR_AUCTION' })
+    expect(m.updateVariant).not.toHaveBeenCalled()
+    expect(m.reconcileClock).not.toHaveBeenCalled()
+  })
+
+  it('a save that does not touch the timer mode leaves the clock alone', async () => {
+    givenType('snake', { timerMode: 'soft_pause' })
+    expect((await patch({ rounds: 15 })).status).toBe(200)
+    expect(m.reconcileClock).not.toHaveBeenCalled()
+  })
+
+  it('a clock that could not be moved right away does not fail the save: the next poll moves it', async () => {
+    givenType('snake')
+    m.reconcileClock.mockRejectedValueOnce(new Error('busy'))
+    expect((await patch({ timerMode: 'soft_pause' })).status).toBe(200)
   })
 })

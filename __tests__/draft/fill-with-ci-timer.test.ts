@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   draftSessionUpdate: vi.fn(),
   leagueSettingsUpsert: vi.fn(),
   existingTeams: [{ id: 't1' }] as Array<{ id: string }>,
+  savedOrder: null as { draftOrderMethod: string; draftOrderSlots: unknown } | null,
 }))
 
 vi.mock('next-auth', () => ({ getServerSession: vi.fn().mockResolvedValue({ user: { id: 'u1' } }) }))
@@ -41,7 +42,7 @@ vi.mock('@/lib/prisma', () => {
       },
       roster: { create: vi.fn(async () => ({ id: `roster-${++n}` })) },
       draftSession: { update: (...a: unknown[]) => m.draftSessionUpdate(...a) },
-      leagueSettings: { upsert: (...a: unknown[]) => m.leagueSettingsUpsert(...a) },
+      leagueSettings: { findUnique: vi.fn(async () => m.savedOrder), upsert: (...a: unknown[]) => m.leagueSettingsUpsert(...a) },
     },
   }
 })
@@ -54,6 +55,7 @@ import { FILL_WITH_CI_PICK_TIMER_SECONDS } from '@/lib/draft/draftSettingsPolicy
 describe('Fill with CI — one pick clock everywhere', () => {
   beforeEach(() => {
     m.existingTeams = [{ id: 't1' }]
+    m.savedOrder = null
     m.updateDraftConfigForLeague.mockReset().mockResolvedValue(undefined)
     m.draftSessionUpdate.mockReset().mockResolvedValue({})
     m.leagueSettingsUpsert.mockReset().mockResolvedValue({})
@@ -71,5 +73,31 @@ describe('Fill with CI — one pick clock everywhere', () => {
     expect(m.updateDraftConfigForLeague).toHaveBeenCalledWith('l1', { timer_seconds: 30 })
     expect(body).toMatchObject({ ok: true, teamsCreated: 2, pickTimerSeconds: 30, cpuAutoPick: true })
     expect(body.message).not.toMatch(/\bAI\b/)
+  })
+
+  /** 2026-12-27: it shuffled the whole order again, so an order set by hand was gone with the last empty seat. */
+  it('an order the commissioner set by hand stays, and the new team goes last', async () => {
+    for (let run = 0; run < 12; run += 1) {
+      m.existingTeams = [{ id: 't1' }, { id: 't2' }]
+      m.savedOrder = { draftOrderMethod: 'manual', draftOrderSlots: [{ slot: 1, ownerId: 't2' }, { slot: 2, ownerId: 't1' }] }
+      m.draftSessionUpdate.mockClear()
+      const res = await POST(new Request('http://x', { method: 'POST' }) as any, { params: Promise.resolve({ leagueId: 'l1' }) })
+      expect(res.status).toBe(200)
+      const seats = m.draftSessionUpdate.mock.calls[0]![0].data.slotOrder as Array<{ slot: number; rosterId: string }>
+      expect(seats.map((s) => s.slot)).toEqual([1, 2, 3])
+      expect(seats.slice(0, 2).map((s) => s.rosterId)).toEqual(['r-t2', 'r-t1'])
+    }
+  })
+
+  it('a drawn order is still shuffled with the new team in it', async () => {
+    const firsts = new Set<string>()
+    for (let run = 0; run < 60; run += 1) {
+      m.existingTeams = [{ id: 't1' }, { id: 't2' }]
+      m.savedOrder = { draftOrderMethod: 'randomize', draftOrderSlots: [{ slot: 1, ownerId: 't2' }, { slot: 2, ownerId: 't1' }] }
+      m.draftSessionUpdate.mockClear()
+      await POST(new Request('http://x', { method: 'POST' }) as any, { params: Promise.resolve({ leagueId: 'l1' }) })
+      firsts.add(m.draftSessionUpdate.mock.calls[0]![0].data.slotOrder[0].rosterId)
+    }
+    expect(firsts.size).toBeGreaterThan(1)
   })
 })

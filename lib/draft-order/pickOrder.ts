@@ -52,6 +52,29 @@ export function slotForRoundPick(round: number, pickInRound: number, teamCount: 
   return isRoundReversed(round, spec) ? teams - pickInRound + 1 : pickInRound
 }
 
+/** What a draft (its session, or a snapshot of it) says about its own order. */
+export type DraftOrderRules = {
+  teamCount: number
+  draftType?: string | null
+  thirdRoundReversal?: boolean | null
+  reversalRound?: number | null
+}
+
+/**
+ * A pick the way people say it: round, then its place in THAT round — "4.04" is the fourth pick of round 4.
+ *
+ * Offers store a pick as round + draft SLOT (the team's column on the board). The two are the same number only in a
+ * round that runs 1 → N; in every reversed round they differ, so naming an offer's pick by its slot called the pick
+ * the board and the clock call 4.04 "4.07". Everything that names a pick from a round and a slot asks this.
+ */
+export function pickName(pick: { round: number; slot: number }, draft: DraftOrderRules): string {
+  const teams = Math.max(1, Math.floor(draft.teamCount))
+  const spec = { snake: (draft.draftType ?? 'snake') === 'snake', reversalRound: reversalRoundFrom(draft) }
+  // The reflection is its own inverse, so the slot goes in where the place in the round usually does.
+  const place = slotForRoundPick(pick.round, pick.slot, teams, spec)
+  return `${pick.round}.${String(place >= 1 ? place : pick.slot).padStart(2, '0')}`
+}
+
 /** How many picks from `currentOverall` (inclusive) until `slot` is on the clock; 0 = it is now. */
 export function picksUntilSlot(currentOverall: number, slot: number, teamCount: number, spec: PickOrderSpec): number {
   const teams = Math.max(1, Math.floor(teamCount))

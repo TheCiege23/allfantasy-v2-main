@@ -115,3 +115,34 @@ describe('room v2 on-the-clock tile', () => {
     expect(screen.queryByTestId('draft-board-cell-on-clock-82')).toBeNull()
   })
 })
+
+/** Soft pause (2026-12-27): the draft goes on with its clock stopped. It read like a running clock. */
+describe('the clock while Soft pause is on', () => {
+  const stopped = { ...live, timerStatus: 'paused' as const, timerRemainingSeconds: 47, timerPauseReason: 'soft_pause' as const }
+
+  it('shows the time left, says the clock is stopped, and does not count down', () => {
+    vi.useFakeTimers()
+    try {
+      render(<DraftTopBar {...stopped} picksUntilUser={2} />)
+      const clock = screen.getByTestId('draft-topbar-clock')
+      expect(clock.getAttribute('data-clock-stopped')).toBe('true')
+      expect(clock.getAttribute('data-paused')).toBe('false')
+      expect(clock.textContent).toContain('Clock stopped')
+      const shown = screen.getByTestId('draft-topbar-timer-value').textContent
+      expect(shown).toMatch(/47/)
+      vi.advanceTimersByTime(5000)
+      expect(screen.getByTestId('draft-topbar-timer-value').textContent).toBe(shown)
+      // The draft is still on: a manager still sees when their pick comes.
+      expect(screen.getByTestId('draft-topbar-up-in').textContent).toBe('You’re up in 2')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a running clock and a paused draft are not marked as stopped', () => {
+    const { rerender } = render(<DraftTopBar {...live} />)
+    expect(screen.getByTestId('draft-topbar-clock').getAttribute('data-clock-stopped')).toBeNull()
+    rerender(<DraftTopBar {...stopped} draftStatus="paused" timerPauseReason="commissioner" />)
+    expect(screen.getByTestId('draft-topbar-clock').getAttribute('data-clock-stopped')).toBeNull()
+  })
+})

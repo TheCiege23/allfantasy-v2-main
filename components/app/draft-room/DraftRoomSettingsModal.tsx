@@ -8,6 +8,7 @@ import type {
   OrphanDrafterMode,
   TimerMode,
 } from '@/lib/draft-defaults/DraftUISettingsResolver'
+import { timerModeChoices, timerModeHelp } from '@/lib/draft-room/timerModeHelp'
 
 type DraftRoomSettingsModalProps = {
   open: boolean
@@ -46,21 +47,6 @@ function labelExecutionMode(m: DraftExecutionMode): string {
       return 'Auto-draft'
     case 'offline':
       return 'Offline / in-person'
-    default:
-      return m
-  }
-}
-
-function labelTimerMode(m: TimerMode): string {
-  switch (m) {
-    case 'per_pick':
-      return 'Per pick'
-    case 'soft_pause':
-      return 'Soft pause between picks'
-    case 'overnight_pause':
-      return 'Overnight / slow-draft window'
-    case 'none':
-      return 'No timer mode'
     default:
       return m
   }
@@ -453,12 +439,13 @@ export function DraftRoomSettingsModal({
                     value={(draftUI.timerMode ?? baseline?.timerMode ?? 'per_pick') as TimerMode}
                     onChange={(e) => setDraftUI((p) => ({ ...p, timerMode: e.target.value as TimerMode }))}
                   >
-                    {(['per_pick', 'soft_pause', 'overnight_pause', 'none'] as TimerMode[]).map((m) => (
-                      <option key={m} value={m}>
-                        {labelTimerMode(m)}
+                    {timerModeChoices(draftIsAuction, draftUI.timerMode ?? baseline?.timerMode).map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
                       </option>
                     ))}
                   </select>
+                  <p className="text-[12px] leading-snug text-white/65">{timerModeHelp(draftIsAuction)}</p>
                 </div>
 
                 <ToggleRow

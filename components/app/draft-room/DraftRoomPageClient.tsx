@@ -2554,6 +2554,8 @@ export function DraftRoomPageClient({
         const data = await res.json().catch(() => ({}))
         if (res.ok && data.draftUISettings) {
           setDraftUISettings(data.draftUISettings)
+          // The timer mode moves the clock itself (Soft pause stops it): show that now, not at the next poll.
+          if (patch.timerMode !== undefined) await fetchSession()
         } else if (!res.ok) {
           if (priorSettings) setDraftUISettings(priorSettings)
           const msg =
@@ -2567,8 +2569,19 @@ export function DraftRoomPageClient({
         controlActionInflightRef.current = Math.max(0, controlActionInflightRef.current - 1)
       }
     },
-    [leagueId]
+    [leagueId, fetchSession]
   )
+
+  /** The banner's one button while Soft pause is on: back to a clock per pick, from the seconds it had left. */
+  const [startingClock, setStartingClock] = useState(false)
+  const handleStartClock = useCallback(async () => {
+    setStartingClock(true)
+    try {
+      await handleSettingsPatch({ timerMode: 'per_pick' })
+    } finally {
+      setStartingClock(false)
+    }
+  }, [handleSettingsPatch])
 
   const handleToggleAutoPick = useCallback(() => {
     handleSettingsPatch({ autoPickEnabled: !(draftUISettings?.autoPickEnabled ?? false) })
@@ -5549,6 +5562,33 @@ export function DraftRoomPageClient({
                 Pick clock is frozen until the commissioner resumes the draft.
               </span>
             </div>
+          ) : session?.status === 'in_progress' && session.timer?.pauseReason === 'soft_pause' ? (
+            <div
+              role="status"
+              aria-live="polite"
+              data-testid="draft-soft-pause-banner"
+              className="draft-live-pause-banner flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-amber-400/35 bg-[linear-gradient(90deg,rgba(251,191,36,0.12),rgba(15,23,42,0.92))] px-3 py-1.5 text-xs text-amber-50"
+            >
+              <span className="font-semibold uppercase tracking-[0.12em] text-amber-200/95">
+                {spanishRoom ? 'Reloj detenido' : 'Clock stopped'}
+              </span>
+              <span className="text-amber-50/95">
+                {spanishRoom
+                  ? 'Los managers pueden seguir eligiendo. No hay picks automáticos.'
+                  : 'Managers can still pick. Nobody is auto-picked.'}
+              </span>
+              {isCommissioner ? (
+                <button
+                  type="button"
+                  disabled={startingClock}
+                  onClick={() => void handleStartClock()}
+                  data-testid="draft-soft-pause-start-clock"
+                  className="ml-auto inline-flex min-h-[44px] shrink-0 items-center rounded-lg border border-amber-300/50 bg-amber-400/20 px-3.5 text-sm font-semibold text-amber-50 hover:bg-amber-400/30 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+                >
+                  {startingClock ? (spanishRoom ? 'Iniciando…' : 'Starting…') : spanishRoom ? 'Iniciar el reloj' : 'Start the clock'}
+                </button>
+              ) : null}
+            </div>
           ) : session?.status === 'in_progress' && session.timer?.pauseReason === 'overnight_window' ? (
             <div
               role="status"
@@ -6055,6 +6095,7 @@ export function DraftRoomPageClient({
             draftStateFingerprint={tradeDraftStateFingerprint}
             slotOrder={slotOrder}
             teamCount={session.teamCount}
+            draftOrder={session}
             rounds={session.rounds}
             currentUserRosterId={currentUserRosterId ?? null}
             tradePanelGeneration={tradePanelGeneration}

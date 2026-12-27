@@ -416,7 +416,7 @@ function DraftBoardCellInner({
             tradeForPick()
           }}
           data-testid={`draft-board-cell-trade-for-pick-${pick.overall}`}
-          aria-label={`Trade for this pick (${pick.round}.${String(pick.slot ?? '').padStart(2, '0')}, pick ${pick.overall})`}
+          aria-label={`Trade for this pick (${pick.pickLabel}, pick ${pick.overall})`}
           title="Trade for this pick"
           /* Centred, clear of the pick number (top) and the draft-direction arrow (bottom). On a phone the label
              is always shown (no hover there); on md+ it appears on hover/focus, so a 12-team board is not a wall

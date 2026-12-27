@@ -176,8 +176,15 @@ export async function POST(
       select: { externalId: true, teamName: true, ownerName: true, id: true, avatarUrl: true },
     })
 
-    // Shuffle and create draft order slots
-    const shuffled = [...allTeams].sort(() => Math.random() - 0.5)
+    // Shuffle and create draft order slots. An order the commissioner set by hand is kept: the new teams go after it.
+    const byHand = await prisma.leagueSettings.findUnique({ where: { leagueId }, select: { draftOrderMethod: true, draftOrderSlots: true } })
+    const handSlotOf = new Map(
+      byHand?.draftOrderMethod === 'manual' && Array.isArray(byHand.draftOrderSlots)
+        ? (byHand.draftOrderSlots as Array<{ slot?: unknown; ownerId?: unknown } | null>).map((s) => [String(s?.ownerId ?? ''), Number(s?.slot)] as const)
+        : [],
+    )
+    const handSlot = (id: string) => handSlotOf.get(id) ?? Number.MAX_SAFE_INTEGER
+    const shuffled = [...allTeams].sort(() => Math.random() - 0.5).sort((a, b) => handSlot(a.id) - handSlot(b.id))
     const draftOrderSlots = shuffled.map((team, index) => ({
       slot: index + 1,
       ownerId: team.id,

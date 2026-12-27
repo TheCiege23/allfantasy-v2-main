@@ -101,6 +101,7 @@ describe('the composer, opened for their pick', () => {
         slotOrder={slotOrder}
         teamCount={3}
         rounds={3}
+        draftOrder={{ draftType: 'snake' }}
         currentUserRosterId="ra"
         onClose={() => {}}
         tradePanelGeneration={1}

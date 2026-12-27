@@ -215,8 +215,9 @@ function resolveExecutionMode(settings: Record<string, unknown>): DraftExecution
 }
 
 /**
- * Slice 3 — single source of truth for "is soft timer active?".
- * Soft timer = expired clocks do NOT auto-pick; draft waits for a manager / commissioner / NPC action.
+ * Slice 3 — single source of truth for "is Soft pause on?".
+ * Soft pause = the pick clock is stopped (reconcileOvernightDraftTimerForLeague freezes it) and nobody is
+ * auto-picked; managers can still pick. It lasts until the commissioner starts the clock again.
  * Mapped from `timerMode === 'soft_pause'` so we don't duplicate timer state.
  */
 export function isSoftTimerEnabled(uiSettings: Pick<DraftUISettings, 'timerMode'> | null | undefined): boolean {

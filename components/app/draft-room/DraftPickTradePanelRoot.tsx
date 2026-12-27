@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DraftPickTradeGradeLine } from './DraftPickTradeGradeLine'
 import { DraftPickCounterForm } from './DraftPickCounterForm'
-import { formatPickLabel } from './formatPickLabel'
 import {
   ArrowLeftRight,
   ArrowDown,
@@ -28,6 +27,9 @@ import type {
   TradeAnswer,
   TradeAnswerNote,
 } from './DraftPickTradePanel'
+
+/** Names a pick from its round and draft slot, the way the board does (`pickName`). */
+export type PickLabel = (round: number, slot: number) => string
 
 type ManagerEntry = { slot: number; rosterId: string; displayName: string }
 
@@ -135,6 +137,7 @@ type DraftPickTradePanelRootProps = {
   handleCancelProposal: (proposalId: string) => void
   rounds: number
   teamCount: number
+  pickLabel: PickLabel
   builderAnalysis: AiReviewState
   analyzeLoading: boolean
   analyzeBuilder: () => void
@@ -208,6 +211,7 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
     handleCancelProposal,
     rounds,
     teamCount,
+    pickLabel,
     builderAnalysis,
     analyzeLoading,
     analyzeBuilder,
@@ -275,11 +279,11 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
 
   const giveChip =
     mySlot != null && validGiveRounds.includes(offerGiveRound)
-      ? formatPickLabel(offerGiveRound, mySlot)
+      ? pickLabel(offerGiveRound, mySlot)
       : '—'
   const receiveChip =
     partnerSlot != null && validReceiveRounds.includes(offerReceiveRound)
-      ? formatPickLabel(offerReceiveRound, partnerSlot)
+      ? pickLabel(offerReceiveRound, partnerSlot)
       : '—'
 
   const surface = rs
@@ -437,8 +441,8 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
                       <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/40">Trade builder</p>
                       <h3 className="text-lg font-bold text-white">Build a two-way pick swap</h3>
                       <p className="max-w-2xl text-sm text-white/52">
-                        You give a pick from your draft slot; they give a pick from theirs. Labels use{' '}
-                        <span className="font-mono text-white/70">round.slot</span> (e.g. 3.07).
+                        You give one of your picks and get one of theirs. Picks are named as on the board:{' '}
+                        <span className="font-mono text-white/70">3.07</span> is the 7th pick of round 3.
                       </p>
                       {/* On-clock pick-trade timer rule banner — Slice-1 setting visualized so users
                           see the rule before submitting a trade involving the active pick. */}
@@ -485,7 +489,7 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
                             ) : (
                               validGiveRounds.map((r) => (
                                 <option key={r} value={r}>
-                                  Round {r} — pick {formatPickLabel(r, mySlot ?? 0)}
+                                  Round {r} — pick {pickLabel(r, mySlot ?? 0)}
                                 </option>
                               ))
                             )}
@@ -624,7 +628,7 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
                             ) : (
                               validReceiveRounds.map((r) => (
                                 <option key={r} value={r}>
-                                  Round {r} — pick {formatPickLabel(r, partnerSlot ?? 0)}
+                                  Round {r} — pick {pickLabel(r, partnerSlot ?? 0)}
                                 </option>
                               ))
                             )}
@@ -807,11 +811,11 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
                                 <div className="min-w-0 flex-1">
                                   <div className="flex flex-wrap items-center gap-2">
                                     <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 font-mono text-xs font-bold text-white">
-                                      {formatPickLabel(s.giveRound, s.giveSlot)}
+                                      {pickLabel(s.giveRound, s.giveSlot)}
                                     </span>
                                     <ArrowLeftRight className="h-3.5 w-3.5 text-white/35" />
                                     <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 font-mono text-xs font-bold text-white">
-                                      {formatPickLabel(s.receiveRound, s.receiveSlot)}
+                                      {pickLabel(s.receiveRound, s.receiveSlot)}
                                     </span>
                                     {s.aiEnhanced ? (
                                       <span className="rounded-md border border-violet-400/35 bg-violet-500/15 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-violet-100/95">
@@ -958,6 +962,7 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
           ) : (
             <OffersTab
               rs={rs}
+              pickLabel={pickLabel}
               loading={loading}
               tradesLocked={tradesLocked}
               pendingForMe={pendingForMe}
@@ -990,6 +995,7 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
 
 function OffersTab(props: {
   rs: boolean
+  pickLabel: PickLabel
   loading: boolean
   tradesLocked: boolean
   pendingForMe: ProposalSummary[]
@@ -1014,6 +1020,7 @@ function OffersTab(props: {
 }) {
   const {
     rs,
+    pickLabel,
     loading,
     tradesLocked,
     pendingForMe,
@@ -1088,6 +1095,7 @@ function OffersTab(props: {
                 key={p.id}
                 variant="incoming"
                 rs={rs}
+                pickLabel={pickLabel}
                 proposal={p}
                 reviewId={reviewId}
                 setReviewId={setReviewId}
@@ -1105,6 +1113,7 @@ function OffersTab(props: {
                 counterForm={
                   <DraftPickCounterForm
                     offer={p}
+                    pickLabel={pickLabel}
                     from={p.proposerName ?? 'Manager'}
                     mine={inventory?.mine ?? null}
                     theirs={inventory ? inventory.byRosterId[p.proposerRosterId] ?? [] : null}
@@ -1132,7 +1141,7 @@ function OffersTab(props: {
           />
           <div className="mt-5 space-y-5">
             {pendingFromMe.map((p) => (
-              <SentOfferCard key={p.id} proposal={p} rs={rs} cancelLoading={cancelLoading === p.id} onWithdraw={() => void handleCancelProposal(p.id)} />
+              <SentOfferCard key={p.id} proposal={p} rs={rs} pickLabel={pickLabel} cancelLoading={cancelLoading === p.id} onWithdraw={() => void handleCancelProposal(p.id)} />
             ))}
           </div>
         </div>
@@ -1158,10 +1167,11 @@ function SectionHeading(props: { dotClass: string; title: string; subtitle: stri
 function SentOfferCard(props: {
   proposal: ProposalSummary
   rs: boolean
+  pickLabel: PickLabel
   cancelLoading: boolean
   onWithdraw: () => void
 }) {
-  const { proposal: p, rs, cancelLoading, onWithdraw } = props
+  const { proposal: p, rs, pickLabel, cancelLoading, onWithdraw } = props
   return (
     <div
       className={`rounded-3xl border p-6 transition ${
@@ -1177,9 +1187,9 @@ function SentOfferCard(props: {
             To <span className="text-white/95">{p.receiverName ?? 'Manager'}</span>
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-2 sm:gap-3">
-            <PickFlowChip label="You give" value={formatPickLabel(p.giveRound, p.giveSlot)} variant="give" />
+            <PickFlowChip label="You give" value={pickLabel(p.giveRound, p.giveSlot)} variant="give" />
             <ArrowLeftRight className="h-4 w-4 text-white/25" />
-            <PickFlowChip label="They give" value={formatPickLabel(p.receiveRound, p.receiveSlot)} variant="receive" />
+            <PickFlowChip label="They give" value={pickLabel(p.receiveRound, p.receiveSlot)} variant="receive" />
           </div>
           <p className="mt-4 text-[13px] text-white/65" title={new Date(p.createdAt).toLocaleString()}>
             Sent {formatOfferAge(p.createdAt)}
@@ -1214,6 +1224,7 @@ function PickFlowChip(props: { label: string; value: string; variant: 'give' | '
 function OfferCard(props: {
   variant: 'incoming'
   rs: boolean
+  pickLabel: PickLabel
   proposal: ProposalSummary
   reviewId: string | null
   setReviewId: (id: string | null) => void
@@ -1235,7 +1246,7 @@ function OfferCard(props: {
   counterForm: ReactNode
 }) {
   const {
-    rs, proposal: p, reviewId, setReviewId, aiReview, setAiReview, aiLoading, answering, answersOff, tradesLocked, error, onAiReview,
+    rs, pickLabel, proposal: p, reviewId, setReviewId, aiReview, setAiReview, aiLoading, answering, answersOff, tradesLocked, error, onAiReview,
     onRespond, countering, onCounter, counterForm,
   } = props
   const from = p.proposerName ?? 'Manager'
@@ -1264,9 +1275,9 @@ function OfferCard(props: {
           </p>
           {answersYours ? <p className="mt-1 text-[13px] font-semibold text-amber-200">Counter to your offer</p> : null}
           <div className="mt-4 flex flex-wrap items-center gap-2 sm:gap-3">
-            <PickFlowChip label="They give" value={formatPickLabel(p.giveRound, p.giveSlot)} variant="give" />
+            <PickFlowChip label="They give" value={pickLabel(p.giveRound, p.giveSlot)} variant="give" />
             <ArrowLeftRight className="h-4 w-4 text-white/25" />
-            <PickFlowChip label="You give" value={formatPickLabel(p.receiveRound, p.receiveSlot)} variant="receive" />
+            <PickFlowChip label="You give" value={pickLabel(p.receiveRound, p.receiveSlot)} variant="receive" />
           </div>
           <p className="mt-3 text-[13px] text-white/65" title={new Date(p.createdAt).toLocaleString()}>
             Received {formatOfferAge(p.createdAt)}

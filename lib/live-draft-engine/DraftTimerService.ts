@@ -1,7 +1,8 @@
 /**
  * Draft timer: compute remaining time from session state.
  * Server-authoritative: timerEndAt (UTC) when running; pausedRemainingSeconds when commissioner-paused;
- * overnightFrozenPickSeconds when inside overnight window (timerEndAt cleared until window ends).
+ * overnightFrozenPickSeconds while the clock is stopped but the draft stays open: inside the overnight window, or
+ * for as long as the commissioner keeps Soft pause on (timerEndAt is cleared until the clock starts again).
  */
 
 import { addDays } from 'date-fns'
@@ -13,8 +14,10 @@ export interface TimerInput {
   timerSeconds: number | null
   timerEndAt: Date | null
   pausedRemainingSeconds: number | null
-  /** Persisted frozen per-pick seconds while inside overnight pause window. */
+  /** Persisted frozen per-pick seconds while inside overnight pause window, or while Soft pause is on. */
   overnightFrozenPickSeconds?: number | null
+  /** The commissioner chose Soft pause: the clock is stopped, managers can still pick. */
+  softPause?: boolean
 }
 
 export interface PauseWindowConfig {
@@ -111,11 +114,11 @@ export function computeOvernightResumeAtUtc(now: Date, window: PauseWindowConfig
 }
 
 /**
- * What the overnight reconciler writes for a running session, or null when nothing changes. Pure.
+ * What the clock reconciler writes for a running session, or null when nothing changes. Pure.
  *
- * Inside the window a running clock is frozen: its remaining seconds are stored and `timerEndAt`
- * cleared. Outside the window, or once the league has no window, a frozen clock is put back and
- * counts down from `now`.
+ * `clockStopped` is true inside the overnight window and for as long as Soft pause is on. Then a running
+ * clock is frozen: its remaining seconds are stored and `timerEndAt` cleared. Otherwise a frozen clock is
+ * put back and counts down from `now` — unless the league has switched to no timer, where it is dropped.
  *
  * 🛑 A CLOCK FROZEN AT ZERO CAME BACK WITH NO DEADLINE (2026-12-23). A clock that ran out in the minute
  * before the window opened was frozen with 0 seconds left, and the resume wrote `timerEndAt: null`
@@ -124,16 +127,17 @@ export function computeOvernightResumeAtUtc(now: Date, window: PauseWindowConfig
  * deadline of `now`: the clock reads expired and the same tick makes the pick.
  */
 export function resolveOvernightClockWrite(input: {
-  insideWindow: boolean
+  clockStopped: boolean
+  noTimer?: boolean
   frozenSeconds: number | null | undefined
   timerEndAt: Date | null
   now: Date
 }): { event: 'pause' | 'resume'; overnightFrozenPickSeconds: number | null; timerEndAt: Date | null } | null {
   const frozen = input.frozenSeconds ?? null
-  if (!input.insideWindow) {
+  if (!input.clockStopped) {
     if (frozen == null) return null
     const seconds = Math.max(0, frozen)
-    return { event: 'resume', overnightFrozenPickSeconds: null, timerEndAt: new Date(input.now.getTime() + seconds * 1000) }
+    return { event: 'resume', overnightFrozenPickSeconds: null, timerEndAt: input.noTimer ? null : new Date(input.now.getTime() + seconds * 1000) }
   }
   if (frozen != null || !input.timerEndAt) return null
   const remaining = Math.max(0, Math.ceil((input.timerEndAt.getTime() - input.now.getTime()) / 1000))
@@ -173,8 +177,9 @@ export function computeTimerState(input: TimerInput, now: Date = new Date()): Ti
 }
 
 /**
- * Compute timer state with optional slow-draft overnight window.
- * When frozen seconds are set, the pick clock stays fixed until the window ends (DB reconciler).
+ * Compute timer state with optional slow-draft overnight window, or Soft pause.
+ * When frozen seconds are set, the pick clock stays fixed until the window ends or the commissioner starts it
+ * again (DB reconciler).
  */
 export function computeTimerStateWithPauseWindow(
   input: TimerInput,
@@ -186,6 +191,20 @@ export function computeTimerStateWithPauseWindow(
     return {
       ...base,
       pauseReason: 'commissioner',
+      overnightResumeAt: null,
+    }
+  }
+
+  // Soft pause: stopped by the commissioner, with the draft still open. A clock the reconciler has not frozen yet
+  // reads what it has left. A draft that has no clock (offline, untimed) still has none.
+  if (input.status === 'in_progress' && input.softPause && (input.overnightFrozenPickSeconds != null || input.timerEndAt)) {
+    const left =
+      input.overnightFrozenPickSeconds ?? Math.ceil(((input.timerEndAt as Date).getTime() - now.getTime()) / 1000)
+    return {
+      status: 'paused',
+      remainingSeconds: Math.max(0, left),
+      timerEndAt: null,
+      pauseReason: 'soft_pause',
       overnightResumeAt: null,
     }
   }

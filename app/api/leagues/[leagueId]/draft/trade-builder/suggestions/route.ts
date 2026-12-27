@@ -20,6 +20,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { canAccessLeagueDraft, getCurrentUserRosterIdForLeague } from '@/lib/live-draft-engine/auth'
 import { getDraftSessionByLeague } from '@/lib/live-draft-engine/DraftSessionService'
+import { formatPickLabel } from '@/lib/live-draft-engine/DraftOrderService'
 import { resolvePickOwner } from '@/lib/live-draft-engine/PickOwnershipResolver'
 import {
   computeUpcomingOwnedPicks,
@@ -33,7 +34,6 @@ import { EntitlementResolver } from '@/lib/subscription/EntitlementResolver'
 import { getCanonicalDraftState } from '@/lib/draft/getCanonicalDraftState'
 import type { SlotOrderEntry, TradedPickRecord } from '@/lib/live-draft-engine/types'
 import {
-  draftPickLabel,
   draftPickTradeGraderSource,
   leagueGradeForDraftPickSwap,
 } from '@/lib/live-draft-engine/draftPickTradeCanonicalReview'
@@ -71,9 +71,12 @@ function pairsForAnchor(anchor: UpcomingPick, theirs: UpcomingPick[]): ScoredPai
   return out
 }
 
-function deterministicRationale(give: UpcomingPick, recv: UpcomingPick, kind: Kind): string {
-  const gl = `${give.round}.${String(give.slot).padStart(2, '0')}`
-  const rl = `${recv.round}.${String(recv.slot).padStart(2, '0')}`
+/** Names a pick as the draft board does: "4.04" is the fourth pick of round 4. */
+type PickNamer = (pick: UpcomingPick) => string
+
+function deterministicRationale(name: PickNamer, give: UpcomingPick, recv: UpcomingPick, kind: Kind): string {
+  const gl = name(give)
+  const rl = name(recv)
   if (kind === 'move_up') {
     return `Move up: send ${gl} (overall ${give.overall}) for their earlier ${rl} (overall ${recv.overall}).`
   }
@@ -96,8 +99,8 @@ function leagueValueGapShare(grade: DraftPickTradeGrade): number {
   return top > 0 ? Math.abs(grade.getValue - grade.giveValue) / top : Number.POSITIVE_INFINITY
 }
 
-function gradedRationale(give: UpcomingPick, recv: UpcomingPick, grade: Extract<DraftPickTradeGrade, { graded: true }>): string {
-  return `${draftPickLabel(give)} for ${draftPickLabel(recv)}: league grade you ${grade.letter} · them ${grade.partnerLetter}${grade.label ? ` (${grade.label})` : ''} — you get ${Math.round(grade.getValue).toLocaleString()} for ${Math.round(grade.giveValue).toLocaleString()} in league value.`
+function gradedRationale(name: PickNamer, give: UpcomingPick, recv: UpcomingPick, grade: Extract<DraftPickTradeGrade, { graded: true }>): string {
+  return `${name(give)} for ${name(recv)}: league grade you ${grade.letter} · them ${grade.partnerLetter}${grade.label ? ` (${grade.label})` : ''} — you get ${Math.round(grade.getValue).toLocaleString()} for ${Math.round(grade.giveValue).toLocaleString()} in league value.`
 }
 
 function validateSwap(params: {
@@ -208,6 +211,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
   const picks = ((draftSession as { picks?: { overall: number }[] }).picks ?? []) as { overall: number }[]
   const pickedOverall = new Set(picks.map((p) => p.overall))
   const teamCount = Number((draftSession as { teamCount?: number }).teamCount ?? 12)
+  const nameOf: PickNamer = (pick) => formatPickLabel(pick.overall, teamCount)
   const rounds = Number((draftSession as { rounds?: number }).rounds ?? 15)
   const totalPicks = Math.max(1, teamCount * rounds)
   const draftType = ((draftSession as { draftType?: string }).draftType ?? 'snake') as 'snake' | 'linear' | 'auction'
@@ -371,10 +375,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
   const candidatesPayload = validated.map((row, candidateIndex) => ({
     candidateIndex,
     suggestionKind: row.kind,
-    give: { round: row.give.round, slot: row.give.slot, overall: row.give.overall },
-    receive: { round: row.recv.round, slot: row.recv.slot, overall: row.recv.overall },
+    give: { name: nameOf(row.give), round: row.give.round, overall: row.give.overall },
+    receive: { name: nameOf(row.recv), round: row.recv.round, overall: row.recv.overall },
     overallDelta: row.recv.overall - row.give.overall,
-    deterministicHint: deterministicRationale(row.give, row.recv, row.kind),
+    deterministicHint: deterministicRationale(nameOf, row.give, row.recv, row.kind),
     ...(() => {
       const g = gradeById.get(row.id)
       return g?.graded
@@ -409,6 +413,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
               'You rank draft pick swap proposals for a live snake/redraft fantasy draft.',
               'You MUST only reference candidates by candidateIndex from the provided list.',
               'Never invent picks, rounds, or managers.',
+              'Call each pick by its name field, exactly as given.',
               'Return strict JSON: { "ranked": [ { "candidateIndex": number, "rationale": string } ], "sessionNote": string }',
               'ranked must contain up to 6 entries; candidateIndex values must exist in the list.',
               'rationale: max 2 sentences, tactical redraft/snake-aware.',
@@ -429,7 +434,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
                 picksMade: ctxPicksMade,
                 approximateNextOverall: ctxPicksMade + 1,
                 currentPick: currentPick
-                  ? { overall: currentPick.overall, round: currentPick.round, slot: currentPick.slot }
+                  ? { name: formatPickLabel(currentPick.overall, teamCount), overall: currentPick.overall, round: currentPick.round }
                   : null,
               },
               candidates: candidatesPayload,
@@ -498,8 +503,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
         typeof aiRationale === 'string' && aiRationale.length > 0
           ? aiRationale
           : tradeGrade?.graded
-            ? gradedRationale(row.give, row.recv, tradeGrade)
-            : deterministicRationale(row.give, row.recv, row.kind),
+            ? gradedRationale(nameOf, row.give, row.recv, tradeGrade)
+            : deterministicRationale(nameOf, row.give, row.recv, row.kind),
       aiEnhanced: Boolean(aiRationale && aiRationale.length > 0),
       tradeGrade,
     }
