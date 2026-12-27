@@ -309,6 +309,8 @@ describe.runIf(enabled)('native NFL dynasty from an invite through year-two scor
     }
 
     // In the offseason a saved lineup is next season's. The finished season keeps the lineups it was played with.
+    // A Thursday in March: the playoffs left the clock on a Tuesday, when football lineups are locked.
+    vi.setSystemTime(new Date(Date.UTC(yearTwo.season, 2, 4, 15)))
     const offseason = await swapOneStarter()
     expect(await startsIn(offseason.out)).toEqual({ [yearOne.season]: true, [yearTwo.season]: false })
     expect(await startsIn(offseason.into)).toEqual({ [yearOne.season]: false, [yearTwo.season]: true })
@@ -328,6 +330,8 @@ describe.runIf(enabled)('native NFL dynasty from an invite through year-two scor
     }
     expect((await prisma.redraftSeason.findUniqueOrThrow({ where: { id: yearTwo.id } })).status).toBe('active')
     expect(await linkedSeasons(), 'every team moved into the new season').toEqual([yearTwo.season])
+    // The Thursday before its first week.
+    vi.setSystemTime(new Date(Date.UTC(yearTwo.season, 8, 2, 15)))
     const inSeason = await swapOneStarter()
     expect(await startsIn(inSeason.out)).toMatchObject({ [yearTwo.season]: false })
     expect(await startsIn(inSeason.into)).toMatchObject({ [yearTwo.season]: true })

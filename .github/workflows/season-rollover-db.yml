@@ -20,6 +20,7 @@ on:
       - 'lib/redraft/finalizeDraftToRedraftSeason.ts'
       - 'lib/live-draft-engine/finalizationJob.ts'
       - 'lib/league-runtime/redraftRosterMoveSync.ts'
+      - 'lib/league-runtime/seasonRosterLink.ts'
       - 'lib/roster-lineup-engine/lineupService.ts'
       - '.github/workflows/season-rollover-db.yml'
   workflow_dispatch:

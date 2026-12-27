@@ -40,6 +40,7 @@ const m = vi.hoisted(() => ({
   leagueUpdate: vi.fn(),
   gate: vi.fn(),
   session: vi.fn(),
+  moveLinks: vi.fn(),
   guard: vi.fn(async (_input: unknown): Promise<unknown> => ({ action: 'none', reason: 'no_traded_picks' })),
 }))
 
@@ -49,6 +50,7 @@ function newestFirst<T extends { createdAt: Date }>(rows: T[]): T[] {
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
+    $transaction: async (run: (tx: unknown) => Promise<unknown>) => run((await import('@/lib/prisma')).prisma),
     league: {
       findUnique: vi.fn(async () => db.league),
       update: vi.fn(async (args: { data: Record<string, unknown> }) => {
@@ -100,6 +102,7 @@ vi.mock('@/lib/redraft/finalizeDraftToRedraftSeason', () => ({
   ensureScheduleForNewSeason: m.ensureSchedule,
   syncCompletedDraftToRedraftSeason: m.syncDraft,
 }))
+vi.mock('@/lib/league-runtime/seasonRosterLink', () => ({ moveSeasonLinks: m.moveLinks }))
 vi.mock('@/lib/events', () => ({ getPlatformEvents: () => ({ emit: m.emit }), EVENT: { SEASON_ACTIVATED: 'x' } }))
 vi.mock('@/server/services/auditService', () => ({ logAction: m.logAction }))
 vi.mock('@/lib/tournament/seasonNativeContract', () => ({ seasonSetupBlocked: () => false }))
@@ -161,14 +164,18 @@ describe('startDynastyNewSeason (commissioner)', () => {
     expect(db.league!.lifecycleState).toBe('post_draft')
     expect(m.carry).toHaveBeenCalledWith('L', 'y1', 'y2')
     expect(m.after).toHaveBeenCalledWith('L', 'y2', expect.any(Date))
+    // The teams move into the season as it starts; a lineup saved after this is year two's.
+    expect(m.moveLinks.mock.calls.map((call) => call.slice(1))).toEqual([['L', 'y2']])
   })
 
   it('is idempotent: a second click changes nothing and reports already_active', async () => {
     await startDynastyNewSeason('L', 'commish', { skipRookieDraft: true })
     m.after.mockClear()
+    m.moveLinks.mockClear()
     const again = await startDynastyNewSeason('L', 'commish', { skipRookieDraft: true })
     expect(again).toMatchObject({ ok: true, via: 'already_active', seasonId: 'y2' })
     expect(m.after).not.toHaveBeenCalled()
+    expect(m.moveLinks).not.toHaveBeenCalled()
     expect(y2().status).toBe('active')
   })
 

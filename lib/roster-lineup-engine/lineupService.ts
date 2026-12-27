@@ -16,6 +16,7 @@ import { syncAfRosterLineupAssignments } from './lineupAssignmentSync'
 import { syncRedraftSlotTypesForLineup } from './redraftSlotSync'
 import { isDailyLineupScoringEnabled, writeDailyLineupForSave } from '@/lib/redraft/dailyLineups'
 import { resolveWriteAuthority, sourcePlatformLabel } from '@/lib/league/write-authority'
+import { currentSeasonRosterId } from '@/lib/league-runtime/seasonRosterLink'
 import { TEAM_NOT_SWITCHED_CODE, lineupTeamNotSwitchedMessage } from '@/lib/league/switching/switchingLeague'
 import { mirroredTeamOfRoster } from '@/lib/league/switching/switchedTeamsServer'
 import { hashPlayerDataSnapshot, recordAfRosterMoveHistory } from './rosterMoveHistory'
@@ -320,7 +321,10 @@ async function runRosterLineupWithEngine(
 
   // The taxi move rules the commissioner switched on (lib/taxi/taxiMoveRules.ts). Native only; a
   // commissioner override or an import is never refused.
-  const taxiRosterId = resolveWriteAuthority(league) === 'NATIVE' ? (roster.redraftRosterId ?? null) : null
+  // In the offseason a dynasty team is still linked to the season it finished, and the lineup is next season's.
+  const native = resolveWriteAuthority(league) === 'NATIVE'
+  const seasonRosterId = native ? await currentSeasonRosterId(prisma, league, roster.redraftRosterId ?? null) : (roster.redraftRosterId ?? null)
+  const taxiRosterId = native ? seasonRosterId : null
   let taxiCheck: TaxiSaveCheck | null = null
   if (taxiRosterId && (input.source === 'user_save' || input.source === 'system')) {
     taxiCheck = await checkTaxiSave({
@@ -340,7 +344,7 @@ async function runRosterLineupWithEngine(
   if (input.source === 'user_save' || input.source === 'system') {
     const campusIssues = await checkCampusSave(prisma, {
       league,
-      redraftRosterId: roster.redraftRosterId ?? null,
+      redraftRosterId: seasonRosterId,
       before: roster.playerData,
       after: input.nextPlayerData,
       season: input.season,
@@ -439,8 +443,7 @@ async function runRosterLineupWithEngine(
    * (lib/league/write-authority.ts) and must never reach redraft tables. A roster with no linked
    * `RedraftRoster` has no scoring projection to keep.
    */
-  const redraftRosterId =
-    resolveWriteAuthority(league) === 'NATIVE' ? (roster.redraftRosterId ?? null) : null
+  const redraftRosterId = native ? seasonRosterId : null
 
   let campusSnapshot: import('@/lib/c2c/nbaCampusWeekSnapshot').NbaCampusWeekSnapshot | null = null
   const nbaCampusRoster = Boolean(redraftRosterId && sport === 'NBA' && ['c2c', 'merged_devy_c2c'].includes(String(league.leagueVariant ?? '').toLowerCase()))
