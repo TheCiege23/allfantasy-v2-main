@@ -95,7 +95,7 @@ export function ConceptIntroVideoOverlay({
           className="flex w-full items-center justify-between gap-3 pb-2 text-[rgba(255,255,255,0.85)]"
           style={{ maxWidth: `max(22rem, ${filmWidth(shape)})` }}
         >
-          <p className="min-w-0 truncate text-[11px] uppercase tracking-[0.18em] text-[rgba(103,232,249,0.8)]">
+          <p className="min-w-0 text-[11px] uppercase leading-snug tracking-[0.18em] text-[rgba(103,232,249,0.8)]">
             {heading}
           </p>
           <div className="flex shrink-0 items-center gap-2">

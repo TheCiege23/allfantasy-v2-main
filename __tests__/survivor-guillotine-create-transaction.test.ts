@@ -79,7 +79,21 @@ describe('Survivor Guilly create transaction', () => {
     expect(client).toBe(tx)
     expect(leagueId).toBe('league-sg')
     expect(config).toMatchObject({ sport: 'NFL', teamCount: 22, tribeCount: 3, gauntletPeriods: 3, mergedChopPeriods: 3 })
-    if (result.ok) expect(result.response.homepageUrl).toBe('/survivor-guillotine/setup?leagueId=league-sg')
+    if (result.ok) expect(result.response.homepageUrl).toBe('/survivor-guillotine/setup?leagueId=league-sg&playIntro=1')
+  })
+
+  it('lands a league with a planned calendar on its season page, where the film plays', async () => {
+    const { executeCanonicalLeagueCreation } = await import('@/lib/league-creation/canonical/executeCanonicalLeagueCreation')
+    // Before kickoff, so a season calendar can still be planned.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-08-01T12:00:00Z') })
+    try {
+      const result = await executeCanonicalLeagueCreation({ appUserId: 'user-1',
+        body: body({ teamCount: 18, conceptSetup: { survivorGuillotineTribeCount: 3, survivorGuillotineEliminationOverrides: {} } }) })
+      expect(result.ok, JSON.stringify(result)).toBe(true)
+      if (result.ok) expect(result.response.homepageUrl).toBe('/survivor-guillotine/league-sg?playIntro=1')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('rolls the league back with its rules: a failed rules write fails the whole create', async () => {

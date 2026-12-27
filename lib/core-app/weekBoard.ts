@@ -365,6 +365,8 @@ export type LeagueInput = {
   platformLeagueId?: string | null
   /** `League.leagueType`. Carried through only to flag elimination formats. */
   leagueType?: string | null
+  /** `League.leagueVariant`. Carried through only for the crest. */
+  leagueVariant?: string | null
   /** `League.logoUrl` / `League.avatarUrl`. Carried through only for the crest. */
   logoUrl?: string | null
   avatarUrl?: string | null

@@ -9,6 +9,7 @@ import { allStarsSGConfig, buildSGSchedule, defaultSGConfig, SG_MODE_LABELS } fr
 import { SG_POWER_LABELS } from '@/lib/survivor-guillotine/powers'
 import { MAX_FAAB_BUDGET } from '@/lib/waiver-wire/faabBudgetLimit'
 import type { SGConfig, SGMode, SGPowerKind } from '@/lib/survivor-guillotine/types'
+import { SurvivorGuillyIntro } from './SurvivorGuillyIntro'
 import styles from './setup.module.css'
 
 /** Points presets: a weekly chop needs one total (lib/league-creation/options-catalog-seed-data.ts). */
@@ -26,6 +27,7 @@ export function SurvivorGuillotineSetup() {
   const [scoringPreset, setScoringPreset] = useState('fb_half_ppr')
   const [notice, setNotice] = useState('')
   const [leagueId, setLeagueId] = useState('')
+  const [justCreated, setJustCreated] = useState(false)
   const [saving, setSaving] = useState(false)
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('leagueId')?.trim() ?? ''
@@ -115,10 +117,12 @@ export function SurvivorGuillotineSetup() {
       if (!rules.ok) throw new Error(saved.error ?? 'Rules could not be saved.')
       await loadInvite(createdId)
       setNotice('Survivor Guilly league created. Review your rules, then share the invite link.')
+      setJustCreated(true)
     } catch (error) { setNotice(`${createdId ? 'Your league was created. Keep this page open and retry Save to league after resolving this issue: ' : ''}${error instanceof Error ? error.message : 'Could not create league'}`) }
     finally { setSaving(false) }
   }
   return <main className={styles.page}>
+    {leagueId && <SurvivorGuillyIntro leagueId={leagueId} justCreated={justCreated} />}
     {leagueId && <SurvivorGuillotineCommissionerPanel leagueId={leagueId}/>}
     <header className={styles.header}>
       <div><span className={styles.eyebrow}>ALLFANTASY · COMMISSIONER WORKSHOP</span><h1><Image src="/survivor-guillotine/emblem.svg" alt="" width={52} height={52} className={styles.emblem} />Survivor Guilly</h1><p>Build your island. Set the rules. Leave three standing.</p></div>
