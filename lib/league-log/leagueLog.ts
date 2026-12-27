@@ -560,6 +560,7 @@ export const LOG_ACTIONS: Record<string, Action> = {
         case 'undo_pick': return { en: 'Undid the last draft pick', es: 'Deshizo la última elección del draft' }
         case 'complete': return { en: 'Ended the draft', es: 'Terminó el draft' }
         case 'resolve_auction': return { en: 'Closed the current auction', es: 'Cerró la subasta en curso' }
+        case 'enter_sale': return { en: `Entered an auction sale to ${t.en}`, es: `Registró una venta de la subasta a ${t.es}` }
         case 'reset_draft': return { en: 'Reset the draft', es: 'Reinició el draft' }
         case 'swap_manager': return { en: 'Swapped two teams’ draft slots', es: 'Intercambió los turnos de dos equipos' }
         case 'create_next_draft': return { en: 'Set up next season’s draft', es: 'Preparó el draft de la próxima temporada' }

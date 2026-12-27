@@ -79,6 +79,8 @@ interface SleeperPoolTableProps {
   onNominateRequest?: (player: PlayerEntry) => void
   /** A Devy or C2C auction: the sides the manager may not nominate now, each with its reason. */
   auctionSides?: AuctionPoolSides | null
+  /** Offline auction, commissioner: the button's words in place of "Nominate". */
+  sellLabel?: string
   onAddToQueue: (player: PlayerEntry) => void
   onPlayerSelect: (player: PlayerEntry) => void
   /** Omitted in the simple redraft room (2026-11-28): no per-row Compare there, on a phone or a PC. */
@@ -172,6 +174,7 @@ interface SleeperRowProps {
   onNominateRequest?: () => void
   /** Why this player's side may not be nominated now. */
   sideFull?: { label: string; reason: string } | null
+  sellLabel?: string
   testIdBase: string
   aiOverlaySignal?: DraftAiOverlaySignal
   survivalAt: SurvivalEstimator | null
@@ -200,6 +203,7 @@ function SleeperRow(props: SleeperRowProps) {
     onDraftRequest,
     onNominateRequest,
     sideFull,
+    sellLabel,
     testIdBase,
     aiOverlaySignal,
     survivalAt,
@@ -594,7 +598,7 @@ function SleeperRow(props: SleeperRowProps) {
               >
                 {sideFull.label}
               </button>
-            ) : canNominate && onNominateRequest ? (
+            ) : canNominate && onNominateRequest && !(sellLabel && drafted) ? (
               <button
                 type="button"
                 onClick={(e) => {
@@ -604,7 +608,7 @@ function SleeperRow(props: SleeperRowProps) {
                 data-testid={`${testIdBase}-nominate`}
                 className="draft-live-action-btn inline-flex h-[40px] items-center rounded-md border border-amber-400/45 bg-amber-500/15 px-2 text-[11px] font-semibold text-amber-100 hover:brightness-110"
               >
-                Nominate
+                {sellLabel ?? 'Nominate'}
               </button>
             ) : (
               <button
@@ -625,7 +629,7 @@ function SleeperRow(props: SleeperRowProps) {
                       : `font-bold ${SKIN_DRAFT_BUTTON}`
                 }`}
               >
-                {drafted ? 'Drafted' : 'Draft'}
+                {drafted ? 'Drafted' : sellLabel ?? 'Draft'}
               </button>
             )}
             <button
@@ -758,6 +762,7 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
     onDraftRequest,
     onNominateRequest,
     auctionSides,
+    sellLabel,
     onAddToQueue,
     onPlayerSelect,
     onCompareTap,
@@ -949,6 +954,7 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
                 onDraftRequest={() => onDraftRequest(p)}
                 onNominateRequest={onNominateRequest ? () => onNominateRequest(p) : undefined}
                 sideFull={auctionSides?.blocked[poolPlayerSide(p)] ?? null}
+                sellLabel={sellLabel}
                 testIdBase={`sleeper-pool-row-${idx}`}
                 aiOverlaySignal={aiOverlaySignals?.[k]}
                 survivalAt={survivalAt}
@@ -996,6 +1002,7 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
                   onDraftRequest={() => onDraftRequest(p)}
                   onNominateRequest={onNominateRequest ? () => onNominateRequest(p) : undefined}
                   sideFull={auctionSides?.blocked[poolPlayerSide(p)] ?? null}
+                  sellLabel={sellLabel}
                   testIdBase={`sleeper-pool-row-${virtualRow.index}`}
                   survivalAt={survivalAt}
                   aiOverlaySignal={aiOverlaySignals?.[k]}

@@ -18,7 +18,10 @@ import type { SeasonRules } from '@/lib/tournament/seasonRules'
  * No AI required for core mechanics. Supports all sports (NFL, NHL, NBA, MLB, NCAAB, NCAAF, SOCCER).
  */
 
+import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { isOfflineDraft } from '@/lib/live-draft-engine/offlineDraft'
+import { OFFLINE_AUCTION_ERROR } from './auctionPickRule'
 import { canPlaceAuctionBid } from '@/lib/mock-draft/draft-engine'
 import { withAuctionLock } from '@/lib/draft/draftLock'
 import { logStructured } from '@/lib/logging/structured'
@@ -193,6 +196,105 @@ async function lotWithSide(sides: AuctionSeatSides, lot: AuctionNomination): Pro
   return lot.assetType ? lot : (await withAuctionSides(sides, [lot]))[0]!
 }
 
+type AuctionSessionRow = Prisma.DraftSessionGetPayload<{ include: { picks: true } }>
+type SeasonDraftContext = Awaited<ReturnType<typeof loadSeasonDraftContext>>
+
+/** The player on the block, as the auction saves him. */
+function auctionLotOf(player: AuctionNomination, sided: boolean): AuctionNomination {
+  return {
+    playerName: player.playerName.trim(),
+    position: player.position ?? '',
+    team: player.team ?? null,
+    playerId: player.playerId ?? null,
+    byeWeek: player.byeWeek ?? null,
+    ...(sided ? { assetType: player.assetType } : {}),
+  }
+}
+
+/**
+ * Why this player cannot be sold in this auction, or null. A nomination asks it for the nominating team, and a sale the
+ * commissioner enters asks it for the winning one.
+ */
+async function auctionPlayerRefusal(args: {
+  leagueId: string
+  session: AuctionSessionRow
+  season: SeasonDraftContext
+  config: AuctionConfig
+  player: AuctionNomination
+  rosterId: string
+  /** The team an automatic tournament nomination is made for. */
+  autoRosterId?: string | null
+}): Promise<string | null> {
+  const { leagueId, session, season, player } = args
+  if (session.draftModeLabel === 'rookie') {
+    const available = await loadRookieAuctionAvailability(leagueId)
+    if (!available(player)) return 'This player is already on a league roster.'
+  } else if (!season && session.draftModeLabel !== 'dispersal' && (session as { dispersalPoolConfig?: unknown }).dispersalPoolConfig == null) {
+    // Any other auction in a league whose season rosters already exist (see rosteredPlayerGuard.ts).
+    if (rosteredHolder(await loadLeagueRosteredPlayers(leagueId), player)) return 'This player is already on a league roster.'
+  }
+  if (isRookieRestrictedPlayerPool(session.playerPool)) {
+    const rookie = await resolveServerRookieStatus({ leagueId, playerId: player.playerId, playerName: player.playerName })
+    if (!isEligibleForPlayerPool(session.playerPool, rookie)) return 'That player is not eligible for this draft pool.'
+  }
+  const seasonError = await validateSeasonDraftPlayer(leagueId, args.autoRosterId ?? null, session.picks, player)
+  if (seasonError) return seasonError
+  if (args.config.salaryCapStartup && !validAuctionPlayerId(player.playerId)) {
+    return 'Select a player with a player ID for a Salary Cap auction.'
+  }
+  const playerName = player.playerName?.trim()
+  if (!playerName) return 'Player name required'
+
+  if (!season && session.playerCopies > 1 && player.playerId) {
+    return hasPlayerCopy(session.picks, player.playerId, args.rosterId, session.playerCopies) ? null : 'No copy available for this roster'
+  }
+  const drafted = session.picks.some((pick) => pick.playerName.trim().toLowerCase() === playerName.toLowerCase())
+  return drafted ? 'Player already drafted' : null
+}
+
+/**
+ * Why this team may not win this player at this price, or null. A manager's bid and a sale the commissioner enters both
+ * ask it. `team` is the winning team's name, for the commissioner, who is not the one the limit is about.
+ */
+async function auctionWinRefusal(args: {
+  leagueId: string
+  session: AuctionSessionRow
+  sides: AuctionSeatSides | null
+  config: AuctionConfig
+  lot: AuctionNomination
+  rosterId: string
+  amount: number
+  minimum: number
+  contractYears?: number
+  team?: string
+}): Promise<string | null> {
+  const { leagueId, session, sides, config, lot, rosterId, amount, team } = args
+  const rosterSlotsRemaining = auctionRosterSpotsRemaining(session, rosterId, session.picks.filter((p) => p.rosterId === rosterId).length)
+  if (rosterSlotsRemaining <= 0) return team ? `${team}'s roster is full.` : 'Roster is full'
+  if (sides) {
+    const side = auctionSideOf(await lotWithSide(sides, lot))
+    const refusal = auctionSideRefusal(sides, side, auctionSideRoom(sides, auctionBoardOf(session), rosterId)[side], team)
+    if (refusal) return refusal
+  }
+
+  const overPosition = await auctionPositionRefusal(leagueId, session, rosterId, lot.position, team)
+  if (overPosition) return overPosition
+
+  if (amount < args.minimum) return team ? `The lowest price is $${args.minimum}.` : `Minimum bid is $${args.minimum}`
+
+  const budget = getBudgetsFromSession(session)[rosterId] ?? 0
+  if (!canPlaceAuctionBid({ budget, bid: amount, rosterSlotsRemaining, minimumBid: config.minBid })) {
+    if (!team) return 'Bid exceeds remaining budget or invalid'
+    // What is left after the minimum for each spot the team still has to fill once this player is on it.
+    return `${team} can pay $${Math.max(0, budget - (rosterSlotsRemaining - 1) * config.minBid)} at most.`
+  }
+
+  if (args.contractYears != null && !config.contractYearChoices?.includes(args.contractYears)) {
+    return config.contractYearChoices ? 'Choose a contract length this league allows.' : 'This auction does not sign contracts.'
+  }
+  return null
+}
+
 /**
  * Nomination core — runs under withAuctionLock; not exported directly.
  */
@@ -221,6 +323,7 @@ async function _nominatePlayerCore(
   if (session.status !== 'in_progress') {
     return { success: false, error: 'Draft is not in progress' }
   }
+  if (await isOfflineDraft(leagueId)) return { success: false, error: OFFLINE_AUCTION_ERROR }
 
   const slotOrder = (session.slotOrder as unknown as SlotOrderEntry[]) ?? []
   if (slotOrder.length === 0) {
@@ -245,37 +348,11 @@ async function _nominatePlayerCore(
     return { success: false, error: 'A player is already on the block' }
   }
 
-  if (session.draftModeLabel === 'rookie') {
-    const available = await loadRookieAuctionAvailability(leagueId)
-    if (!available(nomination)) return { success: false, error: 'This player is already on a league roster.' }
-  } else if (!season && session.draftModeLabel !== 'dispersal' && (session as { dispersalPoolConfig?: unknown }).dispersalPoolConfig == null) {
-    // Any other auction in a league whose season rosters already exist (see rosteredPlayerGuard.ts).
-    if (rosteredHolder(await loadLeagueRosteredPlayers(leagueId), nomination)) {
-      return { success: false, error: 'This player is already on a league roster.' }
-    }
-  }
-  if (isRookieRestrictedPlayerPool(session.playerPool)) {
-    const rookie = await resolveServerRookieStatus({ leagueId, playerId: nomination.playerId, playerName: nomination.playerName })
-    if (!isEligibleForPlayerPool(session.playerPool, rookie)) return { success: false, error: 'That player is not eligible for this draft pool.' }
-  }
-  const seasonError = await validateSeasonDraftPlayer(leagueId, season && options?.autoMinimumBid ? nominatorRosterId : null, session.picks, nomination)
-  if (seasonError) return { success: false, error: seasonError }
-  if (config.salaryCapStartup && !validAuctionPlayerId(nomination.playerId)) {
-    return { success: false, error: 'Select a player with a player ID for a Salary Cap auction.' }
-  }
-  const playerName = nomination.playerName?.trim()
-  if (!playerName) return { success: false, error: 'Player name required' }
-
-  const existingNames = new Set(
-    session.picks.map((p) => p.playerName.trim().toLowerCase())
-  )
-  if (!season && session.playerCopies > 1 && nomination.playerId) {
-    if (!hasPlayerCopy(session.picks, nomination.playerId, nominatorRosterId, session.playerCopies)) {
-      return { success: false, error: 'No copy available for this roster' }
-    }
-  } else if (existingNames.has(playerName.toLowerCase())) {
-    return { success: false, error: 'Player already drafted' }
-  }
+  const playerRefusal = await auctionPlayerRefusal({
+    leagueId, session, season, config, player: nomination, rosterId: nominatorRosterId,
+    autoRosterId: season && options?.autoMinimumBid ? nominatorRosterId : null,
+  })
+  if (playerRefusal) return { success: false, error: playerRefusal }
 
   if (sides) {
     const refusal = auctionNominationRefusal(sides, auctionBoardOf(session), slotOrder.map((entry) => entry.rosterId), nominatorRosterId, auctionSideOf(nomination))
@@ -299,14 +376,7 @@ async function _nominatePlayerCore(
   const newState: AuctionState = {
     ...state,
     nominationOrderIndex: nominationIndex,
-    currentNomination: {
-      playerName,
-      position: nomination.position ?? '',
-      team: nomination.team ?? null,
-      playerId: nomination.playerId ?? null,
-      byeWeek: nomination.byeWeek ?? null,
-      ...(sides ? { assetType: nomination.assetType } : {}),
-    },
+    currentNomination: auctionLotOf(nomination, Boolean(sides)),
     currentBid: openingBid,
     currentBidderRosterId: openingBid ? nominatorRosterId : null,
     bidTimerEndAt: bidTimerEndAt.toISOString(),
@@ -355,6 +425,7 @@ async function auctionPositionRefusal(
   session: { picks: ReadonlyArray<{ rosterId: string; position: string }>; keeperConfig?: unknown },
   rosterId: string,
   position: string | null | undefined,
+  team?: string,
 ): Promise<string | null> {
   const rule = await loadDraftPositionRule(leagueId).catch(() => null)
   if (!rule) return null
@@ -362,7 +433,7 @@ async function auctionPositionRefusal(
     ...session.picks.filter((pick) => pick.rosterId === rosterId).map((pick) => pick.position),
     ...(auctionKeeperPositionsByRoster(session)[rosterId] ?? []),
   ]
-  return rule.refusal(held, position)
+  return rule.refusal(held, position, team)
 }
 
 /**
@@ -394,6 +465,7 @@ async function _placeBidCore(
   if (session.status !== 'in_progress') {
     return { success: false, error: 'Draft is not in progress' }
   }
+  if (await isOfflineDraft(leagueId)) return { success: false, error: OFFLINE_AUCTION_ERROR }
 
   const state = getAuctionStateFromSession(session)
   if (!state?.currentNomination) {
@@ -409,42 +481,12 @@ async function _placeBidCore(
   const seasonError = await validateSeasonDraftPlayer(leagueId, rosterId, session.picks, state.currentNomination)
   if (seasonError) return { success: false, error: seasonError }
   const config = await getAuctionConfigForLeague(leagueId, session)
-  const budgets = getBudgetsFromSession(session)
-  const myBudget = budgets[rosterId] ?? 0
-  const picksByRosterCount = session.picks.filter((p) => p.rosterId === rosterId).length
-  const rosterSlotsRemaining = auctionRosterSpotsRemaining(session, rosterId, picksByRosterCount)
-  if (rosterSlotsRemaining <= 0) {
-    return { success: false, error: 'Roster is full' }
-  }
   const season = await loadSeasonDraftContext(leagueId)
-  const sides = season ? null : await loadAuctionSeatSides(leagueId, session)
-  if (sides) {
-    const side = auctionSideOf(await lotWithSide(sides, state.currentNomination))
-    const refusal = auctionSideRefusal(sides, side, auctionSideRoom(sides, auctionBoardOf(session), rosterId)[side])
-    if (refusal) return { success: false, error: refusal }
-  }
-
-  const overPosition = await auctionPositionRefusal(leagueId, session, rosterId, state.currentNomination.position)
-  if (overPosition) return { success: false, error: overPosition }
-
-  const minNext = getMinNextBid(state, config.minBidIncrement)
-  if (amount < minNext) {
-    return { success: false, error: `Minimum bid is $${minNext}` }
-  }
-
-  const canBid = canPlaceAuctionBid({
-    budget: myBudget,
-    bid: amount,
-    rosterSlotsRemaining,
-    minimumBid: config.minBid,
+  const winRefusal = await auctionWinRefusal({
+    leagueId, session, sides: season ? null : await loadAuctionSeatSides(leagueId, session), config, lot: state.currentNomination,
+    rosterId, amount, minimum: getMinNextBid(state, config.minBidIncrement), contractYears,
   })
-  if (!canBid) {
-    return { success: false, error: 'Bid exceeds remaining budget or invalid' }
-  }
-
-  if (contractYears != null && !config.contractYearChoices?.includes(contractYears)) {
-    return { success: false, error: config.contractYearChoices ? 'Choose a contract length this league allows.' : 'This auction does not sign contracts.' }
-  }
+  if (winRefusal) return { success: false, error: winRefusal }
 
   const bidTimerEndAt = config.bidExtensionSeconds ? new Date(seasonAuctionBidDeadline(session.timerEndAt?.getTime() ?? NaN, Date.now(), config.bidExtensionSeconds)) : computeTimerEndAt(config.bidTimerSeconds)
   const newState: AuctionState = {
@@ -509,20 +551,73 @@ export interface ResolveAuctionOptions {
   now?: Date
 }
 
-/**
- * Resolve core — runs under withAuctionLock; not exported directly.
- */
-async function _resolveAuctionWinCore(
-  leagueId: string,
-  options?: ResolveAuctionOptions
-): Promise<{
+/** What the commissioner of an offline auction enters: who was sold, to which team, for how much. */
+export type EnteredAuctionSale = {
+  player: AuctionNomination
+  rosterId: string
+  amount: number
+  /** Seasons, in a Salary Cap startup auction. Not chosen = the league's default term. */
+  contractYears?: number
+}
+
+type AuctionResolution = {
   success: boolean
   error?: string
   sold?: boolean
   rosterUpdated?: boolean
   winnerRosterId?: string
   amount?: number
-}> {
+  /** An entered sale: the player as the auction filed him. */
+  player?: AuctionNomination
+}
+
+/**
+ * The auction one step before an entered sale closes: the player on the block and the winning team's bid on him.
+ * Whatever a nomination or a bid would refuse is refused here.
+ */
+async function enteredSaleState(
+  leagueId: string,
+  session: AuctionSessionRow,
+  sale: EnteredAuctionSale,
+): Promise<{ error: string } | { state: AuctionState }> {
+  if (!(await isOfflineDraft(leagueId)) || (await loadSeasonDraftContext(leagueId))) {
+    return { error: 'Only an offline auction takes a sale the commissioner enters.' }
+  }
+  if (!Number.isSafeInteger(sale.amount) || sale.amount < 1) return { error: 'Enter the price in whole dollars.' }
+  if (!(await isLeagueRosterDraftReady(leagueId))) return { error: 'Roster configuration is incomplete.' }
+  const winner = ((session.slotOrder as unknown as SlotOrderEntry[] | null) ?? []).find((entry) => entry.rosterId === sale.rosterId)
+  if (!winner) return { error: 'Choose the winning team.' }
+
+  const config = await getAuctionConfigForLeague(leagueId, session)
+  const sides = await loadAuctionSeatSides(leagueId, session)
+  const player = sides ? (await withAuctionSides(sides, [sale.player]))[0]! : sale.player
+  const refusal = (await auctionPlayerRefusal({ leagueId, session, season: null, config, player, rosterId: sale.rosterId }))
+    ?? (sides ? await auctionCollegePlayerRefusal(leagueId, sides, player) : null)
+    ?? (await auctionWinRefusal({
+      leagueId, session, sides, config, lot: player, rosterId: sale.rosterId, amount: sale.amount,
+      minimum: config.minBid, contractYears: sale.contractYears, team: winner.displayName || 'That team',
+    }))
+  if (refusal) return { error: refusal }
+  return {
+    state: {
+      ...(getAuctionStateFromSession(session) ?? { nominationOrderIndex: 0 }),
+      currentNomination: auctionLotOf(player, Boolean(sides)),
+      currentBid: sale.amount,
+      currentBidderRosterId: sale.rosterId,
+      bidTimerEndAt: null,
+      minNextBid: config.minBid,
+      currentBidYears: sale.contractYears,
+    },
+  }
+}
+
+/**
+ * Resolve core — runs under withAuctionLock; not exported directly.
+ */
+async function _resolveAuctionWinCore(
+  leagueId: string,
+  options?: ResolveAuctionOptions & { sale?: EnteredAuctionSale }
+): Promise<AuctionResolution> {
   const session = await prisma.draftSession.findFirst({
     where: { leagueId },
     orderBy: CURRENT_DRAFT_SESSION_ORDER,
@@ -535,7 +630,10 @@ async function _resolveAuctionWinCore(
     return { success: false, error: 'Draft is not in progress' }
   }
 
-  const state = getAuctionStateFromSession(session)
+  const sale = options?.sale
+  const entered = sale ? await enteredSaleState(leagueId, session, sale) : null
+  if (entered && 'error' in entered) return { success: false, error: entered.error }
+  const state = entered ? entered.state : getAuctionStateFromSession(session)
   if (!state?.currentNomination) {
     return { success: false, error: 'No player on the block' }
   }
@@ -547,7 +645,7 @@ async function _resolveAuctionWinCore(
   const now = options?.now ?? new Date()
   const season = await loadSeasonDraftContext(leagueId)
   if (season && seasonDraftSessionError(season, session)) return { success: false, error: 'The auction session differs from its frozen tournament rules.' }
-  const force = !season && Boolean(options?.force)
+  const force = !season && Boolean(options?.force || sale)
   if (!force && !timerHasExpired(session.timerEndAt, now)) {
     return { success: false, error: 'Bid timer has not expired yet' }
   }
@@ -595,7 +693,7 @@ async function _resolveAuctionWinCore(
    * opens with that bid already placed; this covers a lot opened before that, or by a nominator whose
    * opening bid has since become invalid. Not in a published tournament, whose rules are frozen.
    */
-  if (!winnerRosterId && !season) {
+  if (!winnerRosterId && !season && !sale) {
     const order = getAuctionNominationOrder(slotOrder, state)
     const nominator = order[normalizeNominationIndex(state.nominationOrderIndex, order.length)]
     if (nominator) {
@@ -629,6 +727,7 @@ async function _resolveAuctionWinCore(
     return { success: false, error: 'No copy available for this roster' }
   }
   const sold = Boolean(winnerRosterId && amount > 0)
+  if (sale && !sold) return { success: false, error: 'This sale cannot be saved. Check the team and the price.' }
   const shouldCompleteAfterResolution = picksCount + (sold ? 1 : 0) >= totalPicks
   const playerImageUrl = sold && season ? await resolveStoredPickHeadshot({
     sport: session.sportType, leagueId, playerId: nomination.playerId ?? null,
@@ -641,7 +740,8 @@ async function _resolveAuctionWinCore(
   const futurePicks = sold && winnerRosterId ? [...session.picks, { rosterId: winnerRosterId, playerName: nomination.playerName, position: nomination.position }] : session.picks
   const nextNominationIndex = season ? nextSeasonNominator(slotOrder, nominationIndex + 1, futurePicks, session.rounds, nextBudgets, config.minBid) : advanceAuctionNominationIndex({ ...state, nominationOrderIndex: nominationIndex }, nominationOrder.length)
   if (!shouldCompleteAfterResolution && nextNominationIndex === null) return { success: false, error: 'No eligible nominator remains. Review roster and budget readiness.' }
-  const nextNominationTimerEndAt = shouldCompleteAfterResolution
+  // Nobody is on a clock in an auction held in person.
+  const nextNominationTimerEndAt = shouldCompleteAfterResolution || (!season && await isOfflineDraft(leagueId))
     ? null
     : computeTimerEndAt(config.bidTimerSeconds, now)
   const nextAuctionState: AuctionState = {
@@ -794,6 +894,7 @@ async function _resolveAuctionWinCore(
     ...(sold && config.salaryCapStartup ? { rosterUpdated: true } : {}),
     winnerRosterId: winnerRosterId ?? undefined,
     amount: amount > 0 ? amount : undefined,
+    ...(sale ? { player: nomination } : {}),
   }
 }
 
@@ -867,6 +968,19 @@ export async function resolveAuctionWin(
   return result.value
 }
 
+/**
+ * Save a sale made in the room of an offline auction. The commissioner's word stands in for the nomination and the bids,
+ * and the sale is written by the same code as an online one: pick, price, budget, contract and the end of the draft.
+ */
+export async function enterAuctionSale(leagueId: string, sale: EnteredAuctionSale): Promise<AuctionResolution> {
+  const result = await withAuctionLock(leagueId, () => _resolveAuctionWinCore(leagueId, { sale }))
+  if (!result.acquired) {
+    logStructured('warn', 'auction_engine', 'sale_lock_contended', { leagueId })
+    return { success: false, error: 'Auction busy; another action is in progress. Please retry.' }
+  }
+  return result.value
+}
+
 /** Build the initial auction values for the same conditional write that starts the session. */
 export async function buildInitialAuctionSessionUpdate(leagueId: string, session: {
   slotOrder?: unknown
@@ -903,7 +1017,8 @@ export async function buildInitialAuctionSessionUpdate(leagueId: string, session
       nominationOrder = [...plan.nominationOrder, ...slotOrder]
     }
   }
-  const nominationWindowEndAt = computeTimerEndAt(config.bidTimerSeconds)
+  // An auction held in person has no nomination clock.
+  const nominationWindowEndAt = (await isOfflineDraft(leagueId)) ? null : computeTimerEndAt(config.bidTimerSeconds)
   const auctionState: AuctionState = {
     ...(saved ? { rookieAuction: saved } : {}),
     ...(nominationOrder ? { nominationOrder, nominationFallbackStart } : {}),
@@ -911,7 +1026,7 @@ export async function buildInitialAuctionSessionUpdate(leagueId: string, session
     currentNomination: null,
     currentBid: 0,
     currentBidderRosterId: null,
-    bidTimerEndAt: nominationWindowEndAt.toISOString(),
+    bidTimerEndAt: nominationWindowEndAt?.toISOString() ?? null,
     minNextBid: config.minBid,
   }
   return { auctionBudgets: budgets as any, auctionState: auctionState as any, timerEndAt: nominationWindowEndAt, pausedRemainingSeconds: null }

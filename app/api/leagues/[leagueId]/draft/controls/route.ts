@@ -24,7 +24,7 @@ import {
   startDraftSession,
 } from '@/lib/live-draft-engine/DraftSessionService'
 import { AuctionContractRefused } from '@/lib/salary-cap/AuctionStartupService'
-import { resolveAuctionWin } from '@/lib/live-draft-engine/auction/AuctionEngine'
+import { enterAuctionSale, resolveAuctionWin } from '@/lib/live-draft-engine/auction/AuctionEngine'
 import { runAuctionAutomationTick } from '@/lib/live-draft-engine/auction'
 import { runKeeperAutomationTick } from '@/lib/live-draft-engine/keeper'
 import { runSlowDraftAutomationTick } from '@/lib/live-draft-engine/slow-draft/SlowDraftRuntimeService'
@@ -108,6 +108,7 @@ const ALLOWED_ACTIONS = [
   'set_timer_seconds',
   'skip_pick',
   'resolve_auction',
+  'enter_sale',
   'auction_tick',
   'slow_tick',
   'keeper_tick',
@@ -200,6 +201,7 @@ export async function POST(
     if (session?.user?.id && leagueId) {
       await recordCommissionerDraftAction(leagueId, session.user.id, action, {
         ...(Number.isFinite(seconds) ? { seconds } : {}),
+        ...(action === 'enter_sale' && typeof peek?.rosterId === 'string' ? { rosterId: peek.rosterId.trim() } : {}),
         source: 'draft/controls',
       })
     }
@@ -927,6 +929,38 @@ async function handleDraftControl(
         ok: true,
         action: 'resolve_auction',
         sold: result.sold,
+        session: await withViewerSession(leagueId, userId, snapshot),
+      })
+    }
+    if (action === 'enter_sale') {
+      // An auction held in person: who was sold, to which team, for how much. The engine applies every auction limit.
+      const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null)
+      const playerName = text(body.playerName)
+      const position = text(body.position)
+      const rosterId = text(body.rosterId)
+      if (!playerName || !position) return NextResponse.json({ error: 'Choose a player.' }, { status: 400 })
+      if (!rosterId) return NextResponse.json({ error: 'Choose the winning team.' }, { status: 400 })
+      const result = await enterAuctionSale(leagueId, {
+        player: { playerName, position, team: text(body.team), playerId: text(body.playerId), byeWeek: typeof body.byeWeek === 'number' ? body.byeWeek : null },
+        rosterId,
+        amount: typeof body.amount === 'number' ? body.amount : NaN,
+        ...(typeof body.contractYears === 'number' ? { contractYears: body.contractYears } : {}),
+      })
+      if (!result.success) return NextResponse.json({ error: result.error ?? 'The sale could not be saved.' }, { status: 400 })
+      if (result.winnerRosterId && result.player && !result.rosterUpdated) {
+        const { playerName: name, position: pos, team, playerId, byeWeek } = result.player
+        await appendPickToRosterDraftSnapshot(leagueId, result.winnerRosterId, { playerName: name, position: pos, team, playerId, byeWeek }).catch(() => {})
+      }
+      const snapshot = await buildSessionSnapshot(leagueId)
+      if (snapshot?.status === 'completed') {
+        const { runSurvivorPostDraftBootstrap } = await import('@/lib/survivor/SurvivorDraftBootstrapService')
+        await runSurvivorPostDraftBootstrap(leagueId).catch(() => {})
+      }
+      return NextResponse.json({
+        ok: true,
+        action: 'enter_sale',
+        winnerRosterId: result.winnerRosterId,
+        amount: result.amount,
         session: await withViewerSession(leagueId, userId, snapshot),
       })
     }

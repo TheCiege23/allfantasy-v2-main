@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   completeDraftSession: vi.fn(),
   resetDraftSession: vi.fn(),
   setTimerSeconds: vi.fn(),
+  enterAuctionSale: vi.fn(),
   startDraftSession: vi.fn(),
   getDraftUISettingsForLeague: vi.fn(),
   getProviderStatus: vi.fn(),
@@ -183,6 +184,7 @@ vi.mock('@/lib/orphan-ai-manager/orphanRosterResolver', () => ({
 
 vi.mock('@/lib/live-draft-engine/auction/AuctionEngine', () => ({
   resolveAuctionWin: vi.fn().mockResolvedValue({ ok: false }),
+  enterAuctionSale: (...args: unknown[]) => mocks.enterAuctionSale(...args),
 }))
 
 vi.mock('@/lib/live-draft-engine/auction', () => ({
@@ -350,7 +352,7 @@ describe('Phase 4 Slice 3 - permission and guardrail mechanics', () => {
       err: { status: 403, error: 'Forbidden', code: 'FORBIDDEN' },
     })
 
-    const actions = ['pause', 'resume', 'reset_timer', 'undo_pick', 'skip_pick', 'force_autopick']
+    const actions = ['pause', 'resume', 'reset_timer', 'undo_pick', 'skip_pick', 'force_autopick', 'enter_sale']
 
     for (const action of actions) {
       const res = await postDraftControls(
@@ -361,6 +363,30 @@ describe('Phase 4 Slice 3 - permission and guardrail mechanics', () => {
       expect(res.status).toBe(403)
       expect(body?.code).toBe('FORBIDDEN')
     }
+  })
+
+  it('commissioner enters an offline auction sale; a player, a team and what the auction refuses are all said back', async () => {
+    const enter = async (body: Record<string, unknown>) => {
+      const res = await postDraftControls(
+        jsonRequest('http://localhost/api/leagues/league-1/draft/controls', { action: 'enter_sale', ...body }),
+        { params: Promise.resolve({ leagueId: 'league-1' }) },
+      )
+      return { status: res.status, body: await res.json() }
+    }
+    const player = { playerName: 'Sale Player', position: 'RB', team: 'KC', playerId: 'p1', byeWeek: 7 }
+    expect(await enter({ rosterId: 'r2', amount: 5 })).toEqual({ status: 400, body: { error: 'Choose a player.' } })
+    expect(await enter({ ...player, amount: 5 })).toEqual({ status: 400, body: { error: 'Choose the winning team.' } })
+    expect(mocks.enterAuctionSale).not.toHaveBeenCalled()
+
+    mocks.enterAuctionSale.mockResolvedValueOnce({ success: false, error: 'Team 2 can pay $4 at most.' })
+    expect(await enter({ ...player, rosterId: 'r2', amount: 5 })).toEqual({ status: 400, body: { error: 'Team 2 can pay $4 at most.' } })
+    expect(mocks.logAction).not.toHaveBeenCalled()
+
+    mocks.enterAuctionSale.mockResolvedValueOnce({ success: true, sold: true, winnerRosterId: 'r2', amount: 4, player, rosterUpdated: true })
+    expect(await enter({ ...player, rosterId: 'r2', amount: 4 })).toMatchObject({ status: 200, body: { ok: true, winnerRosterId: 'r2', amount: 4, session: { status: 'in_progress' } } })
+    expect(mocks.enterAuctionSale).toHaveBeenLastCalledWith('league-1', { player, rosterId: 'r2', amount: 4 })
+    // The league can read who the commissioner sold to.
+    expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ action: 'enter_sale', rosterId: 'r2' }) }))
   })
 
   it('commissioner can pause draft when pause controls are enabled', async () => {

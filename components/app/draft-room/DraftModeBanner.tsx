@@ -4,6 +4,7 @@ import '@/components/core-app/af-core.css'
 import './af-draft-room.css'
 import { useMessages } from '@/components/i18n/useMessages'
 import { draftRoomRedesignMessages } from '@/lib/core-app/messages/draftRoomRedesign'
+import { offlineAuctionMessages } from '@/lib/core-app/messages/offlineAuction'
 
 type DraftRoomMode = 'offline' | 'auto' | 'autopick' | 'mock'
 
@@ -24,15 +25,16 @@ export function resolveDraftRoomMode(input: {
   return null
 }
 
-export function DraftModeBanner({ mode, isCommissioner = false }: { mode: DraftRoomMode | null; isCommissioner?: boolean }) {
+export function DraftModeBanner({ mode, isCommissioner = false, auction = false }: { mode: DraftRoomMode | null; isCommissioner?: boolean; auction?: boolean }) {
   const m = useMessages(draftRoomRedesignMessages)
+  const sales = useMessages(offlineAuctionMessages)
   if (!mode) return null
   const label = mode === 'offline' ? m.modeOfflineLabel : mode === 'auto' ? m.modeAutoLabel : mode === 'autopick' ? m.modeAutopickLabel : m.modeMockLabel
   const body =
     mode === 'offline'
       ? isCommissioner
-        ? m.modeOfflineCommissioner
-        : m.modeOfflineMember
+        ? auction ? sales.beforeStart : m.modeOfflineCommissioner
+        : auction ? sales.memberBody : m.modeOfflineMember
       : mode === 'auto'
         ? m.modeAutoBody
         : mode === 'autopick'

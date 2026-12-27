@@ -192,7 +192,10 @@ export function fixturePoolEntries(sport: FixtureSport = 'NFL', opts: FixtureOpt
  * wall-clock "due" time beside the countdown, the planner cards). Open `?clock=long` to get it.
  */
 /** `auction`: the same league as a redraft AUCTION, mid-bid on a nominated player (open `?draft=auction`). */
-/** `mode`: how the draft runs — live (default), offline (the commissioner enters picks) or auto. Open `?mode=offline`. */
+/**
+ * `mode`: how the draft runs — live (default), offline (the commissioner enters picks) or auto. Open `?mode=offline`.
+ * With `?draft=auction` offline is an auction held in person: nobody on the block, no clock, sales to enter.
+ */
 export type FixtureDynastyPhase = 'startup' | 'rookie'
 export type FixtureOptions = {
   longClock?: boolean
@@ -272,12 +275,12 @@ export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): 
     orphanRosterIds: [],
     aiManagerEnabled: false,
     orphanDrafterMode: 'cpu',
-    ...(opts.auction ? auctionFields(picks, nowMs, PICKED, ORDER) : {}),
+    ...(opts.auction ? auctionFields(picks, nowMs, PICKED, ORDER, opts.mode === 'offline') : {}),
   }
 }
 
 /** A $200 auction: every made pick carries a price, a player is on the block and the viewer is not high bidder. */
-function auctionFields(picks: DraftPickSnapshot[], nowMs: number, PLAYERS: Array<[string, string, string]>, ORDER: SlotOrderEntry[]): Partial<DraftSessionSnapshot> {
+function auctionFields(picks: DraftPickSnapshot[], nowMs: number, PLAYERS: Array<[string, string, string]>, ORDER: SlotOrderEntry[], inPerson: boolean): Partial<DraftSessionSnapshot> {
   const budgets: Record<string, number> = {}
   for (const s of ORDER) budgets[s.rosterId] = 200
   picks.forEach((p, i) => {
@@ -285,7 +288,9 @@ function auctionFields(picks: DraftPickSnapshot[], nowMs: number, PLAYERS: Array
     budgets[p.rosterId] -= p.amount
   })
   const high = ORDER.find((s) => s.rosterId !== VIEWER_ROSTER)!
-  const state = {
+  const state = inPerson ? {
+    nominationOrderIndex: MADE % TEAMS, currentNomination: null, currentBid: 0, currentBidderRosterId: null, bidTimerEndAt: null, minNextBid: 1,
+  } : {
     nominationOrderIndex: MADE % TEAMS,
     currentNomination: { playerName: PLAYERS[MADE][0], position: PLAYERS[MADE][1], team: PLAYERS[MADE][2], playerId: `fx-p-${MADE + 1}` },
     currentBid: 18,
@@ -298,6 +303,7 @@ function auctionFields(picks: DraftPickSnapshot[], nowMs: number, PLAYERS: Array
   const overall = picks.length + 1
   return {
     draftType: 'auction',
+    ...(inPerson ? { timerEndAt: null, timer: { status: 'none', remainingSeconds: null, timerEndAt: null } } : {}),
     currentPick: { overall, round: Math.ceil(overall / TEAMS), slot: nominator.slot, rosterId: nominator.rosterId, displayName: nominator.displayName, pickLabel: `${Math.ceil(overall / TEAMS)}.${String(((overall - 1) % TEAMS) + 1).padStart(2, '0')}` },
     auction: { draftType: 'auction', budgetPerTeam: 200, budgets, auctionState: state, minBidIncrement: 1, nominationOrder: ORDER },
   }

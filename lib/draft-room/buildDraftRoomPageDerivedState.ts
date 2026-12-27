@@ -49,8 +49,6 @@ export function buildDraftRoomPageDerivedState(input: {
   rosterConfigurationIncomplete: boolean
   rosterConfigurationMessage: string | null
   snakeCanDraft: boolean
-  /** An offline draft, seen by its commissioner. */
-  commissionerEntersPicks?: boolean
   auctionCanNominate: boolean
   auctionCanBid: boolean
 }): DraftRoomPageDerivedState {
@@ -65,7 +63,6 @@ export function buildDraftRoomPageDerivedState(input: {
     rosterConfigurationIncomplete,
     rosterConfigurationMessage,
     snakeCanDraft,
-    commissionerEntersPicks,
     auctionCanNominate,
     auctionCanBid,
   } = input
@@ -75,7 +72,6 @@ export function buildDraftRoomPageDerivedState(input: {
     rosterConfigurationIncomplete,
     rosterConfigurationMessage,
     snakeCanDraft,
-    commissionerEntersPicks,
     auctionCanNominate,
     auctionCanBid,
   })

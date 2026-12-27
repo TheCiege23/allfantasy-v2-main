@@ -126,17 +126,17 @@ describe('buildDraftRoomPageDerivedState', () => {
 
   // The queue, the insights panel and the expired clock all draft on `canDraft`. In an auction the nominator is "on
   // the clock", so each of them could take a player with no bid.
-  it('an auction offers no ordinary pick, except to a commissioner entering an offline one', () => {
-    const canDraft = (draftType: DraftSessionSnapshot['draftType'], commissionerEntersPicks: boolean) => {
+  it('an auction offers no ordinary pick, not even to its commissioner', () => {
+    const canDraft = (draftType: DraftSessionSnapshot['draftType'], isCommissioner: boolean) => {
       const s = baseSession({ draftType })
       return buildDraftRoomPageDerivedState({
         session: s, draftCore: buildDraftRoomCoreState(s), currentPick: s.currentPick, players: [], draftedNames: new Set(), draftedPlayerIds: new Set(),
-        isCommissioner: commissionerEntersPicks, rosterConfigurationIncomplete: false, rosterConfigurationMessage: null,
-        snakeCanDraft: true, commissionerEntersPicks, auctionCanNominate: true, auctionCanBid: false,
+        isCommissioner, rosterConfigurationIncomplete: false, rosterConfigurationMessage: null,
+        snakeCanDraft: true, auctionCanNominate: true, auctionCanBid: false,
       }).canDraft
     }
     expect(canDraft('auction', false)).toBe(false)
-    expect(canDraft('auction', true)).toBe(true)
+    expect(canDraft('auction', true)).toBe(false)
     expect(canDraft('snake', false)).toBe(true)
     expect(canDraft('linear', false)).toBe(true)
   })

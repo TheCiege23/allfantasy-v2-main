@@ -82,6 +82,12 @@ describe('auction nomination clock runs out', () => {
     expect(h.nominated).toEqual([])
   })
 
+  it('does nothing in an auction held in person, whatever an old clock says', async () => {
+    h.settings = { draft_execution_mode: 'offline' }
+    expect(await runAuctionAutomationTick('L')).toMatchObject({ changed: false, actions: [] })
+    expect(h.nominated).toEqual([])
+  })
+
   it('CONTROL: does nothing when the commissioner turned auto nomination off', async () => {
     h.settings = { draft_auction_auto_nomination_enabled: false }
     await runAuctionAutomationTick('L')
