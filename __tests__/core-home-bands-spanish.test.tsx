@@ -815,7 +815,7 @@ describe('Latest league trades (DashTradeBand)', () => {
     expect(out).toContain('+1 más')
     expect(out).toContain('Solo FAAB, o no se capturó')
     expect(out).toContain('Calificación de liga')
-    expect(out).toContain('Recibió 6,400 por 5,100 con los valores de esta liga en la fecha del traspaso (14 sep). Con los valores de hoy: C.')
+    expect(out).toContain('Recibió 6,400 por 5,100 con los valores de esta liga en la fecha del intercambio (14 sep). Con los valores de hoy: C.')
     expect(out).toContain('La calificación específica de la liga aún se está preparando.')
     expect(out).toContain('Real')
     expect(out).toContain('Neto de 12.5 puntos de fantasy con la puntuación de esta liga mientras tuvo los activos.')
@@ -824,7 +824,7 @@ describe('Latest league trades (DashTradeBand)', () => {
     expect(out).toContain('Favorece claramente a Ice Kings')
     expect(out).toContain('Un intercambio equilibrado sobre el papel')
     expect(out).toContain('Un lado sale ganando')
-    expect(out).toContain('con los valores de esta liga en la fecha del traspaso (14 sep) · 72% de confianza')
+    expect(out).toContain('con los valores de esta liga en la fecha del intercambio (14 sep) · 72% de confianza')
     expect(out).toContain('Todos los intercambios de Dynasty Gridiron')
   })
 

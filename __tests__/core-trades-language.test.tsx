@@ -66,7 +66,7 @@ describe('Trades Spanish view', () => {
       .toContain('cuando se calificó por primera vez el 5 sep')
     // A grade priced at the time of the trade says so, in Spanish, with the trade date.
     expect(tradeUiCopy("Graded on this league's values at the time of the trade (Sep 5) (Dynasty · 12 teams).", 'es'))
-      .toContain('en la fecha del traspaso (5 sep)')
+      .toContain('en la fecha del intercambio (5 sep)')
   })
 })
 

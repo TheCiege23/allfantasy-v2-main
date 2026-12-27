@@ -272,7 +272,7 @@ export const draftPhase4Messages = defineMessages({
     existingContracts: 'contratos existentes',
     recordedDispersalRules: 'Reglas de dispersal registradas',
     capPositionAtDraft: 'Situación del tope al iniciar el draft',
-    historicalCapAndContractHelp: 'Son importes conservados del registro en unidades salariales de la liga. Un espacio negativo indica que el registro superaba su tope. Los conteos incluyen contratos activos, etiquetados y con opción ejercida que cubren este año; vencen cuando su plazo termina este año. Salario registrado es la suma anual. Una diferencia con el registro indica cobertura incompleta. Es una captura inicial; no incluye pujas, traspasos, extensiones, crecimiento futuro ni rankings de valor de contratos.',
+    historicalCapAndContractHelp: 'Son importes conservados del registro en unidades salariales de la liga. Un espacio negativo indica que el registro superaba su tope. Los conteos incluyen contratos activos, etiquetados y con opción ejercida que cubren este año; vencen cuando su plazo termina este año. Salario registrado es la suma anual. Una diferencia con el registro indica cobertura incompleta. Es una captura inicial; no incluye pujas, intercambios, extensiones, crecimiento futuro ni rankings de valor de contratos.',
     historicalCapAndContract: 'Cobertura histórica de tope y contratos',
     verifiedHistoricalCapTerms: 'No hay términos históricos de tope verificados.',
     historicalCapLedgers: 'Registros históricos de tope',

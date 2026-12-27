@@ -3115,6 +3115,8 @@ export default function MockDraftSleeperRoomClient({
 
     return (
       <LanguageFallbackBoundary>
+        {/* The round-one card and the settings window render beside the shell: keep them dark in light mode too. */}
+        <div className="af-draft-dark contents text-white" data-testid="mock-draft-dark-scope">
         <DraftRoomShell
           layout="premium"
           leagueAccent={leagueAccent}
@@ -3229,6 +3231,7 @@ export default function MockDraftSleeperRoomClient({
             </div>
           </div>
         ) : null}
+        </div>
       </LanguageFallbackBoundary>
     )
   }

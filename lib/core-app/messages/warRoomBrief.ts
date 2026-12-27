@@ -77,8 +77,8 @@ export const warRoomBriefMessages = defineMessages({
     calendarLabel: 'Calendario',
     playoffs: (teams, byes) => `${teams} equipos llegan a playoffs${byes ? `, los ${byes} primeros descansan` : ''}`,
     playoffStart: (week) => `los playoffs empiezan en la semana ${week}`,
-    deadline: (week) => `fecha límite de cambios en la semana ${week}`,
-    noDeadline: 'sin fecha límite de cambios declarada',
+    deadline: (week) => `fecha límite de intercambios en la semana ${week}`,
+    noDeadline: 'sin fecha límite de intercambios declarada',
     weeksLeft: (n) => (n === 0 ? 'temporada regular terminada' : n === 1 ? 'queda 1 semana de temporada regular' : `quedan ${n} semanas de temporada regular`),
 
     nextHeading: 'Próxima temporada',

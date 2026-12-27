@@ -27,6 +27,7 @@ import { ALL_LEAGUES_DASHBOARD_HREF, leagueDashboardHref, leagueWorkspaceMode } 
 import { resolveSourceLink } from '@/lib/league-links/sourceLinkResolver'
 import { staleImport } from '@/lib/league/staleImport'
 import { StaleImportNote } from '@/components/league/StaleImportNote'
+import { seasonHasNoPlayoffs } from '@/lib/redraft/seasonWithoutPlayoffs'
 import { buildNativeLeagueNavigation, leagueSectionHref, nativeLeagueLandingTab, nativeLeaguePhase, nativeLeagueRecordLinks, nativeLeagueRecordTitle, nativeNavTabFor, type NativeNavTab, type WorkspaceTab } from '@/lib/league/nativeLeagueNavigation'
 import { unreadBadgeText } from '@/lib/league/leagueRailStatus'
 import { LeagueRailRow, useLeagueRail, type LeagueRailData, type LeagueRailRowView } from './LeagueRail'
@@ -236,7 +237,7 @@ export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null,
   const { t } = useOptionalLanguage()
   const phase = nativeLeaguePhase(league)
   const draftDone = ['Regular season', 'Playoffs', 'Offseason'].includes(phase)
-  const groups = buildNativeLeagueNavigation(tabs, isCommissioner, survivor, t, { draftDone, scheduleMade: draftDone || !isNativePlatform(league.platform) })
+  const groups = buildNativeLeagueNavigation(tabs, isCommissioner, survivor, t, { draftDone, scheduleMade: draftDone || !isNativePlatform(league.platform), noPlayoffs: isNativePlatform(league.platform) && seasonHasNoPlayoffs(league) })
   // A guillotine league, hosted here or imported: LeagueShell gives it the `guillotine` tab (lib/guillotine/importedGuillyView.ts).
   const guilly = tabs.some(tab => tab.id === 'guillotine')
   const shownPhase = guilly ? GUILLY_PHASE_NAME[phase] ?? phase : phase

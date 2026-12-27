@@ -320,9 +320,9 @@ describe('player card — Spanish', () => {
     // Trades: the frozen grade says WHEN, through gradeMoment — never "values today".
     expect(out).toContain('Costó Bijan Robinson + 2027 · ronda 1 + 2028 · ronda 2')
     expect(out).toContain('Llegó junto a Amon-Ra St. Brown')
-    expect(out).toContain('5,000 por 4,000 con los valores de la liga en la fecha del traspaso (14 sep)')
+    expect(out).toContain('5,000 por 4,000 con los valores de la liga en la fecha del intercambio (14 sep)')
     expect(out).toContain(
-      '6,100 por 3,900 con los valores de la liga del 30 sep 2026, 16 días después del traspaso (no hay registro del mercado de la fecha del traspaso)',
+      '6,100 por 3,900 con los valores de la liga del 30 sep 2026, 16 días después del intercambio (no hay registro del mercado de la fecha del intercambio)',
     )
     expect(out).not.toContain('de hoy')
     expect(out).toContain('Sin calificar: Un lado del intercambio no tiene activos registrados.')

@@ -6,10 +6,12 @@ import 'server-only'
  *
  * Every id here is the PROVIDER's: `WeeklyMatchup` is keyed by the provider's league id and roster
  * id, and `LeagueTeam.externalId` is that roster id (the slot number, for Sleeper). A roster's player
- * count comes from our `Roster` row, joined to its team by the owner's platform user id.
+ * count comes from our `Roster` row, joined to its team by the shared resolver (lib/leagues/rosterTeamIdentity.ts), so a
+ * team nobody runs any more is counted too.
  */
 import { prisma } from '@/lib/prisma'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { resolveRostersForTeams } from '@/lib/leagues/rosterTeamIdentity'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
 import { assessImportedGuilly, importedGuillyFormat, importedGuillyInSeason, importedGuillyWeek, type ImportedGuillyHealth } from './importedGuillyHealth'
 import { buildImportedGuillyView, type ImportedGuillyViewData } from './importedGuillyView'
@@ -41,15 +43,17 @@ async function readImportedGuillyData(league: ImportedGuillyLeague) {
         })
       : Promise.resolve([]),
     prisma.leagueTeam.findMany({ where: { leagueId: league.id }, select: { externalId: true, teamName: true, platformUserId: true } }),
-    prisma.roster.findMany({ where: { leagueId: league.id }, select: { platformUserId: true, playerData: true } }),
+    prisma.roster.findMany({ where: { leagueId: league.id }, select: { id: true, platformUserId: true, playerData: true } }),
   ])
-  const playersByOwner = new Map(rosters.map((r) => [r.platformUserId, getRosterPlayerIds(r.playerData).length]))
+  const wanted = teams.map((t) => ({ externalId: String(t.externalId), platformUserId: t.platformUserId }))
+  const rowOf = resolveRostersForTeams(wanted, rosters)
   return {
     rows: rows.map((r) => ({ week: r.week, rosterId: String(r.rosterId), pointsFor: r.pointsFor, matchupId: r.matchupId })),
     teams: teams.map((t) => ({ rosterId: String(t.externalId), name: t.teamName })),
-    rosterSizes: teams
-      .filter((t) => t.platformUserId && playersByOwner.has(t.platformUserId))
-      .map((t) => ({ rosterId: String(t.externalId), players: playersByOwner.get(t.platformUserId!)! })),
+    rosterSizes: wanted.flatMap((t) => {
+      const row = rowOf.get(t.externalId)
+      return row ? [{ rosterId: t.externalId, players: getRosterPlayerIds(row.playerData).length }] : []
+    }),
   }
 }
 

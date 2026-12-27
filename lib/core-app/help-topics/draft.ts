@@ -44,7 +44,7 @@ export const DRAFT_TOPICS = {
     },
     es: {
       title: 'El tablero',
-      body: 'Las columnas mantienen el orden original del draft, y los números de pick siguen el orden de este draft: serpiente, lineal o con inversión en la tercera ronda. Un pick traspasado se queda en su columna original e indica el equipo que lo hizo. AF es la proyección propia de AllFantasy para el jugador, calculada con las reglas de tu liga —la de la semana actual, no lo que valía cuando lo eligieron— y solo aparece en ligas de Sleeper y en ligas alojadas en AllFantasy.',
+      body: 'Las columnas mantienen el orden original del draft, y los números de pick siguen el orden de este draft: serpiente, lineal o con inversión en la tercera ronda. Un pick intercambiado se queda en su columna original e indica el equipo que lo hizo. AF es la proyección propia de AllFantasy para el jugador, calculada con las reglas de tu liga —la de la semana actual, no lo que valía cuando lo eligieron— y solo aparece en ligas de Sleeper y en ligas alojadas en AllFantasy.',
     },
   },
   onTheClock: {
@@ -54,7 +54,7 @@ export const DRAFT_TOPICS = {
     },
     es: {
       title: 'En el reloj',
-      body: 'El equipo al que le toca elegir, según el orden del draft y los traspasos de picks registrados. La cuenta atrás es el tiempo que queda para el pick actual, leído del temporizador guardado del draft, nunca una duración por defecto. Un draft en pausa muestra el tiempo que le quedaba, sin descontar.',
+      body: 'El equipo al que le toca elegir, según el orden del draft y los intercambios de picks registrados. La cuenta atrás es el tiempo que queda para el pick actual, leído del temporizador guardado del draft, nunca una duración por defecto. Un draft en pausa muestra el tiempo que le quedaba, sin descontar.',
     },
   },
   draftFormat: {
@@ -74,7 +74,7 @@ export const DRAFT_TOPICS = {
     },
     es: {
       title: 'Tu posición',
-      body: 'Tu posición original en el orden del draft. Traspasar picks cambia quién es dueño de una selección, nunca esta posición original.',
+      body: 'Tu posición original en el orden del draft. Intercambiar picks cambia quién es dueño de una selección, nunca esta posición original.',
     },
   },
   pickOwnership: {
@@ -84,7 +84,7 @@ export const DRAFT_TOPICS = {
     },
     es: {
       title: 'Tus picks',
-      body: 'Los picks que tienes en este draft, calculados a partir de tu posición original y los traspasos de picks registrados; un pick que adquiriste indica de qué equipo vino. Los picks que traspasaste siguen en la lista con el equipo que los tiene ahora. Solo se muestra en drafts en serpiente y lineales.',
+      body: 'Los picks que tienes en este draft, calculados a partir de tu posición original y los intercambios de picks registrados; un pick que adquiriste indica de qué equipo vino. Los picks que intercambiaste siguen en la lista con el equipo que los tiene ahora. Solo se muestra en drafts en serpiente y lineales.',
     },
   },
   draftedPlayers: {
@@ -94,7 +94,7 @@ export const DRAFT_TOPICS = {
     },
     es: {
       title: 'Lo que elegiste',
-      body: 'Las selecciones registradas para tu equipo en este draft. Un traspaso posterior puede cambiar tu plantilla actual sin cambiar este registro. AF es la proyección propia de AllFantasy para el jugador, calculada con las reglas de tu liga —la de la semana actual, no lo que valía cuando lo eligieron— y solo aparece en ligas de Sleeper y en ligas alojadas en AllFantasy.',
+      body: 'Las selecciones registradas para tu equipo en este draft. Un intercambio posterior puede cambiar tu plantilla actual sin cambiar este registro. AF es la proyección propia de AllFantasy para el jugador, calculada con las reglas de tu liga —la de la semana actual, no lo que valía cuando lo eligieron— y solo aparece en ligas de Sleeper y en ligas alojadas en AllFantasy.',
     },
   },
   recordedDraftBoard: {
@@ -114,7 +114,7 @@ export const DRAFT_TOPICS = {
     },
     es: {
       title: 'Tarjeta del draft',
-      body: 'Tu turno es tu lugar original en el orden. El número de selección de la etiqueta, la ronda y quién está eligiendo siguen la posición del siguiente pick guardada y los traspasos de picks registrados. En tu cola cuenta los objetivos guardados en AllFantasy, que pueden no coincidir con la cola de tu plataforma. Un draft en pausa no tiene cuenta atrás.',
+      body: 'Tu turno es tu lugar original en el orden. El número de selección de la etiqueta, la ronda y quién está eligiendo siguen la posición del siguiente pick guardada y los intercambios de picks registrados. En tu cola cuenta los objetivos guardados en AllFantasy, que pueden no coincidir con la cola de tu plataforma. Un draft en pausa no tiene cuenta atrás.',
     },
   },
   draftHqScope: {

@@ -161,6 +161,15 @@ describe('trades, open teams and who came back', () => {
     expect(missing(healthy({ transactions: weekMap(1, 15, (w) => (w === 2 ? null : rosters().map((r) => move(r.roster_id)))) }), 'trades')).toBe('not_loaded')
   })
 
+  it('does not hold a quiet market against a league that has trading turned off', () => {
+    const none = weekMap(1, 15, () => rosters().map((r) => move(r.roster_id)))
+    const off = league({}, { disable_trades: 1 })
+    expect(missing(healthy({ league: off, transactions: none }), 'trades')).toBe('trades_off')
+    expect(missing(healthy({ transactions: none }), 'trades')).toBeUndefined()
+    // Turned off after a season of trading: the trades still happened.
+    expect(missing(healthy({ league: off }), 'trades')).toBeUndefined()
+  })
+
   it('says a team is open only when one is', () => {
     expect(find(healthy(), 'open_teams')).toBeUndefined()
     const some = rosters()

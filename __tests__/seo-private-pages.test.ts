@@ -38,10 +38,10 @@ describe('private pages stay out of search', () => {
   })
 
   it('matches whole path segments, so a similar public name is safe', () => {
-    for (const p of ['/', '/login', '/signup', '/zombie-league', '/league-types/zombie', '/creators', '/drafting', '/standings/x', '/players/a-b-1', '/blog/draft-tips', '/support']) {
+    for (const p of ['/', '/login', '/signup', '/zombie-league', '/league-types/zombie', '/creators', '/drafting', '/standings/x', '/players/a-b-1', '/blog/draft-tips', '/support', '/league-health', '/league-health/']) {
       expect(isPrivatePage(p), p).toBe(false)
     }
-    for (const p of ['/app', '/app/coach', '/Survivor/x/intel', '/blog/draft/x', '/wallet/', '/zombie/universe/x']) {
+    for (const p of ['/app', '/app/coach', '/Survivor/x/intel', '/blog/draft/x', '/wallet/', '/zombie/universe/x', '/league-health/1000001', '/league-health/save']) {
       expect(isPrivatePage(p), p).toBe(true)
     }
   })

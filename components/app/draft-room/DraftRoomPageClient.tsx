@@ -1204,6 +1204,7 @@ export function DraftRoomPageClient({
         rosterConfigurationIncomplete: rosterConfigBlocked,
         rosterConfigurationMessage: session?.rosterConfigurationMessage ?? null,
         snakeCanDraft: snakeCanDraftRaw,
+        commissionerEntersPicks: commissionerOfflinePick,
         auctionCanNominate: isMyTurnToNominateDraft,
         auctionCanBid: auctionCanBidRaw,
       }),
@@ -1218,6 +1219,7 @@ export function DraftRoomPageClient({
       rosterConfigBlocked,
       session?.rosterConfigurationMessage,
       snakeCanDraftRaw,
+      commissionerOfflinePick,
       isMyTurnToNominateDraft,
       auctionCanBidRaw,
     ],
@@ -3532,8 +3534,9 @@ export function DraftRoomPageClient({
 
   const orphanRosterIds = (session as any)?.orphanRosterIds as string[] | undefined
   const aiManagerEnabled = (session as any)?.aiManagerEnabled as boolean | undefined
+  // Never in an auction: Chimmy bids for these teams on the server, and the pick requested below would be a free player.
   const isOrphanOnClock = Boolean(
-    currentPick?.rosterId && Array.isArray(orphanRosterIds) && orphanRosterIds.includes(currentPick.rosterId) && aiManagerEnabled
+    !isAuctionDraft && currentPick?.rosterId && Array.isArray(orphanRosterIds) && orphanRosterIds.includes(currentPick.rosterId) && aiManagerEnabled
   )
   /*
    * Chimmy AI manager slot on the clock. Every open room asks the server for Chimmy's pick after
@@ -5101,6 +5104,13 @@ export function DraftRoomPageClient({
 
   return (
     <AfAdpLockContext.Provider value={afAdpLock}>
+    {/*
+      The room is dark in every mode, and so is every window it opens. Most of those render beside DraftRoomShell,
+      outside its `af-draft-dark`, so light mode turned their text dark on dark (commissioner controls, pick editor,
+      broadcast, the round-one pick card). `contents`: this adds the class and no box, and `text-white` is what a
+      window with no text colour of its own inherits. A window sent to <body> needs the class itself.
+    */}
+    <div className="af-draft-dark contents text-white" data-testid="draft-room-dark-scope">
     <DraftIntroGate
       leagueId={leagueId}
       draftSessionId={session.id}
@@ -5927,7 +5937,7 @@ export function DraftRoomPageClient({
             <button
               type="button"
               onClick={() => setCommissionerEditModalOpen(false)}
-              className="rounded px-2 py-1 text-white/70 hover:bg-white/10 hover:text-white"
+              className="-mr-2 flex h-11 w-11 items-center justify-center rounded text-white/70 hover:bg-white/10 hover:text-white"
               aria-label="Close commissioner pick editor"
               data-testid="draft-commish-edit-overlay-close"
             >
@@ -6050,6 +6060,7 @@ export function DraftRoomPageClient({
             tradePanelGeneration={tradePanelGeneration}
             initialTradeDraft={tradeInitialDraft}
             onClose={() => setShowTradePanel(false)}
+            onOfferClosed={fetchPendingTradesCount}
             onTradeAccepted={(updatedSession?: unknown) => {
               if (updatedSession != null)
                 setSession((prev) =>
@@ -6100,7 +6111,7 @@ export function DraftRoomPageClient({
               type="button"
               onClick={() => setShowBroadcastModal(false)}
               data-testid="draft-broadcast-cancel"
-              className="rounded border border-white/15 bg-black/20 px-3 py-1.5 text-xs text-white/80 hover:bg-white/10"
+              className="min-h-[44px] rounded border border-white/15 bg-black/20 px-4 text-sm text-white/80 hover:bg-white/10"
             >
               Cancel
             </button>
@@ -6109,7 +6120,7 @@ export function DraftRoomPageClient({
               onClick={handleBroadcastSubmit}
               disabled={broadcastSending || broadcastSelectedIds.size === 0 || !broadcastMessage.trim()}
               data-testid="draft-broadcast-send"
-              className="rounded border border-amber-400/35 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-100 hover:bg-amber-500/20 disabled:opacity-50"
+              className="min-h-[44px] rounded border border-amber-400/35 bg-amber-500/10 px-4 text-sm text-amber-100 hover:bg-amber-500/20 disabled:opacity-50"
             >
               {broadcastSending ? 'Sending…' : 'Send'}
             </button>
@@ -6184,6 +6195,7 @@ export function DraftRoomPageClient({
         }}
       />
     )}
+    </div>
   </AfAdpLockContext.Provider>
   )
 }

@@ -18,6 +18,7 @@ import {
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { logAction } from '@/server/services/auditService'
 import { submitPick, type SubmitPickInput } from '@/lib/live-draft-engine/PickSubmissionService'
+import { AUCTION_PICK_ERROR, refusesPickInAuction } from '@/lib/live-draft-engine/auction/auctionPickRule'
 import { getCurrentUserRosterIdForLeague } from '@/lib/live-draft-engine/auth'
 import { getPlayerPoolForLeague } from '@/lib/sport-teams/SportPlayerPoolResolver'
 import {
@@ -563,12 +564,18 @@ export class DraftWorker {
   async makePick(
     draftId: string,
     userId: string,
-    playerId: string
+    playerId: string,
+    /** The commissioner is entering a pick for the team on the clock, not drafting on their own turn. */
+    opts: { commissionerEntry?: boolean } = {}
   ): Promise<PickResult> {
     const context = await this.getContext(draftId)
     const snapshot = await buildSessionSnapshot(context.leagueId)
     if (!snapshot?.currentPick) {
       throw new Error('Draft is not on the clock')
+    }
+    // A commissioner's own turn is sent on below as a commissioner's pick, which an auction would take.
+    if (refusesPickInAuction(snapshot.draftType, opts.commissionerEntry ? 'commissioner' : 'user')) {
+      throw new Error(AUCTION_PICK_ERROR)
     }
 
     const currentUserRosterId = await getCurrentUserRosterIdForLeague(context.leagueId, userId)
@@ -667,7 +674,7 @@ export class DraftWorker {
     playerId: string,
     commishId: string
   ): Promise<void> {
-    await this.makePick(draftId, commishId, playerId)
+    await this.makePick(draftId, commishId, playerId, { commissionerEntry: true })
   }
 
   async autopick(draftId: string, teamId: string): Promise<Pick> {

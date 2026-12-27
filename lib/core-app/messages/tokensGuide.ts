@@ -35,7 +35,7 @@ export const tokensGuideMessages = defineMessages({
     headLoading: 'Tus tokens',
     headUnavailable: 'No pudimos cargar tu saldo',
     unavailableHint: 'Recarga la página para intentarlo de nuevo.',
-    intro: 'Los tokens pagan análisis escritos: respuestas de Chimmy, revisiones de cambios y redacciones. Puntos, clasificación y revisión de alineaciones nunca cuestan tokens.',
+    intro: 'Los tokens pagan análisis escritos: respuestas de Chimmy, revisiones de intercambios y redacciones. Puntos, clasificación y revisión de alineaciones nunca cuestan tokens.',
     topUpRule: (n: number) =>
       `Si bajas de ${n} respuestas de Chimmy, Chimmy te recarga hasta ${n} una vez al día. Los tokens que compras no caducan.`,
     backToApp: 'Volver a la app',

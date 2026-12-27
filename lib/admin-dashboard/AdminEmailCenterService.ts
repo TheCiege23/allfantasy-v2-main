@@ -7,6 +7,7 @@ import { isUndeliverableEmailDomain } from "@/lib/email/undeliverableDomains"
 import { maskAdminEmail } from "@/lib/admin-dashboard/format"
 import { sendMarketingEmail } from "@/lib/email/marketing-email"
 import { isPlausibleEmail } from "@/lib/admin-dashboard/parseManualRecipients"
+import { loadNeverImportedAudience } from "@/lib/onboarding-retention/neverImportedAudience"
 
 const ACTIVE_SUBSCRIPTION_STATUSES = ["active", "trialing", "past_due"]
 const MAX_BROADCAST_RECIPIENTS = 500
@@ -31,6 +32,7 @@ export type AdminEmailAudience =
   | "world_cup_pool_creators"
   | "world_cup_unfinalized"
   | "win_back"
+  | "never_imported"
   | "waitlist_confirmed"
   | "waitlist_all"
   | "manual"
@@ -125,6 +127,12 @@ export const EMAIL_AUDIENCES: AdminEmailStatus["audiences"] = [
       "Free users whose account is 30+ days old with no login signal in the last 30 days. No active subscription, so a win-back offer costs nothing to send.",
   },
   {
+    id: "never_imported",
+    label: "Never brought a league in",
+    description:
+      "Signed up, confirmed their email, got both automatic reminders, and still has no league. Test accounts and opt-outs are left out. Each person gets this once, ever.",
+  },
+  {
     id: "manual",
     label: "Manual recipient list",
     description: `Specific email addresses you paste in, up to ${MAX_MANUAL_RECIPIENTS}. Still checked against opt-outs and undeliverable domains.`,
@@ -133,6 +141,7 @@ export const EMAIL_AUDIENCES: AdminEmailStatus["audiences"] = [
 
 /** The subset of audiences worth a live count on every admin page load. */
 const SEGMENT_PANEL_AUDIENCES: AdminEmailAudience[] = [
+  "never_imported",
   "world_cup_unfinalized",
   "world_cup_pool_creators",
   "paying",
@@ -235,6 +244,10 @@ async function getEmailSegmentCounts(): Promise<AdminEmailSegmentCount[]> {
   return Promise.all(
     SEGMENT_PANEL_AUDIENCES.map(async (id) => {
       const meta = EMAIL_AUDIENCES.find((audience) => audience.id === id)!
+      if (id === "never_imported") {
+        const count = await loadNeverImportedAudience(prisma).then((found) => found.recipients.length, () => 0)
+        return { id, label: meta.label, description: meta.description, count }
+      }
       const count = await prisma.appUser
         .count({ where: { email: { contains: "@" }, ...audienceWhere(id) } })
         .catch(() => 0)
@@ -386,6 +399,24 @@ export async function previewEmailAudience(
         })),
         excludedOptOuts,
         invalidEntries,
+      },
+    }
+  }
+
+  if (audience === "never_imported") {
+    const found = await loadNeverImportedAudience(prisma)
+    const recipients = found.recipients.slice(0, limit)
+    return {
+      recipients,
+      preview: {
+        audience,
+        recipientCount: recipients.length,
+        cappedAt: limit,
+        sample: recipients.slice(0, 8).map((row) => ({
+          username: row.username,
+          emailMasked: maskAdminEmail(row.email),
+        })),
+        excludedOptOuts: found.excludedOptOuts,
       },
     }
   }
@@ -586,11 +617,13 @@ export async function runAdminEmailAction(input: {
   let failed = 0
   const failures: string[] = []
   for (const recipient of recipients) {
-    const result = await sendMarketingEmail({
-      to: recipient.email,
-      subject,
-      bodyText: body,
-    })
+    const message = { to: recipient.email, subject, bodyText: body }
+    let result = await sendMarketingEmail(message)
+    // The provider takes a couple of emails a second and refuses the rest. A refused one was not sent, so ask again.
+    for (let retry = 0; retry < 3 && !result.ok && /too many requests|rate limit/i.test(result.error ?? ""); retry += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+      result = await sendMarketingEmail(message)
+    }
     if (result.ok) sent += 1
     else {
       failed += 1

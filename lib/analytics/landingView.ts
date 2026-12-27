@@ -87,6 +87,10 @@ export const SIGNUP_START_DEDUPE_COOKIE = "af_ss_seen"
 /** 30 minutes, in seconds — the landing window, for the same reasons. */
 export const SIGNUP_START_DEDUPE_WINDOW_SECONDS = 30 * 60
 
+/** `acquisition.shared_report_opened`: a League Health report opened from a link sent to a league. Same three gates. */
+export const SHARED_REPORT_DEDUPE_COOKIE = "af_sr_seen"
+export const SHARED_REPORT_DEDUPE_WINDOW_SECONDS = 30 * 60
+
 const SIGNUP_FROM = /^[a-z0-9_-]{1,40}$/i
 
 /**

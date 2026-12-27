@@ -35,6 +35,7 @@ const STEP_OF: Record<string, StepRow['step']> = {
   [ACQUISITION.USERNAME_SUBMITTED]: 'username',
   [ACQUISITION.REPORT_VIEWED]: 'report',
   [ACQUISITION.REPORT_SHARED]: 'shared',
+  [ACQUISITION.SHARED_REPORT_OPENED]: 'opened',
 }
 
 export type WeeklyFunnelReport = WeeklyFunnel & { weekKeys: string[]; truncated: boolean }

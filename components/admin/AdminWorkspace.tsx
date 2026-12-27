@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 
 type AdminView = "overview" | "audience" | "revenue" | "operations" | "data"
 
@@ -44,6 +44,22 @@ function viewFromHash(hash: string, fallback: AdminView): AdminView {
   return anchorViews[id] ?? fallback
 }
 
+/**
+ * Put a hash in the address bar without the Next.js router recording it.
+ *
+ * 🛑 NOT `window.history.replaceState`. Next replaces that method with its own, which records
+ * `/admin#view-…` as the page's address. Every `router.refresh()` compares that with the address the page
+ * was LOADED on, and when they differ it asks the server for the whole page a second time
+ * (`refreshInactiveParallelSegments`, Next 15.5). So after one click on an area, each refresh built /admin
+ * twice at once, seen in the logs on 2026-12-26. The browser's own method leaves the router's address alone.
+ *
+ * Passing `window.history.state` to Next's version, as other screens do, is not enough here: that state is
+ * null after a plain `#` link, such as the shortcuts below, and then Next records the address after all.
+ */
+function writeHash(hash: string) {
+  window.History.prototype.replaceState.call(window.history, window.history.state, "", hash)
+}
+
 export function AdminWorkspace({
   children,
   initialView = "overview",
@@ -53,9 +69,12 @@ export function AdminWorkspace({
 }) {
   const [view, setView] = useState<AdminView>(initialView)
   const selected = views.find((item) => item.id === view) ?? views[0]
+  /** The hash that belongs in the address bar. */
+  const hashRef = useRef("")
 
   useEffect(() => {
     const syncHash = () => {
+      hashRef.current = window.location.hash
       const next = viewFromHash(window.location.hash, initialView)
       setView(next)
       const id = decodeURIComponent(window.location.hash.replace(/^#/, ""))
@@ -78,9 +97,16 @@ export function AdminWorkspace({
     return () => window.removeEventListener("hashchange", syncHash)
   }, [initialView])
 
+  // A refresh brings new children, and with them Next writes back the address IT knows, which has no hash.
+  // Without this, reloading the page after a refresh would open the wrong area.
+  useEffect(() => {
+    if (hashRef.current && window.location.hash !== hashRef.current) writeHash(hashRef.current)
+  }, [children])
+
   function selectView(next: AdminView) {
     setView(next)
-    window.history.replaceState(null, "", "#view-" + next)
+    hashRef.current = "#view-" + next
+    writeHash(hashRef.current)
     document.getElementById("admin-workspace")?.scrollIntoView?.({ block: "start", behavior: "smooth" })
   }
 

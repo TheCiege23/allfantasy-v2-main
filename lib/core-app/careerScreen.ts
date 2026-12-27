@@ -24,11 +24,14 @@ import { getCareerRecords, WEEKLY_MISSING, type CareerRival } from '@/lib/core-a
 import { readCareerRecordsSummary } from '@/lib/core-app/careerRecordsSummary'
 import {
   draftRecords,
+  missingRecordsIn,
   seasonRecords,
   tradeRecords,
+  weeklyRecordsIn,
   type CareerRecord,
   type CareerRecordsData,
 } from '@/lib/core-app/careerRecordBook'
+import { careerRecordBookMessages } from '@/lib/core-app/messages/careerRecordBook'
 import { loadCareerHistory, type CareerHistory } from '@/lib/core-app/careerHistory'
 import { buildCareerTimeline, parseTimelineKind, type CareerTimeline } from '@/lib/core-app/careerTimeline'
 import { getCareerPeers, type CareerPeers } from '@/lib/core-app/careerPeers'
@@ -178,12 +181,19 @@ export async function getCareerScreen(
   filter: CareerFilter,
   view: CareerView,
   sp: Record<string, string | string[] | undefined> = {},
+  /** The reader's language. English for every caller that is not a screen (Chimmy's grounding, briefs). */
+  language = 'en',
 ): Promise<CareerScreenData> {
   const { source, trades: allTrades, profile } = await loadSource(userId)
   const data = buildCareerData(source, filter)
   const filteredRows = source.rows.filter((r) => matchesCareerFilter(r, filter))
   const trades = filterTradeCounts(allTrades, filter, source.rows)
-  const awards = computeCareerAwards({ rows: filteredRows, trades })
+  const awards = computeCareerAwards({ rows: filteredRows, trades }, language)
+  // The weekly half is stored in English, so it is put into the reader's language here.
+  const weeklyInLanguage = async () => {
+    const stored = await weeklyFor(userId, filter)
+    return stored ? weeklyRecordsIn(stored, language) : null
+  }
 
   let timeline: CareerTimeline | null = null
   let records: CareerRecordBook | null = null
@@ -191,7 +201,7 @@ export async function getCareerScreen(
   let coverage: CareerCoverageExtras | null = null
 
   if (view === 'timeline') {
-    const [history, weekly] = await Promise.all([historyFor(userId, filter, source), weeklyFor(userId, filter)])
+    const [history, weekly] = await Promise.all([historyFor(userId, filter, source), weeklyInLanguage()])
     timeline = buildCareerTimeline({
       rows: filteredRows,
       awards,
@@ -200,29 +210,28 @@ export async function getCareerScreen(
       drafts: history?.drafts ?? [],
       rivals: weekly?.rivals ?? [],
       kind: parseTimelineKind(typeof sp.kind === 'string' ? sp.kind : null),
-    })
+    }, language)
   }
 
   if (view === 'records') {
-    const [history, weekly] = await Promise.all([historyFor(userId, filter, source), weeklyFor(userId, filter)])
+    const [history, weekly] = await Promise.all([historyFor(userId, filter, source), weeklyInLanguage()])
     records = {
       weekly,
-      seasons: seasonRecords(filteredRows),
-      trades: tradeRecords(trades, history?.graded ?? []),
-      drafts: draftRecords(history?.draftCards ?? [], history?.steals ?? [], history?.picksOnFile ?? 0),
-      missing: [
+      seasons: seasonRecords(filteredRows, language),
+      trades: tradeRecords(trades, history?.graded ?? [], language),
+      drafts: draftRecords(history?.draftCards ?? [], history?.steals ?? [], history?.picksOnFile ?? 0, language),
+      missing: missingRecordsIn([
         ...(weekly?.missing ?? WEEKLY_MISSING),
         ...(history && history.draftCards.length === 0
           ? [
               {
-                label: 'Draft grades',
+                label: careerRecordBookMessages.en.missingDraftGrades,
                 section: 'drafts' as const,
-                reason:
-                  'draft report cards exist only for Sleeper leagues whose draft report has been built — none of yours has one yet',
+                reason: careerRecordBookMessages.en.missingDraftGradesWhy,
               },
             ]
           : []),
-      ],
+      ], language),
       ungradedLeagues: history?.ungradedLeagues ?? 0,
     }
   }
@@ -235,7 +244,7 @@ export async function getCareerScreen(
   }
 
   if (view === 'coverage') {
-    const [history, weekly] = await Promise.all([historyFor(userId, filter, source), weeklyFor(userId, filter)])
+    const [history, weekly] = await Promise.all([historyFor(userId, filter, source), weeklyInLanguage()])
     coverage = {
       weeklySeasons: weekly?.weeklySeasons ?? [],
       draftSeasons: history?.draftSeasons ?? [],
@@ -261,10 +270,11 @@ export async function getCareerScreen(
 
   const hallLayout = view === 'hall' ? parseHallLayout(sp.layout) : null
 
-  const rivals =
+  const summary =
     view === 'overview' && isUnfiltered(filter) && isEnabled('sports-os.screen-summaries', userId, resolveRollouts())
-      ? ((await readCareerRecordsSummary(userId).catch(() => null))?.data?.rivals ?? null)
+      ? ((await readCareerRecordsSummary(userId).catch(() => null))?.data ?? null)
       : null
+  const rivals = summary ? weeklyRecordsIn(summary, language).rivals : null
 
   return { view, data, awards, trades, profile, timeline, records, peers, coverage, compare, hallLayout, rivals }
 }
@@ -275,7 +285,7 @@ export async function getCareerScreen(
  * ⚠ THE SAME PROFILE, THE SAME SCORER, NO FILTER. An image leaves the product, so
  * it describes the whole career — the one the overview shows with no filter set.
  */
-export async function getCareerAwardCards(userId: string): Promise<{
+export async function getCareerAwardCards(userId: string, language = 'en'): Promise<{
   handle: string
   awards: CareerAward[]
   record: string | null
@@ -287,7 +297,7 @@ export async function getCareerAwardCards(userId: string): Promise<{
   if (data.isEmpty) return null
   return {
     handle: data.handle ?? 'manager',
-    awards: computeCareerAwards({ rows: source.rows, trades }),
+    awards: computeCareerAwards({ rows: source.rows, trades }, language),
     record: data.accomplishments.record,
     titles: data.championships,
     seasons: data.seasonsPlayed,
@@ -303,9 +313,13 @@ export async function getCareerAwardCards(userId: string): Promise<{
  * yesterday and verified now IS current now. Stamping `builtAt` is what made the widget say
  * "Updated 19 hr ago" about data that had just been checked.
  */
-export async function getCareerWidgetSnapshot(userId: string, now: Date = new Date()): Promise<CareerWidgetSnapshot | null> {
+export async function getCareerWidgetSnapshot(
+  userId: string,
+  now: Date = new Date(),
+  language = 'en',
+): Promise<CareerWidgetSnapshot | null> {
   const { source, trades } = await loadSource(userId)
   const data = buildCareerData(source)
   if (data.isEmpty) return null
-  return buildCareerWidgetSnapshot(data, computeCareerAwards({ rows: source.rows, trades }), now)
+  return buildCareerWidgetSnapshot(data, computeCareerAwards({ rows: source.rows, trades }, language), now, language)
 }

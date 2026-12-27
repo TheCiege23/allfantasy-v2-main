@@ -98,7 +98,7 @@ export function ChimmySeatCard({ leagueId, rosterId, teamName }: { leagueId: str
           <span>
             {chimmy
               ? tr(`Chimmy runs ${teamName} until a person takes it over or you switch it off.`, `Chimmy dirige ${teamName} hasta que una persona lo tome o lo apagues.`)
-              : tr('Let Chimmy run this team: draft picks, lineups, roster moves and trades.', 'Deja que Chimmy dirija este equipo: picks del draft, alineaciones, movimientos y canjes.')}
+              : tr('Let Chimmy run this team: draft picks, lineups, roster moves and trades.', 'Deja que Chimmy dirija este equipo: picks del draft, alineaciones, movimientos e intercambios.')}
           </span>
         </span>
         {chimmy ? (
@@ -157,19 +157,19 @@ export function ChimmySeatCard({ leagueId, rosterId, teamName }: { leagueId: str
             <small>{chimmy.summary}</small>
             {chimmy.learned ? <small>{tr(
               `Follows the last manager. Lineup weeks: ${chimmy.learned.lineupWeeks} · Waiver claims: ${chimmy.learned.waiverClaims} · Trades: ${chimmy.learned.completedTrades}`,
-              `Sigue al mánager anterior. Semanas de alineación: ${chimmy.learned.lineupWeeks} · Reclamos: ${chimmy.learned.waiverClaims} · Canjes: ${chimmy.learned.completedTrades}`,
+              `Sigue al mánager anterior. Semanas de alineación: ${chimmy.learned.lineupWeeks} · Reclamos: ${chimmy.learned.waiverClaims} · Intercambios: ${chimmy.learned.completedTrades}`,
             )}</small> : null}
           </label>
           <label className="af-cmt-chimmy-field">
-            <span>{tr('Trades', 'Canjes')}</span>
+            <span>{tr('Trades', 'Intercambios')}</span>
             <select
               className="af-lsh-input"
               value={chimmy.trades}
               disabled={busy}
-              onChange={(e) => void send({ trades: e.target.value }, tr('Trade setting saved.', 'Ajuste de canjes guardado.'))}
+              onChange={(e) => void send({ trades: e.target.value }, tr('Trade setting saved.', 'Ajuste de intercambios guardado.'))}
               data-testid="cmt-chimmy-trades"
             >
-              <option value="off">{tr('No trades', 'Sin canjes')}</option>
+              <option value="off">{tr('No trades', 'Sin intercambios')}</option>
               <option value="answer">{tr('Answers offers only', 'Solo responde ofertas')}</option>
               <option value="answer_and_send">{tr('Answers and sends offers', 'Responde y envía ofertas')}</option>
             </select>

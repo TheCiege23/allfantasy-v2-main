@@ -26,7 +26,7 @@ import { tallyCouncil, revealCouncil } from '@/lib/survivor/survivorVoteTallySer
 import { resolveAutonomousCouncil } from '@/lib/survivor/survivorAutonomousCouncil'
 import { afterWeeklyScoresFinalized } from '@/lib/survivor/shareCards/hooks'
 import { finishCouncilReadIfComplete } from '@/lib/survivor/survivorCouncilReadFinish'
-import { nextTorchCeremonyDeadline } from '@/lib/survivor/survivorCeremonySchedule'
+import { councilVoteDeadline } from '@/lib/survivor/survivorCeremonySchedule'
 import { normalizeSurvivorFoundationSettings } from '@/lib/survivor/normalizeSurvivorSettings'
 import { scoreNbaSurvivorAllGamesRoster, scoreNbaSurvivorOneGameRoster } from './survivorNbaWeeklyScoring'
 import { applySurvivorMergeCast } from './survivorMergeCast'
@@ -35,7 +35,9 @@ import { pickAttendingTribeId, resolveWeekImmuneTribeIds } from './survivorCounc
 import { loadWeekCouncilProgress } from './survivorWeekCouncilProgress'
 import { getActiveSurpriseTribeWeek } from './survivorSurpriseTribes'
 import { postImmunityWinLine } from './leagueChatPoster'
+import { announceMovedUpCouncil } from './survivorMovedUpCouncil'
 import { survivorWeekOneExclusion, survivorWeekOneStartDay } from './survivorWeekOneScoring'
+import { followSurvivorGameWeek } from './survivorSeasonWeek'
 
 /** SurvivorPlayer.redraftRosterId is the legacy Roster id; resolve its actual season roster. */
 export async function sumRedraftStartersFantasy(
@@ -258,6 +260,8 @@ export async function advanceWeek(leagueId: string): Promise<void> {
       },
     })
     if (!result.count) return result
+    // The season's week moves with the game's, or neither does (survivorSeasonWeek.ts).
+    if (plan) await followSurvivorGameWeek(tx, { leagueId, season: plan.season, week: next })
     // A raided team's boost ends with the week. A team that used a claim has
     // already moved to the back of the waiver order, so its priority stays put.
     const boosts = await tx.survivorAuditEntry.findMany({
@@ -457,12 +461,13 @@ export async function triggerTribalOpen(leagueId: string): Promise<void> {
 
   const leagueRow = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { settings: true },
+    select: { settings: true, language: true },
   })
   const plan = readSurvivorFullSeasonPlan(leagueRow?.settings)
   if (plan && !plan.eliminationWeeks.includes(gs.currentWeek)) return
   const hours = tribalVoteWindowHoursFromLeague(leagueRow?.settings)
-  const deadline = plan ? nextTorchCeremonyDeadline(new Date(), leagueRow?.settings) : new Date(Date.now() + hours * 60 * 60 * 1000)
+  const planned = plan ? councilVoteDeadline(new Date(), leagueRow?.settings, plan, gs.currentWeek) : null
+  const deadline = planned?.deadline ?? new Date(Date.now() + hours * 60 * 60 * 1000)
 
   const tribes = await prisma.survivorTribe.findMany({
     where: { leagueId, isActive: true },
@@ -502,6 +507,10 @@ export async function triggerTribalOpen(leagueId: string): Promise<void> {
     const opened = await openVerifiedCouncil(leagueId, { week: gs.currentWeek, attendingTribeId: merged ? null : losingTribe, voteDeadlineAt: deadline, ...(surprise ? { scope: 'surprise' as const } : {}) })
     if (!opened.ok) throw new Error(opened.error)
     await scheduleTribalReminders(leagueId, deadline)
+    // A vote on a day managers do not expect is one they would miss, so say so when it opens.
+    if (planned?.movedUp && opened.created) {
+      await announceMovedUpCouncil(leagueId, { councilId: opened.councilId, week: gs.currentWeek, deadline, usual: planned.usual, language: leagueRow?.language, settings: leagueRow?.settings })
+    }
     return
   }
 

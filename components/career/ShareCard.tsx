@@ -1,3 +1,5 @@
+import { messagesFor } from '@/lib/i18n/messages'
+import { careerShareCardMessages } from '@/lib/core-app/messages/careerShareCard'
 import type { ShareCardData } from '@/lib/core-app/shareCard'
 
 /**
@@ -51,7 +53,9 @@ const TIER_COLOR: Record<number, string> = {
 
 export const SHARE_CARD_SIZE = { width: 620, height: 780 } as const
 
-export function ShareCard({ data }: { data: ShareCardData }) {
+/** `language` must be the one `data` was built in: its callout and subtitle are already words. */
+export function ShareCard({ data, language = 'en' }: { data: ShareCardData; language?: string }) {
+  const m = messagesFor(careerShareCardMessages, language)
   const crest = TIER_COLOR[data.tierGroup] ?? TIER_COLOR[1]
 
   return (
@@ -144,17 +148,17 @@ export function ShareCard({ data }: { data: ShareCardData }) {
 
       {/* ── the two headline scores ──────────────────────────────────────── */}
       <div style={{ display: 'flex', marginTop: 26 }}>
-        <ScorePanel label="GM PRESTIGE" value={fmt(data.prestige, 1)} color={C.accent} />
+        <ScorePanel label={m.prestige} value={fmt(data.prestige, 1)} color={C.accent} />
         <div style={{ display: 'flex', width: 16 }} />
-        <ScorePanel label="LEGACY SCORE" value={fmt(data.legacy, 0)} color={C.warn} />
+        <ScorePanel label={m.legacy} value={fmt(data.legacy, 0)} color={C.warn} />
       </div>
 
       {/* ── the four stats, same as 13a's identity banner ────────────────── */}
       <div style={{ display: 'flex', marginTop: 24, width: '100%' }}>
-        <Stat label="TITLES" value={String(data.titles)} color={C.warn} />
-        <Stat label="RECORD" value={data.record ?? '—'} color={C.text} />
-        <Stat label="WIN %" value={data.winRate ?? '—'} color={C.good} />
-        <Stat label="AF XP" value={data.xp != null ? data.xp.toLocaleString() : '—'} color={C.text} />
+        <Stat label={m.titles} value={String(data.titles)} color={C.warn} />
+        <Stat label={m.record} value={data.record ?? '—'} color={C.text} />
+        <Stat label={m.winPct} value={data.winRate ?? '—'} color={C.good} />
+        <Stat label={m.xp} value={data.xp != null ? m.number(data.xp) : '—'} color={C.text} />
       </div>
 
       {/* ── the rings ────────────────────────────────────────────────────── */}
@@ -170,11 +174,11 @@ export function ShareCard({ data }: { data: ShareCardData }) {
         }}
       >
         <div style={{ display: 'flex', fontSize: 11, letterSpacing: 2.6, color: C.faint, fontWeight: 700 }}>
-          THE RINGS
+          {m.rings}
         </div>
         {data.rings.length === 0 ? (
           <div style={{ display: 'flex', fontSize: 14, color: C.muted, marginTop: 12 }}>
-            No championships on record yet.
+            {m.noRings}
           </div>
         ) : (
           data.rings.map((r) => (
@@ -199,7 +203,7 @@ export function ShareCard({ data }: { data: ShareCardData }) {
         */}
         {data.ringsOverflow > 0 ? (
           <div style={{ display: 'flex', fontSize: 12, color: C.faint, marginTop: 13 }}>
-            + {data.ringsOverflow} more not shown
+            {m.more(data.ringsOverflow)}
           </div>
         ) : null}
       </div>

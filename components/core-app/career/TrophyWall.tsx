@@ -1,5 +1,9 @@
 import Link from 'next/link'
-import { TIER_LABEL } from '@/lib/core-app/careerAwards'
+import { tierLabel } from '@/lib/core-app/careerAwards'
+import { careerSettingsText } from '@/lib/core-app/careerSettingsText'
+import { careerPartMessages } from '@/lib/core-app/messages/careerParts'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
 import { careerHref, type CareerFilter } from '@/lib/core-app/careerModel'
 import type { HallLayout, Medal, Plaque, TrophyWallData } from '@/lib/core-app/trophyWall'
 
@@ -32,6 +36,8 @@ function MedalGlyph({ tier }: { tier: Medal['tier'] }) {
 }
 
 function PlaqueCard({ p }: { p: Plaque }) {
+  const m = useMessages(careerPartMessages)
+  const { language } = useOptionalLanguage()
   return (
     <li className="af-tw-plaque" data-latest={p.latest ? '' : undefined}>
       <RingGlyph />
@@ -39,76 +45,79 @@ function PlaqueCard({ p }: { p: Plaque }) {
       <span className="af-tw-league">{p.leagueName}</span>
       <span className="af-tw-meta">
         <span className="af-crl-plat">{p.platform}</span>
-        {p.record ? <span>{p.record} regular season</span> : null}
+        {p.record ? <span>{m.regularSeason(p.record)}</span> : null}
       </span>
-      {p.settingsLabel ? <span className="af-tw-settings">{p.settingsLabel}</span> : null}
+      {p.settingsLabel ? <span className="af-tw-settings">{careerSettingsText(p.settingsLabel, language)}</span> : null}
       {p.streak > 1 ? (
-        <span className="af-tw-streak">{p.streak === 2 ? 'Back-to-back' : `${p.streak} straight`}</span>
+        <span className="af-tw-streak">{p.streak === 2 ? m.backToBack : m.straight(p.streak)}</span>
       ) : null}
     </li>
   )
 }
 
 export function HallLayoutToggle({ filter, layout }: { filter: CareerFilter; layout: HallLayout }) {
+  const m = useMessages(careerPartMessages)
   return (
-    <nav className="af-tw-toggle" aria-label="Hall of Fame layout">
+    <nav className="af-tw-toggle" aria-label={m.hallLayout}>
       <Link
         href={careerHref(filter, { view: 'hall', layout: 'wall' })}
         aria-current={layout === 'wall' ? 'page' : undefined}
         className="af-tw-toggle-opt"
       >
-        Trophy wall
+        {m.trophyWall}
       </Link>
       <Link
         href={careerHref(filter, { view: 'hall', layout: 'list' })}
         aria-current={layout === 'list' ? 'page' : undefined}
         className="af-tw-toggle-opt"
       >
-        List
+        {m.list}
       </Link>
     </nav>
   )
 }
 
 export function TrophyWall({ wall }: { wall: TrophyWallData }) {
+  const m = useMessages(careerPartMessages)
+  const { language } = useOptionalLanguage()
   const { plaques, openSlot, medals, counts } = wall
   return (
     <div className="af-tw">
       <dl className="af-tw-counts">
         <div>
-          <dt>Titles</dt>
+          <dt>{m.titles}</dt>
           <dd className="af-tw-gold">{counts.titles}</dd>
         </div>
         <div>
-          <dt>Title games</dt>
+          <dt>{m.titleGames}</dt>
           <dd>{counts.finals ?? '—'}</dd>
         </div>
         <div>
-          <dt>Playoff berths</dt>
+          <dt>{m.playoffBerths}</dt>
           <dd>{counts.playoffs}</dd>
         </div>
         <div>
-          <dt>Awards</dt>
+          <dt>{m.awards}</dt>
           <dd>{counts.awards}</dd>
         </div>
       </dl>
 
-      <section aria-label="Championship rings">
-        <p className="af-crl-head">The rings</p>
+      <section aria-label={m.ringsLabel}>
+        <p className="af-crl-head">{m.rings}</p>
         {plaques.length === 0 && !openSlot ? (
           <p className="af-crl-foot">
-            No championship on file yet. The wall fills from finished seasons where a league recorded you as champion.
+            {m.noRings}
           </p>
         ) : (
           <ul className="af-tw-plaques">
             {openSlot ? (
               <li className="af-tw-plaque af-tw-plaque--open">
-                <span className="af-crl-tag">IF YOU WIN</span>
+                <span className="af-crl-tag">{m.ifYouWin}</span>
                 <span className="af-tw-year">#{openSlot.ringNumber}</span>
                 <span className="af-tw-league">{openSlot.title}</span>
                 <span className="af-tw-meta">
                   <span className="af-crl-plat">{openSlot.platform}</span>
-                  {openSlot.record ? <span>{openSlot.record} so far</span> : null}
+                  {openSlot.record ? <span>{m.soFar(openSlot.record)}</span> : null}
                 </span>
               </li>
             ) : null}
@@ -120,17 +129,17 @@ export function TrophyWall({ wall }: { wall: TrophyWallData }) {
       </section>
 
       {medals.length > 0 ? (
-        <section aria-label="Awards cabinet">
-          <p className="af-crl-head">The cabinet</p>
+        <section aria-label={m.cabinetLabel}>
+          <p className="af-crl-head">{m.cabinet}</p>
           <ul className="af-tw-medals">
-            {medals.map((m) => (
-              <li key={m.key} className="af-tw-medalcard">
-                <MedalGlyph tier={m.tier} />
-                <span className="af-tw-medalname">{m.name}</span>
-                <span className="af-tw-medaltier" data-tier={m.tier}>
-                  {TIER_LABEL[m.tier]} · {m.earnedSeason}
+            {medals.map((x) => (
+              <li key={x.key} className="af-tw-medalcard">
+                <MedalGlyph tier={x.tier} />
+                <span className="af-tw-medalname">{x.name}</span>
+                <span className="af-tw-medaltier" data-tier={x.tier}>
+                  {tierLabel(x.tier, language)} · {x.earnedSeason}
                 </span>
-                <span className="af-tw-medalev">{m.evidence}</span>
+                <span className="af-tw-medalev">{x.evidence}</span>
               </li>
             ))}
           </ul>
@@ -138,7 +147,7 @@ export function TrophyWall({ wall }: { wall: TrophyWallData }) {
       ) : null}
 
       <p className="af-crl-foot">
-        Each ring shows that season&apos;s regular-season record — no championship box score is stored, so none is shown.
+        {m.wallFoot}
       </p>
     </div>
   )

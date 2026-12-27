@@ -2,6 +2,10 @@
 
 import { describeTrackRecord } from '@/lib/chimmy-outcomes/trackRecord'
 import { signedPoints, type DecisionRecord } from '@/lib/core-app/decisionRecordModel'
+import { trackRecordText } from '@/lib/core-app/dashboard3aCopy'
+import { decisionRecordMessages } from '@/lib/core-app/messages/decisionRecord'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
 import { askChimmyAboutCareer } from './CareerAskChimmy'
 import '@/components/core-app/af-career-record.css'
 
@@ -19,23 +23,22 @@ import '@/components/core-app/af-career-record.css'
  * as "AF never helped you".
  */
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-
 export function DecisionRecordCard({ record }: { record: (DecisionRecord & { season: number }) | null }) {
+  const m = useMessages(decisionRecordMessages)
+  const { language } = useOptionalLanguage()
   if (!record) {
     return (
-      <section className="af-cdr af-cdr--empty" aria-label="Your decision record">
-        <p className="af-crl-head">Your decision record</p>
+      <section className="af-cdr af-cdr--empty" aria-label={m.title}>
+        <p className="af-crl-head">{m.title}</p>
         <p className="af-cdr-lede">
-          Ask Chimmy who to start, or let AutoCoach suggest a swap — every call lands here once its week is final, with
-          what it gained you.
+          {m.emptyLede}
         </p>
         <button
           type="button"
           className="af-crl-chip"
-          onClick={() => askChimmyAboutCareer('Who should I start this week? Give me your closest call.')}
+          onClick={() => askChimmyAboutCareer(m.emptyAsk)}
         >
-          ✦ Ask Chimmy a start/sit
+          ✦ {m.emptyButton}
         </button>
       </section>
     )
@@ -47,22 +50,20 @@ export function DecisionRecordCard({ record }: { record: (DecisionRecord & { sea
   const hasAdvice = calls.total > 0 || adds.advised > 0
   const movesLine = [
     hasTrades && trades && trades.called > 0
-      ? `my trades are ${signedPoints(trades.netPoints)} pts net (${trades.ahead} ahead, ${trades.behind} behind)`
+      ? m.askTrades(signedPoints(trades.netPoints), trades.ahead, trades.behind)
       : null,
-    hasWaivers && waivers && waivers.scored > 0 ? `my waiver adds have scored ${waivers.points.toFixed(1)} pts for me` : null,
+    hasWaivers && waivers && waivers.scored > 0 ? m.askAdds(waivers.points.toFixed(1)) : null,
   ]
     .filter(Boolean)
-    .join(' and ')
+    .join(m.askJoin)
   const ask = hasAdvice
-    ? `This season I followed ${plural(followed.count, 'call')} from Chimmy and AutoCoach (${signedPoints(
-        followed.netPoints,
-      )} pts vs the players they benched) and passed on ${passed.count}.${movesLine ? ` Also, ${movesLine}.` : ''} Where am I leaving points?`
-    : `This season ${movesLine || 'my moves are too recent to call'}. Where am I leaving points?`
+    ? m.askFollowed(followed.count, signedPoints(followed.netPoints), passed.count, movesLine || null)
+    : m.askMoves(movesLine || m.askTooRecent)
 
   return (
-    <section className="af-cdr" aria-label="Your decision record">
+    <section className="af-cdr" aria-label={m.title}>
       <p className="af-crl-head">
-        Your decision record
+        {m.title}
         <span className="af-crl-sp" />
         <span className="af-cdr-season">{record.season}</span>
       </p>
@@ -70,10 +71,10 @@ export function DecisionRecordCard({ record }: { record: (DecisionRecord & { sea
       {followed.count > 0 ? (
         <div className="af-cdr-hero">
           <span className="af-cdr-big af-num" data-tone={followed.netPoints > 0 ? 'good' : followed.netPoints < 0 ? 'bad' : 'even'}>
-            {signedPoints(followed.netPoints)} pts
+            {m.points(signedPoints(followed.netPoints))}
           </span>
           <span className="af-cdr-hero-s">
-            from {plural(followed.count, 'call')} you followed, against the player each one benched
+            {m.fromCalls(followed.count)}
           </span>
         </div>
       ) : null}
@@ -81,37 +82,37 @@ export function DecisionRecordCard({ record }: { record: (DecisionRecord & { sea
       <ul className="af-cdr-rows">
         {calls.total > 0 ? (
           <li>
-            <span className="af-cdr-k">Start/sit calls</span>
-            <span className="af-cdr-v">{describeTrackRecord({ right: calls.right, wrong: calls.wrong, same: calls.same, ratePct: calls.ratePct })}</span>
+            <span className="af-cdr-k">{m.startSit}</span>
+            <span className="af-cdr-v">{trackRecordText(calls, describeTrackRecord(calls), language)}</span>
           </li>
         ) : null}
         {passed.count > 0 ? (
           <li>
-            <span className="af-cdr-k">Passed on</span>
+            <span className="af-cdr-k">{m.passedOn}</span>
             <span className="af-cdr-v">
-              {plural(passed.count, 'call')} ·{' '}
+              {m.calls(passed.count)} ·{' '}
               {passed.netPoints > 0
-                ? `taking them would have been ${signedPoints(passed.netPoints)} pts`
+                ? m.wouldHaveBeen(signedPoints(passed.netPoints))
                 : passed.netPoints < 0
-                  ? `your own pick won by ${Math.abs(passed.netPoints).toFixed(1)} pts`
-                  : 'it came out even'}
+                  ? m.ownPickWon(Math.abs(passed.netPoints).toFixed(1))
+                  : m.cameOutEven}
             </span>
           </li>
         ) : null}
         {adds.advised > 0 ? (
           <li>
-            <span className="af-cdr-k">Chimmy’s adds</span>
+            <span className="af-cdr-k">{m.chimmyAdds}</span>
             <span className="af-cdr-v">
-              took {adds.added} of {adds.advised}
-              {adds.added > 0 ? ` · ${adds.points.toFixed(1)} pts on your roster` : ''}
+              {m.tookAdds(adds.added, adds.advised)}
+              {adds.added > 0 ? ` · ${m.onRoster(adds.points.toFixed(1))}` : ''}
             </span>
           </li>
         ) : null}
         {best ? (
           <li>
-            <span className="af-cdr-k">Best call</span>
+            <span className="af-cdr-k">{m.bestCall}</span>
             <span className="af-cdr-v">
-              {best.recommended.name} over {best.instead.name} · {best.leagueName}, week {best.week} ·{' '}
+              {m.over(best.recommended.name, best.instead.name)} · {m.leagueWeek(best.leagueName, best.week)} ·{' '}
               <strong className="af-num">{signedPoints(best.delta)}</strong>
             </span>
           </li>
@@ -120,22 +121,22 @@ export function DecisionRecordCard({ record }: { record: (DecisionRecord & { sea
 
       {hasTrades || hasWaivers ? (
         <>
-          <p className="af-cdr-sub">Your moves</p>
+          <p className="af-cdr-sub">{m.yourMoves}</p>
           <ul className="af-cdr-rows">
             {hasTrades && trades ? (
               <li>
-                <span className="af-cdr-k">Trades</span>
+                <span className="af-cdr-k">{m.trades}</span>
                 <span className="af-cdr-v">
                   {trades.called > 0 ? (
                     <>
-                      {plural(trades.called, 'trade')} · {trades.ahead} ahead, {trades.behind} behind, {trades.even} even ·{' '}
-                      <strong className="af-num">{signedPoints(trades.netPoints)} pts</strong> net
+                      {m.tradeSplit(trades.called, trades.ahead, trades.behind, trades.even)} ·{' '}
+                      <strong className="af-num">{m.points(signedPoints(trades.netPoints))}</strong> {m.net}
                     </>
                   ) : null}
                   {trades.tooEarly > 0 ? (
                     <span className="af-cdr-note">
                       {trades.called > 0 ? ' · ' : ''}
-                      {plural(trades.tooEarly, 'trade')} too early to call
+                      {m.tradesTooEarly(trades.tooEarly)}
                     </span>
                   ) : null}
                 </span>
@@ -143,30 +144,29 @@ export function DecisionRecordCard({ record }: { record: (DecisionRecord & { sea
             ) : null}
             {trades?.best ? (
               <li>
-                <span className="af-cdr-k">Best trade</span>
+                <span className="af-cdr-k">{m.bestTrade}</span>
                 <span className="af-cdr-v">
-                  got {trades.best.got.slice(0, 2).join(', ')}
-                  {trades.best.got.length > 2 ? ` +${trades.best.got.length - 2}` : ''} · {trades.best.leagueName} ·{' '}
+                  {m.got(
+                    `${trades.best.got.slice(0, 2).join(', ')}${trades.best.got.length > 2 ? ` +${trades.best.got.length - 2}` : ''}`,
+                  )}{' '}
+                  · {trades.best.leagueName} ·{' '}
                   <strong className="af-num">{signedPoints(trades.best.netPoints)}</strong>
                 </span>
               </li>
             ) : null}
             {hasWaivers && waivers ? (
               <li>
-                <span className="af-cdr-k">Waiver adds</span>
+                <span className="af-cdr-k">{m.adds}</span>
                 <span className="af-cdr-v">
                   {waivers.scored > 0 ? (
-                    <>
-                      {plural(waivers.scored, 'add')} · {waivers.points.toFixed(1)} pts on your roster ·{' '}
-                      {plural(waivers.starts, 'start')}
-                    </>
+                    <>{m.addSplit(waivers.scored, waivers.points.toFixed(1), waivers.starts)}</>
                   ) : null}
                   {waivers.tooEarly + waivers.unscored > 0 ? (
                     <span className="af-cdr-note">
                       {waivers.scored > 0 ? ' · ' : ''}
-                      {waivers.tooEarly > 0 ? `${plural(waivers.tooEarly, 'add')} too recent` : ''}
+                      {waivers.tooEarly > 0 ? m.addsTooRecent(waivers.tooEarly) : ''}
                       {waivers.tooEarly > 0 && waivers.unscored > 0 ? ', ' : ''}
-                      {waivers.unscored > 0 ? `${waivers.unscored} not scored yet` : ''}
+                      {waivers.unscored > 0 ? m.addsUnscored(waivers.unscored) : ''}
                     </span>
                   ) : null}
                 </span>
@@ -174,10 +174,10 @@ export function DecisionRecordCard({ record }: { record: (DecisionRecord & { sea
             ) : null}
             {waivers?.best ? (
               <li>
-                <span className="af-cdr-k">Best add</span>
+                <span className="af-cdr-k">{m.bestAdd}</span>
                 <span className="af-cdr-v">
-                  {waivers.best.playerName} · {waivers.best.leagueName}, week {waivers.best.week} ·{' '}
-                  <strong className="af-num">{waivers.best.points.toFixed(1)} pts</strong>
+                  {waivers.best.playerName} · {m.leagueWeek(waivers.best.leagueName, waivers.best.week)} ·{' '}
+                  <strong className="af-num">{m.points(waivers.best.points.toFixed(1))}</strong>
                 </span>
               </li>
             ) : null}
@@ -187,14 +187,13 @@ export function DecisionRecordCard({ record }: { record: (DecisionRecord & { sea
 
       <div className="af-cdr-foot">
         <p className="af-crl-foot">
-          Counts Chimmy and AutoCoach advice once its week is final, graded on the platform’s own scores. My Team’s
-          suggestions are not recorded yet, so they are not in this.
+          {m.foot}
           {hasTrades || hasWaivers
-            ? ' Your trades are net points since each one, and your adds what they scored while yours — Sleeper leagues only for now.'
+            ? m.footMoves
             : ''}
         </p>
         <button type="button" className="af-crl-chip" onClick={() => askChimmyAboutCareer(ask)}>
-          ✦ Where am I leaving points?
+          ✦ {m.button}
         </button>
       </div>
     </section>

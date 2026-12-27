@@ -164,14 +164,16 @@ async function swapAnnouncement(leagueId: string, stage: 'sealed' | 'revealed', 
 }
 
 /**
- * Apply and reveal a sealed swap once its reveal time has passed (or now, when `force`). Moves
+ * Apply and reveal a sealed swap once its reveal time has passed (or now, when `force`, or when it was
+ * drawn before `drawnBeforeWeek`: a season catching up cannot wait for the next real lock). Moves
  * tribe memberships, switches tribe chats over, and stamps revealedAt. Idols and Exile tokens are
  * bound to the manager, so nothing about them changes.
  */
-export async function revealDueTribeSwap(leagueId: string, opts: { now?: Date; force?: boolean; actorUserId?: string } = {}): Promise<{ revealed: boolean; swapId?: string }> {
+export async function revealDueTribeSwap(leagueId: string, opts: { now?: Date; force?: boolean; drawnBeforeWeek?: number; actorUserId?: string } = {}): Promise<{ revealed: boolean; swapId?: string }> {
   const now = opts.now ?? new Date()
   const pending = await prisma.survivorTribeSwap.findFirst({ where: { leagueId, revealAt: { not: null }, revealedAt: null }, orderBy: { executedAt: 'desc' } })
-  if (!pending || (!opts.force && !isSwapDue(pending, now))) return { revealed: false }
+  const overdue = pending != null && opts.drawnBeforeWeek != null && pending.week < opts.drawnBeforeWeek
+  if (!pending || (!opts.force && !overdue && !isSwapDue(pending, now))) return { revealed: false }
   return withSurvivorSetupTransaction(leagueId, async (db) => {
     const swap = await db.survivorTribeSwap.findUnique({ where: { id: pending.id } })
     if (!swap || swap.revealedAt) return { revealed: false }

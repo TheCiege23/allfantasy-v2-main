@@ -39,14 +39,12 @@ import {
   loadSoccerClubNames,
 } from '@/lib/draft-room/draftPoolTeamLogos'
 import { getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
-import { draftRoundSide, poolTypeForStartupDraftLabel } from '@/lib/draft-defaults/startupCollegeDraft'
+import { poolTypeForStartupDraftLabel } from '@/lib/draft-defaults/startupCollegeDraft'
 import { isDevyLeague } from '@/lib/devy'
-import { readCollegeConferenceScope } from '@/lib/college/conferenceScope'
+import { collegeDraftPlayerQuery, collegePoolSize } from '@/lib/draft-room/collegeDraftPlayers'
 import { describeCollegeTransfer, portalYearFor } from '@/lib/devy/portalMoves'
 import { usageDepthNote } from '@/lib/college/usageDepth'
 import { loadUsageDepthIndex, usageForSchool } from '@/lib/college/usageDepthStore'
-import { devySchoolsInScope, loadDevySchoolConferences } from '@/lib/college/devySchoolConferences'
-import { currentNcaabRosterEvidence } from '@/lib/devy/ncaabRosterPool'
 import { ncaabBoardOutlook } from '@/lib/devy/ncaabProspectProfile'
 import { getPromotedProPlayerIdsExcludedFromRookiePool } from '@/lib/devy'
 import { isC2CLeague, getC2CPromotedProPlayerIdsExcludedFromRookiePool } from '@/lib/merged-devy-c2c'
@@ -142,30 +140,9 @@ import { loadSoccerYouthProspects } from '@/lib/player-identity/soccerYouthProsp
 import { shouldOfferSoccerYouthProspects, soccerYouthRawRows } from '@/lib/draft-room/soccerYouthPoolRows'
 import { shouldVerifyCurrentNbaRoster, loadNbaSurvivorRosterEligibility, nbaSurvivorPlayerIdMatches, nbaSurvivorPlayerIsEligible, type NbaRosterEligibility } from '@/lib/draft-room/nbaSurvivorRosterEligibility'
 
+export { collegePoolSize }
+
 const DEFAULT_LIMIT = 300
-const DEVY_POOL_LIMIT = 200
-/** College players left on the board when a draft's last college round ends. */
-const DEVY_POOL_SPARE = 100
-
-/**
- * How many college players the board reads: enough for every college round of the draft, with some to spare. A 12-team C2C
- * league drafts 228 (football) or 288 (basketball), past the fixed 200, so its last college rounds had nobody to pick.
- */
-export function collegePoolSize(session: { rounds?: number | null; teamCount?: number | null; draftModeLabel?: string | null; devyConfig?: unknown; c2cConfig?: unknown } | null | undefined): number {
-  const rounds = Math.max(0, Number(session?.rounds) || 0)
-  const collegeRounds = Array.from({ length: rounds }, (_, i) => i + 1).filter((round) => draftRoundSide(session, round) === 'college').length
-  return Math.max(DEVY_POOL_LIMIT, collegeRounds * (Number(session?.teamCount) || 0) + DEVY_POOL_SPARE)
-}
-
-/**
- * Which college players fill the pool, best first. Football has a real devy ADP (Fantrax). Basketball has none:
- * every NCAAB row's `devyAdp` is null, so ordering by it returned an arbitrary 200 of about 5,500 players. There
- * the order is national recruiting rank (`lib/devy/ncaabProspectProfile.ts`), nulls last, then id so the page is
- * the same on every load.
- */
-function devyPoolOrderBy(devySport: string | null | undefined) {
-  return devySport === 'NCAAB' ? [{ recruitingRanking: 'asc' as const }, { id: 'asc' as const }] : { devyAdp: 'asc' as const }
-}
 const IDP_POOL_LIMIT = 200
 const IDP_POSITIONS = ['DE', 'DT', 'LB', 'CB', 'S']
 const ADP_IMPORT_SOURCES_EXCLUDED = ['ai_adp', 'allfantasy_app', 'custom', 'consensus']
@@ -1381,21 +1358,7 @@ async function buildResolvedDraftPoolForLeague(
   if (annualCombined) poolType = ANNUAL_C2C_DRAFT
   const c2cEnabled = annualCombined || Boolean(rawC2cConfig?.enabled) || isC2C
   const liveDraftUsesDevyPools = devyEnabled || c2cEnabled
-  /*
-   * A devy / C2C league can limit its college players to chosen conferences, like a college league
-   * (lib/college/conferenceScope.ts). Read as a `school: { in }` list so the DEVY_POOL_LIMIT take is
-   * filled from in-scope players; null applies no filter (no scope, or schools could not be placed).
-   */
   const devyCollegeSport = devyPoolSportForDraftSport(sport)
-  const devyScope =
-    devyCollegeSport && (isDevyDynasty || isC2C || devyEnabled || c2cEnabled)
-      ? readCollegeConferenceScope(league?.settings, devyCollegeSport)
-      : null
-  const devySchoolsAllowed =
-    devyCollegeSport && devyScope
-      ? devySchoolsInScope(devyCollegeSport, devyScope, await loadDevySchoolConferences(devyCollegeSport).catch(() => new Map<string, string>()))
-      : null
-  const devySchoolWhere = devySchoolsAllowed ? { school: { in: devySchoolsAllowed } } : {}
   /*
    * College football has no published depth charts (lib/college/usageDepth.ts), so a college football
    * player's card gets his place at his school by usage. Read once, for a college football league or the
@@ -1665,13 +1628,9 @@ async function buildResolvedDraftPoolForLeague(
     })
   }
 
-  // The ESPN-backed basketball pool is eligible only while a fresh, unambiguous school
-  // roster confirms the athlete. A failed read withholds the college pool rather than showing
-  // old players. Other sports keep their existing pool rules.
-  let ncaabCurrentIdsPromise: Promise<string[]> | null = null
-  const currentNcaabIds = () => ncaabCurrentIdsPromise ??= currentNcaabRosterEvidence(prisma, new Date())
-    .then((evidence) => evidence.athletes.map((athlete) => athlete.id))
-    .catch(() => [])
+  // Which college players the board reads (./collegeDraftPlayers.ts). Read once: a board can fill its college side twice.
+  let collegeQuery: ReturnType<typeof collegeDraftPlayerQuery> | null = null
+  const collegePlayerQuery = () => (collegeQuery ??= collegeDraftPlayerQuery({ sport, settings: league?.settings }, draftSession))
 
   /*
    * A devy league's college draft is a draft of pro prospects, so its board follows national recruiting rank.
@@ -1695,13 +1654,9 @@ async function buildResolvedDraftPoolForLeague(
   if (strictPoolSeparation && (poolType === 'devy' || poolType === 'college' || poolType === 'startup_college')) {
     // Scoped to the league's college sport: unscoped, an NBA devy league drew NCAAF players and an
     // NFL one drew NCAAB players. Sports with no college layer (null) keep the old unscoped read.
-    const devySport = devyPoolSportForDraftSport(sport)
+    const devyQuery = (await collegePlayerQuery()) ?? { where: { devyEligible: true, graduatedToNFL: false }, take: collegePoolSize(draftSession), orderBy: { devyAdp: 'asc' as const } }
     const devyPlayers = await (prisma as any).devyPlayer
-      .findMany({
-        where: { devyEligible: true, graduatedToNFL: false, ...devySchoolWhere, ...(devySport ? { sport: devySport } : {}), ...(devySport === 'NCAAB' ? { id: { in: await currentNcaabIds() }, source: 'espn_ncaab_roster' } : {}) },
-        take: collegePoolSize(draftSession),
-        orderBy: devyPoolOrderBy(devySport),
-      })
+      .findMany(devyQuery)
       .catch(() => [] as any[])
     rawList = devyPlayers.map((p: any) => ({
       name: p.name,
@@ -1908,14 +1863,10 @@ async function buildResolvedDraftPoolForLeague(
     mergeCollegePool && poolType !== 'rookie' && !(strictPoolSeparation && (poolType === 'startup_vet' || poolType === 'startup_pro'))
 
   if (includeCollegeInPool) {
-    // Same sport scoping as the strict path above. `mergeCollegePool` is NFL/NBA only.
-    const mergeDevySport = devyPoolSportForDraftSport(sport)
+    // Same players as the strict path above. `mergeCollegePool` is NFL/NBA only, so there is always a query.
+    const mergeQuery = await collegePlayerQuery()
     const devyPlayers = await (prisma as any).devyPlayer
-      .findMany({
-        where: { devyEligible: true, graduatedToNFL: false, ...devySchoolWhere, ...(mergeDevySport ? { sport: mergeDevySport } : {}), ...(mergeDevySport === 'NCAAB' ? { id: { in: await currentNcaabIds() }, source: 'espn_ncaab_roster' } : {}) },
-        take: collegePoolSize(draftSession),
-        orderBy: devyPoolOrderBy(mergeDevySport),
-      })
+      .findMany(mergeQuery)
       .catch(() => [] as any[])
     for (const p of devyPlayers) {
       const norm = normalizeDraftPoolNameForDedupe(p.name ?? '')

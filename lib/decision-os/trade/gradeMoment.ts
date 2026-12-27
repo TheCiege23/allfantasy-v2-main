@@ -64,7 +64,7 @@ const GUILLOTINE_NOTE_ES = '(valores Guilly: alineación y FAAB)'
 const ZOMBIE_NOTE_EN = '(Zombie player and free-agent values)'
 const ZOMBIE_NOTE_ES = '(valores Zombie: jugadores y agentes libres)'
 const MARKET_NOTE_EN = '(no market record from the trade date)'
-const MARKET_NOTE_ES = '(no hay registro del mercado de la fecha del traspaso)'
+const MARKET_NOTE_ES = '(no hay registro del mercado de la fecha del intercambio)'
 
 const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
 const ES_MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'] as const
@@ -93,7 +93,7 @@ function fmt(x: Day, es: boolean, year: boolean): string {
 }
 
 function afterTrade(gap: number, es: boolean): string {
-  if (es) return gap === 0 ? 'el mismo día del traspaso' : `${gap} ${gap === 1 ? 'día' : 'días'} después del traspaso`
+  if (es) return gap === 0 ? 'el mismo día del intercambio' : `${gap} ${gap === 1 ? 'día' : 'días'} después del intercambio`
   return gap === 0 ? 'the day of the trade' : `${gap} ${gap === 1 ? 'day' : 'days'} after the trade`
 }
 
@@ -105,7 +105,7 @@ export function gradeMoment(grade: GradeMomentInput | null | undefined, language
 
   if (grade?.frozenBasis === 'trade_date') {
     const when = traded ?? dayOf(grade.pricedAsOf) ?? frozen
-    return es ? `en la fecha del traspaso (${fmt(when, true, false)})` : `at the time of the trade (${fmt(when, false, false)})`
+    return es ? `en la fecha del intercambio (${fmt(when, true, false)})` : `at the time of the trade (${fmt(when, false, false)})`
   }
 
   if (grade?.frozenBasis === 'first_graded' && traded) {
@@ -148,7 +148,7 @@ export function gradeMomentToSpanish(english: string): string | null {
   const atTrade = /^at the time of the trade \(([A-Z][a-z]{2}) (\d{1,2})\)$/.exec(english)
   if (atTrade) {
     const d = esDate(atTrade[1]!, atTrade[2]!)
-    return d ? `en la fecha del traspaso (${d})` : null
+    return d ? `en la fecha del intercambio (${d})` : null
   }
   const from = /^from ([A-Z][a-z]{2}) (\d{1,2}), (\d{4}), (?:the day of the trade|(\d+) days? after the trade) \((no market record from the trade date|(?:guillotine|Guilly) lineup and FAAB values|Zombie player and free-agent values)\)$/.exec(english)
   if (from) {

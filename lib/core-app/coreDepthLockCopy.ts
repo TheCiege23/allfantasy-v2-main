@@ -62,12 +62,12 @@ export function coreDepthLockCopy(language: string | null | undefined): CoreDept
  */
 const DEPTH_LABEL_ES: Record<CoreDepth, string> = {
   player_depth: 'Análisis a fondo de jugadores',
-  trade_depth: 'Desglose completo de cambios',
+  trade_depth: 'Desglose completo de intercambios',
   commissioner_depth: 'Análisis para comisionados',
   competitive_edge: 'Competitive Edge',
   af_intelligence: 'Proyecciones y ADP de AF',
   decision_history: 'Tu historial de decisiones',
-  trade_finder: 'Buscador de cambios',
+  trade_finder: 'Buscador de intercambios',
 }
 
 export function depthLabelText(depth: CoreDepth, english: string, language: string | null | undefined): string {
@@ -97,7 +97,7 @@ const SUBJECT_ES: Record<string, string> = {
   'Trade history and similar players': 'Historial de intercambios y jugadores similares',
   // Trade Center (components/core-app/screens/TradeCenter.tsx)
   'Who to trade with': 'Con quién intercambiar',
-  'The full trade breakdown': 'Desglose completo de cambios',
+  'The full trade breakdown': 'Desglose completo de intercambios',
   'The trade finder': 'Buscador de intercambios',
   'Your rebuild plan': 'Tu plan de reconstrucción',
   // Competitive Edge (Draft HQ, Trade Center) — the product name stays

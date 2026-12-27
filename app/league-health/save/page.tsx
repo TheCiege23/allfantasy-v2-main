@@ -3,23 +3,23 @@ import { redirect } from 'next/navigation'
 
 import { SaveLeagueReport } from '@/components/league-report/SaveLeagueReport'
 import { signupUrlWithIntent } from '@/lib/auth/auth-intent-resolver'
-import { leagueReportMessages } from '@/lib/i18n/league-report-copy'
-import { messagesFor } from '@/lib/i18n/messages'
+import { saveMessages } from '@/lib/i18n/league-report-copy'
 import { getHomeInitialSession } from '@/lib/landing/get-home-initial-session'
 import { reportLanguage } from '@/lib/league-report/language'
 import { readSaveIntent, savePath } from '@/lib/league-report/saveLink'
 
 export const dynamic = 'force-dynamic'
 
+type Props = { searchParams?: Promise<Record<string, string | string[] | undefined>> }
+
 /** Where sign-up returns to: brings the report's league into the account. See `SaveLeagueReport`. */
-export async function generateMetadata(props: { searchParams?: Promise<{ lang?: string }> }): Promise<Metadata> {
-  const m = messagesFor(leagueReportMessages, await reportLanguage((await props.searchParams)?.lang))
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const query = (await props.searchParams) ?? {}
+  const m = saveMessages(readSaveIntent(query)?.then ?? 'league', await reportLanguage(query.lang))
   return { title: `${m.savingTitle} | AllFantasy`, robots: { index: false, follow: false } }
 }
 
-export default async function SaveLeagueReportPage(props: {
-  searchParams?: Promise<Record<string, string | string[] | undefined>>
-}) {
+export default async function SaveLeagueReportPage(props: Props) {
   const query = (await props.searchParams) ?? {}
   const lang = await reportLanguage(query.lang)
   const intent = readSaveIntent(query)

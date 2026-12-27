@@ -77,6 +77,24 @@ describe('imported NBA season materialization', () => {
     expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ data: { avatarUrl: 'https://img/d' } }))
   })
 
+  it('🛑 names a season roster still called "Unknown" once its team has a name, and leaves the rest', async () => {
+    mocks.seasonFindUnique.mockResolvedValue({ id: 'season' })
+    mocks.teamFindMany.mockResolvedValue([
+      { id: 't4', platformUserId: null, teamName: 'JPtrk', ownerName: 'JPtrk' },
+      { id: 't5', platformUserId: null, teamName: 'Unknown', ownerName: 'Unknown' },
+      { id: 't6', platformUserId: 'shared', teamName: 'One', ownerName: 'One' },
+      { id: 't7', platformUserId: 'shared', teamName: 'Two', ownerName: 'Two' },
+    ])
+    mocks.missing.mockImplementation(async (q: { where: { teamName?: string } }) =>
+      q.where.teamName === 'Unknown' ? ['t4', 't5', 'shared'].map((ownerId) => ({ id: 'r-' + ownerId, ownerId })) : [])
+    await materializeRedraftSeasonForImportedLeague('nba-league')
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    expect(mocks.update).toHaveBeenCalledWith({
+      where: { id: 'r-t4', leagueId: 'nba-league', seasonId: 'season', teamName: 'Unknown' },
+      data: { teamName: 'JPtrk', ownerName: 'JPtrk' },
+    })
+  })
+
   it('creates the NBA season and both teams, then projects their players for trade analysis', async () => {
     const result = await materializeRedraftSeasonForImportedLeague('nba-league')
     expect(result).toMatchObject({ seasonId: 'nba-season', created: true, rosterCount: 2 })

@@ -102,6 +102,8 @@ export type LaunchOfferView = {
   startsAt: string
   prelaunch: boolean
   founding: FoundingOfferView | null
+  /** The viewer has, or once had, a subscription. Only read (and only set) while a new-subscribers-only sale runs. */
+  pastSubscriber?: boolean
 }
 
 export function buildLaunchOfferView(args: {

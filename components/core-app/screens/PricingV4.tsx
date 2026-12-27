@@ -16,7 +16,7 @@ import { useLaunchOffer } from '@/components/launch/LaunchOfferContext'
 import { BrandShield } from '@/components/brand/BrandShield'
 import { LaunchOfferStrip } from '@/components/launch/LaunchOfferStrip'
 import { HolidaySaleStrip, useHolidaySale } from '@/components/launch/HolidaySaleStrip'
-import { getHolidaySale, holidaySalePriceUsd } from '@/lib/monetization/holidaySale'
+import { getHolidaySale, holidaySaleHeadline, holidaySalePriceUsd, saleCovers } from '@/lib/monetization/holidaySale'
 // af-core.css carries the .af-core token layer (--surface, --line, --chip, --text2 …)
 // that every rule in af-pricing.css reads. AfCoreShell imports it for screens inside
 // the shell; this one renders standalone at /pricing, so without this line the whole
@@ -408,8 +408,8 @@ export function PricingV4({ plans, packs, signedIn = false, account = null, comp
   const { nativeApp, prices: nativePrices, needsUpdate, playApp, error: playError } = useNativeIapPrices()
   // The AF Pro free trial — web only: a store build never asks, and never shows it (App Store 3.1.1 / 3.1.3).
   const trialOffer = useTrialOffer(!nativeApp && !playApp)
-  // During the Black Friday sale the yearly view opens first: half a year's price is the headline deal.
-  const [interval, setInterval] = useState<Interval>(() => (getHolidaySale() ? 'year' : 'month'))
+  // A sale that covers yearly plans opens the yearly view: its headline deal is there.
+  const [interval, setInterval] = useState<Interval>(() => (saleCovers(getHolidaySale(), 'year') ? 'year' : 'month'))
   const [pendingSku, setPendingSku] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -421,11 +421,13 @@ export function PricingV4({ plans, packs, signedIn = false, account = null, comp
   // Countdown + founding-member offer, from app/pricing/layout.tsx. Null outside that layout.
   const launchOffer = useLaunchOffer()
   /*
-   * Black Friday → Cyber Monday (lib/monetization/holidaySale.ts): 50% off the first year, applied by
+   * The holiday sale (lib/monetization/holidaySale.ts — Black Friday, then New Year), applied by
    * Stripe checkout. Web only — a store build sells at the store's price, so it shows nothing there.
    */
-  const holidaySale = useHolidaySale()
+  const holidaySale = useHolidaySale(launchOffer)
   const saleOn = Boolean(holidaySale) && !nativeApp && !playApp
+  // The New Year sale is monthly only: the yearly cards keep their regular price.
+  const saleOnCards = saleOn && saleCovers(holidaySale, interval)
   const salePrice = (usd: number) => (holidaySale ? holidaySalePriceUsd(usd, holidaySale.percentOff) : usd)
 
   /*
@@ -644,7 +646,7 @@ export function PricingV4({ plans, packs, signedIn = false, account = null, comp
         a visitor who can still become one — that the founding discount is applied at checkout.
         Renders nothing after launch for anyone without a founding offer.
       */}
-      {/* During the sale its banner replaces this strip: its 50% outranks the founding discount at checkout. */}
+      {/* A sale's banner replaces this strip, except for a founding member whose own discount beats it. */}
       {saleOn ? <HolidaySaleStrip surface="pricing" /> : <LaunchOfferStrip offer={launchOffer} surface="pricing" />}
 
       <div className="af-pr-grid">
@@ -709,9 +711,9 @@ export function PricingV4({ plans, packs, signedIn = false, account = null, comp
                 {price == null ? (
                   <span className="af-pr-amount af-pr-amount--none">—</span>
                 ) : (
-                  <span className="af-pr-amount" data-testid={saleOn && sku ? `pricing-sale-price-${sku}` : undefined}>
-                    {nativeApp ? (sku ? nativePrices[sku] ?? 'Loading store price…' : '—') : money(saleOn ? salePrice(price) : price)}
-                    {saleOn ? <s className="af-hs-was" aria-label={`was ${money(price)}`}>{money(price)}</s> : null}
+                  <span className="af-pr-amount" data-testid={saleOnCards && sku ? `pricing-sale-price-${sku}` : undefined}>
+                    {nativeApp ? (sku ? nativePrices[sku] ?? 'Loading store price…' : '—') : money(saleOnCards ? salePrice(price) : price)}
+                    {saleOnCards ? <s className="af-hs-was" aria-label={`was ${money(price)}`}>{money(price)}</s> : null}
                   </span>
                 )}
               </div>
@@ -729,11 +731,11 @@ export function PricingV4({ plans, packs, signedIn = false, account = null, comp
                 because .99 pricing makes "2 months free" a fudge in one direction
                 or the other.
               */}
-              {saleOn && price != null ? (
+              {saleOnCards && holidaySale && price != null ? (
                 <p className="af-hs-note">
                   {interval === 'year'
-                    ? `50% off your first year, then ${money(price)}/yr`
-                    : `${money(salePrice(price))}/mo for 12 months, then ${money(price)}`}
+                    ? `${holidaySaleHeadline(holidaySale)}, then ${money(price)}/yr`
+                    : `${money(salePrice(price))}/mo for ${holidaySale.monthlyMonths} months, then ${money(price)}`}
                 </p>
               ) : !nativeApp && interval === 'year' && plan.savings ? (
                 <p className="af-pr-save">
@@ -789,7 +791,7 @@ export function PricingV4({ plans, packs, signedIn = false, account = null, comp
                   {!nativeApp && price != null && trialAppliesTo(trialOffer, sku) ? (
                     <p className="af-pr-trial" data-testid={`pricing-trial-${sku}`} data-ios-purchase>
                       {trialOffer.eligible === true
-                        ? g.trialTerms(trialOffer.days, money(saleOn ? salePrice(price) : price), g.trialPer(interval))
+                        ? g.trialTerms(trialOffer.days, money(saleOnCards ? salePrice(price) : price), g.trialPer(interval))
                         : g.trialNewMembers(trialOffer.days)}
                     </p>
                   ) : null}

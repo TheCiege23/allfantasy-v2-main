@@ -130,7 +130,7 @@ describe('🛑 the hub reads Spanish in Spanish', () => {
   it.each([
     // Waivers is a section of General now (2026-10-14), not its own tab. FAAB fields show only when FAAB is in use.
     ['general', ['Número de equipos', 'Solo se pueden quitar plazas vacías sin manager.', 'Básicos', 'Guardado automático', 'Nombre de la liga', 'Zona horaria', 'URL del logo', 'Reclamos y agentes libres', 'Tipo de reclamos', 'Prioridad de reclamo rotativa', 'Prioridad de reclamo por clasificación inversa', 'Período de reclamos (h)', 'Calendario diario']],
-    ['trades', ['Permitir trades de picks del draft', 'Ventana de revisión (horas)', 'Límite de trades (n.º de semana)']],
+    ['trades', ['Permitir intercambios de picks del draft', 'Ventana de revisión (horas)', 'Límite de intercambios (n.º de semana)']],
     ['playoffs', ['Calendario rápido', 'Equipos en playoffs', 'Inicio de playoffs (semana)', 'Fases y brackets']],
     ['scoring', []],
     ['roster', []],
@@ -139,7 +139,7 @@ describe('🛑 the hub reads Spanish in Spanish', () => {
     // The raw-JSON "concept notes" box is gone (nothing read it); the format reads as a name.
     ['conceptRules', ['Formato de la liga', 'Guilly: Activado', 'Survivor: Desactivado', 'Best ball: Activado', 'Formato: —', 'Ajustes de Best Ball', 'tienen sus propias páginas en los Ajustes de la liga']],
     // The five rows were renamed to say what each switch does once the server started obeying them.
-    ['ai', ['Controla los ajustes del Asistente de la liga.', 'Asistente Chimmy', 'Sugerencias de agentes libres', 'Consejos de trades', 'Ayuda con la alineación', 'Sugerencias de draft', 'La selección automática no cambia.']],
+    ['ai', ['Controla los ajustes del Asistente de la liga.', 'Asistente Chimmy', 'Sugerencias de agentes libres', 'Consejos de intercambios', 'Ayuda con la alineación', 'Sugerencias de draft', 'La selección automática no cambia.']],
   ])('%s', (tab, expected) => {
     lang.language = 'es'
     const r = render(<LeagueSettingsControlCenter ctx={ctx()} />)

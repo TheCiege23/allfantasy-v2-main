@@ -76,9 +76,9 @@ export function deriveSurvivorAttentionSignals(input: SurvivorAttentionInputs): 
         const at = which ? easternClose(close, es) : ''
         out.push(signal(input, 'survivor_trade_window', `cross:${close.toISOString()}`, severity,
           which
-            ? (es ? `La ventana ${which.index} de ${which.count} de cambios entre tribus cierra esta noche (${at} ET)` : `Cross-tribe window ${which.index} of ${which.count} closes tonight (${at} ET)`)
-            : es ? 'La ventana de cambios entre tribus cierra esta noche' : 'Cross-tribe trade window closes tonight',
-          es ? `Los cambios con otras tribus cierran en ${Math.max(1, Math.round(hours))} h y vuelven después del Consejo Tribal.` : `Trades with other tribes close in ${Math.max(1, Math.round(hours))}h and reopen after Tribal Council.`,
+            ? (es ? `La ventana ${which.index} de ${which.count} de intercambios entre tribus cierra esta noche (${at} ET)` : `Cross-tribe window ${which.index} of ${which.count} closes tonight (${at} ET)`)
+            : es ? 'La ventana de intercambios entre tribus cierra esta noche' : 'Cross-tribe trade window closes tonight',
+          es ? `Los intercambios con otras tribus cierran en ${Math.max(1, Math.round(hours))} h y vuelven después del Consejo Tribal.` : `Trades with other tribes close in ${Math.max(1, Math.round(hours))}h and reopen after Tribal Council.`,
           es ? 'Envía ahora cualquier oferta a otra tribu.' : 'Send any offer to another tribe now.', close))
       }
     }
@@ -87,9 +87,9 @@ export function deriveSurvivorAttentionSignals(input: SurvivorAttentionInputs): 
       const hours = hoursUntil(freeze, input.now)
       if (hours > 0 && hours <= TONIGHT_HOURS) {
         out.push(signal(input, 'survivor_trade_window', `freeze:${freeze.toISOString()}`, hours <= URGENT_HOURS ? 'high' : 'medium',
-          es ? 'Los cambios se congelan esta noche' : 'Trades freeze tonight',
-          es ? `Todos los cambios se congelan en ${Math.max(1, Math.round(hours))} h hasta después del Consejo Tribal.` : `Every trade freezes in ${Math.max(1, Math.round(hours))}h until after Tribal Council.`,
-          es ? 'Cierra tus cambios antes de la congelación.' : 'Finish your trades before the freeze.', freeze))
+          es ? 'Los intercambios se congelan esta noche' : 'Trades freeze tonight',
+          es ? `Todos los intercambios se congelan en ${Math.max(1, Math.round(hours))} h hasta después del Consejo Tribal.` : `Every trade freezes in ${Math.max(1, Math.round(hours))}h until after Tribal Council.`,
+          es ? 'Cierra tus intercambios antes de la congelación.' : 'Finish your trades before the freeze.', freeze))
       }
     }
   }

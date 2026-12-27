@@ -3,6 +3,9 @@ import 'server-only'
 import { getCachedAiResult, saveAiResult } from '@/lib/ai/ai-result-cache'
 import { isAiSpendEnabled } from '@/lib/ai/aiSpendGuard'
 import { routeTextCall } from '@/lib/ai/providerRouter'
+import { messagesFor } from '@/lib/i18n/messages'
+import { awardLabelText } from './dashboard3aCopy'
+import { weeklyStoryMessages } from './messages/weeklyStory'
 import type { ReceiptsLeague } from './decisionReceipts'
 import { getRoutineFacts } from './weeklyRoutine'
 import { buildWeeklyStory, headlineFacts, headlinePrompt, validateHeadline, type WeeklyStory } from './weeklyStoryModel'
@@ -27,6 +30,8 @@ export async function getWeeklyStory(args: {
   leagues: readonly ReceiptsLeague[]
   /** Weekly awards are keyed by the Sleeper user id; absent means none are matched. */
   ownerSleeperId?: string | null
+  /** The reader's language, for the cover line, the last card and the award names. */
+  language?: string
 }): Promise<WeeklyStory | null> {
   const facts = await getRoutineFacts({
     userId: args.userId,
@@ -37,7 +42,7 @@ export async function getWeeklyStory(args: {
   return buildWeeklyStory({
     lastWeek: facts.lastWeek,
     topScorer: facts.topScorer,
-    awards: facts.awards.map((a) => ({ leagueId: a.leagueId, leagueName: a.leagueName, label: a.label, value: a.value, unit: a.unit })),
+    awards: facts.awards.map((a) => ({ leagueId: a.leagueId, leagueName: a.leagueName, label: awardLabelText(a, args.language ?? 'en'), value: a.value, unit: a.unit })),
     upsets: facts.upsets.map((u) => ({
       leagueId: u.leagueId,
       leagueName: u.leagueName,
@@ -45,7 +50,7 @@ export async function getWeeklyStory(args: {
       pointsFor: u.pointsFor,
       pointsAgainst: u.pointsAgainst,
     })),
-  })
+  }, args.language)
 }
 
 type StoryHeadline = { text: string; source: 'chimmy' | 'template' }
@@ -57,11 +62,19 @@ type StoryHeadline = { text: string; source: 'chimmy' | 'template' }
  * ⚠ A REFUSED LINE IS CACHED AS THE TEMPLATE. Otherwise a model that keeps quoting a number the
  * facts do not hold would be asked again, and paid again, on every open of the same week.
  */
-export async function getWeeklyStoryHeadline(userId: string, story: WeeklyStory): Promise<StoryHeadline> {
+export async function getWeeklyStoryHeadline(
+  userId: string,
+  story: WeeklyStory,
+  language = 'en',
+): Promise<StoryHeadline> {
   const template: StoryHeadline = { text: story.templateHeadline, source: 'template' }
   if (!isAiSpendEnabled()) return template
 
-  const key = { feature: FEATURE, scopeType: 'user_week', scopeId: `${userId}:${story.id}`, payload: headlineFacts(story).lines }
+  // The language is part of the key: a reader who switches must not get the other language's line.
+  const facts = headlineFacts(story).lines
+  const { writeIn } = messagesFor(weeklyStoryMessages, language)
+  const payload = writeIn ? [...facts, writeIn] : facts
+  const key = { feature: FEATURE, scopeType: 'user_week', scopeId: `${userId}:${story.id}`, payload }
   const cached = await getCachedAiResult(key).catch(() => null)
   if (cached?.resultText) {
     try {
@@ -73,7 +86,7 @@ export async function getWeeklyStoryHeadline(userId: string, story: WeeklyStory)
   }
 
   const result = await routeTextCall({
-    messages: [{ role: 'user', content: headlinePrompt(story) }],
+    messages: [{ role: 'user', content: headlinePrompt(story, language) }],
     maxTokens: 80,
     temperature: 0.7,
     profile: 'cheap',

@@ -181,7 +181,7 @@ describe('Spanish', () => {
 
   it('renders the grades and verdict in Spanish', () => {
     const { container } = render(<TradesBoard data={board(trade())} allHref="#" language="es" />)
-    expect(container.querySelector('[data-testid="trade-verdict"]')?.textContent).toBe("CeeDee's Nutz ganó este cambio")
+    expect(container.querySelector('[data-testid="trade-verdict"]')?.textContent).toBe("CeeDee's Nutz ganó este intercambio")
     expect(gradeOf(sides(container)[1])).toBe('Nosey Nabers: nota F')
   })
 })

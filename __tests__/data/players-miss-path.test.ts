@@ -96,7 +96,7 @@ describe('the hit path is unchanged', () => {
 
     const out = await getPlayer('NFL:4017')
 
-    expect(out).toBe(fresh)
+    expect(out).toEqual(fresh)
     expect(h.request).not.toHaveBeenCalled()
     expect(h.importer).not.toHaveBeenCalled()
   })

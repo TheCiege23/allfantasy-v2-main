@@ -111,7 +111,7 @@ describe('🛑 the Rules tab reads Spanish in Spanish', () => {
     const r = render(<LeagueTypeConfirm leagueId="l1" alwaysShow />)
     await r.findByText('¿Qué tipo de liga es esta?')
     const text = () => r.container.textContent ?? ''
-    for (const s of ['Decide las notas de tus trades', 'Esta liga se califica como', 'Sleeper no puede describir formatos', 'Draft nuevo cada año',
+    for (const s of ['Decide las notas de tus intercambios', 'Esta liga se califica como', 'Sleeper no puede describir formatos', 'Draft nuevo cada año',
       'Muchas ligas, un solo bracket', 'Los ganadores roban a los perdedores', 'Inscripción (opcional)', 'Confirmar formato']) expect(text(), s).toContain(s)
     expect(r.container.querySelector('[aria-label="Formato de la liga"]')).not.toBeNull()
     expect(englishIn(r.container)).toEqual([])
@@ -124,21 +124,21 @@ describe('🛑 the Rules tab reads Spanish in Spanish', () => {
     lang.language = 'es'
     const r = render(<DevyLeagueSettingsHub ctx={devyCtx()} />)
     for (const s of ['Centro de mando devy', 'Desarrollo de prospectos a varios años', 'Guardar cambios']) expect(r.container.textContent, s).toContain(s)
-    const tabs = ['Plantillas y puestos', 'Grupo devy', 'Drafts y picks', 'Ascensos', 'Trades', 'Puntuación', 'Activos futuros', 'Chimmy', 'Comisionado', 'Zona de peligro']
+    const tabs = ['Plantillas y puestos', 'Grupo devy', 'Drafts y picks', 'Ascensos', 'Intercambios', 'Puntuación', 'Activos futuros', 'Chimmy', 'Comisionado', 'Zona de peligro']
     for (const label of tabs) {
       fireEvent.click(r.getAllByText(label)[0]!)
       expect(englishIn(r.container), label).toEqual([])
     }
     // The trades tab carries the exchange-rate card.
-    fireEvent.click(r.getAllByText('Trades')[0]!)
-    for (const s of ['Tipo de cambio devy ↔ NFL', 'Unidades de mercado por punto devy', 'Sin definir — los prospectos en trades mixtos']) expect(r.container.textContent, s).toContain(s)
+    fireEvent.click(r.getAllByText('Intercambios')[0]!)
+    for (const s of ['Tipo de cambio devy ↔ NFL', 'Unidades de mercado por punto devy', 'Sin definir — los prospectos en intercambios mixtos']) expect(r.container.textContent, s).toContain(s)
     expect(r.container.querySelector('input[placeholder="sin definir"]')).not.toBeNull()
   })
 
   it('the exchange-rate card — preview, not-a-number, out-of-range', () => {
     lang.language = 'es'
     const r = render(<DevyLeagueSettingsHub ctx={devyCtx()} />)
-    fireEvent.click(r.getAllByText('Trades')[0]!)
+    fireEvent.click(r.getAllByText('Intercambios')[0]!)
     const input = r.container.querySelector('input[placeholder="sin definir"]') as HTMLInputElement
     fireEvent.change(input, { target: { value: '2' } })
     expect(r.container.textContent).toContain('A este tipo, el mejor prospecto de tu tablero devy vale alrededor de')

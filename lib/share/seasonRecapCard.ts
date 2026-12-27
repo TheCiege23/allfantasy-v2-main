@@ -68,8 +68,8 @@ const LABELS: Record<SeasonRecapCardAward, Record<Lang, string>> = {
   highestWeek: { en: 'Highest single week', es: 'Mayor puntuación en una semana' },
   biggestBlowout: { en: 'Biggest blowout', es: 'Mayor paliza' },
   closestGame: { en: 'Closest game', es: 'Partido más ajustado' },
-  bestTrade: { en: 'Best trade by value', es: 'Mejor trade por valor' },
-  worstTrade: { en: 'Worst trade by value', es: 'Peor trade por valor' },
+  bestTrade: { en: 'Best trade by value', es: 'Mejor intercambio por valor' },
+  worstTrade: { en: 'Worst trade by value', es: 'Peor intercambio por valor' },
   bestPickup: { en: 'Best pickup', es: 'Mejor alta por reclamo' },
   mostImproved: { en: 'Most improved', es: 'Mayor mejora' },
   lowerBracket: { en: 'Consolation winner', es: 'Ganador del cuadro de consolación' },
@@ -158,7 +158,7 @@ export function seasonRecapCardView(recap: SeasonRecap, award: SeasonRecapCardAw
       return view(
         t.name,
         `${net > 0 ? '+' : ''}${net} ${es ? 'de valor' : 'value'}`,
-        partner ? (es ? `Trade con ${partner}` : `Trade with ${partner}`) : null,
+        partner ? (es ? `Intercambio con ${partner}` : `Trade with ${partner}`) : null,
       )
     }
     case 'bestPickup': {

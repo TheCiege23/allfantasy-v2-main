@@ -22,6 +22,7 @@ import {
 import { settleTradeContracts, type SalarySettlementEvidence } from '@/lib/salary-cap/TradeContractSettlement'
 import { isCurrentDraftPickLeague } from '@/lib/league/keeper-policy'
 import { applyRedraftRosterMoves } from '@/lib/league-runtime/redraftRosterMoveSync'
+import { withCollegePlayerTraded } from '@/lib/league/collegePro/collegeRosterData'
 import { copyGenericFaabToRedraft } from '@/lib/league/faabMirror'
 
 export type LeagueTradeTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0]
@@ -113,8 +114,9 @@ export async function applyTradeAssetsInTransaction(
       const fromData = dataByRoster.get(fromId)
       const toData = dataByRoster.get(toId)
       if (!getRosterPlayerIds(fromData).includes(pid)) throw new Error(`Player ${pid} not on sending roster`)
-      dataByRoster.set(fromId, removePlayerFromRosterData(fromData, pid))
-      dataByRoster.set(toId, addPlayerToRosterData(toData, pid))
+      const college = withCollegePlayerTraded(fromData, toData, pid)
+      dataByRoster.set(fromId, college ? college.from : removePlayerFromRosterData(fromData, pid))
+      dataByRoster.set(toId, college ? college.to : addPlayerToRosterData(toData, pid))
     }
 
     if (a.itemType === 'faab') {

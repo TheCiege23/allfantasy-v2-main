@@ -13,6 +13,7 @@ import {
   poolTypeForStartupDraftLabel,
   readStartupCollegeDraft,
   roundListsAfterLengthChange,
+  startupDraftChoice,
   supportsSeparateStartupDrafts,
   switchStartupDraftMode,
 } from '@/lib/draft-defaults/startupCollegeDraft'
@@ -231,6 +232,31 @@ describe('the commissioner switch', () => {
     expect(switchStartupDraftMode(one.state, one.first, 'separate', null)).toMatchObject({ first: { rounds: 18 }, state: { collegeRounds: 6 } })
     // A merged football Devy draft made before 2026-12-24 listed no college rounds: all 21 were its pro roster's.
     expect(switchStartupDraftMode(one.state, { rounds: 21, devyConfig: NFL_DEVY, c2cConfig: null }, 'separate', null)).toMatchObject({ first: { rounds: 21, devyConfig: { devyRounds: [] } }, state: { collegeRounds: 6 } })
+  })
+
+  it('the Draft tab shows both choices at the length the switch gives them, whichever is on', () => {
+    for (const [plan, both] of [
+      [c2c, { separate: { rounds: 21, college: 19 }, merged: { rounds: 40, college: 19 } }],
+      [devy, { separate: { rounds: 22, college: 6 }, merged: { rounds: 28, college: 6 } }],
+    ] as const) {
+      for (const merged of [false, true]) {
+        const { state, first } = plan(merged)
+        expect(startupDraftChoice(state, first, plan === c2c ? C2C_SEATS : DEVY_SEATS)).toEqual({ mode: merged ? 'merged' : 'separate', ...both })
+      }
+    }
+    // Past 50 rounds the merged draft gives up college rounds, and the screen says so.
+    const big = { pro: 30, college: 25 }
+    const two = c2c(false, big)
+    expect(startupDraftChoice(two.state, two.first, big)).toMatchObject({ separate: { rounds: 30, college: 25 }, merged: { rounds: 50, college: 20 } })
+  })
+
+  it('the choice in force is shown as the draft stands, even one its roster no longer matches', () => {
+    const old = { rounds: 13, devyConfig: null, c2cConfig: { enabled: true, collegeRounds: [] } }
+    const stored = readStartupCollegeDraft({ startupCollegeDraft: { mode: 'separate', format: 'c2c', collegeRounds: 6, status: 'pending' } })!
+    expect(startupDraftChoice(stored, old, C2C_SEATS)).toEqual({ mode: 'separate', separate: { rounds: 13, college: 6 }, merged: { rounds: 40, college: 19 } })
+    // A length the commissioner set by hand carries over.
+    const two = devy(false)
+    expect(startupDraftChoice(two.state, { ...two.first, rounds: 18 }, null)).toEqual({ mode: 'separate', separate: { rounds: 18, college: 6 }, merged: { rounds: 24, college: 6 } })
   })
 
   it('no change when the mode is already the one asked for', () => {

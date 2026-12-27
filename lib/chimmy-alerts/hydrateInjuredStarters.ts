@@ -168,6 +168,8 @@ export async function hydrateInjuredStarters(args: {
     ...(allSports
       ? { leagueFilter: (l: { sport: string; season: number }) => String(l.sport).toUpperCase() === 'NFL' || isCurrentSeasonLeague(l.sport, l.season, now) }
       : { sport: args.sport ?? 'NFL' }),
+    // An alert reads who is out, who starts and who can replace him, never the league advice.
+    skipLeagueAdvice: true,
     requestTime: args.requestTime,
   })
   const verified = await verifySleeperLineupAssignments(portfolio as never, args.appUserId)

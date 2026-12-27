@@ -288,6 +288,8 @@ export interface AuctionNomination {
   team: string | null
   playerId: string | null
   byeWeek?: number | null
+  /** Set by the engine in a Devy or C2C startup auction: `player`, `devy_pick` or `c2c_college` (auction/auctionSeatSides.ts). */
+  assetType?: string | null
 }
 
 export interface AuctionState {

@@ -91,7 +91,7 @@ export function PickTradeHistoryModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full p-1.5 text-white/60 transition hover:bg-white/10 hover:text-white"
+            className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white/60 transition hover:bg-white/10 hover:text-white"
             aria-label={t('draftRoom.tradeHistory.close')}
             data-testid="pick-trade-history-modal-close"
           >

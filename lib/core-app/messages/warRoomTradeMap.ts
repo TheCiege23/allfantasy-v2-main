@@ -19,7 +19,7 @@ export const warRoomTradeMapMessages = defineMessages({
     none: 'No team has a bench player who would start for you, or a thin spot your bench could fill.',
   },
   es: {
-    heading: 'Mapa de cambios',
+    heading: 'Mapa de intercambios',
     lead: (week) =>
       `Equipos con profundidad donde tú estás corto, y cortos donde tú tienes profundidad, con las proyecciones de ${week == null ? 'esta semana' : `la semana ${week}`}. Un punto de partida para negociar — las ideas de arriba son las que se calculan en probabilidades.`,
     theyHave: (pos, name, pts, up) => `Tiene a ${name} (${pos}, ${pts}) en la banca — ${up} sobre tu titular ${pos} más débil.`,

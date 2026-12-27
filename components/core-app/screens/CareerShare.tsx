@@ -9,6 +9,9 @@ import { chooseShareVideoFormat } from '@/lib/core-app/shareVideo'
 import { TopicTip } from '@/components/core-app/TopicTip'
 import '@/components/core-app/af-career-share.css'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { careerShareMessages } from '@/lib/core-app/messages/careerShare'
+import { messagesFor, translateKnown } from '@/lib/i18n/messages'
 
 /**
  * 26a — Career Share, the generator.
@@ -46,13 +49,14 @@ import { getAppIntlLocale } from '@/lib/i18n/appLocale'
  * `tokenCost` and the button reads it.
  */
 
+/** `label` is a key of `careerShareMessages`, except on PLATFORMS, whose labels are brand names. */
 const CAPTION_STYLES = [
-  { id: 'balanced', label: 'Balanced' },
-  { id: 'hype', label: 'Hype' },
-  { id: 'funny', label: 'Funny' },
-  { id: 'humble', label: 'Humble' },
-  { id: 'trash_talk', label: 'Trash talk' },
-  { id: 'clean', label: 'Clean' },
+  { id: 'balanced', label: 'styleBalanced' },
+  { id: 'hype', label: 'styleHype' },
+  { id: 'funny', label: 'styleFunny' },
+  { id: 'humble', label: 'styleHumble' },
+  { id: 'trash_talk', label: 'styleTrashTalk' },
+  { id: 'clean', label: 'styleClean' },
 ] as const
 
 type CaptionStyle = (typeof CAPTION_STYLES)[number]['id']
@@ -71,17 +75,17 @@ const PLATFORMS = [
 type PlatformId = (typeof PLATFORMS)[number]['id']
 
 const ASPECTS = [
-  { id: 'square', label: 'Square', ratio: '1 / 1' },
-  { id: 'story', label: 'Story', ratio: '9 / 16' },
-  { id: 'wide', label: 'Wide', ratio: '16 / 9' },
+  { id: 'square', label: 'aspectSquare', ratio: '1 / 1' },
+  { id: 'story', label: 'aspectStory', ratio: '9 / 16' },
+  { id: 'wide', label: 'aspectWide', ratio: '16 / 9' },
 ] as const
 
 type AspectId = (typeof ASPECTS)[number]['id']
 
 const CARD_STYLES = [
-  { id: 'nocturne', label: 'Nocturne' },
-  { id: 'mono', label: 'Mono' },
-  { id: 'gold', label: 'Gold' },
+  { id: 'nocturne', label: 'cardNocturne' },
+  { id: 'mono', label: 'cardMono' },
+  { id: 'gold', label: 'cardGold' },
 ] as const
 
 type CardStyleId = (typeof CARD_STYLES)[number]['id']
@@ -97,6 +101,28 @@ function downloadBlob(blob: Blob, filename: string) {
 
 function safeFilename(value: string): string {
   return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'league'
+}
+
+/** A failure we worded ourselves, so its message is safe to show. A browser's own error text is not. */
+class ShareError extends Error {}
+
+/**
+ * The card's closing line, whole: wrapped onto two lines above `baseline`, with the type reduced only
+ * when two lines will not hold it. It was cut at 92 characters and then squeezed onto one line.
+ */
+function drawFooter(ctx: CanvasRenderingContext2D, text: string, x: number, baseline: number, maxWidth: number, size: number) {
+  for (let px = size; ; px -= 1) {
+    ctx.font = `600 ${px}px Archivo, sans-serif`
+    const lines: string[] = []
+    for (const word of text.split(/\s+/)) {
+      const last = lines[lines.length - 1]
+      if (last != null && ctx.measureText(`${last} ${word}`).width <= maxWidth) lines[lines.length - 1] = `${last} ${word}`
+      else lines.push(word)
+    }
+    if (lines.length > 2 && px > size * 0.5) continue
+    lines.forEach((line, i) => ctx.fillText(line, x, baseline - (lines.length - 1 - i) * px * 1.25, maxWidth))
+    return
+  }
 }
 
 type LeagueWrapped = {
@@ -129,6 +155,8 @@ export type CareerShareProps = {
     id: string
     name: string
     platform: string
+    /** Named in the caption, so an NBA league's recap is not written as football. */
+    sport?: string | null
     /**
      * The league's crest, already resolved to a URL by `leagueArtUrl` — never
      * the raw `avatarUrl` column, which on Sleeper holds an avatar id and would
@@ -157,6 +185,8 @@ export function CareerShare({
   tokenCost,
   reward,
 }: CareerShareProps) {
+  const { language } = useOptionalLanguage()
+  const m = messagesFor(careerShareMessages, language)
   const [leagueId, setLeagueId] = useState<string | null>(selectedLeagueId ?? leagues[0]?.id ?? null)
   const [style, setStyle] = useState<CaptionStyle>('balanced')
   const [platform, setPlatform] = useState<PlatformId>('x')
@@ -181,6 +211,8 @@ export function CareerShare({
   const limit = PLATFORMS.find((p) => p.id === platform)!.limit
   const overBy = Math.max(0, caption.length - limit)
 
+  const outlook = wrapped ? translateKnown(careerShareMessages, wrapped.manager.outlook, language) : null
+
   const drawDownloadCard = useCallback((canvas: HTMLCanvasElement, reveal = 1) => {
     const dimensions: Record<AspectId, [number, number]> = {
       square: [1080, 1080],
@@ -191,7 +223,7 @@ export function CareerShare({
     canvas.width = width
     canvas.height = height
     const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('Your browser could not create the share card.')
+    if (!ctx) throw new ShareError(m.noCanvas)
 
     const palettes: Record<CardStyleId, [string, string, string]> = {
       nocturne: ['#06111e', '#0c3953', '#65e4fa'],
@@ -211,26 +243,26 @@ export function CareerShare({
     const bodySize = Math.round(width * (compact ? 0.025 : 0.037))
     ctx.fillStyle = accent
     ctx.font = `800 ${Math.round(bodySize * 0.72)}px Archivo, sans-serif`
-    ctx.fillText('ALLFANTASY LEAGUE WRAPPED', pad, pad)
+    ctx.fillText(m.imageBrand, pad, pad)
 
     ctx.fillStyle = '#ffffff'
     ctx.font = `400 ${titleSize}px Anton, Impact, sans-serif`
-    ctx.fillText(league?.name ?? 'Your league', pad, pad + titleSize * 1.3, width - pad * 2)
+    ctx.fillText(league?.name ?? m.imageLeague, pad, pad + titleSize * 1.3, width - pad * 2)
     ctx.fillStyle = 'rgba(255,255,255,.68)'
     ctx.font = `700 ${bodySize}px Archivo, sans-serif`
-    ctx.fillText(`${wrapped?.season ?? new Date().getFullYear()} · ${edition === 'commissioner' ? 'Commissioner edition' : 'Manager edition'}`, pad, pad + titleSize * 2.05)
+    ctx.fillText(`${wrapped?.season ?? new Date().getFullYear()} · ${edition === 'commissioner' ? m.imageCommissioner : m.imageManager}`, pad, pad + titleSize * 2.05)
 
     const managerMetrics = [
-      ['RECORD', wrapped?.manager.record ?? (career.games > 0 ? `${career.wins}-${career.losses}` : '—')],
-      ['TRADES', String(wrapped?.manager.trades ?? 0)],
-      ['ROSTER MOVES', String(wrapped?.manager.moves ?? 0)],
-      ['DRAFT PICKS', String(wrapped?.manager.draftPicks ?? 0)],
+      [m.imageRecord, wrapped?.manager.record ?? (career.games > 0 ? `${career.wins}-${career.losses}` : '—')],
+      [m.imageTrades, String(wrapped?.manager.trades ?? 0)],
+      [m.imageMoves, String(wrapped?.manager.moves ?? 0)],
+      [m.imagePicks, String(wrapped?.manager.draftPicks ?? 0)],
     ]
     const commissionerMetrics = [
-      ['TEAMS', String(wrapped?.commissioner?.teams ?? 0)],
-      ['TRADES', String(wrapped?.commissioner?.trades ?? 0)],
-      ['ROSTER CHANGES', String(wrapped?.commissioner?.rosterChanges ?? 0)],
-      ['DRAFTED', String(wrapped?.commissioner?.draftPicks ?? 0)],
+      [m.imageTeams, String(wrapped?.commissioner?.teams ?? 0)],
+      [m.imageTrades, String(wrapped?.commissioner?.trades ?? 0)],
+      [m.imageChanges, String(wrapped?.commissioner?.rosterChanges ?? 0)],
+      [m.imageDrafted, String(wrapped?.commissioner?.draftPicks ?? 0)],
     ]
     const metrics = edition === 'commissioner' && wrapped?.commissioner ? commissionerMetrics : managerMetrics
     const gridTop = compact ? Math.round(height * 0.39) : Math.round(height * 0.42)
@@ -254,7 +286,7 @@ export function CareerShare({
       ctx.stroke()
       ctx.fillStyle = accent
       ctx.font = `800 ${Math.round(bodySize * 0.66)}px Archivo, sans-serif`
-      ctx.fillText(label, x + gap, y + Math.round(boxHeight * 0.3))
+      ctx.fillText(label, x + gap, y + Math.round(boxHeight * 0.3), boxWidth - gap * 2)
       ctx.fillStyle = '#ffffff'
       ctx.font = `400 ${Math.round(titleSize * 0.72)}px Anton, Impact, sans-serif`
       ctx.fillText(value, x + gap, y + Math.round(boxHeight * 0.72), boxWidth - gap * 2)
@@ -262,17 +294,16 @@ export function CareerShare({
     ctx.globalAlpha = 1
 
     const footer = edition === 'manager'
-      ? wrapped?.manager.outlook ?? 'Your next season starts with the next decision.'
+      ? outlook ?? m.imageFooterManager
       : wrapped?.commissioner?.leader
-        ? `League leader: ${wrapped.commissioner.leader.teamId} · ${wrapped.commissioner.leader.record}`
-        : 'Built for every manager in the league.'
+        ? m.imageLeader(wrapped.commissioner.leader.teamId, wrapped.commissioner.leader.record)
+        : m.imageFooterCommissioner
     ctx.fillStyle = 'rgba(255,255,255,.82)'
-    ctx.font = `600 ${bodySize}px Archivo, sans-serif`
-    ctx.fillText(footer.slice(0, 92), pad, height - pad * 1.45, width - pad * 2)
+    drawFooter(ctx, footer, pad, height - pad * 1.45, width - pad * 2, bodySize)
     ctx.fillStyle = accent
     ctx.font = `900 ${Math.round(bodySize * 0.8)}px Archivo, sans-serif`
     ctx.fillText('allfantasy.ai', pad, height - pad * 0.65)
-  }, [aspect, cardStyle, career.games, career.losses, career.wins, edition, league?.name, wrapped])
+  }, [aspect, cardStyle, career.games, career.losses, career.wins, edition, league?.name, m, outlook, wrapped])
 
   const downloadImage = useCallback(async () => {
     try {
@@ -284,7 +315,7 @@ export function CareerShare({
       canvas.toBlob((blob) => {
         if (!blob) {
           setDownloadState('error')
-          setDownloadError('The image could not be created in this browser.')
+          setDownloadError(m.imageBlocked)
           return
         }
         downloadBlob(blob, `${safeFilename(league?.name ?? 'league')}-wrapped.png`)
@@ -292,19 +323,19 @@ export function CareerShare({
       }, 'image/png')
     } catch (cause) {
       setDownloadState('error')
-      setDownloadError(cause instanceof Error ? cause.message : 'The image could not be created.')
+      setDownloadError(cause instanceof ShareError ? cause.message : m.imageFailed)
     }
-  }, [drawDownloadCard, league?.name])
+  }, [drawDownloadCard, league?.name, m])
 
   const downloadVideo = useCallback(async () => {
     const canvas = document.createElement('canvas')
     const fallbackToPng = async (reason: string) => {
       drawDownloadCard(canvas)
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-      if (!blob) throw new Error('The share card could not be created in this browser.')
+      if (!blob) throw new ShareError(m.cardBlocked)
       downloadBlob(blob, `${safeFilename(league?.name ?? 'league')}-wrapped.png`)
       setDownloadState('idle')
-      setDownloadError(`${reason} A PNG was downloaded automatically.`)
+      setDownloadError(m.pngInstead(reason))
     }
 
     try {
@@ -317,12 +348,12 @@ export function CareerShare({
         typeof MediaRecorder.isTypeSupported !== 'function' ||
         typeof canvas.captureStream !== 'function'
       ) {
-        await fallbackToPng('This browser cannot record an animated card.')
+        await fallbackToPng(m.noRecorder)
         return
       }
       const output = chooseShareVideoFormat((mime) => MediaRecorder.isTypeSupported(mime))
       if (!output) {
-        await fallbackToPng('This browser does not provide a supported MP4 or WebM recorder.')
+        await fallbackToPng(m.noVideoFormat)
         return
       }
       const stream = canvas.captureStream(30)
@@ -353,19 +384,15 @@ export function CareerShare({
       recorder.stop()
       await finished
       setDownloadState('idle')
-    } catch (cause) {
+    } catch {
       try {
-        await fallbackToPng(
-          cause instanceof Error
-            ? `The animated card could not be created: ${cause.message}`
-            : 'The animated card could not be created.',
-        )
+        await fallbackToPng(m.animationFailed)
       } catch (fallbackCause) {
         setDownloadState('error')
-        setDownloadError(fallbackCause instanceof Error ? fallbackCause.message : 'The share card could not be created.')
+        setDownloadError(fallbackCause instanceof ShareError ? fallbackCause.message : m.cardFailed)
       }
     }
-  }, [drawDownloadCard, league?.name])
+  }, [drawDownloadCard, league?.name, m])
 
   useEffect(() => {
     if (!leagueId) {
@@ -396,12 +423,18 @@ export function CareerShare({
           shareType: 'season_recap',
           leagueId: league?.id ?? undefined,
           leagueName: league?.name ?? undefined,
+          sport: league?.sport ?? undefined,
           teamName: career.handle ?? undefined,
-          tier: career.levelName ?? undefined,
-          rank: career.level ?? undefined,
+          season: wrapped?.season,
+          record: wrapped?.manager.record ?? undefined,
+          leagueRank: wrapped?.manager.rank ?? undefined,
+          trades: wrapped?.manager.trades,
+          titles: career.championships,
+          style,
+          language,
         }),
       })
-      if (!res.ok) throw new Error(`Caption service returned ${res.status}`)
+      if (!res.ok) throw new ShareError(m.captionStatus(res.status))
       /*
          The service returns `platformVariants` as OBJECTS — { caption, hashtags }
          per platform — not strings. Typing it as Record<string, string> and
@@ -416,19 +449,17 @@ export function CareerShare({
       const variant = data.platformVariants?.[platform]
       const variantText = typeof variant === 'string' ? variant : variant?.caption
       const next = variantText ?? data.caption ?? ''
-      if (!next) throw new Error('The caption service returned nothing to show.')
+      if (!next) throw new ShareError(m.captionEmpty)
       setCaption(next)
       setGenerations((n) => n + 1)
       setStatus('done')
     } catch (e) {
       setStatus('error')
       setError(
-        e instanceof Error
-          ? `${e.message} Nothing was spent — try again in a moment.`
-          : 'Something went wrong writing that caption. Nothing was spent.',
+        e instanceof ShareError ? `${e.message} ${m.captionRetry}` : m.captionFailed,
       )
     }
-  }, [career.handle, career.level, career.levelName, league, platform])
+  }, [career.championships, career.handle, language, league, m, platform, style, wrapped])
 
   const copyCaption = useCallback(async () => {
     if (!caption) return
@@ -451,25 +482,23 @@ export function CareerShare({
     window.setTimeout(() => setCopied(null), 1800)
   }, [])
 
+  const generateAction = generations > 0 ? m.regenerate : m.write
   const generateLabel =
     status === 'working'
-      ? 'Chimmy is writing…'
-      : generations > 0
-        ? tokenCost != null
-          ? `Regenerate · ${tokenCost}`
-          : 'Regenerate'
-        : tokenCost != null
-          ? `Write my caption · ${tokenCost}`
-          : 'Write my caption'
+      ? m.chimmyWriting
+      : tokenCost != null
+        ? m.withCost(generateAction, tokenCost)
+        : generateAction
+  const platformLabel = PLATFORMS.find((p) => p.id === platform)!.label
 
   return (
     <div className="af-cs">
       <header className="af-cs-head">
-        <p className="af-cs-eyebrow af-label">AllFantasy League Wrapped</p>
-        <h1 className="af-display af-cs-title">Turn a season into a recap worth sharing</h1>
+        <p className="af-cs-eyebrow af-label">{m.eyebrow}</p>
+        <h1 className="af-display af-cs-title">{m.title}</h1>
         <p className="af-cs-sub">
-          Chimmy writes the caption; you decide whether it goes out.{' '}
-          <b>AllFantasy never posts for you.</b>
+          {m.intro}{' '}
+          <b>{m.neverPosts}</b>
         </p>
       </header>
 
@@ -477,12 +506,9 @@ export function CareerShare({
         {/* ── Left: what goes on the card ─────────────────────────── */}
         <section className="af-cs-left">
           <div className="af-cs-block">
-            <h2 className="af-cs-blocktitle">League</h2>
+            <h2 className="af-cs-blocktitle">{m.leagueTitle}</h2>
             {leagues.length === 0 ? (
-              <p className="af-cs-note">
-                No leagues detected on your account, so the card is your career only — not tied to
-                one league.
-              </p>
+              <p className="af-cs-note">{m.noLeagues}</p>
             ) : (
               <>
                 <div className="af-cs-chips">
@@ -499,9 +525,7 @@ export function CareerShare({
                     </button>
                   ))}
                 </div>
-                <p className="af-cs-note">
-                  Detected from your account — nothing to type in.
-                </p>
+                <p className="af-cs-note">{m.detected}</p>
               </>
             )}
           </div>
@@ -510,39 +534,39 @@ export function CareerShare({
             <div className="af-cs-block af-cs-wrapped">
               <div className="af-cs-blockhead">
                 <h2 className="af-cs-blocktitle">
-                  {wrapped?.season ?? 'Season'} recap <TopicTip topic="wrappedRecap" />
+                  {m.recapTitle(wrapped?.season ?? null)} <TopicTip topic="wrappedRecap" />
                 </h2>
                 {wrapped?.commissioner ? (
                   <div className="af-cs-chips af-cs-chips--tight">
-                    <button type="button" className="af-cs-chip" data-on={edition === 'manager'} onClick={() => setEdition('manager')}>My team</button>
-                    <button type="button" className="af-cs-chip" data-on={edition === 'commissioner'} onClick={() => setEdition('commissioner')}>Commissioner</button>
+                    <button type="button" className="af-cs-chip" data-on={edition === 'manager'} onClick={() => setEdition('manager')}>{m.myTeam}</button>
+                    <button type="button" className="af-cs-chip" data-on={edition === 'commissioner'} onClick={() => setEdition('commissioner')}>{m.commissioner}</button>
                   </div>
                 ) : null}
               </div>
-              {wrappedLoading ? <p className="af-cs-note">Building the recap from league history…</p> : wrapped ? (
+              {wrappedLoading ? <p className="af-cs-note">{m.recapLoading}</p> : wrapped ? (
                 edition === 'commissioner' && wrapped.commissioner ? (
                   <>
                     <dl className="af-cs-stats">
-                      <div><dt>Teams</dt><dd>{wrapped.commissioner.teams}</dd></div>
-                      <div><dt>Trades</dt><dd>{wrapped.commissioner.trades}</dd></div>
-                      <div><dt>Changes</dt><dd>{wrapped.commissioner.rosterChanges}</dd></div>
-                      <div><dt>Drafted</dt><dd>{wrapped.commissioner.draftPicks}</dd></div>
+                      <div><dt>{m.teams}</dt><dd>{wrapped.commissioner.teams}</dd></div>
+                      <div><dt>{m.trades}</dt><dd>{wrapped.commissioner.trades}</dd></div>
+                      <div><dt>{m.changes}</dt><dd>{wrapped.commissioner.rosterChanges}</dd></div>
+                      <div><dt>{m.drafted}</dt><dd>{wrapped.commissioner.draftPicks}</dd></div>
                     </dl>
-                    <p className="af-cs-note">League leader: {wrapped.commissioner.leader ? `${wrapped.commissioner.leader.teamId} · ${wrapped.commissioner.leader.record} · ${wrapped.commissioner.leader.pointsFor.toFixed(1)} PF` : 'standings not available yet'}.</p>
+                    <p className="af-cs-note">{m.leagueLeader} {wrapped.commissioner.leader ? `${wrapped.commissioner.leader.teamId} · ${wrapped.commissioner.leader.record} · ${m.pointsFor(wrapped.commissioner.leader.pointsFor.toFixed(1))}` : m.leaderUnknown}.</p>
                   </>
                 ) : (
                   <>
                     <dl className="af-cs-stats">
-                      <div><dt>Record</dt><dd>{wrapped.manager.record ?? '—'}</dd></div>
-                      <div><dt>Rank</dt><dd>{wrapped.manager.rank ? `#${wrapped.manager.rank}` : '—'}</dd></div>
-                      <div><dt>Trades</dt><dd>{wrapped.manager.trades}</dd></div>
-                      <div><dt>Drafted</dt><dd>{wrapped.manager.draftPicks}</dd></div>
+                      <div><dt>{m.record}</dt><dd>{wrapped.manager.record ?? '—'}</dd></div>
+                      <div><dt>{m.rank}</dt><dd>{wrapped.manager.rank ? `#${wrapped.manager.rank}` : '—'}</dd></div>
+                      <div><dt>{m.trades}</dt><dd>{wrapped.manager.trades}</dd></div>
+                      <div><dt>{m.drafted}</dt><dd>{wrapped.manager.draftPicks}</dd></div>
                     </dl>
-                    <p className="af-cs-note"><b>Best measured trade:</b> {wrapped.manager.bestTrade ? `${wrapped.manager.bestTrade.partner ? `with ${wrapped.manager.bestTrade.partner}` : 'graded from league history'}${wrapped.manager.bestTrade.differential != null ? ` · ${wrapped.manager.bestTrade.differential >= 0 ? '+' : ''}${Math.round(wrapped.manager.bestTrade.differential)} value` : ''}` : 'No graded historical trade is available yet.'}</p>
-                    <p className="af-cs-note"><b>Next-season outlook:</b> {wrapped.manager.outlook}</p>
+                    <p className="af-cs-note"><b>{m.bestTrade}</b> {wrapped.manager.bestTrade ? `${wrapped.manager.bestTrade.partner ? m.tradeWith(wrapped.manager.bestTrade.partner) : m.tradeGraded}${wrapped.manager.bestTrade.differential != null ? ` · ${m.tradeValue(`${wrapped.manager.bestTrade.differential >= 0 ? '+' : ''}${Math.round(wrapped.manager.bestTrade.differential)}`)}` : ''}` : m.noTrade}</p>
+                    <p className="af-cs-note"><b>{m.outlook}</b> {outlook}</p>
                   </>
                 )
-              ) : <p className="af-cs-note af-cs-note--warn">This league does not have enough imported history for a Wrapped recap yet.</p>}
+              ) : <p className="af-cs-note af-cs-note--warn">{m.recapMissing}</p>}
             </div>
           ) : null}
 
@@ -550,11 +574,11 @@ export function CareerShare({
             The stats. Loaded, not requested — there is no button here on purpose.
           */}
           <div className="af-cs-block">
-            <h2 className="af-cs-blocktitle">What&apos;s going on it</h2>
+            <h2 className="af-cs-blocktitle">{m.statsTitle}</h2>
             <dl className="af-cs-stats">
               <div>
                 <dt>
-                  Level <TopicTip topic="careerXp" />
+                  {m.level} <TopicTip topic="careerXp" />
                 </dt>
                 <dd className="af-num">
                   {career.level != null ? career.level : '—'}
@@ -562,35 +586,29 @@ export function CareerShare({
                 </dd>
               </div>
               <div>
-                <dt>XP</dt>
+                <dt>{m.xp}</dt>
                 <dd className="af-num">{career.xp ? career.xp.total.toLocaleString(getAppIntlLocale()) : '—'}</dd>
               </div>
               <div>
-                <dt>Record</dt>
+                <dt>{m.record}</dt>
                 <dd className="af-num">
                   {career.games > 0 ? `${career.wins}–${career.losses}` : '—'}
                 </dd>
               </div>
               <div>
-                <dt>Titles</dt>
+                <dt>{m.titles}</dt>
                 <dd className="af-num">{career.championships}</dd>
               </div>
             </dl>
             {career.level == null && career.games === 0 ? (
-              <p className="af-cs-note af-cs-note--warn">
-                We hold no scored career history for you yet, so the card below will be thin. Import
-                past seasons and it fills in — nothing here is a placeholder.
-              </p>
+              <p className="af-cs-note af-cs-note--warn">{m.statsEmpty}</p>
             ) : (
-              <p className="af-cs-note">
-                Pulled from your imported history automatically. No load step, no username to
-                re-enter.
-              </p>
+              <p className="af-cs-note">{m.statsAuto}</p>
             )}
           </div>
 
           <div className="af-cs-block">
-            <h2 className="af-cs-blocktitle">Caption style</h2>
+            <h2 className="af-cs-blocktitle">{m.styleTitle}</h2>
             <div className="af-cs-chips">
               {CAPTION_STYLES.map((s) => (
                 <button
@@ -600,14 +618,14 @@ export function CareerShare({
                   data-on={s.id === style}
                   onClick={() => setStyle(s.id)}
                 >
-                  {s.label}
+                  {m[s.label]}
                 </button>
               ))}
             </div>
           </div>
 
           <div className="af-cs-block">
-            <h2 className="af-cs-blocktitle">Platform</h2>
+            <h2 className="af-cs-blocktitle">{m.platformTitle}</h2>
             <div className="af-cs-chips">
               {PLATFORMS.map((p) => (
                 <button
@@ -622,10 +640,7 @@ export function CareerShare({
                 </button>
               ))}
             </div>
-            <p className="af-cs-note">
-              Character limits are the platform&apos;s own. The caption is checked against the one
-              you pick.
-            </p>
+            <p className="af-cs-note">{m.platformNote}</p>
           </div>
 
           {/* Cost stated ON the button, before the click. */}
@@ -639,15 +654,11 @@ export function CareerShare({
           </button>
           <p className="af-cs-cost">
             {tokenCost != null
-              ? `${tokenCost} tokens per caption, including each regenerate.`
-              : 'Captions are included in your plan — this does not spend tokens.'}
+              ? m.costTokens(tokenCost)
+              : m.costIncluded}
           </p>
           {reward ? (
-            <p className="af-cs-cost">
-              Sharing earns {reward.tokensPerShare}{' '}
-              {reward.tokensPerShare === 1 ? 'token' : 'tokens'}
-              {reward.oncePerDay ? ', once per day.' : '.'}
-            </p>
+            <p className="af-cs-cost">{m.reward(reward.tokensPerShare, reward.oncePerDay)}</p>
           ) : null}
         </section>
 
@@ -655,11 +666,11 @@ export function CareerShare({
         <section className="af-cs-right">
           <div className="af-cs-block">
             <div className="af-cs-blockhead">
-              <h2 className="af-cs-blocktitle">Caption</h2>
+              <h2 className="af-cs-blocktitle">{m.captionTitle}</h2>
               <span
                 className="af-cs-count af-num"
                 data-over={overBy > 0}
-                title={`${limit}-character limit on ${PLATFORMS.find((p) => p.id === platform)!.label}`}
+                title={m.limitTitle(limit, platformLabel)}
               >
                 {caption.length}/{limit}
               </span>
@@ -669,21 +680,13 @@ export function CareerShare({
               className="af-cs-textarea"
               value={caption}
               onChange={(e) => setCaption(e.target.value)}
-              placeholder={
-                status === 'working'
-                  ? 'Chimmy is writing…'
-                  : 'Press “Write my caption” and edit whatever comes back. Nothing posts on its own.'
-              }
+              placeholder={status === 'working' ? m.chimmyWriting : m.captionPlaceholder}
               rows={5}
-              aria-label="Caption"
+              aria-label={m.captionTitle}
             />
 
             {overBy > 0 ? (
-              <p className="af-cs-note af-cs-note--warn">
-                {overBy} character{overBy === 1 ? '' : 's'} over the limit for{' '}
-                {PLATFORMS.find((p) => p.id === platform)!.label}. Trim it, or switch platform —
-                nothing is truncated for you.
-              </p>
+              <p className="af-cs-note af-cs-note--warn">{m.overLimit(overBy, platformLabel)}</p>
             ) : null}
 
             {error ? <p className="af-cs-note af-cs-note--bad">{error}</p> : null}
@@ -695,17 +698,17 @@ export function CareerShare({
                 onClick={generate}
                 disabled={status === 'working'}
               >
-                {status === 'working' ? 'Writing…' : 'Regenerate'}
+                {status === 'working' ? m.writing : m.regenerate}
               </button>
               <button type="button" className="af-cs-act" onClick={copyCaption} disabled={!caption}>
-                {copied === 'caption' ? 'Copied' : 'Copy caption'}
+                {copied === 'caption' ? m.copied : m.copyCaption}
               </button>
             </div>
           </div>
 
           <div className="af-cs-block">
             <div className="af-cs-blockhead">
-              <h2 className="af-cs-blocktitle">Card</h2>
+              <h2 className="af-cs-blocktitle">{m.cardTitle}</h2>
               <div className="af-cs-chips af-cs-chips--tight">
                 {ASPECTS.map((a) => (
                   <button
@@ -715,7 +718,7 @@ export function CareerShare({
                     data-on={a.id === aspect}
                     onClick={() => setAspect(a.id)}
                   >
-                    {a.label}
+                    {m[a.label]}
                   </button>
                 ))}
               </div>
@@ -730,7 +733,7 @@ export function CareerShare({
                   data-on={c.id === cardStyle}
                   onClick={() => setCardStyle(c.id)}
                 >
-                  {c.label}
+                  {m[c.label]}
                 </button>
               ))}
             </div>
@@ -771,14 +774,14 @@ export function CareerShare({
                       loading="lazy"
                     />
                   ) : null}
-                  <span className="af-cs-card-league">{league?.name ?? 'Career'} · Wrapped</span>
+                  <span className="af-cs-card-league">{m.cardLeague(league?.name ?? null)}</span>
                 </div>
 
                 <div className="af-cs-card-body">
                   <p className="af-cs-card-level af-num">
-                    {career.level != null ? `LVL ${career.level}` : 'UNRANKED'}
+                    {career.level != null ? m.cardLevel(career.level) : m.cardUnranked}
                   </p>
-                  <h3 className="af-cs-card-name">{career.handle ?? 'Your career'}</h3>
+                  <h3 className="af-cs-card-name">{career.handle ?? m.cardYourCareer}</h3>
                   {career.levelName ? (
                     <p className="af-cs-card-tier">{career.levelName}</p>
                   ) : null}
@@ -787,15 +790,15 @@ export function CareerShare({
                 <div className="af-cs-card-stats">
                   <span>
                     <b className="af-num">{wrapped?.manager.record ?? (career.games > 0 ? `${career.wins}–${career.losses}` : '—')}</b>
-                    record
+                    {m.cardRecord}
                   </span>
                   <span>
                     <b className="af-num">{wrapped?.manager.trades ?? career.championships}</b>
-                    {wrapped ? 'trades' : career.championships === 1 ? 'title' : 'titles'}
+                    {wrapped ? m.cardTrades : m.cardTitles(career.championships)}
                   </span>
                   <span>
                     <b className="af-num">{wrapped?.manager.draftPicks ?? career.seasonsPlayed}</b>
-                    {wrapped ? 'draft picks' : career.seasonsPlayed === 1 ? 'season' : 'seasons'}
+                    {wrapped ? m.cardPicks : m.cardSeasons(career.seasonsPlayed)}
                   </span>
                 </div>
 
@@ -805,26 +808,25 @@ export function CareerShare({
 
             <div className="af-cs-actions">
               <button type="button" className="af-cs-act" onClick={downloadImage} disabled={downloadState === 'image' || downloadState === 'video'}>
-                {downloadState === 'image' ? 'Creating PNG…' : 'Download PNG'}
+                {downloadState === 'image' ? m.creatingPng : m.downloadPng}
               </button>
               <button type="button" className="af-cs-act" onClick={() => void downloadVideo()} disabled={downloadState === 'image' || downloadState === 'video'}>
-                {downloadState === 'video' ? 'Creating animation…' : 'Download animation'}
+                {downloadState === 'video' ? m.creatingAnimation : m.downloadAnimation}
               </button>
               <button type="button" className="af-cs-act" onClick={copyCardText}>
-                {copied === 'image' ? 'Card text copied' : 'Copy card text'}
+                {copied === 'image' ? m.cardTextCopied : m.copyCardText}
               </button>
               <Link href="/core/career" className="af-cs-act">
-                Back to your career
+                {m.back}
               </Link>
             </div>
 
             {downloadError ? <p className="af-cs-note af-cs-note--warn" role="status">{downloadError}</p> : null}
 
-            <p className="af-cs-note">Animation downloads as MP4 when the browser supports it, WebM otherwise, with automatic PNG fallback.</p>
+            <p className="af-cs-note">{m.animationNote}</p>
 
             <p className="af-cs-note">
-              <b>AllFantasy never posts for you.</b> Copy what you want and post it yourself —
-              nothing here is connected to your social accounts.
+              <b>{m.neverPosts}</b> {m.copyNote}
             </p>
           </div>
         </section>

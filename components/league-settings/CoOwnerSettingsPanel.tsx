@@ -276,7 +276,7 @@ export function CoOwnerSettingsPanel({ leagueId }: Props) {
                     </div>
                   )}
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-x-1.5">
                       <span className="truncate text-[13px] font-medium text-white">
                         {member.ownerName || member.teamName}
                       </span>

@@ -17,7 +17,9 @@ import { PageHeader } from '@/components/core-app/primitives/PageHeader'
 import { StatStrip } from '@/components/core-app/primitives/StatStrip'
 import '@/components/core-app/af-league-career.css'
 import '@/components/core-app/af-career-live.css'
-import { getAppIntlLocale } from '@/lib/i18n/appLocale'
+import { getIntlLocale } from '@/lib/i18n/constants'
+import { messagesFor } from '@/lib/i18n/messages'
+import { leagueCareerPageMessages } from '@/lib/core-app/messages/leagueCareerPage'
 
 /**
  * Screen 38a·6 — your career inside ONE league.
@@ -37,13 +39,16 @@ type LeagueCareerProps = {
   data: LeagueCareerResult
   /** The cross-league trophy room, which this does not replace. */
   allLeaguesHref: string
+  /** The reader's language. A prop, not a hook: this is a server component. */
+  language?: string
 }
 
-export function LeagueCareer({ data, allLeaguesHref }: LeagueCareerProps) {
+export function LeagueCareer({ data, allLeaguesHref, language = 'en' }: LeagueCareerProps) {
+  const m = messagesFor(leagueCareerPageMessages, language)
   if (!data.available) {
     return (
       <div className="af-lcareer">
-        <PageHeader className="af-lc-head" eyebrowClassName="af-lc-eyebrow" titleClassName="af-lc-title" eyebrow={data.leagueName} title="Your career here" />
+        <PageHeader className="af-lc-head" eyebrowClassName="af-lc-eyebrow" titleClassName="af-lc-title" eyebrow={data.leagueName} title={m.title} />
         <div className="af-lc-blocked">
           <span className="af-lc-blocked-mark af-num" aria-hidden>
             —
@@ -51,7 +56,7 @@ export function LeagueCareer({ data, allLeaguesHref }: LeagueCareerProps) {
           <div>
             <p className="af-lc-blocked-body">{data.reason}</p>
             <p className="af-lc-blocked-alt">
-              <Link href={allLeaguesHref}>Your career across every league →</Link>
+              <Link href={allLeaguesHref}>{m.acrossAll}</Link>
             </p>
           </div>
         </div>
@@ -59,7 +64,7 @@ export function LeagueCareer({ data, allLeaguesHref }: LeagueCareerProps) {
     )
   }
 
-  if (data.mode === 'weekly') return <WeeklyLeagueCareer data={data} allLeaguesHref={allLeaguesHref} />
+  if (data.mode === 'weekly') return <WeeklyLeagueCareer data={data} allLeaguesHref={allLeaguesHref} language={language} />
 
   const { league, seasons, totals, firstSeason, lastSeason, toughestRival, tradeGrade, waiverGrade, tradeStory } =
     data
@@ -77,11 +82,11 @@ export function LeagueCareer({ data, allLeaguesHref }: LeagueCareerProps) {
         titleClassName="af-lc-title"
         subClassName="af-lc-sub"
         eyebrow={league.name}
-        title="Your career here"
+        title={m.title}
         sub={
           <>
-            Every season you have played in this league, since {firstSeason}.{' '}
-            <Link href={allLeaguesHref}>Across every league →</Link>
+            {m.since(firstSeason)}{' '}
+            <Link href={allLeaguesHref}>{m.acrossShort}</Link>
           </>
         }
       />
@@ -94,7 +99,7 @@ export function LeagueCareer({ data, allLeaguesHref }: LeagueCareerProps) {
           {
             key: 'seasons',
             value: seasons.length,
-            label: seasons.length === 1 ? 'Season' : 'Seasons',
+            label: m.seasons(seasons.length),
             sub: (
               <span className="af-num">
                 {firstSeason}–{lastSeason}
@@ -108,20 +113,20 @@ export function LeagueCareer({ data, allLeaguesHref }: LeagueCareerProps) {
                 {totals.wins}—{totals.losses}
               </>
             ),
-            label: 'All-time record',
-            sub: `${totals.games} completed games`,
+            label: m.allTimeRecord,
+            sub: m.completedGames(totals.games),
           },
           {
             key: 'win-rate',
             value: totals.winPct != null ? `${(totals.winPct * 100).toFixed(1)}%` : '—',
-            label: 'Win rate',
-            sub: describeWinRate(totals.winPct),
+            label: m.winRate,
+            sub: describeWinRate(totals.winPct, m),
           },
           {
             key: 'points',
-            value: Math.round(totals.pointsFor).toLocaleString(getAppIntlLocale()),
-            label: 'Points scored',
-            sub: <span className="af-num">{totals.games > 0 ? `${(totals.pointsFor / totals.games).toFixed(1)} per game` : '—'}</span>,
+            value: Math.round(totals.pointsFor).toLocaleString(getIntlLocale(language)),
+            label: m.points,
+            sub: <span className="af-num">{totals.games > 0 ? m.perGame((totals.pointsFor / totals.games).toFixed(1)) : '—'}</span>,
           },
         ]}
       />
@@ -135,9 +140,7 @@ export function LeagueCareer({ data, allLeaguesHref }: LeagueCareerProps) {
         someone would repeat out loud, so it is absent rather than guessed.
       */}
       <p className="af-lc-note">
-        Titles and playoff runs are not shown here: this league&apos;s stored history records
-        fixtures and scores, not which weeks were playoffs, and guessing that from week numbers
-        would invent the one number people quote.
+        {m.noTitles}
       </p>
 
       {/*
@@ -146,14 +149,14 @@ export function LeagueCareer({ data, allLeaguesHref }: LeagueCareerProps) {
       */}
       <div className="af-crl-pair">
         <LegacyStakes
-          data={{ stakes: [], milestones: computeLeagueMilestones(data), season: null }}
+          data={{ stakes: [], milestones: computeLeagueMilestones(data, language), season: null }}
           leagueId={league.id}
           milestonesOnly
         />
         <CareerAskChimmy
-          prompts={leagueCareerChimmyPrompts(data)}
+          prompts={leagueCareerChimmyPrompts(data, language)}
           leagueId={league.id}
-          title={`Ask Chimmy about ${league.name}`}
+          title={m.askLeague(league.name)}
         />
       </div>
 
@@ -167,21 +170,21 @@ export function LeagueCareer({ data, allLeaguesHref }: LeagueCareerProps) {
           {/* ── Grades ──────────────────────────────────────────────── */}
           <div className="af-lc-grades">
             <GradeCard
-              title="Career trade grade"
+              title={m.tradeGrade}
               tip={<TopicTip topic="careerTradeGrade" />}
               state={tradeGrade}
-              blurb="Graded on realised value per season — what each side of your trades actually went on to do."
+              blurb={m.tradeGradeNote}
             />
             <GradeCard
-              title="Career waiver grade"
+              title={m.waiverGrade}
               state={waiverGrade}
-              blurb="Claim value against this league's own median winning bid, on the same bands as the trade grade."
+              blurb={m.waiverGradeNote}
             />
           </div>
 
-          {tradeStory.available ? <TradeStory story={tradeStory.data} /> : (
+          {tradeStory.available ? <TradeStory story={tradeStory.data} language={language} /> : (
             <section className="af-lc-panel">
-              <h2 className="af-label">Your trading journey</h2>
+              <h2 className="af-label">{m.journey}</h2>
               <p className="af-lc-panel-why">{tradeStory.reason}</p>
             </section>
           )}
@@ -191,8 +194,8 @@ export function LeagueCareer({ data, allLeaguesHref }: LeagueCareerProps) {
           {/* ── Season by season ────────────────────────────────────── */}
           <section className="af-lc-panel">
             <header className="af-lc-panel-head">
-              <h2 className="af-label">Season by season</h2>
-              <span className="af-lc-panel-note">Bar height is win rate</span>
+              <h2 className="af-label">{m.seasonBySeason}</h2>
+              <span className="af-lc-panel-note">{m.barsNote}</span>
             </header>
 
             <div className="af-lc-bars">
@@ -219,7 +222,7 @@ export function LeagueCareer({ data, allLeaguesHref }: LeagueCareerProps) {
 
           {/* ── Rival ───────────────────────────────────────────────── */}
           <section className="af-lc-panel">
-            <h2 className="af-label">Toughest rival</h2>
+            <h2 className="af-label">{m.rival}</h2>
             {toughestRival ? (
               <div className="af-lc-rival">
                 <span className="af-lc-rival-name">{toughestRival.name}</span>
@@ -227,17 +230,16 @@ export function LeagueCareer({ data, allLeaguesHref }: LeagueCareerProps) {
                   {toughestRival.wins}—{toughestRival.losses}
                 </span>
                 <p className="af-lc-rival-note">
-                  {toughestRival.meetings} {toughestRival.meetings === 1 ? 'meeting' : 'meetings'}, and
-                  they have beaten you {toughestRival.losses}{' '}
-                  {toughestRival.losses === 1 ? 'time' : 'times'} — more than anyone else in this
-                  league. Average margin {toughestRival.averageMargin >= 0 ? '+' : '−'}
-                  {Math.abs(toughestRival.averageMargin).toFixed(1)} to you.
+                  {m.rivalNote(
+                    toughestRival.meetings,
+                    toughestRival.losses,
+                    `${toughestRival.averageMargin >= 0 ? '+' : '−'}${Math.abs(toughestRival.averageMargin).toFixed(1)}`,
+                  )}
                 </p>
               </div>
             ) : (
               <p className="af-lc-panel-why">
-                You have not played anyone in this league twice yet, so there is no rivalry to name — one
-                result is a game, not a pattern.
+                {m.noRival}
               </p>
             )}
           </section>
@@ -259,10 +261,13 @@ export function LeagueCareer({ data, allLeaguesHref }: LeagueCareerProps) {
 function WeeklyLeagueCareer({
   data,
   allLeaguesHref,
+  language,
 }: {
   data: Extract<LeagueCareerResult, { mode: 'weekly' }>
   allLeaguesHref: string
+  language: string
 }) {
+  const m = messagesFor(leagueCareerPageMessages, language)
   const { league, weekly, tradeGrade, waiverGrade, tradeStory } = data
   const { seasons, totals, firstSeason, lastSeason, format } = weekly
   const current = seasons[seasons.length - 1]
@@ -277,12 +282,11 @@ function WeeklyLeagueCareer({
         titleClassName="af-lc-title"
         subClassName="af-lc-sub"
         eyebrow={league.name}
-        title="Your career here"
+        title={m.title}
         sub={
           <>
-            {elimination ? 'A Guilly league' : 'A league scored against the whole field'}, so every week is your
-            score against everyone still playing — since {firstSeason}.{' '}
-            <Link href={allLeaguesHref}>Across every league →</Link>
+            {m.weeklySince(elimination, firstSeason)}{' '}
+            <Link href={allLeaguesHref}>{m.acrossShort}</Link>
           </>
         }
       />
@@ -294,51 +298,50 @@ function WeeklyLeagueCareer({
           elimination
             ? {
                 key: 'weeks',
-                value: alive ? current.weeks : `Wk ${current.choppedAfterWeek}`,
-                label: alive ? `${current.weeks === 1 ? 'Week' : 'Weeks'} survived` : 'Chopped after',
+                value: alive ? current.weeks : m.weekShort(current.choppedAfterWeek),
+                label: alive ? m.weeksSurvived(current.weeks) : m.choppedAfter,
                 sub: (
                   <span className="af-num">
-                    {alive ? `still alive in ${current.season}` : `${current.season} · ${current.weeks} ${current.weeks === 1 ? 'week' : 'weeks'} played`}
+                    {alive ? m.stillAliveIn(current.season) : m.weeksPlayedIn(current.season, current.weeks)}
                   </span>
                 ),
               }
             : {
                 key: 'weeks',
                 value: totals.weeks,
-                label: totals.weeks === 1 ? 'Week played' : 'Weeks played',
+                label: m.weeksPlayed(totals.weeks),
                 sub: <span className="af-num">{firstSeason === lastSeason ? firstSeason : `${firstSeason}–${lastSeason}`}</span>,
               },
           {
             key: 'finish',
             value: totals.averageFinish != null ? totals.averageFinish.toFixed(1) : '—',
-            label: 'Average weekly finish',
-            sub: <span className="af-num">of up to {Math.max(...seasons.map((s) => s.fieldSize))} teams</span>,
+            label: m.averageFinish,
+            sub: <span className="af-num">{m.ofTeams(Math.max(...seasons.map((s) => s.fieldSize)))}</span>,
           },
           {
             key: 'top',
             value: totals.topScores,
-            label: totals.topScores === 1 ? 'Top score' : 'Top scores',
-            sub: 'weeks you outscored everyone',
+            label: m.topScores(totals.topScores),
+            sub: m.topScoresNote,
           },
           {
             key: 'points',
-            value: Math.round(totals.pointsFor).toLocaleString(getAppIntlLocale()),
-            label: 'Points scored',
-            sub: <span className="af-num">{totals.weeks > 0 ? `${(totals.pointsFor / totals.weeks).toFixed(1)} per week` : '—'}</span>,
+            value: Math.round(totals.pointsFor).toLocaleString(getIntlLocale(language)),
+            label: m.points,
+            sub: <span className="af-num">{totals.weeks > 0 ? m.perWeek((totals.pointsFor / totals.weeks).toFixed(1)) : '—'}</span>,
           },
         ]}
       />
 
       <p className="af-lc-note">
-        No win-loss record or rival here: this league never pairs teams, so there is no opponent to count. Finishes
-        rank your score among the teams that scored that week; a week before it is final is not counted.
+        {m.noRecord}
       </p>
 
       <div className="af-crl-pair">
         <CareerAskChimmy
-          prompts={leagueWeeklyCareerChimmyPrompts(data)}
+          prompts={leagueWeeklyCareerChimmyPrompts(data, language)}
           leagueId={league.id}
-          title={`Ask Chimmy about ${league.name}`}
+          title={m.askLeague(league.name)}
         />
       </div>
 
@@ -347,23 +350,23 @@ function WeeklyLeagueCareer({
         <div className="af-lc-col">
           <div className="af-lc-grades">
             <GradeCard
-              title="Career trade grade"
+              title={m.tradeGrade}
               tip={<TopicTip topic="careerTradeGrade" />}
               state={tradeGrade}
-              blurb="Graded on realised value per season — what each side of your trades actually went on to do."
+              blurb={m.tradeGradeNote}
             />
             <GradeCard
-              title="Career waiver grade"
+              title={m.waiverGrade}
               state={waiverGrade}
-              blurb="Claim value against this league's own median winning bid, on the same bands as the trade grade."
+              blurb={m.waiverGradeNote}
             />
           </div>
 
           {tradeStory.available ? (
-            <TradeStory story={tradeStory.data} />
+            <TradeStory story={tradeStory.data} language={language} />
           ) : (
             <section className="af-lc-panel">
-              <h2 className="af-label">Your trading journey</h2>
+              <h2 className="af-label">{m.journey}</h2>
               <p className="af-lc-panel-why">{tradeStory.reason}</p>
             </section>
           )}
@@ -372,8 +375,8 @@ function WeeklyLeagueCareer({
         <div className="af-lc-col">
           <section className="af-lc-panel">
             <header className="af-lc-panel-head">
-              <h2 className="af-label">Season by season</h2>
-              <span className="af-lc-panel-note">Finish is your weekly rank against the field</span>
+              <h2 className="af-label">{m.seasonBySeason}</h2>
+              <span className="af-lc-panel-note">{m.finishNote}</span>
             </header>
             <ul className="af-lc-weekly">
               {[...seasons].reverse().map((s) => (
@@ -381,17 +384,17 @@ function WeeklyLeagueCareer({
                   <span className="af-lc-weekly-year af-num">{s.season}</span>
                   <span className="af-lc-weekly-body">
                     <strong>
-                      {s.weeks} {s.weeks === 1 ? 'week' : 'weeks'} · avg finish {s.averageFinish.toFixed(1)} of {s.fieldSize}
+                      {m.weeklyLine(s.weeks, s.averageFinish.toFixed(1), s.fieldSize)}
                     </strong>
                     <span>
-                      Best #{s.bestFinish}
-                      {s.topScores > 0 ? ` · ${s.topScores} top ${s.topScores === 1 ? 'score' : 'scores'}` : ''}
+                      {m.best(s.bestFinish)}
+                      {s.topScores > 0 ? ` · ${m.topCount(s.topScores)}` : ''}
                       {s.bottomScores > 0 && !(elimination && s.choppedAfterWeek != null && s.bottomScores === 1)
-                        ? ` · ${s.bottomScores} lowest ${s.bottomScores === 1 ? 'score' : 'scores'}`
+                        ? ` · ${m.lowCount(s.bottomScores)}`
                         : ''}
-                      {elimination ? (s.choppedAfterWeek != null ? ` · chopped after week ${s.choppedAfterWeek}` : ' · still alive') : ''}
+                      {elimination ? ` · ${s.choppedAfterWeek != null ? m.chopped(s.choppedAfterWeek) : m.stillAlive}` : ''}
                       {' · '}
-                      {Math.round(s.pointsFor).toLocaleString(getAppIntlLocale())} pts
+                      {Math.round(s.pointsFor).toLocaleString(getIntlLocale(language))} pts
                     </span>
                   </span>
                 </li>
@@ -404,28 +407,29 @@ function WeeklyLeagueCareer({
   )
 }
 
-function TradeStory({ story }: { story: CareerTradeStory }) {
+function TradeStory({ story, language }: { story: CareerTradeStory; language: string }) {
+  const m = messagesFor(leagueCareerPageMessages, language)
   return (
     <section className="af-lc-trade-story" aria-labelledby="trade-story-title">
       <header className="af-lc-story-head">
         <div>
           {/* The "?" rides the eyebrow, not the h2: the h2 names the section (aria-labelledby). */}
           <p className="af-label">
-            League market history <TopicTip topic="tradeJourney" />
+            {m.marketHistory} <TopicTip topic="tradeJourney" />
           </p>
-          <h2 id="trade-story-title">Your trading journey</h2>
+          <h2 id="trade-story-title">{m.journey}</h2>
         </div>
         <div className="af-lc-story-total" data-tone={story.finalValue >= 0 ? 'good' : 'bad'}>
-          <strong className="af-num">{signed(story.finalValue)}</strong>
-          <span>realised value</span>
+          <strong className="af-num">{signed(story.finalValue, language)}</strong>
+          <span>{m.realised}</span>
         </div>
       </header>
 
-      <JourneyChart story={story} />
+      <JourneyChart story={story} language={language} />
 
       <div className="af-lc-moments">
-        <TradeMoment title="Best trade" moment={story.best} tone="good" />
-        <TradeMoment title="Toughest trade" moment={story.worst} tone="bad" />
+        <TradeMoment title={m.bestTrade} moment={story.best} tone="good" language={language} />
+        <TradeMoment title={m.toughestTrade} moment={story.worst} tone="bad" language={language} />
       </div>
 
       {story.awards.length ? (
@@ -443,13 +447,13 @@ function TradeStory({ story }: { story: CareerTradeStory }) {
       ) : null}
 
       <details className="af-lc-trade-list">
-        <summary>All completed trades <span className="af-num">{story.trades.length}</span></summary>
+        <summary>{m.allTrades} <span className="af-num">{story.trades.length}</span></summary>
         <div>
           {story.trades.map((trade) => (
             <div className="af-lc-trade-row" key={trade.id}>
               <span className="af-lc-trade-grade" data-band={bandOf(trade.currentGrade)}>{trade.currentGrade}</span>
-              <span><strong>with {trade.partner}</strong><small>{formatDate(trade.date)} · Week {trade.week}</small></span>
-              <strong className="af-num" data-tone={trade.net >= 0 ? 'good' : 'bad'}>{signed(trade.net)}</strong>
+              <span><strong>{m.withPartner(trade.partner)}</strong><small>{formatDate(trade.date, language)} · {m.week(trade.week)}</small></span>
+              <strong className="af-num" data-tone={trade.net >= 0 ? 'good' : 'bad'}>{signed(trade.net, language)}</strong>
             </div>
           ))}
         </div>
@@ -458,7 +462,8 @@ function TradeStory({ story }: { story: CareerTradeStory }) {
   )
 }
 
-function JourneyChart({ story }: { story: CareerTradeStory }) {
+function JourneyChart({ story, language }: { story: CareerTradeStory; language: string }) {
+  const m = messagesFor(leagueCareerPageMessages, language)
   const values = [0, ...story.journey.map((point) => point.value)]
   const min = Math.min(...values)
   const max = Math.max(...values)
@@ -471,38 +476,50 @@ function JourneyChart({ story }: { story: CareerTradeStory }) {
   const zeroY = 88 - ((0 - min) / range) * 72
   return (
     <figure className="af-lc-journey">
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={`Cumulative trade value ending at ${signed(story.finalValue)}`}>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={m.chartLabel(signed(story.finalValue, language))}>
         <line x1="0" x2="100" y1={zeroY} y2={zeroY} className="af-lc-zero" />
         {story.journey.length > 1 ? <polyline points={points} /> : <circle cx="50" cy={points.split(',')[1]} r="2" />}
       </svg>
-      <figcaption><span>{formatDate(story.journey[0].date)}</span><span>Value after every completed deal</span><span>{formatDate(story.journey[story.journey.length - 1].date)}</span></figcaption>
+      <figcaption><span>{formatDate(story.journey[0].date, language)}</span><span>{m.chartNote}</span><span>{formatDate(story.journey[story.journey.length - 1].date, language)}</span></figcaption>
     </figure>
   )
 }
 
-function TradeMoment({ title, moment, tone }: { title: string; moment: CareerTradeMoment; tone: 'good' | 'bad' }) {
+function TradeMoment({
+  title,
+  moment,
+  tone,
+  language,
+}: {
+  title: string
+  moment: CareerTradeMoment
+  tone: 'good' | 'bad'
+  language: string
+}) {
+  const m = messagesFor(leagueCareerPageMessages, language)
   return (
     <article className="af-lc-moment" data-tone={tone}>
-      <span className="af-label">{title} · with hindsight</span>
-      <strong className="af-lc-moment-value af-num">{signed(moment.net)}</strong>
-      <span className="af-lc-moment-meta">vs {moment.partner} · {formatDate(moment.date)}</span>
+      <span className="af-label">{title} · {m.hindsight}</span>
+      <strong className="af-lc-moment-value af-num">{signed(moment.net, language)}</strong>
+      <span className="af-lc-moment-meta">{m.versus(moment.partner)} · {formatDate(moment.date, language)}</span>
       <div className="af-lc-assets">
-        <p><span>Received</span>{moment.received.length ? moment.received.slice(0, 4).join(' · ') : 'No assets listed'}</p>
-        <p><span>Sent</span>{moment.sent.length ? moment.sent.slice(0, 4).join(' · ') : 'No assets listed'}</p>
+        <p><span>{m.received}</span>{moment.received.length ? moment.received.slice(0, 4).join(' · ') : m.noAssets}</p>
+        <p><span>{m.sent}</span>{moment.sent.length ? moment.sent.slice(0, 4).join(' · ') : m.noAssets}</p>
       </div>
-      <span className="af-lc-grade-change">Grade {moment.initialGrade} → {moment.currentGrade}</span>
+      <span className="af-lc-grade-change">{m.gradeChange(moment.initialGrade, moment.currentGrade)}</span>
     </article>
   )
 }
 
-function signed(value: number): string {
-  const rounded = Math.round(value).toLocaleString(getAppIntlLocale())
-  return value > 0 ? `+${rounded}` : value < 0 ? `−${Math.abs(Math.round(value)).toLocaleString(getAppIntlLocale())}` : '0'
+function signed(value: number, language: string): string {
+  const locale = getIntlLocale(language)
+  const rounded = Math.round(value).toLocaleString(locale)
+  return value > 0 ? `+${rounded}` : value < 0 ? `−${Math.abs(Math.round(value)).toLocaleString(locale)}` : '0'
 }
 
-function formatDate(value: string): string {
+function formatDate(value: string, language: string): string {
   const date = new Date(value)
-  return Number.isFinite(date.getTime()) ? date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : value
+  return Number.isFinite(date.getTime()) ? date.toLocaleDateString(getIntlLocale(language), { month: 'short', day: 'numeric', year: 'numeric' }) : value
 }
 
 function awardIcon(key: CareerTradeStory['awards'][number]['key']): string {
@@ -566,12 +583,12 @@ function winRate(s: CareerSeasonLine): number {
   return s.games > 0 ? s.wins / s.games : 0
 }
 
-function describeWinRate(pct: number | null): string {
-  if (pct == null) return 'no completed games'
-  if (pct >= 0.65) return 'well above .500'
-  if (pct >= 0.55) return 'a winning record'
-  if (pct >= 0.45) return 'about even'
-  return 'below .500'
+function describeWinRate(pct: number | null, m: typeof leagueCareerPageMessages.en): string {
+  if (pct == null) return m.rateNone
+  if (pct >= 0.65) return m.rateHigh
+  if (pct >= 0.55) return m.rateWinning
+  if (pct >= 0.45) return m.rateEven
+  return m.rateLow
 }
 
 export default LeagueCareer

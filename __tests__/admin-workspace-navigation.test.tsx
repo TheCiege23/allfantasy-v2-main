@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { AdminWorkspace } from "@/components/admin/AdminWorkspace"
 
 afterEach(() => {
+  vi.restoreAllMocks()
   window.history.replaceState(null, "", "/")
 })
 
@@ -20,6 +21,42 @@ describe("admin workspace navigation", () => {
     expect(container.querySelector("#admin-workspace")).toHaveAttribute("data-view", "audience")
     expect(screen.getByRole("button", { name: "People & growth" })).toHaveAttribute("aria-pressed", "true")
     expect(window.location.hash).toBe("#view-audience")
+  })
+
+  // Next puts its own `replaceState` on window.history, and it records the address. Once that differs from the
+  // address the page was loaded on, every router.refresh() asks the server for the whole page twice.
+  it("changes the address without telling the Next.js router", () => {
+    const nextReplaceState = vi.spyOn(window.history, "replaceState")
+    render(
+      <AdminWorkspace>
+        <div data-admin-pane="revenue">Earnings</div>
+      </AdminWorkspace>,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Revenue" }))
+    expect(window.location.hash).toBe("#view-revenue")
+    expect(nextReplaceState).not.toHaveBeenCalled()
+  })
+
+  it("keeps the area in the address when a refresh writes back the address Next knows", () => {
+    const { container, rerender } = render(
+      <AdminWorkspace>
+        <p>first load</p>
+      </AdminWorkspace>,
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Revenue" }))
+
+    act(() => {
+      window.history.replaceState(null, "", "/")
+      rerender(
+        <AdminWorkspace>
+          <p>refreshed</p>
+        </AdminWorkspace>,
+      )
+    })
+    expect(screen.getByText("refreshed")).toBeInTheDocument()
+    expect(window.location.hash).toBe("#view-revenue")
+    expect(container.querySelector("#admin-workspace")).toHaveAttribute("data-view", "revenue")
   })
 
   it("opens a collapsed report when linked directly to it", async () => {

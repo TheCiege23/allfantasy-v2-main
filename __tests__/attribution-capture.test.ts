@@ -55,6 +55,27 @@ describe("normalizePlatform", () => {
   })
 })
 
+describe("a shared League Health report", () => {
+  const LINK = "https://www.allfantasy.ai/league-health/1180000000000000001"
+
+  it("is its own source with no tag on the link, whichever chat it was opened from", () => {
+    expect(touchFrom(LINK)).toMatchObject({ source: "league_share", referrerHost: null })
+    expect(touchFrom(LINK, "https://discord.com/channels/1")).toMatchObject({ source: "league_share", referrerHost: "discord.com" })
+  })
+
+  it("does not keep which league it was", () => {
+    expect(JSON.stringify(touchFrom(LINK))).not.toContain("1180000000000000001")
+  })
+
+  it("is not claimed by our own pages, a tagged link, the picture, or the pages beside it", () => {
+    expect(touchFrom(LINK, "https://www.allfantasy.ai/league-health?u=guap")).toBeNull()
+    expect(touchFrom(`${LINK}?utm_source=reddit`)).toMatchObject({ source: "reddit" })
+    for (const path of ["", "/save", "/1180000000000000001/card"]) {
+      expect(touchFrom(`https://www.allfantasy.ai/league-health${path}`), path).toBeNull()
+    }
+  })
+})
+
 describe("extractReferrerHost", () => {
   it("returns the bare host and ignores same-origin navigation", () => {
     expect(extractReferrerHost("https://www.tiktok.com/@af/video/123")).toBe("tiktok.com")

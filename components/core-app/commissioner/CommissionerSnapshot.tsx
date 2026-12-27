@@ -243,7 +243,8 @@ export function CommissionerSnapshot({ leagueId, latestDay, decision, roto, nati
       </div>
       {history.length > 0 && <CommissionerChartExport title="League health trend" filename="commissioner-league-health" layout="history" plotRef={healthPlot}
         rows={[[ 'Recorded day (UTC)', 'Health score out of 100' ], ...history.map(({ day, score }) => [day, score])]} />}
-      <Link href={leagueTab ? '#af-lsh-health' : '#ch-health'}>Health details</Link>
+      {/* In-page jumps are plain anchors, never `Link` (see hubJump in lib/core-app/commissioner/hubLinks). */}
+      <a href={leagueTab ? '#af-lsh-health' : '#ch-health'}>Health details</a>
     </article>
     <article className="af-ch-visual">
       <h3>Manager activity</h3>
@@ -254,7 +255,7 @@ export function CommissionerSnapshot({ leagueId, latestDay, decision, roto, nati
           : status === 'ready' ? <p>Activity appears once eligible managers have synced records.</p>
           : <p role="status">Could not load activity. <button type="button" className="af-btn af-btn--ghost" onClick={() => setRetry(retry + 1)}>Retry</button></p>}
       </>}
-      {status === 'paid' ? <Link href="/pricing">View plans</Link> : <Link href="#ch-activity-calendar">Full activity calendar</Link>}
+      {status === 'paid' ? <Link href="/pricing">View plans</Link> : <a href="#ch-activity-calendar">Full activity calendar</a>}
     </article>
     {decision && <article className="af-ch-visual">
       <h3>Trade to review</h3>
@@ -280,7 +281,7 @@ export function CommissionerSnapshot({ leagueId, latestDay, decision, roto, nati
         <CommissionerPlot title={balance.title} kind="bars" points={balance.bars.slice(0, 8).map(({ label, value }) => ({ label, value }))} plotRef={balancePlot} />
         {balance.bars.length > 8 && <p>Showing 8 of {balance.bars.length} teams.</p>}
       </> : <p>Completed results are needed to compare competitive balance.</p>}
-      <Link href="#ch-parity">See scoring evidence</Link>
+      <a href="#ch-parity">See scoring evidence</a>
     </article>}
     {formatCards && formatCards.length > 0 && <details className="af-ch-format-facts">
       <summary>League format tools</summary>

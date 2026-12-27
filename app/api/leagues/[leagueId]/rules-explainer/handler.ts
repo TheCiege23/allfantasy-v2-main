@@ -5,7 +5,7 @@ import { prisma } from '@/lib/prisma'
 import { resolveLeagueMembership } from '@/lib/league-access'
 import { getLeagueRole } from '@/lib/league/permissions'
 import { isLeaguePrefEnabled, parseLeagueNotificationPrefs } from '@/lib/league/league-notification-prefs'
-import { importedRuleSnapshot, isImportedRulesLeague, isRulesExplainerLeague } from '@/lib/league-rules-explainer/snapshot'
+import { importedRuleSnapshot, isImportedRulesLeague, isRulesExplainerLeague, RULES_LEAGUE_SELECT } from '@/lib/league-rules-explainer/snapshot'
 import { loadRuleSnapshot, loadSettingsChangeEvents } from '@/lib/league-rules-explainer/load'
 import { getLeagueRulesSeen, setLeagueRulesSeen } from '@/lib/league-rules-explainer/seenStore'
 import { buildRulesExplainerView, nextLeagueRulesSeen } from '@/lib/league-rules-explainer/view'
@@ -25,36 +25,6 @@ export const dynamic = 'force-dynamic'
 
 type Session = { user?: { id?: string } } | null
 
-const LEAGUE_SELECT = {
-  id: true,
-  platform: true,
-  sport: true,
-  leagueSize: true,
-  scoring: true,
-  leagueType: true,
-  leagueVariant: true,
-  guillotineMode: true,
-  guillotineEndgame: true,
-  isDynasty: true,
-  bestBallMode: true,
-  survivorMode: true,
-  medianGame: true,
-  playoffTeams: true,
-  playoffStartWeek: true,
-  playoffWeeksPerRound: true,
-  tradeDeadlineWeek: true,
-  tradeReviewHours: true,
-  waiverType: true,
-  waiverBudget: true,
-  waiverMinBid: true,
-  waiverHours: true,
-  keeperCount: true,
-  keeperCostSystem: true,
-  keeperMaxYears: true,
-  draftPickTrading: true,
-  settings: true,
-} as const
-
 async function authorize(leagueId: string): Promise<{ userId: string } | Response> {
   const session = (await getServerSession(authOptions as never)) as Session
   const userId = session?.user?.id
@@ -72,7 +42,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ leagueId: stri
   const auth = await authorize(leagueId)
   if (auth instanceof Response) return auth
 
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: LEAGUE_SELECT })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: RULES_LEAGUE_SELECT })
   if (!league) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   // An imported league's rules change on its platform: the rules it carries, and never a change card.
   const imported = !isRulesExplainerLeague(league) && isImportedRulesLeague(league)

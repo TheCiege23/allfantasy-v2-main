@@ -734,7 +734,9 @@ export async function buildRealStandingsContext(
       ...d,
       name,
       bucket,
-      pct: games > 0 ? (w + t / 2) / games : 0,
+      /* 🛑 A MISSING LOSS IS NOT ZERO LOSSES. Read as 0 it made all 138 college football teams
+       * undefeated (2026-12-25). Without it there is no win %, so the team sorts after the rest. */
+      pct: num(d.lost) == null ? -1 : games > 0 ? (w + t / 2) / games : 0,
       diff: (num(d.pointsFor) ?? 0) - (num(d.pointsAgainst) ?? 0),
     })
   }
@@ -760,7 +762,10 @@ export async function buildRealStandingsContext(
     list.sort((a, b) =>
       sport === 'NHL'
         ? nhlPoints(b) - nhlPoints(a) || b.pct - a.pct || a.name.localeCompare(b.name)
-        : b.pct - a.pct || b.diff - a.diff || a.name.localeCompare(b.name),
+        : b.pct - a.pct ||
+          (a.pct < 0 ? (num(b.won) ?? 0) - (num(a.won) ?? 0) : 0) ||
+          b.diff - a.diff ||
+          a.name.localeCompare(b.name),
     )
     const leader = list[0]
     list.forEach((t) => {
@@ -768,6 +773,10 @@ export async function buildRealStandingsContext(
       const l = num(t.lost) ?? 0
       const pf = num(t.pointsFor)
       const pa = num(t.pointsAgainst)
+      if (num(t.lost) == null) {
+        out.push(`- ${t.name} ${fmt(w)} win${w === 1 ? '' : 's'}, losses unknown${pf != null && pa != null ? ` (PF ${fmt(pf)}, PA ${fmt(pa)})` : ''}`)
+        return
+      }
       if (sport === 'NHL') {
         out.push(`- ${t.name} ${fmt(w)}-${fmt(l)}-${fmt(num(t.otLost) ?? 0)}, ${fmt(nhlPoints(t))} pts${pf != null && pa != null ? ` (GF ${fmt(pf)}, GA ${fmt(pa)})` : ''}`)
         return
@@ -789,5 +798,8 @@ export async function buildRealStandingsContext(
         ? `Grouped by ${sport === 'MLB' ? 'league' : 'conference'} as stored — NOT by division, so "GB" is games behind the ${sport === 'MLB' ? 'league' : 'conference'} leader, not a division race. Not an official tiebreaker order.`
         : 'Ordered by win percentage, then point differential — not an official tiebreaker order.',
   )
+  if (teams.some((t) => num(t.lost) == null)) {
+    out.push('"Losses unknown" means the loss count is not stored. Do NOT call those teams undefeated or guess a record.')
+  }
   return out.join('\n')
 }

@@ -4,13 +4,21 @@ import '@/components/launch/af-holiday-sale.css'
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { getHolidaySale, holidaySaleName, type HolidaySaleView } from '@/lib/monetization/holidaySale'
+import {
+  getHolidaySale,
+  holidaySaleHeadline,
+  holidaySaleName,
+  holidaySaleTerms,
+  saleForViewer,
+  type HolidaySaleView,
+} from '@/lib/monetization/holidaySale'
+import type { LaunchOfferView } from '@/lib/monetization/foundingMember'
 import { pad2, splitRemaining, type CountdownParts } from '@/components/launch/launchTime'
 import { isTrustedWebActivity } from '@/lib/platform/isTrustedWebActivity'
 
 /*
- * The Black Friday → Cyber Monday banner (lib/monetization/holidaySale.ts): "50% off your first
- * year", a countdown to Monday midnight ET, and — off /pricing — a button to the plans.
+ * The holiday-sale banner (lib/monetization/holidaySale.ts — Black Friday, then New Year): the sale's
+ * headline and terms, a countdown to its end, and — off /pricing — a button to the plans.
  *
  * Renders nothing outside the sale window, and it re-checks the clock every second, so a page left
  * open across Friday midnight or Monday midnight turns it on or off without a reload.
@@ -21,13 +29,17 @@ import { isTrustedWebActivity } from '@/lib/platform/isTrustedWebActivity'
  */
 export type HolidaySaleSurface = 'pricing' | 'landing' | 'signup' | 'core'
 
-export function useHolidaySale(): HolidaySaleView | null {
+/** Pass the viewer's launch offer where it is known, so nobody is shown a sale checkout will not give them. */
+export function useHolidaySale(offer: LaunchOfferView | null = null): HolidaySaleView | null {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(id)
   }, [])
-  return getHolidaySale(now)
+  return saleForViewer(getHolidaySale(now), {
+    foundingMember: offer?.founding?.audience === 'member',
+    pastSubscriber: offer?.pastSubscriber === true,
+  })
 }
 
 function remaining(sale: HolidaySaleView, now: number): CountdownParts | null {
@@ -55,15 +67,13 @@ export function HolidaySaleStrip({ surface, className }: { surface: HolidaySaleS
       className={cls}
       data-hide-in-ios-app
       data-surface={surface}
-      aria-label={`${name} sale: ${sale.percentOff}% off your first year`}
+      aria-label={`${sale.id === 'bf2026' ? `${name} sale` : name}: ${holidaySaleHeadline(sale)}`}
       data-testid={`holiday-sale-${surface}`}
     >
       <div className="af-hs-copy">
         <span className="af-hs-tag">{name}</span>
-        <p className="af-hs-title">{sale.percentOff}% off your first year</p>
-        <p className="af-hs-body">
-          Any plan, monthly or yearly. Applied at checkout. Ends Monday at midnight ET.
-        </p>
+        <p className="af-hs-title">{holidaySaleHeadline(sale)}</p>
+        <p className="af-hs-body">{holidaySaleTerms(sale)}</p>
       </div>
       <div className="af-hs-side">
         {parts ? (

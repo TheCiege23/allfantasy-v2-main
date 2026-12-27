@@ -142,7 +142,7 @@ export const TRADES_TOPICS = {
   },
   tradeFinderMatches: {
     en: {
-      title: 'Trade Finder',
+      title: 'Buscador de intercambios',
       body: 'One-for-one swaps where your spare player fills an open or weakest starting slot on their team, and theirs does the same on yours. “% apart” is the market-value gap as a share of the larger value; only swaps within 20% are suggested, or within 30 ADP spots when one side has no market value. These are starting points, not grades: build one in the trade builder to grade it.',
     },
     es: {

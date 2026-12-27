@@ -886,6 +886,9 @@ async function mockDraftRoomApis(
         status: 'pending',
         createdAt: new Date().toISOString(),
       }
+      // A counter names the offer it answers, and the server closes that one with it.
+      const answered = state.proposals.find((entry) => entry.id === body.counterForProposalId)
+      if (answered) answered.status = 'countered'
       state.proposals.unshift(created)
       await route.fulfill({
         status: 200,
@@ -965,15 +968,6 @@ async function mockDraftRoomApis(
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ ok: true, action: 'accepted', session: buildSession() }),
-      })
-      return
-    }
-    if (action === 'counter') {
-      proposal.status = 'countered'
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ ok: true, action: 'countered' }),
       })
       return
     }
@@ -1640,12 +1634,23 @@ test.describe('@draft-room click audit', () => {
     await expect(page.getByText(/Counter ideas/i).first()).toBeVisible()
     expect(mocks.getTradeReviewRequests()).toContain('tp-1')
 
-    await page.getByTestId('draft-trade-review-tp-2').click()
+    // Counter opens their trade already filled in; sending it is a new offer that names theirs.
     await page.getByTestId('draft-trade-counter-tp-2').click()
-    await page.getByTestId('draft-trade-review-tp-3').click()
+    const counterGive = page.getByTestId('draft-trade-counter-give-tp-2')
+    await expect(counterGive).toHaveValue('4.02')
+    await expect(page.getByTestId('draft-trade-counter-get-tp-2')).toHaveValue('2.03')
+    await expect(page.getByTestId('draft-trade-counter-send-tp-2')).toBeDisabled()
+    await counterGive.selectOption('3.02')
+    await page.getByTestId('draft-trade-counter-send-tp-2').click()
+    await expect(page.getByTestId('draft-trade-answer-note')).toContainText('Counter sent to Gamma. You give 3.02 and get 2.03.')
+    expect(mocks.getTradeOfferRequests()).toContainEqual(
+      expect.objectContaining({ counterForProposalId: 'tp-2', receiverRosterId: 'roster-3', giveRound: 3, receiveRound: 2 }),
+    )
+    // Accept and Reject sit on the offer itself: no Details first.
     await page.getByTestId('draft-trade-reject-tp-3').click()
-    await page.getByTestId('draft-trade-review-tp-1').click()
+    await expect(page.getByTestId('draft-trade-answer-note')).toContainText('You rejected the offer')
     await page.getByTestId('draft-trade-accept-tp-1').click()
+    await expect(page.getByTestId('draft-trade-answer-note')).toContainText('Accepted.')
     /*
      * Close with the panel's own button, once. The loop this replaces also pressed Escape (the panel
      * has no Escape handler) and then clicked draft-open-trades-button, which only ever OPENS it — so
@@ -1665,7 +1670,7 @@ test.describe('@draft-room click audit', () => {
     const tradeRespondActions = mocks.getTradeRespondRequests().map((entry) => entry.action)
     expect(tradeRespondActions).toContain('accept')
     expect(tradeRespondActions).toContain('reject')
-    expect(tradeRespondActions).toContain('counter')
+    expect(tradeRespondActions).not.toContain('counter')
 
     /*
      * The draft chat composer is the shared chat composer now: GIF opens GIF search (through

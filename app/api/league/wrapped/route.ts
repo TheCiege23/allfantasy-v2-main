@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { assertLeagueMember } from '@/lib/league/league-access'
+import { careerShareMessages } from '@/lib/core-app/messages/careerShare'
 import { buildRosterIdMap } from '@/lib/core-app/rosterIdMatch'
 import {
   NATIVE_COMPLETED_TRADE_STATUS,
@@ -199,15 +200,17 @@ export async function GET(req: NextRequest) {
   const ownStanding = standings.find((row) => row.teamId === team?.externalId) ?? null
   const rank = ownStanding?.rank ?? team?.currentRank ?? null
   const teamCount = league.leagueSize ?? standings.length
+  // The English from the screen's own catalog: it reads the sentence back in the reader's language.
+  const say = careerShareMessages.en
   const outlook = rank == null
-    ? 'Import standings and current rosters to unlock a next-season outlook.'
+    ? say.outlookNoStandings
     : rank <= Math.max(1, Math.ceil(teamCount * 0.25))
-      ? 'Contender: preserve weekly ceiling and use depth to target one difference-maker.'
+      ? say.outlookContender
       : rank <= Math.max(1, Math.ceil(teamCount * 0.6))
-        ? 'In the mix: target lineup upgrades without draining future draft flexibility.'
+        ? say.outlookInTheMix
         : league.isDynasty
-          ? 'Retool: prioritize young assets and picks while protecting cornerstone players.'
-          : 'Reset: review draft misses and target a stronger weekly floor next season.'
+          ? say.outlookRetool
+          : say.outlookReset
 
   return NextResponse.json({
     season,

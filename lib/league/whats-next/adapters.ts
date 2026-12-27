@@ -410,6 +410,10 @@ export type ImportedLeagueLike = {
   status?: string | null
   /** `League.settings`: ESPN, Yahoo and Fantrax say when the playoffs start here, never in `status`. */
   settings?: unknown
+  /** The host sets every lineup (lib/core-app/leagueBestBall.ts `isBestBallLeagueRow`). */
+  bestBall?: boolean
+  /** A Guilly league: it ends with the last team standing, so it has no playoffs, whatever the host calls the week. */
+  guillotine?: boolean
 }
 
 /** The provider statuses that mean something; anything else (or nothing) is `unknown`. */
@@ -440,6 +444,9 @@ export function importedFacts(league: ImportedLeagueLike, draftDateIso: string |
   if (phase === 'in_season' && nativeLeaguePhase({ ...league, lifecycleState: null } as never, now) === 'Playoffs') phase = 'playoffs'
   const draftAt = future(draftDateIso, now)
   if (phase === 'pre_draft' && draftAt) phase = 'draft_scheduled'
+  if (phase === 'playoffs' && league.guillotine) phase = 'in_season'
+  // Nobody sets a best ball lineup, in the playoffs either.
+  if ((phase === 'in_season' || phase === 'playoffs') && league.bestBall) phase = 'in_season_best_ball'
   return {
     format: 'imported',
     phase,

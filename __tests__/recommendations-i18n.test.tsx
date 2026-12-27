@@ -145,8 +145,8 @@ describe('🛑 the screens read Spanish', () => {
     const text = r.container.textContent ?? ''
     for (const s of ['Movimientos recomendados', 'Una lista corta de acciones de la liga', 'Aquí solo se muestran recomendaciones fundamentadas',
       'Se muestra porque 2 movimientos fundamentados superaron', 'Evidencia revisada', 'Acciones listas', 'Elementos críticos', 'Crítica', 'Alta',
-      'Estrategia de trades', 'Impulsar la participación', 'Moderada', 'Fácil', 'Pendiente', 'Acción sugerida', 'Investiga el valor justo de mercado',
-      'Pausa de inactividad detectada (confianza alta, 2 veces)', '3 periodo(s) con trades rechazados repetidamente']) {
+      'Estrategia de intercambios', 'Impulsar la participación', 'Moderada', 'Fácil', 'Pendiente', 'Acción sugerida', 'Investiga el valor justo de mercado',
+      'Pausa de inactividad detectada (confianza alta, 2 veces)', '3 periodo(s) con intercambios rechazados repetidamente']) {
       expect(text, s).toContain(s)
     }
     expect(englishIn(r.container)).toEqual([])

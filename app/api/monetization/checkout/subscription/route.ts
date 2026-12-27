@@ -25,10 +25,11 @@ import { enforcePaidAccountLock } from "@/lib/geo/enforcePaidAccountLock"
 import { buildSubscriptionMetaEvent } from "@/lib/monetization/meta"
 import { trackMetaServerEvent } from "@/lib/meta-capi"
 import { cookies } from "next/headers"
+import { getHolidaySale, saleIsForNewSubscribers } from "@/lib/monetization/holidaySale"
 import { recordFunnelEvent } from "@/lib/analytics/recordFunnelEvent"
 import { MONETIZATION } from "@/lib/analytics/eventNames"
 import { normalizeEntrySource } from "@/lib/monetization/upgradeEntrySource"
-import { trialDaysForCheckout } from "@/lib/monetization/freeTrialEligibility"
+import { hasNeverSubscribed, trialDaysForCheckout } from "@/lib/monetization/freeTrialEligibility"
 import {
   validateCouponForUser,
   createPendingRedemption,
@@ -224,6 +225,10 @@ export async function POST(req: Request) {
     if (partner.kind === "refused") {
       return NextResponse.json({ error: partner.message, code: "partner_code_refused" }, { status: 400 })
     }
+    // The New Year sale is for accounts that never subscribed. Read only while such a sale is running.
+    const sale = getHolidaySale()
+    const pastSubscriber =
+      sale && saleIsForNewSubscribers(sale) ? !(await hasNeverSubscribed(session.user.id)) : false
     // Canonical checkout: charge is derived from the catalog price id
     // (STRIPE_PRICE_AF_*), guaranteeing charged == displayed catalog price.
     const checkout = await buildStripeCheckoutSessionForSku({
@@ -235,6 +240,7 @@ export async function POST(req: Request) {
       couponCode: resolvedCouponCode,
       couponPercentOff: resolvedCouponCode ? couponDiscountPercent : null,
       foundingMember,
+      pastSubscriber,
       entrySource,
       trialDays,
       partnerCouponId: partner.kind === "discount" ? partner.couponId : null,

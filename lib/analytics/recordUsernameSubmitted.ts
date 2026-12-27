@@ -24,7 +24,7 @@ function recordVisitorStep(request: Request, event: string, surface: string): vo
  * Counts one "typed a Sleeper username" from a public form, after that form's own bot checks and limits.
  * The username is deliberately not a parameter, so it cannot end up in an analytics row.
  */
-export function recordUsernameSubmitted(request: Request, surface: 'check' | 'af_legacy' | 'league_health'): void {
+export function recordUsernameSubmitted(request: Request, surface: 'check' | 'af_legacy' | 'league_health' | 'shared_report'): void {
   recordVisitorStep(request, ACQUISITION.USERNAME_SUBMITTED, surface)
 }
 

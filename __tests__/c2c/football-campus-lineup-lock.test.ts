@@ -141,7 +141,7 @@ describe('football campus weekly snapshot', () => {
     const db = {
       ...cache,
       // The CURRENT lineup has moved on to 222.
-      roster: { findMany: vi.fn(async () => [{ redraftRosterId: 'H', playerData: { lineup_sections: { campus: ['222'] } } }, { redraftRosterId: 'A', playerData: {} }]) },
+      roster: { findMany: vi.fn(async () => [{ redraftRosterId: 'H', playerData: { lineup_sections: { devy: [{ id: '111' }, { id: '222' }], campus: ['222'] } } }, { redraftRosterId: 'A', playerData: {} }]) },
       redraftRosterPlayer: { findMany: vi.fn(async () => [{ rosterId: 'H', playerId: '111', position: 'QB' }, { rosterId: 'H', playerId: '222', position: 'WR' }]) },
       playerGameStat: { findMany: vi.fn(async () => []) },
       sportsGame: {

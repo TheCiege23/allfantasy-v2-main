@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { DraftPickTradePanelRoot } from './DraftPickTradePanelRoot'
+import { formatPickLabel } from './formatPickLabel'
 import { useEntitlements } from '@/hooks/useEntitlements'
 import { readDraftPickTradeGrade } from './DraftPickTradeGradeLine'
 import type { DraftPickTradeGrade } from '@/lib/live-draft-engine/draftPickTradeGrade'
@@ -20,6 +21,8 @@ export type ProposalSummary = {
   receiverName?: string | null
   status: string
   createdAt: string
+  /** Set on an offer that answers another one: by a manager (`counterFor`) or by Chimmy (`chimmyDraftOffer`). */
+  responsePayload?: { counterFor?: string; chimmyDraftOffer?: string } | null
 }
 
 /** The draft-position fact only — the verdict is THE league grade (`tradeGrade`). */
@@ -42,6 +45,17 @@ export type AiReviewState = {
   /** THE grade (rookie drafts) — the verdict above is read from it; withheld, it says why. */
   tradeGrade?: DraftPickTradeGrade | null
 } | null
+
+export type TradeAnswer = 'accept' | 'reject' | 'counter'
+
+/**
+ * How the last answer went: `text` on its own card when it failed, above the list once that card is gone. `gone`
+ * replaces it there when no reply came back at all: a closed offer means the answer may well have gone through.
+ */
+export type TradeAnswerNote = { id: string; ok: boolean; text: string; gone?: string }
+
+/** How long every answer button stays off after one is used, so a double tap can't answer the next offer. */
+const ANSWER_HOLD_MS = 500
 
 export type InventoryPick = { overall: number; round: number; slot: number }
 
@@ -76,6 +90,8 @@ export type DraftPickTradePanelProps = {
   currentUserRosterId: string | null
   onClose: () => void
   onTradeAccepted?: (updatedSession?: unknown) => void
+  /** An offer was rejected or answered with a counter: no session comes back, but the room's pending count is out of date. */
+  onOfferClosed?: () => void
   tradePanelGeneration?: number
   initialTradeDraft?: {
     giveRound?: number
@@ -105,6 +121,7 @@ export function DraftPickTradePanel({
   currentUserRosterId,
   onClose,
   onTradeAccepted,
+  onOfferClosed,
   tradePanelGeneration = 0,
   initialTradeDraft = null,
   draftStateFingerprint,
@@ -117,7 +134,9 @@ export function DraftPickTradePanel({
   const [reviewId, setReviewId] = useState<string | null>(null)
   const [aiReview, setAiReview] = useState<AiReviewState>(null)
   const [aiLoading, setAiLoading] = useState(false)
-  const [respondLoading, setRespondLoading] = useState<string | null>(null)
+  const [respondLoading, setRespondLoading] = useState<{ id: string; action: TradeAnswer } | null>(null)
+  const [answerNote, setAnswerNote] = useState<TradeAnswerNote | null>(null)
+  const [counterId, setCounterId] = useState<string | null>(null)
   const [cancelLoading, setCancelLoading] = useState<string | null>(null)
   const [showOfferForm, setShowOfferForm] = useState(false)
   const [offerSending, setOfferSending] = useState(false)
@@ -166,9 +185,10 @@ export function DraftPickTradePanel({
     draftSessionStatus !== 'in_progress' ||
     Boolean(inventory && !inventory.draftInProgress)
 
-  const fetchProposals = useCallback(async () => {
+  /** `quiet` re-reads the list without the loading block, which pushes every offer (and its buttons) down. */
+  const fetchProposals = useCallback(async (quiet = false) => {
     if (!leagueId) return
-    setLoading(true)
+    if (!quiet) setLoading(true)
     try {
       const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/draft/trade-proposals`, { cache: 'no-store' })
       const data = await res.json().catch(() => ({}))
@@ -367,33 +387,91 @@ export function DraftPickTradePanel({
     [leagueId, tradeAiPremium],
   )
 
-  const handleRespond = useCallback(
-    async (proposalId: string, action: 'accept' | 'reject' | 'counter') => {
-      setRespondLoading(proposalId)
+  /** Sends one answer to an incoming offer. `done` runs when it went through and says what happened. */
+  const answerOffer = useCallback(
+    async (offer: ProposalSummary, action: TradeAnswer, path: string, body: object, done: (data: any) => string) => {
+      setRespondLoading({ id: offer.id, action })
+      setAnswerNote(null)
+      let ok = false
+      let text = `Your ${action === 'counter' ? 'counter' : 'answer'} didn't go through. Check your connection and try again.`
+      let gone: string | undefined = 'That offer is closed now. Check your picks and your sent offers.'
       try {
-        const res = await fetch(
-          `/api/leagues/${encodeURIComponent(leagueId)}/draft/trade-proposals/${encodeURIComponent(proposalId)}/respond`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action }),
-          }
-        )
+        const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/draft/trade-proposals${path}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
         const data = await res.json().catch(() => ({}))
-        if (res.ok && data.ok) {
+        ok = Boolean(res.ok && data.ok)
+        if (ok) {
           setReviewId(null)
           setAiReview(null)
-          await fetchProposals()
-          await fetchInventory()
-          if ((action === 'accept' || data.action === 'accepted') && data.session) onTradeAccepted?.(data.session)
-          else if (action === 'accept') onTradeAccepted?.()
+          setCounterId(null)
+          text = done(data)
+        } else if (typeof data.error === 'string') {
+          text = data.error
+          gone = undefined
         }
-      } finally {
-        setRespondLoading(null)
+      } catch {
+        // The request never got an answer: `text` already says so.
       }
+      setAnswerNote({ id: offer.id, ok, text, gone })
+      // Re-read after a refusal too: it often means the offer was withdrawn or already answered.
+      await Promise.allSettled([
+        fetchProposals(true),
+        fetchInventory(),
+        new Promise((resolve) => setTimeout(resolve, ANSWER_HOLD_MS)),
+      ])
+      setRespondLoading(null)
     },
-    [leagueId, fetchProposals, fetchInventory, onTradeAccepted],
+    [leagueId, fetchProposals, fetchInventory],
   )
+
+  const handleRespond = useCallback(
+    (offer: ProposalSummary, action: 'accept' | 'reject') => {
+      const from = offer.proposerName ?? 'the other manager'
+      return answerOffer(offer, action, `/${encodeURIComponent(offer.id)}/respond`, { action }, (data) => {
+        if (action === 'accept') {
+          onTradeAccepted?.(data.session ?? undefined)
+          return `Accepted. You get ${formatPickLabel(offer.giveRound, offer.giveSlot)} and ${from} gets ${formatPickLabel(offer.receiveRound, offer.receiveSlot)}.`
+        }
+        onOfferClosed?.()
+        return `You rejected the offer from ${from}.`
+      })
+    },
+    [answerOffer, onTradeAccepted, onOfferClosed],
+  )
+
+  /** A counter is a new offer that names the one it answers. The server sends it and closes theirs in one step. */
+  const handleCounter = useCallback(
+    (offer: ProposalSummary, give: InventoryPick, get: InventoryPick) => {
+      const to = offer.proposerName ?? 'the other manager'
+      return answerOffer(
+        offer,
+        'counter',
+        '',
+        {
+          giveRound: give.round,
+          giveSlot: give.slot,
+          receiveRound: get.round,
+          receiveSlot: get.slot,
+          receiverRosterId: offer.proposerRosterId,
+          receiverName: offer.proposerName ?? '',
+          counterForProposalId: offer.id,
+        },
+        () => {
+          onOfferClosed?.()
+          return `Counter sent to ${to}. You give ${formatPickLabel(give.round, give.slot)} and get ${formatPickLabel(get.round, get.slot)}.`
+        },
+      )
+    },
+    [answerOffer, onOfferClosed],
+  )
+
+  const openCounter = useCallback((id: string | null) => {
+    setCounterId(id)
+    setAnswerNote(null)
+  }, [])
 
   const handleCancelProposal = useCallback(
     async (proposalId: string) => {
@@ -701,9 +779,14 @@ export function DraftPickTradePanel({
       setAiReview={setAiReview}
       aiLoading={aiLoading}
       respondLoading={respondLoading}
+      answerNote={answerNote}
       cancelLoading={cancelLoading}
       handleAiReview={handleAiReview}
       handleRespond={handleRespond}
+      counterId={counterId}
+      openCounter={openCounter}
+      handleCounter={handleCounter}
+      reloadPicks={fetchInventory}
       handleCancelProposal={handleCancelProposal}
       rounds={rounds}
       teamCount={teamCount}

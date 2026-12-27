@@ -55,12 +55,12 @@ const REC_ES: Readonly<Record<string, string>> = {
   // ── Category titles (presentation templates) ──
   'Boost Engagement': 'Impulsar la participación',
   'Lineup Discipline': 'Disciplina con la alineación',
-  'Trade Strategy': 'Estrategia de trades',
+  'Trade Strategy': 'Estrategia de intercambios',
   'Waiver Wire Opportunity': 'Oportunidad en agentes libres',
   'Increase League Participation': 'Aumentar la participación en la liga',
   'Draft Preparation': 'Preparación del draft',
   'Retention Intervention': 'Intervención de retención',
-  'Activate Trade Market': 'Activar el mercado de trades',
+  'Activate Trade Market': 'Activar el mercado de intercambios',
   'Activate Waiver Wire': 'Activar los agentes libres',
   'Host a League Event': 'Organizar un evento de liga',
   'Post a Weekly Recap': 'Publicar un resumen semanal',
@@ -76,7 +76,7 @@ const REC_ES: Readonly<Record<string, string>> = {
   'Fewer last-minute changes, reduced bench regret, more consistent start/sit decisions':
     'Menos cambios de último minuto, menos arrepentimiento con la banca y decisiones de titular/banca más constantes',
   'Higher trade acceptance rate, more balanced proposals, improved roster construction via trades':
-    'Más trades aceptados, propuestas más equilibradas y una plantilla mejor armada a través de trades',
+    'Más intercambios aceptados, propuestas más equilibradas y una plantilla mejor armada a través de intercambios',
   'Improved roster depth and flexibility through targeted waiver wire use':
     'Más profundidad y flexibilidad en la plantilla con un uso dirigido de los agentes libres',
   'Improved league culture, higher commish satisfaction, better seasonal experience':
@@ -86,7 +86,7 @@ const REC_ES: Readonly<Record<string, string>> = {
   'Reduced manager dropout risk, improved season completion rate':
     'Menos riesgo de que los mánagers abandonen y más temporadas terminadas',
   'Increased trade proposals, more engaged roster management, improved competitive balance':
-    'Más propuestas de trade, una gestión de plantillas más activa y mejor equilibrio competitivo',
+    'Más propuestas de intercambio, una gestión de plantillas más activa y mejor equilibrio competitivo',
   'More active roster management, healthier competitive balance across the league':
     'Gestión de plantillas más activa y un equilibrio competitivo más sano en toda la liga',
   'Increased league activity, more inter-manager interaction, improved season experience':
@@ -127,8 +127,8 @@ const REC_ES: Readonly<Record<string, string>> = {
   'Create a mid-season activity challenge with prize stakes': 'Crea un reto de actividad a mitad de temporada con premio',
   'Discuss adding a last-place punishment for next season': 'Propón un castigo para el último lugar la próxima temporada',
   'Post a trade block/offers thread in league chat': 'Abre un hilo de mercado y ofertas en el chat de la liga',
-  'Run a power rankings poll to surface trade motivation': 'Haz una encuesta de power rankings para despertar ganas de hacer trades',
-  'Create a trade deadline event with announcement': 'Crea un evento con anuncio para la fecha límite de trades',
+  'Run a power rankings poll to surface trade motivation': 'Haz una encuesta de power rankings para despertar ganas de hacer intercambios',
+  'Create a trade deadline event with announcement': 'Crea un evento con anuncio para la fecha límite de intercambios',
   'Feature waiver wire pickups in your weekly recap': 'Destaca las altas de agentes libres en tu resumen semanal',
   'Post top 5 waiver wire targets every Tuesday': 'Publica cada martes los 5 mejores objetivos entre los agentes libres',
   'Highlight streaming options at thin positions': 'Destaca opciones de streaming en las posiciones con poca profundidad',
@@ -164,14 +164,14 @@ const PATTERNS: ReadonlyArray<[RegExp, (m: RegExpMatchArray) => string]> = [
   [/^Inactivity gap detected \((\w+) confidence, (\d+)x\)$/, (m) => `Pausa de inactividad detectada (confianza ${word(m[1]!)}, ${m[2]} veces)`],
   [/^(\d+) week\(s\) with 3\+ lineup saves \(indecision pattern\)$/, (m) => `${m[1]} semana(s) con 3+ guardados de alineación (patrón de indecisión)`],
   [/^(\d+) player\(s\) flip-flopped between bench and starter$/, (m) => `${m[1]} jugador(es) alternaron entre la banca y la titularidad`],
-  [/^(\d+) window\(s\) with repeated trade rejections$/, (m) => `${m[1]} periodo(s) con trades rechazados repetidamente`],
+  [/^(\d+) window\(s\) with repeated trade rejections$/, (m) => `${m[1]} periodo(s) con intercambios rechazados repetidamente`],
   [/^(\d+) streak\(s\) of zero-change weeks — draft quality has outsized impact on outcomes$/,
     (m) => `${m[1]} racha(s) de semanas sin cambios: la calidad del draft pesa mucho en los resultados`],
   [/^Retention risk level: (.+)$/, (m) => `Nivel de riesgo de retención: ${word(m[1]!)}`],
   [/^League archetype: (.+)$/, (m) => `Arquetipo de liga: ${m[1]}`],
   [/^(\d+)% of managers inactive$/, (m) => `${m[1]}% de los mánagers inactivos`],
-  [/^Trade activity at (\d+)th percentile platform-wide$/, (m) => `Actividad de trades en el percentil ${m[1]} de la plataforma`],
-  [/^Trade tier: (.+)$/, (m) => `Nivel de trades: ${word(m[1]!)}`],
+  [/^Trade activity at (\d+)th percentile platform-wide$/, (m) => `Actividad de intercambios en el percentil ${m[1]} de la plataforma`],
+  [/^Trade tier: (.+)$/, (m) => `Nivel de intercambios: ${word(m[1]!)}`],
   [/^Waiver activity at (\d+)th percentile platform-wide$/, (m) => `Actividad de reclamos en el percentil ${m[1]} de la plataforma`],
   [/^Waiver tier: (.+)$/, (m) => `Nivel de reclamos: ${word(m[1]!)}`],
   [/^Engagement at (\d+)th percentile platform-wide$/, (m) => `Participación en el percentil ${m[1]} de la plataforma`],

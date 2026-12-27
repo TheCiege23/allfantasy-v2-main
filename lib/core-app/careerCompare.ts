@@ -33,7 +33,8 @@ type CompareSide = {
 }
 
 type CompareRow = {
-  key: string
+  /** The screen names each row by this key in the reader's language; `label` is the English. */
+  key: 'record' | 'winRate' | 'titles' | 'titleRate' | 'playoffs' | 'playoffRate' | 'ppg' | 'leagueSeasons' | 'span' | 'best'
   label: string
   a: string
   b: string

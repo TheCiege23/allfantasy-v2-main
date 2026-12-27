@@ -341,6 +341,8 @@ describe('loadMatchupSides', () => {
       opponentPlatformUserId: 'opp-A',
       // No AF Intelligence plan is held in this test, so the sides are priced without AF's factors.
       afIntelligence: false,
+      // The league's rosters it has just read go along, so the pricer does not read the two sides again.
+      rosters: db.rosters.filter((r) => r.leagueId === 'A'),
     })
   })
 
@@ -373,6 +375,8 @@ describe('loadMatchupSides', () => {
       opponentPlatformUserId: 'orphan-sleeper-2',
       // No AF Intelligence plan is held in this test, so the sides are priced without AF's factors.
       afIntelligence: false,
+      // The league's rosters it has just read go along, so the pricer does not read the two sides again.
+      rosters: db.rosters.filter((r) => r.leagueId === 'A'),
     })
   })
 

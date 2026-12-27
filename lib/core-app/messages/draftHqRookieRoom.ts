@@ -83,7 +83,7 @@ export const draftHqRookieRoomMessages = defineMessages({
     picksHeld: (n) => (n === 1 ? 'selección en este draft' : 'selecciones en este draft'),
     firstRounders: (n) => (n === 1 ? '1 de primera ronda' : `${n} de primera ronda`),
     via: (team) => `vía ${team}`,
-    tradedAway: 'Traspasadas',
+    tradedAway: 'Intercambiadas',
     tradedTo: (label, team) => `${label} a ${team}`,
     noPicks: 'No tienes selecciones en este draft.',
     roundLevel: 'Las posiciones exactas se fijan cuando se define el orden del draft.',

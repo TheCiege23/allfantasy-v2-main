@@ -111,7 +111,7 @@ describe('the four tiles', () => {
     const text = r.getByTestId('this-week-strip').textContent ?? ''
     for (const s of ['Esta semana', 'semana 5 · los plazos que importan', 'Tu enfrentamiento', 'vs. The Rivals', 'Proyección 140.5–120.0',
       '66% de ganar', 'Cierre de alineación', 'en 5h 00m', '1 titular por corregir', '2 en duda', 'Procesamiento de reclamos',
-      'Mejor agente libre: Pick Up · oferta de $12', 'Fecha límite de trades', 'Semana 10', 'Quedan 5 semanas']) {
+      'Mejor agente libre: Pick Up · oferta de $12', 'Fecha límite de intercambios', 'Semana 10', 'Quedan 5 semanas']) {
       expect(text, s).toContain(s)
     }
     const english = ['This week', 'Your matchup', 'Projected', 'to win', 'Lineup', 'starter', 'questionable', 'Waivers', 'Top add', 'bid',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildNativeLeagueNavigation, nativeLeagueLandingTab, nativeLeaguePhase, type WorkspaceTab } from '@/lib/league/nativeLeagueNavigation'
+import { buildNativeLeagueNavigation, importedPlayoffStartWeek, nativeLeagueLandingTab, nativeLeaguePhase, type WorkspaceTab } from '@/lib/league/nativeLeagueNavigation'
 
 const tab = (id: string): WorkspaceTab => ({ id, label: id })
 const mainTabs = ['native_home', 'draft', 'roster', 'matchups', 'waivers', 'trades', 'standings', 'legacy', 'news', 'settings'].map(tab)
@@ -68,6 +68,18 @@ describe('fresh league entry', () => {
     expect(yahoo('15', 16)).toBe('Playoffs')
     expect(yahoo('0', 16)).toBe('Regular season') // Yahoo sends 0 for a league with no playoffs
     expect(yahoo(undefined, 16)).toBe('Regular season')
+  })
+
+  // The `playoffStartWeek` column is 14 on every ESPN and Fantrax import, whatever the league plays.
+  it('prints the playoff week the ESPN or Fantrax league set, never the column default', () => {
+    const espn = (settings: unknown) => importedPlayoffStartWeek({ platform: 'espn', settings })
+    expect(espn({ regular_season_length: 14, playoff_team_count: 6 })).toBe(15)
+    expect(espn({ regular_season_length: 17, playoff_team_count: 0 })).toBeNull()
+    expect(espn({})).toBeNull()
+    expect(importedPlayoffStartWeek({ platform: 'Fantrax', settings: { fantrax_settings: { firstPlayoffPeriod: 20 } } })).toBe(20)
+    expect(importedPlayoffStartWeek({ platform: 'fantrax', settings: null })).toBeNull()
+    // Sleeper, Yahoo and hosted leagues keep their own column, which is real.
+    for (const platform of ['sleeper', 'yahoo', 'allfantasy', null]) expect(importedPlayoffStartWeek({ platform, settings: { regular_season_length: 14, playoff_team_count: 6 } })).toBeUndefined()
   })
 
   // ESPN never names the playoffs. It sends the length of its regular season: 14 weeks here, or 13 with two-week rounds.

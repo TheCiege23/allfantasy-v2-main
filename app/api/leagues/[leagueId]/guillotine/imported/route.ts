@@ -45,7 +45,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ leagueId: s
     // `?outlook=1` (the Matchup tab's survival board only): players and games left and the projection for
     // them, per team (lib/guillotine/survivalOutlookLoad.ts). Never fails the response.
     const outlook = req.nextUrl.searchParams?.get('outlook') === '1'
-      ? { outlook: await loadImportedSurvivalOutlook(leagueId, data.view.week, data.view.standings.map((s) => s.rosterId)).catch(() => null) }
+      ? { outlook: await loadImportedSurvivalOutlook(leagueId, data.view.week, data.view.standings.map((s) => s.rosterId), new Date(), { current: new Map(data.view.standings.map((s) => [s.rosterId, s.points])) }).catch(() => null) }
       : {}
     // Commissioners only: a member never sees "this team looks chopped" about a league-mate.
     const chops = (await canCommissionerAct(leagueId, userId, 'league').catch(() => false))

@@ -29,6 +29,30 @@ export function repairHyphenCasing(name: string): string {
   return name.replace(/(\b[A-Z][\p{L}'’.]*)-(\p{Ll})/gu, (_, before: string, letter: string) => `${before}-${letter.toUpperCase()}`)
 }
 
+/** Sports whose feed lower-cases a surname after a hyphen. Elsewhere it can be right: "Lee Hyun-jung", "Lee Kang-in". */
+const HYPHEN_REPAIR_SPORTS = new Set(['NFL', 'NCAAF', 'NCAAB'])
+
+/**
+ * A name the vendor title-cased word by word, as a reader expects it: "James Cook Iii" → "James Cook III",
+ * "Dj Turner Ii" → "DJ Turner II", "Will Mcdonald Iv" → "Will McDonald IV". A name that is already right
+ * comes back unchanged.
+ *
+ * Each rule was compared with how Sleeper and the market charts spell the same names (2026-12-25, 105,781
+ * names): it differed only where their copy had the same vendor casing. What that check ruled out:
+ * "Vi" is a surname ("Pita Vi"), so numerals stop at V, and "Al" is a first name, so initials are two
+ * consonants, or a vowel and "j". "Mc" is left alone in a first name, where both spellings exist.
+ *
+ * A missing name comes back as it is: callers match players on the same row, and a spelling fix must never lose a match.
+ */
+export function tidyPlayerName(name: string, sport?: string | null): string {
+  if (!name) return name
+  const tidied = name
+    .replace(/^(?:[B-DF-HJ-NP-TV-XZ][b-df-hj-np-tv-xz]|[AEIOU]j)(?= )/u, (initials) => initials.toUpperCase())
+    .replace(/([\s-])Mc(\p{Ll})(?=\p{Ll}{2})/gu, (_, before: string, letter: string) => `${before}Mc${letter.toUpperCase()}`)
+    .replace(/ (?:ii|iii|iv|v)$/iu, (numeral) => numeral.toUpperCase())
+  return HYPHEN_REPAIR_SPORTS.has(String(sport ?? '').toUpperCase()) ? repairHyphenCasing(tidied) : tidied
+}
+
 /** "A.St", "S.La", "J. Smith": an initial and a dot, then a fragment. */
 const SHORT_FORM = /^\p{Lu}\p{Ll}?\.\s?\S/u
 

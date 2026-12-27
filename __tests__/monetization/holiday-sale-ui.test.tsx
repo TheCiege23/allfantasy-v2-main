@@ -7,7 +7,7 @@
  */
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 
 const twa = vi.hoisted(() => ({ on: false }))
 vi.mock('@/lib/platform/isTrustedWebActivity', () => ({ isTrustedWebActivity: () => twa.on }))
@@ -27,6 +27,7 @@ vi.mock('@/lib/geo/useGeoRestriction', () => ({
 vi.mock('@/components/tokens/TokenBalanceWidget', () => ({ TokenBalanceWidget: () => null }))
 
 import { HolidaySaleStrip } from '@/components/launch/HolidaySaleStrip'
+import { LaunchOfferProvider } from '@/components/launch/LaunchOfferContext'
 import { PricingV4, type PricingPlan } from '@/components/core-app/screens/PricingV4'
 
 const DURING = new Date('2026-11-28T17:00:00.000Z')
@@ -95,5 +96,46 @@ describe('/pricing during the sale', () => {
     expect(screen.queryByTestId('holiday-sale-pricing')).toBeNull()
     expect(screen.queryByTestId('pricing-sale-price-af_pro_monthly')).toBeNull()
     expect(screen.getByRole('heading', { name: 'AF Pro Monthly' })).toBeTruthy()
+  })
+})
+
+describe('/pricing during the New Year sale', () => {
+  const NEW_YEAR = new Date('2026-12-28T17:00:00.000Z')
+
+  it('opens on monthly at 25% off, and leaves yearly at its regular price', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NEW_YEAR })
+    render(<PricingV4 plans={PLANS} packs={[]} savingsHeadline={null} />)
+    const strip = screen.getByTestId('holiday-sale-pricing')
+    expect(within(strip).getByText('25% off your first 2 months')).toBeTruthy()
+    expect(within(strip).getByText('New Year Sale')).toBeTruthy()
+    expect(strip.textContent).toContain('Ends Sunday, January 3 at midnight ET')
+    expect(screen.getByTestId('pricing-sale-price-af_pro_monthly').textContent).toBe('$7.50$9.99')
+    expect(screen.getByText('$7.50/mo for 2 months, then $9.99')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Yearly' }))
+    expect(screen.queryByTestId('pricing-sale-price-af_pro_yearly')).toBeNull()
+  })
+
+  it('shows a founding member their own offer, not a sale price checkout will not charge', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NEW_YEAR })
+    const offer = { startsAt: '2026-10-15T04:00:00.000Z', prelaunch: false, founding: { audience: 'member' as const, label: '20% off your first year' } }
+    render(
+      <LaunchOfferProvider offer={offer}>
+        <PricingV4 plans={PLANS} packs={[]} savingsHeadline={null} />
+      </LaunchOfferProvider>,
+    )
+    expect(screen.queryByTestId('holiday-sale-pricing')).toBeNull()
+    expect(screen.queryByTestId('pricing-sale-price-af_pro_monthly')).toBeNull()
+    expect(screen.getByTestId('launch-founding-member')).toBeTruthy()
+  })
+
+  it('shows a current or past subscriber regular prices', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NEW_YEAR })
+    render(
+      <LaunchOfferProvider offer={{ startsAt: '2026-10-15T04:00:00.000Z', prelaunch: false, founding: null, pastSubscriber: true }}>
+        <PricingV4 plans={PLANS} packs={[]} savingsHeadline={null} />
+      </LaunchOfferProvider>,
+    )
+    expect(screen.queryByTestId('holiday-sale-pricing')).toBeNull()
+    expect(screen.queryByTestId('pricing-sale-price-af_pro_monthly')).toBeNull()
   })
 })

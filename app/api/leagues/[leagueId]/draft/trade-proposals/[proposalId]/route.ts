@@ -1,6 +1,7 @@
 /**
- * POST: Respond to a draft pick trade proposal (accept | reject | counter).
+ * POST: Respond to a draft pick trade proposal (accept | reject).
  * Accept: appends two trades to session.tradedPicks and marks proposal accepted.
+ * A counter is a new offer: POST ../trade-proposals with `counterForProposalId`, which closes this one.
  */
 
 import { NextRequest, NextResponse } from 'next/server'
@@ -162,17 +163,15 @@ export async function POST(
     return NextResponse.json({ ok: true, action: 'rejected' })
   }
 
+  // A page opened before 2026-12-26 sends this. It used to close the offer with no counter behind it.
   if (action === 'counter') {
-    const counterPayload = body.counterPayload ?? body.counter ?? {}
-    const settled = await prisma.draftPickTradeProposal.updateMany({
-      where: { id: proposalId, status: 'pending' },
-      data: { status: 'countered', respondedAt: new Date(), responsePayload: counterPayload, updatedAt: new Date() },
-    })
-    if (!settled.count) return NextResponse.json({ error: 'Proposal already settled' }, { status: 409 })
-    return NextResponse.json({ ok: true, action: 'countered' })
+    return NextResponse.json(
+      { error: 'This offer is still open. Refresh the page, then tap Counter to build your new offer.' },
+      { status: 400 },
+    )
   }
 
-  return NextResponse.json({ error: 'Invalid action; use accept, reject, or counter' }, { status: 400 })
+  return NextResponse.json({ error: 'Invalid action; use accept or reject' }, { status: 400 })
 }
 
 /** Only the proposer can cancel while pending (withdraw sent offer). */

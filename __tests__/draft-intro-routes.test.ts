@@ -60,7 +60,7 @@ describe('draft intro routes', () => {
       seen: false,
       draftTypeKey: 'snake',
       videoUrl: '/media/create-league/drafts/videos/Snake Draft Intro.mp4',
-      posterUrl: '/images/draft-types/snake-draft.png',
+      posterUrl: '/media/create-league/drafts/thumbnails/Snake Draft.png',
     })
     expect(mocks.draftIntroFindUnique).toHaveBeenCalledWith({
       where: { draftSessionId_userId: { draftSessionId: 'draft-1', userId: 'user-1' } },

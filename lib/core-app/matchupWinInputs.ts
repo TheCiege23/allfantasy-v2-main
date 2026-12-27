@@ -4,6 +4,7 @@ import { currentSleeperRoster } from './currentSleeperRoster'
 import { resolveRostersForTeams } from '@/lib/leagues/rosterTeamIdentity'
 import { prisma } from '@/lib/prisma'
 import { viewerHasAfIntelligence } from '@/lib/core-app/afIntelligenceViewer'
+import type { RenderTimer } from './renderTiming'
 
 /**
  * The inputs to one matchup's win probability, shared by the Matchup screen and the
@@ -30,7 +31,10 @@ export async function loadMatchupSides(args: {
    * both sides come from their stored `Roster` rows.
    */
   source?: { platform: string | null; platformLeagueId: string | null } | null
+  /** The screen's `[render-timing]` line: each step below is named on it, so a slow one can be told apart. */
+  timer?: RenderTimer
 }): Promise<SideProjections | null> {
+  const timed = <T>(label: string, read: Promise<T>): Promise<T> => (args.timer ? args.timer.time(label, read) : read)
   /*
    * ⚠ THE ROSTER JOIN IS RESOLVED HERE, NOT ASSUMED. `Roster.platformUserId` is
    * populated from several import paths and does not always hold the platform's
@@ -73,14 +77,16 @@ export async function loadMatchupSides(args: {
       : []),
   ]
 
+  // The viewer's plan is asked for beside the lineups, not after them. It never rejects.
+  const afIntelligenceRead = viewerHasAfIntelligence(args.userId)
   const [rosterRows, liveLineups] = await Promise.all([
-    prisma.roster
+    timed('sideRosters', prisma.roster
       .findMany({
         where: { leagueId: args.leagueId },
         select: { id: true, platformUserId: true, playerData: true },
       })
-      .catch(() => []),
-    readLiveLineups(args),
+      .catch(() => [])),
+    timed('sideLiveLineups', readLiveLineups(args)),
   ])
 
   /*
@@ -127,7 +133,9 @@ export async function loadMatchupSides(args: {
         yourPlatformUserId: yourRosterKey,
         opponentPlatformUserId: oppRosterKey,
         ...(liveLineups ? { liveLineups } : {}),
-        afIntelligence: await viewerHasAfIntelligence(args.userId),
+        afIntelligence: await afIntelligenceRead,
+        rosters: rosterRows,
+        ...(args.timer ? { timer: args.timer } : {}),
       }).catch(() => null)
     : null
 }

@@ -384,3 +384,24 @@ export function switchStartupDraftMode(
     merged: to === 'merged',
   })
 }
+
+/** The startup draft's own rounds, and the college rounds: the college draft's when there are two, its college-only ones when merged. */
+type StartupDraftLength = { rounds: number; college: number }
+/** What the Draft tab's "merge the drafts" switch shows: the choice in force, and how long each one is. */
+export type StartupDraftChoice = { mode: StartupDraftMode; separate: StartupDraftLength; merged: StartupDraftLength }
+
+/** The choice in force as the draft stands, and the other exactly as `switchStartupDraftMode` would write it. Pure. */
+export function startupDraftChoice(
+  state: StartupCollegeDraftState,
+  draft: StartupDraftShape,
+  seats: StartupDraftSeats | null,
+): StartupDraftChoice {
+  const length = (s: StartupCollegeDraftState, d: StartupDraftShape): StartupDraftLength => ({
+    rounds: d.rounds,
+    college: s.mode === 'merged' ? collegeRoundsListed(s.format, d)?.length ?? 0 : s.collegeRounds,
+  })
+  const now = length(state, draft)
+  const next = switchStartupDraftMode(state, draft, state.mode === 'merged' ? 'separate' : 'merged', seats)
+  const other = next ? length(next.state, next.first) : now
+  return { mode: state.mode, separate: state.mode === 'merged' ? other : now, merged: state.mode === 'merged' ? now : other }
+}

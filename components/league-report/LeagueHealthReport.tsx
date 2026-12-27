@@ -20,10 +20,11 @@ import { normalizeSleeperUsername } from '@/lib/sleeper-check/username'
 import type { LeagueListResult, LeagueReport, ReportLeague } from '@/lib/league-report/report'
 import { LevelMark, ReportFindings } from './ReportFindings'
 import { ReportShell } from './ReportShell'
+import { post, sharedFailure, type Failure } from './requests'
+import { ShareWithLeague } from './ShareWithLeague'
 
 type LeagueList = Extract<LeagueListResult, { status: 'ok' }>
 type Lang = 'en' | 'es'
-type Failure = { message: string; title?: string; retry: boolean }
 type Load<T> = { key: string; state: 'loading' } | { key: string; state: 'failed'; failure: Failure } | { key: string; state: 'ok'; value: T }
 
 /**
@@ -74,11 +75,12 @@ export function LeagueHealthReport({ lang, signedIn }: { lang: Lang; signedIn: b
     const request = new AbortController()
     setList({ key, state: 'loading' })
     const form = typed.current?.username === username ? typed.current : null
-    void post<LeagueList>('/api/league-health/leagues', request.signal, {
+    const asked = {
       username,
       ...(form ? { typed: true, website: form.website ?? '' } : {}),
       ...(form?.renderedAt ? { form_rendered_at: form.renderedAt } : {}),
-    }).then((res) => {
+    }
+    void post<LeagueList>('/api/league-health/leagues', asked, request.signal).then((res) => {
       if (request.signal.aborted) return
       typed.current = null
       if (!res.ok) {
@@ -110,7 +112,7 @@ export function LeagueHealthReport({ lang, signedIn }: { lang: Lang; signedIn: b
     }
     const request = new AbortController()
     setReport({ key: leagueId, state: 'loading' })
-    void post<{ report: LeagueReport }>('/api/league-health/report', request.signal, { leagueId }).then((res) => {
+    void post<{ report: LeagueReport }>('/api/league-health/report', { leagueId }, request.signal).then((res) => {
       if (request.signal.aborted) return
       if (!res.ok) {
         setReport({ key: leagueId, state: 'failed', failure: reportFailure(res.error, res.leagueName, m) })
@@ -392,6 +394,7 @@ function Report({
           <>
             <h2 className="af-lr-group">{m.findingsTitle}</h2>
             <ReportFindings findings={report.findings} m={m} lang={lang} />
+            <ShareWithLeague leagueId={report.leagueId} leagueName={report.leagueName} lang={lang} />
           </>
         ) : null}
 
@@ -452,33 +455,7 @@ function BackButton({ onClick, children }: { onClick: () => void; children: Reac
   )
 }
 
-// ── Requests ───────────────────────────────────────────────────────────────
-
-type Posted<T> = { ok: true; body: T } | { ok: false; error: string; leagueName?: string }
-
-async function post<T>(url: string, signal: AbortSignal, body: Record<string, unknown>): Promise<Posted<T>> {
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal,
-    })
-    const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; leagueName?: string } | null
-    if (res.ok && data?.ok) return { ok: true, body: data as T }
-    return { ok: false, error: data?.error ?? 'FAILED', leagueName: data?.leagueName }
-  } catch {
-    return { ok: false, error: 'OFFLINE' }
-  }
-}
-
-/** Failures either step can have, in the reader's words. */
-function sharedFailure(error: string, m: LeagueReportMessages): Failure {
-  if (error === 'COOLDOWN') return { message: m.limited, retry: true }
-  if (error === 'SLEEPER_UNAVAILABLE' || error === 'BUSY') return { message: m.unavailable, retry: true }
-  if (error === 'OFFLINE') return { message: m.offline, retry: true }
-  return { message: m.failed, retry: true }
-}
+// ── Failures ───────────────────────────────────────────────────────────────
 
 function listFailure(error: string, username: string, m: LeagueReportMessages): Failure {
   if (error === 'NOT_FOUND') return { message: m.notFound(username), retry: false }

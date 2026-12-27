@@ -34,7 +34,8 @@ function clock(start = 1_000_000, step = 5) {
   return { now: () => (t += step), advance: (ms: number) => { t += ms }, peek: () => t }
 }
 
-type Pick = { rosterId: string; playerName: string; position: string; amount: number }
+type Pick = { rosterId: string; playerName: string; position: string; amount: number; assetType?: string | null }
+type Side = 'pro' | 'college'
 
 /** An in-memory auction with the bid engine's rules. */
 function fakeAuction(args: {
@@ -46,7 +47,13 @@ function fakeAuction(args: {
   /** A bid does not reset the clock (a fixed-deadline lot), to test the clock stop. */
   fixedClock?: boolean
   eligible?: (p: AuctionNomination) => boolean
+  /** A Devy or C2C startup: the most players a team may win on each side. */
+  limits?: Record<Side, number>
 }) {
+  const sideOf = (p: { assetType?: string | null }): Side => (p.assetType === 'devy_pick' ? 'college' : 'pro')
+  /** Whether the engine would let this team win this player, by its two sides. */
+  const hasSeat = (id: string, p: AuctionNomination) =>
+    !args.limits || picks.filter((x) => x.rosterId === id && sideOf(x) === sideOf(p)).length < args.limits[sideOf(p)]
   const slotOrder: SlotOrderEntry[] = args.teams.map((rosterId, i) => ({ slot: i + 1, rosterId, displayName: rosterId }))
   const budgets = { ...args.budgets }
   const keepers = args.keepers ?? {}
@@ -74,7 +81,7 @@ function fakeAuction(args: {
     currentBidderRosterId: holder,
     timerEndAt,
     budgets: { ...budgets },
-    picks: picks.map(({ rosterId, playerName, position }) => ({ rosterId, playerName, position })),
+    picks: picks.map(({ rosterId, playerName, position, assetType }) => ({ rosterId, playerName, position, assetType })),
     keeperSpots: Object.fromEntries(Object.entries(keepers).map(([id, list]) => [id, list.length])),
     keeperPositions: keepers,
     minBid: MIN,
@@ -102,6 +109,7 @@ function fakeAuction(args: {
       if (lot) return { success: false, error: 'A player is already on the block' }
       if (picks.some((p) => p.playerName === player.playerName)) return { success: false, error: 'Player already drafted' }
       if (args.eligible && !args.eligible(player)) return { success: false, error: 'That player is not eligible for this draft pool.' }
+      if (spots(rosterId) > 0 ? !hasSeat(rosterId, player) : !args.teams.some((id) => spots(id) > 0 && hasSeat(id, player))) return { success: false, error: 'side full' }
       const opens = can(rosterId, MIN)
       lot = player
       bid = opens ? MIN : 0
@@ -115,6 +123,7 @@ function fakeAuction(args: {
       if (spots(rosterId) <= 0) return { success: false, error: 'Roster is full' }
       const minNext = bid > 0 ? bid + 1 : MIN
       if (amount < minNext) return { success: false, error: `Minimum bid is $${minNext}` }
+      if (!hasSeat(rosterId, lot)) return { success: false, error: 'side full' }
       if (!can(rosterId, amount)) return { success: false, error: 'Bid exceeds remaining budget or invalid' }
       bid = amount
       holder = rosterId
@@ -124,14 +133,14 @@ function fakeAuction(args: {
     },
     async close() {
       if (!lot) return { success: false, error: 'No player on the block' }
-      let winner = holder && bid > 0 && can(holder, bid) ? holder : null
+      let winner = holder && bid > 0 && can(holder, bid) && hasSeat(holder, lot) ? holder : null
       let amount = winner ? bid : 0
-      if (!winner && can(nominator(), MIN)) {
+      if (!winner && can(nominator(), MIN) && hasSeat(nominator(), lot)) {
         winner = nominator()
         amount = MIN
       }
       if (winner) {
-        picks.push({ rosterId: winner, playerName: lot.playerName, position: lot.position, amount })
+        picks.push({ rosterId: winner, playerName: lot.playerName, position: lot.position, amount, assetType: lot.assetType })
         budgets[winner] = (budgets[winner] ?? 0) - amount
       }
       lot = null
@@ -362,6 +371,52 @@ describe('runAuctionToCompletion: an unattended auction run lot by lot through t
     const out = await runAuctionToCompletion(deps(auction, c, { eligible: () => true }), { deadlineAt: c.peek() + 60_000 })
     expect(out).toMatchObject({ completed: true })
     expect(auction.picks.map((p) => p.rosterId)).toEqual(['T2', 'T2', 'T2'])
+  })
+
+  describe('a Devy startup: three pro spots and two college seats a team', () => {
+    const limits = { pro: 3, college: 2 }
+    const teams = ['T1', 'T2', 'T3', 'T4']
+    const make = (kind: string, count: number, assetType: string): AuctionNomination[] =>
+      Array.from({ length: count }, (_, i) => ({ playerName: `${kind} ${i + 1}`, position: ['QB', 'RB', 'WR', 'TE'][i % 4]!, team: null, playerId: `${kind}-${i}`, byeWeek: null, assetType }))
+    const pool = [...make('Pro', 40, 'player'), ...make('College', 30, 'devy_pick')]
+    const sides: NonNullable<AuctionAutoCompleteDeps['sides']> = {
+      sport: 'NFL', limits, collegeAsset: 'devy_pick',
+      slots: { pro: NFL_SLOTS, college: [{ allowedPositions: ['*'], count: 2, starter: false }] },
+    }
+    const run = async (extra: Partial<AuctionAutoCompleteDeps>) => {
+      const c = clock()
+      const auction = fakeAuction({ teams, rounds: 5, budgets: { T1: 60, T2: 60, T3: 60, T4: 60 }, now: c.now, limits })
+      const refusals: string[] = []
+      const out = await runAuctionToCompletion({
+        ...deps(auction, c, { eligible: () => true }),
+        marketPool: async () => pool,
+        nominate: async (p, id) => { const r = await auction.nominate(p, id); if (!r.success) refusals.push(`nominate ${p.playerName}`); return r },
+        bid: async (id, amount) => { const r = await auction.bid(id, amount); if (!r.success) refusals.push(`bid ${id}`); return r },
+        ...extra,
+      }, { deadlineAt: c.peek() + 6_000_000 })
+      const count = (id: string, side: string) => auction.picks.filter((p) => p.rosterId === id && p.playerName.startsWith(side)).length
+      return { out, refusals, full: teams.map((id) => [count(id, 'Pro'), count(id, 'College')]) }
+    }
+
+    it('🛑 every team ends with exactly its pro spots and its college seats, and the engine never has to refuse it', async () => {
+      const { out, refusals, full } = await run({ sides })
+      expect(out).toMatchObject({ completed: true, filled: 20, total: 20 })
+      expect(full).toEqual([[3, 2], [3, 2], [3, 2], [3, 2]])
+      expect(refusals).toEqual([])
+    })
+
+    it('CONTROL: without the two sides the run is refused and stops short', async () => {
+      const { out, refusals } = await run({})
+      expect(refusals.length).toBeGreaterThan(0)
+      expect(out.completed).toBe(false)
+    })
+
+    it('a queued player on the side that is full is passed over', async () => {
+      const { out, refusals, full } = await run({ sides, queueFor: async (id) => (id === 'T1' ? pool.filter((p) => p.assetType === 'devy_pick') : []) })
+      expect(out.completed).toBe(true)
+      expect(full[0]).toEqual([3, 2])
+      expect(refusals).toEqual([])
+    })
   })
 
   it('reports why it stopped when the pool has no eligible player left', async () => {

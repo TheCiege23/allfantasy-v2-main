@@ -38,6 +38,7 @@ import type { KeeperConfig, KeeperSelection } from './keeper/types'
 import { signRookieContractForPick } from '@/lib/salary-cap/RookieContractService'
 import { isDraftBoardFull, isDraftPickRowEmpty, resolveNextOpenPickOverall } from './draftPickEmpty'
 import {
+  DRAFT_PICK_AUCTION_DRAFT,
   DRAFT_PICK_DUPLICATE_PLAYER,
   DRAFT_PICK_NOT_LIVE,
   DRAFT_PICK_OFFLINE_DRAFT,
@@ -60,6 +61,9 @@ import { verifyNcaabCollegeDraftPick } from '@/lib/devy/verifyNcaabDraftPick'
 import { createDraftCollegeRight } from '@/lib/devy/nbaDraftRights'
 import { isDevyLeague } from '@/lib/devy/DevyLeagueConfig'
 import { draftRoundSide } from '@/lib/draft-defaults/startupCollegeDraft'
+import { auctionBoardOf, auctionSideOf, auctionSideRefusal, auctionSideRoom } from '@/lib/live-draft-engine/auction/auctionSeatSides'
+import { AUCTION_PICK_ERROR, refusesPickInAuction } from '@/lib/live-draft-engine/auction/auctionPickRule'
+import { loadAuctionSeatSides, withAuctionSides } from '@/lib/live-draft-engine/auction/auctionSeatSidesData'
 import { isC2CLeague } from '@/lib/merged-devy-c2c/C2CLeagueConfig'
 
 /** `pickMetadata.autopick.reason`, when an automatic pick recorded why it chose this player. */
@@ -159,6 +163,9 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       (seasonMode === 'auto' && (input.source !== 'auto' || input.madeByUserId))) {
       return { success: false, error: 'This tournament pick requires its frozen draft flow.' }
     }
+  }
+  if (refusesPickInAuction(session.draftType, input.source)) {
+    return { success: false, error: AUCTION_PICK_ERROR, code: DRAFT_PICK_AUCTION_DRAFT }
   }
 
   logEngineInvariantOptional(
@@ -401,6 +408,16 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
     else if (input.source === 'devy') assetType = 'devy_pick'
     else if (input.source === 'college') assetType = 'c2c_college'
     else assetType = 'player'
+  }
+
+  // A pick entered straight onto a Devy or C2C auction's board answers to the same two counts as a win there. Its round
+  // says nothing: the board fills in the order the lots sold.
+  const auctionSides = session.draftType === 'auction' && !seasonContext && !skip ? await loadAuctionSeatSides(input.leagueId, session) : null
+  if (auctionSides) {
+    const [player] = await withAuctionSides(auctionSides, [{ playerName: input.playerName, position: input.position, team: input.team ?? null, playerId: input.playerId ?? null }])
+    const side = auctionSideOf(player!)
+    const refusal = auctionSideRefusal(auctionSides, side, auctionSideRoom(auctionSides, auctionBoardOf(session), effectiveRosterId)[side])
+    if (refusal) return { success: false, error: refusal }
   }
 
   // Manager picks and autopicks. Autopick filters its candidates with the same resolver

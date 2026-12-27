@@ -5,7 +5,8 @@ import { normalizeToSupportedSport } from '@/lib/sport-scope';
 import { prisma } from '@/lib/prisma';
 import { toPrismaJsonInput } from '@/lib/prisma-json';
 import { ACHIEVEMENT_SHARE_TYPES } from '@/lib/social-sharing/types';
-import type { AchievementShareType, AchievementShareContext } from '@/lib/social-sharing/types';
+import type { AchievementShareType, AchievementShareContext, ShareCopyType } from '@/lib/social-sharing/types';
+import { readSeasonRecap } from '@/lib/social-sharing/seasonRecap';
 import { generateShareCopy, getTemplateShareCopy, isGrokShareConfigured } from '@/lib/social-sharing/GrokShareCopyService';
 import { evaluateAiCostGate } from '@/lib/ai-protection/costGate';
 
@@ -17,11 +18,11 @@ export async function POST(req: Request) {
 
   const body = await req.json().catch(() => ({}));
   const shareId = typeof body.shareId === 'string' ? body.shareId : null;
-  const shareType = ACHIEVEMENT_SHARE_TYPES.includes(body.shareType as AchievementShareType)
-    ? body.shareType
-    : 'winning_matchup';
+  const isRecap = body.shareType === 'season_recap';
+  const shareType: ShareCopyType =
+    isRecap || ACHIEVEMENT_SHARE_TYPES.includes(body.shareType as AchievementShareType) ? body.shareType : 'winning_matchup';
   const sport = normalizeToSupportedSport(body.sport);
-  const context: AchievementShareContext = {
+  const context: AchievementShareContext = isRecap ? { ...readSeasonRecap(body), sport } : {
     leagueName: body.leagueName,
     leagueId: body.leagueId,
     score: body.score,
@@ -45,10 +46,10 @@ export async function POST(req: Request) {
     : false;
   let fromGrok = false;
   let copy = aiAllowed
-    ? await generateShareCopy(shareType as AchievementShareType, context, sport)
+    ? await generateShareCopy(shareType, context, sport)
     : null;
   if (copy) fromGrok = true;
-  if (!copy) copy = getTemplateShareCopy(shareType as AchievementShareType, context);
+  if (!copy) copy = getTemplateShareCopy(shareType, context);
 
   if (shareId) {
     const existing = await prisma.shareableMoment.findFirst({

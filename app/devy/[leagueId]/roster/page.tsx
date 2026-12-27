@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import Link from 'next/link'
+import { prisma } from '@/lib/prisma'
 import { resolveLivePlanFlags } from '@/lib/subscription/livePlanFlags'
 import { DevyRosterClient } from './DevyRosterClient'
 
@@ -13,6 +14,10 @@ export default async function DevyRosterPage({ params }: { params: Promise<{ lea
   if (!session?.user?.id) {
     redirect(`/login?callbackUrl=${encodeURIComponent(`/devy/${leagueId}/roster`)}`)
   }
+
+  // This page only reads the old Devy record. A league without one keeps its rosters on My Team, so an old link goes there.
+  const oldRecord = await prisma.devyLeague.findUnique({ where: { leagueId }, select: { id: true } })
+  if (!oldRecord) redirect(`/league/${encodeURIComponent(leagueId)}?view=team`)
 
   // The live plan, not the profile flag (lib/subscription/livePlanFlags.ts).
   const plans = await resolveLivePlanFlags(session.user.id)

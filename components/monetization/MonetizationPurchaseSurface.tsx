@@ -219,8 +219,8 @@ export default function MonetizationPurchaseSurface({
    * Stripe takes one discount per checkout, so typing a code replaces the founding discount.
    */
   const launchOffer = useLaunchOffer();
-  const holidaySale = useHolidaySale();
   const foundingMember = launchOffer?.founding?.audience === "member";
+  const holidaySale = useHolidaySale(launchOffer);
 
   const searchParams = useSearchParams();
   const highlightParam = searchParams?.get("highlight");

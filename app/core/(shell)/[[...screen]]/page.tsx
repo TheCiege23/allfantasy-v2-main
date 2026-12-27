@@ -271,6 +271,7 @@ import { coreDepthLockCopy } from '@/lib/core-app/coreDepthLockCopy'
 import type { CoreDepthAccess } from '@/lib/core-app/coreDepthAccess'
 import { loadDailyStreak } from '@/lib/core-app/dailyStreakStore'
 import type { LaunchOfferView } from '@/lib/monetization/foundingMember'
+import { holidaySaleAppliesToUser } from '@/lib/monetization/foundingMemberServer'
 import { homeLaunchOfferFor } from '@/components/launch/homeLaunchOffer'
 import CommissionerOverview from '@/components/core-app/screens/CommissionerOverview'
 import { getCommissionerOverview } from '@/lib/core-app/commissionerOverview'
@@ -1610,6 +1611,8 @@ export default async function AfCorePage({
 
   /* The sale banner: only for a viewer we KNOW has no plan — a failed plan read shows nothing. */
   const homeShowsHolidaySale = access ? !access.hasPlan : false
+  /* ...and only if checkout would give it to them (the New Year sale skips founding members and past payers). */
+  const homeSaleApplies = homeShowsHolidaySale ? await holidaySaleAppliesToUser(userId, now) : false
 
   const commissionerCount = playedLeagues.filter((l) => Boolean(l.isCommissioner)).length
 
@@ -1841,6 +1844,7 @@ export default async function AfCorePage({
         plan,
         homeLaunchOffer,
         homeShowsHolidaySale,
+        homeSaleApplies,
         commissionerCount,
         now,
         errorResetKey,
@@ -2263,6 +2267,8 @@ type CoreScreenContext = {
   homeLaunchOffer: LaunchOfferView | null
   /** Show the Black Friday banner: true only for a viewer known to hold no plan. */
   homeShowsHolidaySale: boolean
+  /** This viewer would get the running sale at checkout. */
+  homeSaleApplies: boolean
   commissionerCount: number
   now: Date
   /** The URL key the error boundaries reset on — computed once, beside the screen's own. */
@@ -2372,6 +2378,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
     plan,
     homeLaunchOffer,
     homeShowsHolidaySale,
+    homeSaleApplies,
     commissionerCount,
     now,
     errorResetKey,
@@ -2713,6 +2720,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
             pausedLeagueIds: pausedSyncLeagueIds ?? new Set<string>(),
             now,
             recordVisit: !isSpeculativeRequestHeaders(await headers()),
+            language,
           }))().catch((e: unknown) => {
           console.error('[core/career] wire read failed', e)
           return null
@@ -2735,6 +2743,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
             season: (l as { season?: number | string | null }).season ?? null,
           })),
           ownerSleeperId: leagueListPayload?.sleeperUserId ?? null,
+          language,
         }).catch((e: unknown) => {
           console.error('[core/career] story read failed', e)
           return null
@@ -2776,6 +2785,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
           parseCareerFilter(sp as Record<string, string | string[] | undefined>),
           careerView ?? 'overview',
           sp as Record<string, string | string[] | undefined>,
+          language,
         ).catch((e: unknown) => {
           console.error('[core/career] read failed', e)
           return null
@@ -2838,7 +2848,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
    * and re-reading would let the two drift within a single request.
    */
   const shareCard =
-    activeKey === 'career' && careerView === 'share' && careerScreen ? toShareCard(careerScreen.data) : null
+    activeKey === 'career' && careerView === 'share' && careerScreen ? toShareCard(careerScreen.data, language) : null
 
   const corePaywall = await corePaywallRead
   /*
@@ -3676,7 +3686,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
    */
   const leagueCareer =
     activeKey === 'career' && selectedLeagueId && sp.view !== 'share'
-      ? await getLeagueCareer(selectedLeagueId, userId, leagueCtx).catch(() => null)
+      ? await getLeagueCareer(selectedLeagueId, userId, leagueCtx, language).catch(() => null)
       : null
 
   const leagueSync =
@@ -6070,6 +6080,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
               id: l.id,
               name: l.name,
               platform: String(l.platform ?? 'manual').toLowerCase(),
+              sport: (l as { sport?: string | null }).sport ?? null,
               /*
                * Resolved here rather than in the component: `avatarUrl` on a
                * Sleeper league is an avatar ID, not a link, so the raw column
@@ -6168,7 +6179,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
          * share card, which is cross-league by nature.
          */
         leagueCareer ? (
-          <LeagueCareer data={leagueCareer} allLeaguesHref="/core/career" />
+          <LeagueCareer data={leagueCareer} allLeaguesHref="/core/career" language={language} />
         ) : careerScreen ? (
           <Career
             screen={careerScreen}
@@ -6311,6 +6322,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
               homeShowsHolidaySale ? (
                 <HomeUpgradeAsk
                   launchOffer={homeLaunchOffer}
+                  saleApplies={homeSaleApplies}
                   commissioner={commissionerCount > 0}
                   leagueCount={playedLeagues.length}
                   runCount={commissionerCount}

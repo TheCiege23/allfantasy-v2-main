@@ -239,7 +239,7 @@ export const LANDING_COPY = {
       badgeBody: 'Una suscripción cubre todas las ligas que diriges. Cancela cuando quieras.',
       features: [
         { icon: '🏈', title: 'Dispersal draft', body: '¿Se van managers? Reúne sus activos y corre un draft en vivo — automático.' },
-        { icon: '🔍', title: 'Monitoreo de integridad', body: 'Cada trade recibe una revisión de equidad silenciosa. Anti-tanking opcional mantiene la competencia real.' },
+        { icon: '🔍', title: 'Monitoreo de integridad', body: 'Cada intercambio recibe una revisión de equidad silenciosa. Anti-tanking opcional mantiene la competencia real.' },
         { icon: '🎱', title: 'Lotería ponderada', body: 'Orden de draft estilo NBA para dynasty. Elimina el tank sin matar la emoción.' },
         { icon: '📡', title: 'Broadcast global', body: 'Anuncios, encuestas y eventos a todas tus ligas a la vez.' },
       ],
@@ -255,12 +255,12 @@ export const LANDING_COPY = {
       subtitle:
         'Cada manager obtiene herramientas de Chimmy adaptadas a su liga, roster y contexto de puntuación. Úsalas para ganar ventaja — o no. De cualquier forma, es una gran temporada.',
       cards: [
-        { icon: '⚖️', title: 'Trade Analyzer', body: 'Puntajes de equidad, delta de valor e impacto en tu lineup — antes de aceptar o rechazar cualquier trade.', previewTitle: 'Ejemplo', previewLines: ['Equidad: 92/100', 'Impacto: +11.8 pts', 'Veredicto: aceptar'] },
+        { icon: '⚖️', title: 'Analizador de intercambios', body: 'Puntajes de equidad, delta de valor e impacto en tu lineup — antes de aceptar o rechazar cualquier intercambio.', previewTitle: 'Ejemplo', previewLines: ['Equidad: 92/100', 'Impacto: +11.8 pts', 'Veredicto: aceptar'] },
         { icon: '🎯', title: 'Draft Assistant', body: 'Ayuda en vivo con tiers, ADP y pivotes según necesidad.', previewTitle: 'Señal en draft', previewLines: ['Tier break en 2 picks', 'Mejor valor: DeVonta Smith', 'Pivota si sigue la corrida de RB'] },
         { icon: '🧠', title: 'Chimmy, tu coach', body: 'Pregunta lo que quieras. Chimmy conoce tu roster, tus rivales y lo que importa esta semana.', previewTitle: 'Respuesta ejemplo', previewLines: ['Inicia a Nico Collins sobre Pittman.', 'Necesitas techo esta semana.', 'Tu rival es débil contra WR abiertos.'] },
       ],
       previewLabel: 'Ejemplo',
-      optionalNote: 'Chimmy es opcional — puedes draftear, tradear y ganar sin usar una sola herramienta de Chimmy.',
+      optionalNote: 'Chimmy es opcional — puedes draftear, intercambiar y ganar sin usar una sola herramienta de Chimmy.',
     },
     stats: [
       { value: '13+', label: 'Formatos de liga' },
@@ -281,7 +281,7 @@ export const LANDING_COPY = {
         inviteNote: 'Un solo enlace de invitación. Todos los managers dentro, sin hojas de cálculo.',
         features: [
           { icon: '🏈', title: 'Dispersal Draft', body: '¿Se van managers? Reúne sus activos y corre un draft en vivo — automático.' },
-          { icon: '🔍', title: 'Monitoreo de integridad', body: 'Cada trade recibe una revisión de equidad silenciosa. Anti-tanking opcional mantiene la competencia real.' },
+          { icon: '🔍', title: 'Monitoreo de integridad', body: 'Cada intercambio recibe una revisión de equidad silenciosa. Anti-tanking opcional mantiene la competencia real.' },
           { icon: '🎱', title: 'Lotería ponderada', body: 'Orden de draft estilo NBA para dynasty. Elimina el tank sin matar la emoción.' },
           { icon: '📡', title: 'Broadcast de liga', body: 'Anuncios, encuestas y eventos a todas tus ligas a la vez.' },
         ],
@@ -332,10 +332,10 @@ export const LANDING_COPY = {
         ],
       },
       tradeDeadline: {
-        eyebrow: 'Fecha límite de trades',
+        eyebrow: 'Fecha límite de intercambios',
         title: 'Haz el trato.\nDomina la temporada.',
         subtitle: 'Propón, contraoferta y cierra — con una revisión de equidad corriendo en silencio de fondo para que nadie salga estafado.',
-        proposalLabel: 'Propuesta de trade',
+        proposalLabel: 'Propuesta de intercambio',
         fairnessLabel: 'Revisión de equidad',
         giveLabel: 'Tú das',
         getLabel: 'Tú recibes',
@@ -366,10 +366,10 @@ export const LANDING_COPY = {
       decisionOS: {
         eyebrow: 'Always-On Insight',
         title: 'Siempre vigilando.\nNunca en el camino.',
-        subtitle: 'Una capa silenciosa que corre detrás de cada liga — revisando equidad en los trades, salud de la liga y participación para detectar problemas antes de que empiecen.',
+        subtitle: 'Una capa silenciosa que corre detrás de cada liga — revisando equidad en los intercambios, salud de la liga y participación para detectar problemas antes de que empiecen.',
         cards: [
           { label: 'Salud de la liga', body: 'Una lectura continua de qué tan competitiva y activa es realmente tu liga.', metricValue: 87 },
-          { label: 'Equidad en trades', body: 'Cada trato recibe una revisión de equidad silenciosa antes de cerrarse.', metricValue: 92 },
+          { label: 'Equidad en intercambios', body: 'Cada trato recibe una revisión de equidad silenciosa antes de cerrarse.', metricValue: 92 },
           { label: 'Pulso de participación', body: 'Sabe quién está enganchado y quién se está alejando — antes que la temporada.', metricValue: 74 },
         ],
         disclaimerNote: 'Siempre activo, siempre de fondo — nunca obligatorio.',

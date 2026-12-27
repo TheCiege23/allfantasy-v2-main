@@ -27,7 +27,8 @@ scope is deliberately narrow: two endpoints, one sport.
 ## Scope — what this contract does NOT cover
 
 ESPN is already called from many places that predate this contract and are not described here:
-injuries (`lib/injuries/espnInjuries.ts`), standings (`lib/standings/espnStandings.ts`), scores
+injuries (`lib/injuries/espnInjuries.ts`), standings for every sport but college football
+(`lib/standings/espnStandings.ts`; NCAAF was captured 2026-12-26), scores
 (`lib/scores/gameScoreProviders.ts`, `lib/sports-live-scores-service.ts`), news, NFL rosters
 (`lib/espn-data.ts`), NFL athlete identities (`lib/espn/`). Bringing any of them under contract
 means probing and committing a fixture for it — not copying shapes out of that code.

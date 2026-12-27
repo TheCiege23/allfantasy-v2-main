@@ -70,9 +70,9 @@ export const leagueActionsMessages = defineMessages<LeagueActionsCopy>({
         case 'open_league':
           return `Abrir liga${where}`
         case 'trade_away':
-          return `Traspasar a ${last}`
+          return `Intercambiar a ${last}`
         case 'trade_for':
-          return `Pedir a ${last} en un traspaso`
+          return `Pedir a ${last} en un intercambio`
         case 'propose':
           return `Proponer${where}`
         case 'add':

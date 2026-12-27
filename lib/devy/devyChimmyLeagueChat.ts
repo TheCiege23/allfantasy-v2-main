@@ -5,6 +5,7 @@
 import { prisma } from '@/lib/prisma'
 import { isDevyLeague } from '@/lib/devy/DevyLeagueConfig'
 import { devyProLeague } from '@/lib/devy/types'
+import type { DevyRuleTopic } from '@/lib/devy/devyRuleAnswers'
 import { isCommissioner } from '@/lib/commissioner/permissions'
 import {
   evaluateDevyProspect,
@@ -38,6 +39,18 @@ function subGate(e: unknown): string | null {
     return '🔒 This feature requires the AF Commissioner Subscription.'
   }
   return null
+}
+
+/**
+ * Loaded when a Devy league asks: it reads the rules popup's code, about 400 files that every other league's chat
+ * would otherwise load too (app/api/league/chat/route.ts imports this file).
+ */
+const ruleAnswers = () => import('@/lib/devy/devyRuleAnswers')
+
+/** The league's own settings, for a league without the old `DevyLeague` record: every league made today. */
+async function currentRules(leagueId: string, topic: DevyRuleTopic, devyCard: string): Promise<DevyLeagueChatProcessResult> {
+  const text = (await (await ruleAnswers()).devyRuleAnswer(leagueId, topic)) ?? "I couldn't read this league's settings. Try again in a minute."
+  return { outcome: 'post_user_and_chimmy', chimmyMessages: [{ text, metadata: chimmyMeta({ devyCard }) }] }
 }
 
 async function hasDevyEngine(leagueId: string): Promise<boolean> {
@@ -97,17 +110,7 @@ export async function processDevyLeagueChatInput(
     }
 
     if (low.includes('devy rules')) {
-      if (!cfg) {
-        return {
-          outcome: 'post_user_and_chimmy',
-          chimmyMessages: [
-            {
-              text: '📘 Devy rules: this league does not have a full DevyLeague row yet — configure Devy in commissioner settings.',
-              metadata: chimmyMeta(),
-            },
-          ],
-        }
-      }
+      if (!cfg) return currentRules(leagueId, 'devy', 'rules')
       const text = [
         '📘 Devy rules (summary)',
         `• Devy slots per team: **${cfg.devySlots}** (max on one team: **${cfg.maxDevyPerTeam}**).`,
@@ -121,12 +124,7 @@ export async function processDevyLeagueChatInput(
     }
 
     if (low.includes('taxi rules')) {
-      if (!cfg) {
-        return {
-          outcome: 'post_user_and_chimmy',
-          chimmyMessages: [{ text: '🚕 Taxi: configure Devy league settings first.', metadata: chimmyMeta() }],
-        }
-      }
+      if (!cfg) return currentRules(leagueId, 'taxi', 'taxi')
       const lock = cfg.taxiLockDeadline ? new Date(cfg.taxiLockDeadline).toLocaleString() : 'not set'
       const text = [
         '🚕 Taxi rules (summary)',
@@ -140,17 +138,17 @@ export async function processDevyLeagueChatInput(
     }
 
     if (low.includes('draft format')) {
-      if (!cfg) {
-        return {
-          outcome: 'post_user_and_chimmy',
-          chimmyMessages: [{ text: '📋 Draft format: no DevyLeague config found.', metadata: chimmyMeta() }],
-        }
-      }
+      if (!cfg) return currentRules(leagueId, 'draft', 'drafts')
       const text = `📋 Draft format\n• Startup: **${cfg.startupDraftFormat}**\n• Future rookie/devy: **${cfg.futureDraftFormat}**`
       return { outcome: 'post_user_and_chimmy', chimmyMessages: [{ text, metadata: chimmyMeta({ devyCard: 'drafts' }) }] }
     }
 
     if (low.includes('rookie transition')) {
+      if (!cfg) {
+        const text = await (await ruleAnswers()).rookieTransitionAnswer(leagueId, userId)
+        if (!text) return privateNotice('You need a team in this league first.')
+        return { outcome: 'post_user_and_chimmy', chimmyMessages: [{ text, metadata: chimmyMeta({ devyCard: 'transitions' }) }] }
+      }
       const rosterId = await getUserRedraftRosterId(leagueId, userId)
       if (!rosterId) return privateNotice('Could not resolve your roster for this league.')
       const pending = await prisma.devyRookieTransition.findMany({

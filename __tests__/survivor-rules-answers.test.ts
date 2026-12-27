@@ -79,6 +79,7 @@ describe('answerSurvivorRules', () => {
 
   it('schedule names the finale, the bye weeks and double-elimination weeks from the plan', () => {
     const text = answerSurvivorRules('schedule', { sport: 'NFL', settings, plan })
+    expect(text).toContain('If the votes fall behind the games, Tribal Council meets once a day at its usual time until it catches up.')
     expect(text).toContain('finale in week 17')
     expect(text).toContain('Nobody goes home in week 1')
     expect(text).toContain('Week 7 sends two managers home')

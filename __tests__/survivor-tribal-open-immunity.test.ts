@@ -4,7 +4,7 @@
  * safe, a tribe that won immunity in a challenge stays home, and both council openers (legacy and
  * verified) receive the same tribe the necklace award treated as headed to council.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const m = vi.hoisted(() => ({
   db: {
@@ -22,12 +22,14 @@ const m = vi.hoisted(() => ({
   reminders: vi.fn(),
   effects: vi.fn(),
   surprise: vi.fn(),
+  movedUp: vi.fn(),
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({ prisma: m.db }))
 vi.mock('@/lib/survivor/votingEngine', () => ({ openTribalCouncil: m.legacyOpen, lockVoting: vi.fn() }))
 vi.mock('@/lib/survivor/survivorCouncilService', () => ({ openTribalCouncil: m.verifiedOpen, closeVoteWindow: vi.fn() }))
 vi.mock('@/lib/survivor/notificationEngine', () => ({ scheduleTribalReminders: m.reminders }))
+vi.mock('@/lib/survivor/survivorMovedUpCouncil', () => ({ announceMovedUpCouncil: m.movedUp }))
 vi.mock('@/lib/survivor/SurvivorEffectEngine', () => ({ getWeeklyEffectState: m.effects }))
 vi.mock('@/lib/survivor/survivorSurpriseTribes', () => ({ getActiveSurpriseTribeWeek: m.surprise }))
 vi.mock('@/lib/survivor/survivorNbaWeeklyScoring', () => ({ scoreNbaSurvivorAllGamesRoster: vi.fn(), scoreNbaSurvivorOneGameRoster: vi.fn() }))
@@ -35,6 +37,7 @@ vi.mock('@/lib/survivor/SurvivorSitOutEngine', () => ({ applySurvivorSitOutToSco
 
 import { triggerTribalOpen } from '@/lib/survivor/gameStateMachine'
 import { buildSurvivorFullSeasonPlan } from '@/lib/survivor/survivorFullSeasonPlan'
+import { planWeekGamesOver } from '@/lib/survivor/survivorPlanCalendar'
 
 const configRow = {
   id: 'cfg', leagueId: 'L1', mode: 'redraft', tribeCount: 4, tribeSize: 4, tribeFormation: 'random', mergeTrigger: 'week', mergeWeek: 10,
@@ -106,6 +109,42 @@ describe('triggerTribalOpen', () => {
     expect(m.legacyOpen).not.toHaveBeenCalled()
     expect(m.db.survivorWeeklyScore.findMany.mock.calls[0][0].where).toMatchObject({ leagueId: 'L1', week, isFinalized: true, countedTowardTribeTotal: true })
     expect(m.reminders).toHaveBeenCalledWith('L1', expect.any(Date))
+  })
+
+  describe('a season behind the games', () => {
+    afterEach(() => { vi.useRealTimers() })
+    const council = { tribalCouncilDay: 'Tuesday', tribalCouncilTime: '20:00' }
+    const at = (instant: string) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(instant)) }
+
+    it('votes the next day and tells the league why the day changed', async () => {
+      const { plan, week } = plannedSettings()
+      const over = planWeekGamesOver('NBA', 2026, week)!
+      // A Thursday, three weeks after the vote's own games ended.
+      at(new Date(over.getTime() + 23 * 86_400_000 + 10 * 3_600_000).toISOString())
+      arrange({ survivor_full_season_plan: plan, ...council }, { currentWeek: week })
+      await triggerTribalOpen('L1')
+      const deadline = m.verifiedOpen.mock.calls[0]![1].voteDeadlineAt as Date
+      expect(deadline.getTime() - Date.now()).toBeGreaterThanOrEqual(12 * 3_600_000)
+      expect(deadline.getTime() - Date.now()).toBeLessThan(36 * 3_600_000)
+      expect(m.reminders).toHaveBeenCalledWith('L1', deadline)
+      expect(m.movedUp).toHaveBeenCalledWith('L1', expect.objectContaining({ councilId: 'c-verified', week, deadline }))
+    })
+
+    it('says nothing when the vote is on its usual day, or when the council was already open', async () => {
+      const { plan, week } = plannedSettings()
+      const over = planWeekGamesOver('NBA', 2026, week)!
+      at(new Date(over.getTime() + 10 * 3_600_000).toISOString())
+      arrange({ survivor_full_season_plan: plan, ...council }, { currentWeek: week })
+      await triggerTribalOpen('L1')
+      expect(m.verifiedOpen).toHaveBeenCalledTimes(1)
+      expect(m.movedUp).not.toHaveBeenCalled()
+
+      at(new Date(over.getTime() + 23 * 86_400_000 + 10 * 3_600_000).toISOString())
+      m.verifiedOpen.mockResolvedValue({ ok: true, created: false, councilId: 'c-verified', status: 'voting_open', phase: 'pre_merge', week, voterCount: 4 })
+      await triggerTribalOpen('L1')
+      expect(m.verifiedOpen).toHaveBeenCalledTimes(2)
+      expect(m.movedUp).not.toHaveBeenCalled()
+    })
   })
 
   it('a surprise two-tribe week after the merge sends the lower temporary tribe, scoped to that tribe', async () => {

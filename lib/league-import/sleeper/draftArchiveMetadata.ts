@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client'
+import { DRAFT_TEAMS_RULE } from './draftTeams'
 
 /** Provider facts, never ingestion times or today's canonical manager slot. */
 export function sleeperDraftArchiveMetadata(args: {
@@ -49,7 +50,7 @@ export function sleeperDraftArchiveMetadata(args: {
     observedSeasonRosterPositions: json(league.roster_positions),
     tradedPicks: json(args.tradedPicks),
     observedSeasonRosters: json(args.rosters),
-    ...(args.teamsRestored ? { teamsRestored: true } : {}),
+    ...(args.teamsRestored ? { teamsRestored: DRAFT_TEAMS_RULE } : {}),
     tradeCoverage: args.tradedPicks === null ? 'unavailable' : 'provider_ownership_snapshot',
   }
   return metadata

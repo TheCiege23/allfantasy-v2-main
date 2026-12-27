@@ -366,7 +366,7 @@ describe('buildChimmySportDataDigest seeded fixture scenarios', () => {
       expect(lines.map((line) => line.split(' ')[2])).toEqual(['TEX', 'MUR', 'UNCW', 'HOU', 'TXST', 'AAA', 'BBB', 'CCC'])
     })
 
-    it('ranks college football leaders by wins, because its losses are not stored', async () => {
+    it('ranks college football leaders by wins when the losses are missing', async () => {
       serveFrom([
         team('NCAAF', 'BOIS', 1, { won: 11, lost: null, pointsFor: 512, pointsAgainst: 379 }),
         team('NCAAF', 'ND', 1, { won: 11, lost: null, pointsFor: 471, pointsAgainst: 158 }),

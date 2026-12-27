@@ -1881,6 +1881,14 @@ export async function executeLeagueSettingsPatch(
     console.warn('[executeLeagueSettingsPatch] rule change diff', e instanceof Error ? e.message : 'unknown error')
   }
 
+  /*
+   * A skin is decoration, and its picker saves on every tap: alerting on it sent the whole league an inbox
+   * item, a push and an email for each skin a commissioner tried. Saved on its own it stays in the activity
+   * feed and refreshes open pages, silently. Saved together with a real setting, the league is still told.
+   */
+  const savedFields = new Set(updatedFieldNames)
+  const onlyTheSkin = savedFields.size === 1 && savedFields.has(LEAGUE_CUSTOM_SKIN_SETTINGS_KEY)
+
   void import('@/lib/league-events/publisher')
     .then(({ publishLeagueFanoutEvent }) =>
       publishLeagueFanoutEvent({
@@ -1893,6 +1901,7 @@ export async function executeLeagueSettingsPatch(
         category: 'league_announcements',
         visibility: 'all_members',
         actorUserId,
+        ...(onlyTheSkin ? { skipNotifications: true } : {}),
         meta: {
           section: patchOptions?.section ?? null,
           updatedFields: [...new Set(updatedFieldNames)].slice(0, 40),

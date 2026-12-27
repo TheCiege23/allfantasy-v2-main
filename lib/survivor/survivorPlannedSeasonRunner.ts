@@ -27,6 +27,7 @@ import { dissolveSurpriseTribes, ensureSurpriseTribeWeek } from './survivorSurpr
 import { loadWeekCouncilProgress } from './survivorWeekCouncilProgress'
 import { normalizeSurvivorFoundationSettings } from './normalizeSurvivorSettings'
 import { reportSurvivorAutomationError } from './survivorAutomationReporting'
+import { followSurvivorGameWeek } from './survivorSeasonWeek'
 
 export type PlannedWeekKind = 'opening' | 'elimination' | 'rest' | 'finale' | 'outside'
 
@@ -59,11 +60,18 @@ export async function runPlannedSurvivorLeague(leagueId: string, now = new Date(
   // week's scores land on the new tribes. No-op when nothing is sealed or it is not yet due.
   {
     const { revealDueTribeSwap } = await import('./tribeSwapService')
-    await revealDueTribeSwap(leagueId, { now }).catch(error => {
+    // More than a week behind, the lock that would have opened the swap is long past and several votes
+    // could run before the next one. Between councils, a swap drawn in an earlier week opens now.
+    const behind = calendarWeek > week + 1 && !game.activeCouncilId && !game.weekScoringFinalAt
+    await revealDueTribeSwap(leagueId, { now, ...(behind ? { drawnBeforeWeek: week } : {}) }).catch(error => {
       console.warn('[survivor] tribe swap reveal failed', error instanceof Error ? error.message : error)
     })
   }
   if (week > plan.endWeek || week > calendarWeek) return 'awaiting_calendar'
+  // Catches up a season left on an older week: until 2026-12-25 `advanceWeek` moved only the game's week,
+  // so every league past its first week needs this once. After that it changes nothing. Below the pause and
+  // calendar checks on purpose, and above every step that can wait.
+  await followSurvivorGameWeek(prisma, { leagueId, season: plan.season, week })
   const kind = plannedWeekKind(plan, week)
   if (kind === 'outside') return 'outside_plan'
   // Surprise two-tribe weeks after the merge: sealed on the first post-merge call, drawn at the top

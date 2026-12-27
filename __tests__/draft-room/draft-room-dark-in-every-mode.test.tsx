@@ -11,7 +11,7 @@
  * rgba(2, 6, 23, 0.92) to white on the same navy grounds; dark mode values are byte-identical.
  */
 import React from 'react'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -106,5 +106,53 @@ describe('the room roots opt out', () => {
     expect(shell).toMatch(/className=\{`draft-touch-room af-draft-dark /)
     const topBar = readFileSync(resolve(process.cwd(), 'components/app/draft-room/DraftTopBar.tsx'), 'utf8')
     expect(topBar).toMatch(/className="fixed z-\[9999\][^"]* af-draft-dark"/)
+  })
+})
+
+/*
+ * The windows the live room opens (2026-12-25). Most render beside DraftRoomShell, outside its `af-draft-dark`.
+ * Measured in light mode at 1280x800, text under 3:1: commissioner controls 88 of 170, the player card 26 of 30,
+ * the headings of the broadcast and pick editor windows, and the round-one card's team, manager and league lines
+ * (the mock room shows that card too). With the class: none.
+ */
+describe('every window the live room opens stays dark', () => {
+  const page = readFileSync(resolve(process.cwd(), 'components/app/draft-room/DraftRoomPageClient.tsx'), 'utf8').replace(/\r\n/g, '\n')
+
+  it('one af-draft-dark wrapper holds everything the room renders', () => {
+    const open = '<AfAdpLockContext.Provider value={afAdpLock}>'
+    const close = '</AfAdpLockContext.Provider>'
+    expect(page.split(open)).toHaveLength(2)
+    const inside = page.slice(page.indexOf(open) + open.length, page.indexOf(close))
+    const jsx = inside.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').trim()
+    // `contents`: the wrapper must not add a box between the page and the room.
+    expect(jsx).toMatch(/^<div className="af-draft-dark contents text-white"/)
+    expect(jsx).toMatch(/<\/div>$/)
+    for (const id of ['draft-commish-edit-overlay', 'draft-commissioner-overlay', 'draft-broadcast-overlay', 'pre-draft-validation-wizard']) {
+      expect(jsx).toContain(`data-testid="${id}"`)
+    }
+    expect(jsx).toContain('<PickTradeHistoryModal')
+    expect(jsx).toContain('<DraftRoundOneAnnouncementOverlay')
+  })
+
+  it('the mock room wraps its round-one card and settings window the same way', () => {
+    const mock = readFileSync(resolve(process.cwd(), 'components/mock-draft/MockDraftSleeperRoomClient.tsx'), 'utf8')
+    const open = '<LanguageFallbackBoundary>'
+    const inside = mock.slice(mock.indexOf(open) + open.length, mock.indexOf('</LanguageFallbackBoundary>'))
+    const jsx = inside.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').trim()
+    expect(jsx).toMatch(/^<div className="af-draft-dark contents text-white"/)
+    expect(jsx).toMatch(/<\/div>$/)
+    expect(jsx).toContain('<DraftRoomShell')
+    expect(jsx).toContain('<DraftRoundOneAnnouncementOverlay')
+    expect(jsx).toContain('{settingsOpen && draftState ?')
+  })
+
+  it('a window sent to <body> leaves that wrapper, so it carries the class itself', () => {
+    const dir = resolve(process.cwd(), 'components/app/draft-room')
+    const toBody = readdirSync(dir)
+      .filter((f) => f.endsWith('.tsx'))
+      .map((f) => ({ f, source: readFileSync(resolve(dir, f), 'utf8') }))
+      .filter(({ source }) => /createPortal\(/.test(source) && /document\.body/.test(source))
+    expect(toBody.map(({ f }) => f)).toContain('PlayerDetailModal.tsx')
+    expect(toBody.filter(({ source }) => !/className="[^"]*\baf-draft-dark\b[^"]*"/.test(source)).map(({ f }) => f)).toEqual([])
   })
 })

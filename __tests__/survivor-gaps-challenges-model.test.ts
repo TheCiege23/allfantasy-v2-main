@@ -277,7 +277,7 @@ describe('season preview in Spanish (gap 5)', () => {
     const es = buildSeasonPreview(form as never, c, messagesFor(seasonPreviewMessages, 'es'))
     expect(es.summary[0]).toBe('2 tribus de 6, formadas al azar')
     expect(es.summary).toContain('Premio semanal de tribu: $100 de FAAB por jugador, $50 más para su máximo anotador, también en semanas posteriores a la fusión en que compiten tribus')
-    expect(es.summary).toContain('Sin intercambio, fusión en la semana 8')
+    expect(es.summary).toContain('Sin cambio de tribus, fusión en la semana 8')
     expect(es.note).toBe('Cada semana un mánager se va a casa. Con 12 mánagers y 13 semanas hay sitio para 3 finalistas más los regresos del Exilio.')
     expect(es.summary.join(' ')).not.toMatch(/tribes of|Weekly tribe prize|managers left/)
   })

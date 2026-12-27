@@ -496,7 +496,7 @@ describe('the teams of a draft whose managers have left', () => {
     expect(written()!.map((r) => [r.playerId, r.managerId, r.metadata.selectionRosterId, r.metadata.providerRosterId])).toEqual([
       ['p1', '1', '1', undefined], ['p2', '2', '2', '3'], ['p3', '3', '3', '2'],
     ])
-    expect(written()![0]!.metadata.archiveDraft).toMatchObject({ teamsRestored: true })
+    expect(written()![0]!.metadata.archiveDraft).toMatchObject({ teamsRestored: 2 })
   })
 
   it('⚠ leaves the stored picks alone when week 1, or the traded picks, cannot be read', async () => {
@@ -531,7 +531,7 @@ describe('the teams of a draft whose managers have left', () => {
     })
 
     it('is never read again once checked', async () => {
-      draftFactFindMany.mockResolvedValue([{ draftId: 'x', managerId: '1', metadata: snapshot({ teamsRestored: true }) }])
+      draftFactFindMany.mockResolvedValue([{ draftId: 'x', managerId: '1', metadata: snapshot({ teamsRestored: 2 }) }])
       expect(await syncSleeperHistoricalDraftFactsAfterImport({ leagueId: 'league-1' })).toMatchObject({ refreshed: false, seasonsSkippedAlreadyComplete: 1 })
       expect(getLeagueRosters).not.toHaveBeenCalled()
     })

@@ -7,7 +7,7 @@
  * league's default "unified" standings model).
  *
  * The points come from the same evidence the NCAAF weekly sync reads: CFBD game rows
- * (`player_game_stats`, through the roster-id → CFBD-id bridge) aggregated by `aggregateNcaafWeek` and
+ * (`player_game_stats`, under the id `collegeCfbdIds` finds) aggregated by `aggregateNcaafWeek` and
  * scored with the college football defaults (PPR, the C2C config's default `collegeScoringSystem`). They
  * are computed here rather than written to `player_weekly_scores`, whose (player, week, season, sport) row
  * is shared by every league: an NCAAF league writes it under the COLLEGE week, and a C2C league counts a
@@ -18,14 +18,15 @@
  */
 import type { PrismaClient } from '@prisma/client'
 import { aggregateNcaafWeek } from '@/lib/scoring-runtime/ncaafStatNormalization'
-import { bridgeNcaafRosterIdsToCfbdIds, type NcaafBridgeDb } from '@/lib/redraft/ncaafGameLogIdBridge'
+import type { NcaafBridgeDb } from '@/lib/redraft/ncaafGameLogIdBridge'
 import { buildLeagueStatScorer } from '@/lib/redraft/scoringEngine'
 import { bridgeRosterIdsToGameLogIds, type IdentityDb } from '@/lib/redraft/rosterGameLogIdBridge'
 import { aggregateWeeklyStats, getDailySportNormalizer } from '@/lib/scoring-runtime/dailySportStatNormalization'
 import { resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
 import { ensureDailySportSeasonStart } from '@/lib/season-week/deriveDailySportSeasonStart'
 import { resolveStoredSeasonType } from '@/lib/sports-data/riSeasonType'
-import { campusStarterIds } from './campusLineup'
+import { campusStarterIds, collegePlayerIds } from './campusLineup'
+import { collegeCfbdIds, loadCollegeRosterPlayers } from './collegeRosterPlayers'
 import { loadCfbWeeksForNflWeek } from './campusWeeks'
 import { loadFootballCampusWeekStarters } from './footballCampusWeekSnapshot'
 
@@ -34,19 +35,19 @@ export { campusSport, isBasketballC2CLeague, isFootballC2CLeague } from './campu
 export type CampusTeamPoints = { points: number; players: Array<{ playerId: string; points: number }> }
 export type CampusMatchupPoints = { cfbWeeks: number[]; home: CampusTeamPoints; away: CampusTeamPoints }
 
-type CampusDb = Pick<PrismaClient, 'roster' | 'redraftRosterPlayer' | 'playerGameStat' | 'sportsGame'> & NcaafBridgeDb
-type CampusBasketballDb = Pick<PrismaClient, 'roster' | 'redraftRosterPlayer' | 'playerGameStat' | 'sportsGame' | 'sportsDataCache'> & IdentityDb
+type CampusDb = Pick<PrismaClient, 'roster' | 'redraftRosterPlayer' | 'devyPlayer' | 'playerGameStat' | 'sportsGame'> & NcaafBridgeDb
+type CampusBasketballDb = Pick<PrismaClient, 'roster' | 'redraftRosterPlayer' | 'devyPlayer' | 'playerGameStat' | 'sportsGame' | 'sportsDataCache'> & IdentityDb
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
 type Starters = { home: string[]; away: string[]; positionOf: Map<string, string | null>; nameOf: Map<string, string | null> }
 
 /**
- * Each team's campus starters still on the team (a stale campus id left by another writer does not
- * count), or null when neither team starts a college player.
+ * Each team's campus starters who are still its college players (a stale campus id left by another
+ * writer does not count), or null when neither team starts a college player.
  */
 async function loadCampusStarters(
-  db: Pick<PrismaClient, 'roster' | 'redraftRosterPlayer'>,
+  db: Pick<PrismaClient, 'roster' | 'redraftRosterPlayer' | 'devyPlayer'>,
   args: { homeRosterId: string; awayRosterId: string },
   /** Football: each roster's campus starters as saved for the scored week (lib/c2c/footballCampusWeekSnapshot.ts). */
   weekStarters?: ReadonlyMap<string, string[]>,
@@ -55,22 +56,22 @@ async function loadCampusStarters(
     where: { redraftRosterId: { in: [args.homeRosterId, args.awayRosterId] } },
     select: { redraftRosterId: true, playerData: true },
   })
-  const saved = (id: string) => weekStarters?.get(id) ?? campusStarterIds(rosters.find((r) => r.redraftRosterId === id)?.playerData ?? null)
+  const dataOf = (id: string) => rosters.find((r) => r.redraftRosterId === id)?.playerData ?? null
+  const saved = (id: string) => weekStarters?.get(id) ?? campusStarterIds(dataOf(id))
   if (saved(args.homeRosterId).length === 0 && saved(args.awayRosterId).length === 0) return null
 
-  const rows = await db.redraftRosterPlayer.findMany({
-    where: { rosterId: { in: [args.homeRosterId, args.awayRosterId] }, droppedAt: null, slotType: { equals: 'devy', mode: 'insensitive' } },
-    select: { rosterId: true, playerId: true, position: true, playerName: true },
-  })
   const onTeam = (rosterId: string) => {
-    const held = new Set(rows.filter((r) => r.rosterId === rosterId).map((r) => r.playerId))
+    const held = collegePlayerIds(dataOf(rosterId))
     return saved(rosterId).filter((id) => held.has(id))
   }
+  const home = onTeam(args.homeRosterId)
+  const away = onTeam(args.awayRosterId)
+  const players = await loadCollegeRosterPlayers(db, { ids: [...home, ...away], redraftRosterIds: [args.homeRosterId, args.awayRosterId] })
   return {
-    home: onTeam(args.homeRosterId),
-    away: onTeam(args.awayRosterId),
-    positionOf: new Map(rows.map((r) => [r.playerId, r.position])),
-    nameOf: new Map(rows.map((r) => [r.playerId, r.playerName ?? null])),
+    home,
+    away,
+    positionOf: new Map([...players.values()].map((p) => [p.id, p.position])),
+    nameOf: new Map([...players.values()].map((p) => [p.id, p.name])),
   }
 }
 
@@ -133,28 +134,27 @@ async function scoreCampusWeeks(
   const all = [...new Set([...home, ...away])]
   if (cfbWeeks.length === 0 || all.length === 0) return { cfbWeeks, home: zeroTeam(home), away: zeroTeam(away) }
 
-  const bridge = await bridgeNcaafRosterIdsToCfbdIds(db, all, 'pool')
-  const gameRows = bridge.cfbdIds.length
+  const cfbdIds = await collegeCfbdIds(db, all)
+  const gameRows = cfbdIds.size
     ? await db.playerGameStat.findMany({
-        where: { playerId: { in: bridge.cfbdIds }, sportType: { in: ['NCAAF', 'ncaaf'] }, season: args.season, weekOrRound: { in: cfbWeeks } },
+        where: { playerId: { in: [...new Set(cfbdIds.values())] }, sportType: { in: ['NCAAF', 'ncaaf'] }, season: args.season, weekOrRound: { in: cfbWeeks } },
         select: { playerId: true, weekOrRound: true, normalizedStatMap: true },
       })
     : []
-  // roster id → college week → that week's game rows
+  // CFBD id → college week → that week's game rows
   const byPlayer = new Map<string, Map<number, unknown[]>>()
   for (const row of gameRows) {
-    const rosterId = bridge.rosterIdFor(row.playerId)
-    if (!rosterId || row.weekOrRound == null) continue
-    const weeks = byPlayer.get(rosterId) ?? new Map<number, unknown[]>()
+    if (row.weekOrRound == null) continue
+    const weeks = byPlayer.get(row.playerId) ?? new Map<number, unknown[]>()
     weeks.set(row.weekOrRound, [...(weeks.get(row.weekOrRound) ?? []), row.normalizedStatMap])
-    byPlayer.set(rosterId, weeks)
+    byPlayer.set(row.playerId, weeks)
   }
 
   const scorer = buildLeagueStatScorer({ sport: 'NCAAF', settings: null })
   const pointsFor = (playerId: string): number => {
     if (!scorer) return 0
     let total = 0
-    for (const weekRows of byPlayer.get(playerId)?.values() ?? []) {
+    for (const weekRows of byPlayer.get(cfbdIds.get(playerId) ?? '')?.values() ?? []) {
       const week = aggregateNcaafWeek(weekRows)
       if (week.gamesCounted > 0) total += scorer(week.stats, positionOf.get(playerId) ?? null)
     }

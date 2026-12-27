@@ -33,9 +33,9 @@ export const coreDepthLockMessages = defineMessages<CoreDepthLockCopy>({
     afProjectionsBenefit: 'La proyección propia de AllFantasy para cada jugador: la línea del proveedor ajustada por forma, minutos, descanso, rival y más, cada ajuste medido en partidos ya jugados.',
     afProjectionsBoardBenefit: 'El número propio de AllFantasy para cada jugador —la línea del proveedor ajustada por forma, minutos, descanso, rival y más— y el resto de la temporada. La base sigue siendo gratis.',
     afAdpLockedTitle: 'El ADP de AF —dónde se eligen de verdad los jugadores en drafts reales— es parte de AF Pro, AF Commissioner y AF Supreme.',
-    tradeReviewWithTokens: 'Revisar este cambio con tokens',
+    tradeReviewWithTokens: 'Revisar este intercambio con tokens',
     fullTradeReview: 'Obtener un análisis completo',
-    tradeDraftStorageError: 'No se pudo guardar el cambio en esta pestaña.',
+    tradeDraftStorageError: 'No se pudo guardar el intercambio en esta pestaña.',
     freeUntil: (startsAt, plan) => `${freeUntilLabel(startsAt, 'es')} — luego, ${plan}`,
   },
 })

@@ -6,6 +6,7 @@
  */
 
 import { PrismaClient } from '@prisma/client'
+import { checkNamesakePair } from '../lib/draft-room/draftPoolIntegrity'
 import { canonicalName, canonicalPosition, canonicalTeam } from '../lib/draft-room/player-canonical-identity'
 
 const prisma = new PrismaClient()
@@ -172,14 +173,10 @@ async function main(): Promise<void> {
   // Also keep broad duplicate groups guardrail.
   assertCheck(duplicatePlayerIdGroups.length === 0, 'Global duplicate playerId groups remain zero', failures)
 
-  // 2) Marvin Jr and non-Jr distinct.
-  const marvinJr = matching(rows, 'Marvin Harrison Jr.')
-  const marvin = matching(rows, 'Marvin Harrison')
-  assertCheck(marvinJr.length > 0 && marvin.length > 0, 'Both Marvin Harrison Jr. and Marvin Harrison rows exist', failures)
-  const marvinJrIds = new Set(uniqueNonNull(marvinJr.map((row) => row.playerId)))
-  const marvinIds = new Set(uniqueNonNull(marvin.map((row) => row.playerId)))
-  const marvinShared = [...marvinJrIds].some((id) => marvinIds.has(id))
-  assertCheck(!marvinShared, 'Marvin Harrison Jr. and Marvin Harrison stay distinct identities', failures)
+  // 2) Marvin Jr and non-Jr distinct. The retired father is not expected in the pool.
+  const marvin = checkNamesakePair(rows, 'Marvin Harrison Jr.', 'Marvin Harrison')
+  assertCheck(marvin !== 'current_missing', 'Marvin Harrison Jr. row exists', failures)
+  assertCheck(marvin !== 'shared_id', 'Marvin Harrison Jr. and Marvin Harrison stay distinct identities', failures)
 
   // 3) Russell Wilson one row with sleeperId 1234.
   const russell = matching(rows, 'Russell Wilson')

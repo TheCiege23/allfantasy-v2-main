@@ -152,17 +152,17 @@ export const translations: Record<string, Record<string, string>> = {
     "dashboard.action.createPool": "Crear pool de bracket",
     "dashboard.action.createPool.desc": "Inicia tu propio desafío.",
     "dashboard.action.openWebApp": "Abrir WebApp",
-    "dashboard.action.openWebApp.desc": "Ligas, roster, agentes libres y trades.",
+    "dashboard.action.openWebApp.desc": "Ligas, roster, agentes libres e intercambios.",
     "dashboard.action.openLegacy": "Abrir Legacy IA",
-    "dashboard.action.openLegacy.desc": "Team scan, trade center y war room de draft.",
+    "dashboard.action.openLegacy.desc": "Team scan, centro de intercambios y war room de draft.",
     "dashboard.card.bracket": "Bracket",
     "dashboard.card.webapp": "WebApp",
     "dashboard.card.legacy": "Legacy",
-    "dashboard.card.webapp.desc": "Gestión de ligas, roster, agentes libres, trades y draft.",
-    "dashboard.card.legacy.desc": "Team scan, war room de draft y trade center.",
+    "dashboard.card.webapp.desc": "Gestión de ligas, roster, agentes libres, intercambios y draft.",
+    "dashboard.card.legacy.desc": "Team scan, war room de draft y centro de intercambios.",
     "dashboard.card.bracket.highlight": "Destacado Chimmy: oportunidades de upset infravaloradas.",
     "dashboard.card.webapp.highlight": "Destacado Chimmy: incorporaciones de agentes libres con impacto inmediato en alineación.",
-    "dashboard.card.legacy.highlight": "Destacado Chimmy: mercado de trades y estrategia de draft.",
+    "dashboard.card.legacy.highlight": "Destacado Chimmy: mercado de intercambios y estrategia de draft.",
     "dashboard.open": "Abrir",
     "dashboard.entries": "entradas",
     "dashboard.across": "en",
@@ -174,7 +174,7 @@ export const translations: Record<string, Record<string, string>> = {
     "dashboard.dynasty": "Dynasty",
     "dashboard.redraft": "Redraft",
     "dashboard.ai.title": "Actividad reciente de Chimmy",
-    "dashboard.ai.1": "Trade Command Center actualizado hace 2 min",
+    "dashboard.ai.1": "Centro de intercambios actualizado hace 2 min",
     "dashboard.ai.2": "Sugerencias de agentes libres actualizadas con noticias en vivo",
     "dashboard.ai.3": "Probabilidades del draft recalculadas para tu liga",
     "dashboard.status": "Estado del dashboard",
@@ -199,7 +199,7 @@ export const translations: Record<string, Record<string, string>> = {
 
     // Landing page (universal)
     "landing.hero.headline": "Fantasy Sports con superpoderes de Chimmy",
-    "landing.hero.subline": "Analiza trades, draftea mejor, domina los agentes libres y gana tu liga.",
+    "landing.hero.subline": "Analiza intercambios, draftea mejor, domina los agentes libres y gana tu liga.",
     "landing.cta.signIn": "Iniciar sesión",
     "landing.cta.signUp": "Crear cuenta",
     "landing.cta.openApp": "Abrir AllFantasy App",
@@ -212,8 +212,8 @@ export const translations: Record<string, Record<string, string>> = {
     "landing.features.1.body": "Crea o únete a ligas de fantasy en los deportes más importantes y corre torneos de bracket en vivo.",
     "landing.features.2.title": "Asistente Chimmy de Draft",
     "landing.features.2.body": "Obtén recomendaciones en tiempo real durante drafts en vivo y mocks.",
-    "landing.features.3.title": "Analizador de Trades",
-    "landing.features.3.body": "Chimmy evalúa cada trade, muestra quién gana y sugiere contraofertas para dynasty y redraft.",
+    "landing.features.3.title": "Analizador de intercambios",
+    "landing.features.3.body": "Chimmy evalúa cada intercambio, muestra quién gana y sugiere contraofertas para dynasty y redraft.",
     "landing.features.4.title": "Agentes libres con Chimmy",
     "landing.features.4.body": "Recomendaciones personalizadas de add/drop según tu roster, puntuación y lesiones.",
     "landing.features.5.title": "Comparador de Jugadores",
@@ -223,8 +223,8 @@ export const translations: Record<string, Record<string, string>> = {
     "landing.ai.badge": "Potenciado por Chimmy",
     "landing.ai.heading": "IA que te da ventaja",
     "landing.ai.subheading": "Deja de adivinar. Chimmy te guía en cada decisión, desde el draft hasta el campeonato.",
-    "landing.ai.1.title": "Puntaje de Equidad de Trade",
-    "landing.ai.1.body": "Pega cualquier trade y obtén al instante un puntaje de equidad con mejores contraofertas.",
+    "landing.ai.1.title": "Puntaje de equidad del intercambio",
+    "landing.ai.1.body": "Pega cualquier intercambio y obtén al instante un puntaje de equidad con mejores contraofertas.",
     "landing.ai.2.title": "Recomendaciones de agentes libres",
     "landing.ai.2.body": "Lista semanal personalizada de add/drop según tu roster y calendario.",
     "landing.ai.3.title": "Picks de Draft en Vivo",
@@ -247,8 +247,8 @@ export const translations: Record<string, Record<string, string>> = {
     "landing.whatYouCanDo.heading": "Qué puedes hacer",
     "landing.whatYouCanDo.subheading": "Ligas, herramientas Chimmy, dynasty, sistemas para creadores y analítica dentro de AllFantasy Sports App.",
     "landing.tools.open": "Abrir herramienta",
-    "landing.tools.tradeAnalyzer.title": "Trade Analyzer",
-    "landing.tools.tradeAnalyzer.description": "Obtén puntajes de equidad con Chimmy e impacto en tu alineación para cualquier trade.",
+    "landing.tools.tradeAnalyzer.title": "Analizador de intercambios",
+    "landing.tools.tradeAnalyzer.description": "Obtén puntajes de equidad con Chimmy e impacto en tu alineación para cualquier intercambio.",
     "landing.tools.waiverWireAi.title": "Agentes libres con Chimmy",
     "landing.tools.waiverWireAi.description": "Prioriza pickups con análisis de agentes libres impulsado por Chimmy.",
     "landing.tools.draftAssistant.title": "Asistente de Draft",
@@ -260,9 +260,9 @@ export const translations: Record<string, Record<string, string>> = {
     "landing.tools.fantasyCoach.title": "Fantasy Coach",
     "landing.tools.fantasyCoach.description": "Coaching de Chimmy y estrategia adaptada a tu liga.",
     "landing.previews.heading": "Vistas previas de pantallas",
-    "landing.previews.subheading": "Trade Analyzer, Agentes libres con Chimmy, Draft Helper, AF Legacy, Bracket, Playoff Bracket y más, todo en una sola app.",
-    "landing.previews.tradeAnalyzer.title": "Trade Analyzer",
-    "landing.previews.tradeAnalyzer.description": "Evaluación de trades con Chimmy usando equidad, delta de valor e impacto en alineación.",
+    "landing.previews.subheading": "Analizador de intercambios, Agentes libres con Chimmy, Draft Helper, AF Legacy, Bracket, Playoff Bracket y más, todo en una sola app.",
+    "landing.previews.tradeAnalyzer.title": "Analizador de intercambios",
+    "landing.previews.tradeAnalyzer.description": "Evaluación de intercambios con Chimmy usando equidad, delta de valor e impacto en alineación.",
     "landing.previews.tradeAnalyzer.snippet": "Equidad 87/100 · Delta de valor +112 · Contraoferta disponible",
     "landing.previews.waiverAi.title": "Agentes libres con Chimmy",
     "landing.previews.waiverAi.description": "Sugerencias de agentes libres priorizadas con confianza según tu roster.",
@@ -283,7 +283,7 @@ export const translations: Record<string, Record<string, string>> = {
     "landing.previews.draftRoom.description": "Tablero de draft en vivo con sugerencias Chimmy y tiers de valor.",
     "landing.previews.draftRoom.snippet": "Ronda 5 · Mejor disponible: RB, WR · IA sugiere: J. Williams",
     "landing.previews.aiAnalysis.title": "Análisis Chimmy",
-    "landing.previews.aiAnalysis.description": "Equidad de trade, impacto en alineación y recomendaciones claras.",
+    "landing.previews.aiAnalysis.description": "Equidad de intercambio, impacto en alineación y recomendaciones claras.",
     "landing.previews.aiAnalysis.snippet": "Equidad 87/100 · Ligera ventaja para Team A · Recomendado: aceptar",
     "landing.previews.leagueDashboard.title": "Dashboard de liga",
     "landing.previews.leagueDashboard.description": "Rosters, power rankings e insights de toda la liga.",
@@ -304,7 +304,7 @@ export const translations: Record<string, Record<string, string>> = {
     "home.tagline": "Chimmy de fantasy sports para jugadores de verdad.",
     "home.title": "Herramientas de fantasy con Chimmy",
     "home.subtitle":
-      "Analiza traspasos, gestiona ligas, domina brackets y toma mejores decisiones de fantasy.",
+      "Analiza intercambios, gestiona ligas, domina brackets y toma mejores decisiones de fantasy.",
     "home.featureSummary":
       "AllFantasy te da un solo lugar para herramientas de fantasy, insights con Chimmy, concursos de brackets y experiencias legacy.",
 
@@ -313,13 +313,13 @@ export const translations: Record<string, Record<string, string>> = {
     "home.hero.cta.app": "Abrir Sports App",
     "home.hero.cta.bracket": "Desafío de Bracket NCAA",
     "home.hero.cta.legacy": "Abrir AllFantasy Legacy",
-    "home.hero.tradeTeaser": "O ir directo al Analizador de Traspasos →",
+    "home.hero.tradeTeaser": "O ir directo al analizador de intercambios →",
 
     "home.products.heading": "Elige tu camino en AllFantasy",
 
     "home.products.app.title": "AllFantasy Sports App",
     "home.products.app.body":
-      "Herramientas de fantasy con Chimmy para rosters, ligas, insights de jugadores y análisis de traspasos.",
+      "Herramientas de fantasy con Chimmy para rosters, ligas, insights de jugadores y análisis de intercambios.",
     "home.products.app.primary": "Abrir Sports App",
     "home.products.app.signIn": "Iniciar sesión",
     "home.products.app.signUp": "Crear cuenta",
@@ -338,10 +338,10 @@ export const translations: Record<string, Record<string, string>> = {
     "home.products.legacy.signIn": "Iniciar sesión",
     "home.products.legacy.signUp": "Crear cuenta",
 
-    "home.trade.title": "Chimmy Trade Analyzer",
+    "home.trade.title": "Analizador de intercambios de Chimmy",
     "home.trade.body":
-      "Evalúa traspasos de fantasy al instante con insights de Chimmy.",
-    "home.trade.cta": "Probar Trade Analyzer",
+      "Evalúa intercambios de fantasy al instante con insights de Chimmy.",
+    "home.trade.cta": "Probar el analizador de intercambios",
     "home.trade.note": "Mantiene el flujo actual exactamente igual.",
 
     "home.trust.item1": "Análisis de fantasy impulsado por Chimmy.",
@@ -351,15 +351,15 @@ export const translations: Record<string, Record<string, string>> = {
     "home.footer.nav.app": "Sports App",
     "home.footer.nav.bracket": "Bracket Challenge",
     "home.footer.nav.legacy": "Legacy",
-    "home.footer.nav.trade": "Trade Analyzer",
+    "home.footer.nav.trade": "Analizador de intercambios",
 
     "home.demo.title": "Cómo te ayuda AllFantasy a ganar",
     "home.demo.subtitle":
-      "Usa herramientas con Chimmy para analizar traspasos, gestionar ligas y dominar competiciones de fantasy.",
-    "home.demo.card1.title": "Chimmy Trade Analyzer",
+      "Usa herramientas con Chimmy para analizar intercambios, gestionar ligas y dominar competiciones de fantasy.",
+    "home.demo.card1.title": "Analizador de intercambios de Chimmy",
     "home.demo.card1.body":
-      "Evalúa traspasos de fantasy al instante con análisis impulsados por Chimmy.",
-    "home.demo.card1.cta": "Probar Trade Analyzer",
+      "Evalúa intercambios de fantasy al instante con análisis impulsados por Chimmy.",
+    "home.demo.card1.cta": "Probar el analizador de intercambios",
     "home.demo.card2.title": "Fantasy Sports App",
     "home.demo.card2.body":
       "Gestiona tu roster, analiza jugadores y optimiza tu equipo de fantasy.",
@@ -369,21 +369,21 @@ export const translations: Record<string, Record<string, string>> = {
       "Crea picks, compite con amigos y sigue los resultados del torneo.",
     "home.demo.card3.cta": "Unirse al Bracket Challenge",
 
-    "home.preview.title": "Vista previa del Chimmy Trade Analyzer",
+    "home.preview.title": "Vista previa del analizador de intercambios de Chimmy",
     "home.preview.subtitle":
-      "Empieza a evaluar traspasos de fantasy al instante con insights impulsados por Chimmy.",
+      "Empieza a evaluar intercambios de fantasy al instante con insights impulsados por Chimmy.",
     "home.preview.teamA.label": "Equipo A recibe",
     "home.preview.teamA.placeholder": "ej., WR A. St. Brown, pick de 1ª ronda 2025",
     "home.preview.teamB.label": "Equipo B recibe",
     "home.preview.teamB.placeholder": "ej., RB B. Hall, pick de 2ª ronda 2026",
     "home.preview.helper":
       "Puedes usar lenguaje natural o nombres de jugadores. El analizador completo interpretará los detalles.",
-    "home.preview.cta.primary": "Analizar traspaso",
-    "home.preview.cta.secondary": "Abrir Trade Analyzer completo",
+    "home.preview.cta.primary": "Analizar intercambio",
+    "home.preview.cta.secondary": "Abrir el analizador de intercambios completo",
 
     "home.section.legacy.title": "AllFantasy Legacy",
     "home.section.legacy.body":
-      "La experiencia original de AllFantasy para historial profundo de ligas, reportes de traspasos y herramientas legacy.",
+      "La experiencia original de AllFantasy para historial profundo de ligas, reportes de intercambios y herramientas legacy.",
     "home.section.legacy.cta": "Ir a AllFantasy Legacy",
 
     "home.section.bracket.title": "Desafío NCAA Bracket",
@@ -394,15 +394,15 @@ export const translations: Record<string, Record<string, string>> = {
 
     "home.section.app.title": "AllFantasy Sports App",
     "home.section.app.body":
-      "Experiencia completa de co‑GM: traspasos, agentes libres, rankings y flujos de liga.",
+      "Experiencia completa de co‑GM: intercambios, agentes libres, rankings y flujos de liga.",
     "home.section.app.signIn": "Entrar a Sports App",
     "home.section.app.signUp": "Registrarse en Sports App",
-    "home.section.app.trade": "Abrir Trade Analyzer",
+    "home.section.app.trade": "Abrir el analizador de intercambios",
 
     "home.tools.title": "Herramientas de fantasía populares",
-    "home.tools.trade.title": "Trade Analyzer",
-    "home.tools.trade.body": "Evalúa trades con calificaciones Chimmy y análisis contextual.",
-    "home.tools.trade.cta": "Abrir Trade Analyzer",
+    "home.tools.trade.title": "Analizador de intercambios",
+    "home.tools.trade.body": "Evalúa intercambios con calificaciones Chimmy y análisis contextual.",
+    "home.tools.trade.cta": "Abrir el analizador de intercambios",
     "home.tools.mockDraft.title": "Simulador de mock draft",
     "home.tools.mockDraft.body": "Haz mocks snake o subasta con sugerencias Chimmy.",
     "home.tools.mockDraft.cta": "Empezar mock draft",
@@ -420,11 +420,11 @@ export const translations: Record<string, Record<string, string>> = {
     "home.trending.strategies": "Estrategias de draft",
     "home.trending.leaderboards": "Clasificación de brackets",
     "home.quick.title": "Accesos rápidos",
-    "home.quick.trade": "Ir al Trade Analyzer",
+    "home.quick.trade": "Ir al analizador de intercambios",
     "home.quick.mockDraft": "Empezar mock draft",
     "home.quick.rankings": "Ver Power Rankings",
     "home.chimmy.title": "Conoce a Chimmy",
-    "home.chimmy.body": "Tu asistente de fantasía que analiza trades, drafts, agentes libres y enfrentamientos en tiempo real.",
+    "home.chimmy.body": "Tu asistente de fantasía que analiza intercambios, drafts, agentes libres y enfrentamientos en tiempo real.",
     "home.chimmy.cta": "Preguntar a Chimmy",
     "home.products.app.sports": "NFL, NBA, MLB, NHL, Soccer, NCAA",
 
@@ -640,30 +640,30 @@ export const translations: Record<string, Record<string, string>> = {
 
     // App landing
     "app.landing.title": "Chimmy, tu co‑GM para cada liga.",
-    "app.landing.subtitle": "Trades, agentes libres, rankings y flujos de liga en un solo lugar.",
+    "app.landing.subtitle": "Intercambios, agentes libres, rankings y flujos de liga en un solo lugar.",
     "app.landing.body":
-      "La AllFantasy Sports App es la experiencia principal: conecta ligas, corre checks de traspasos con Chimmy, gestiona plantillas y recibe recomendaciones semana a semana.",
+      "La AllFantasy Sports App es la experiencia principal: conecta ligas, corre checks de intercambios con Chimmy, gestiona plantillas y recibe recomendaciones semana a semana.",
     "app.landing.signIn": "Entrar a Sports App",
     "app.landing.signUp": "Registrarse en Sports App",
     "app.landing.continue": "Abrir Sports App",
-    "app.landing.feature.trades": "Analizador de traspasos con calificaciones contextuales.",
+    "app.landing.feature.trades": "Analizador de intercambios con calificaciones contextuales.",
     "app.landing.feature.waivers": "Ayuda con agentes libres y alineaciones adaptada a tu liga.",
     "app.landing.feature.workflows": "Flujos de liga y roster pensados para jugadores competitivos.",
 
     // App page sections
     "app.page.hero.h1": "AllFantasy Sports App",
     "app.page.hero.subtitle":
-      "Herramientas de fantasy con Chimmy para analizar traspasos, gestionar equipos y dominar tus ligas.",
+      "Herramientas de fantasy con Chimmy para analizar intercambios, gestionar equipos y dominar tus ligas.",
     "app.page.hero.supporting":
       "AllFantasy combina analítica potente, insights de fantasy y herramientas de decisión con Chimmy en una sola plataforma.",
     "app.page.hero.cta.signup": "Registrarse en Sports App",
     "app.page.hero.cta.signin": "Iniciar sesión",
-    "app.page.hero.cta.trade": "Probar Trade Analyzer",
+    "app.page.hero.cta.trade": "Probar el analizador de intercambios",
 
     "app.page.features.title": "Herramientas clave dentro de Sports App",
-    "app.page.features.trade.title": "Chimmy Trade Analyzer",
+    "app.page.features.trade.title": "Analizador de intercambios de Chimmy",
     "app.page.features.trade.body":
-      "Evalúa traspasos de fantasy al instante con calificaciones y contexto generados por Chimmy.",
+      "Evalúa intercambios de fantasy al instante con calificaciones y contexto generados por Chimmy.",
     "app.page.features.roster.title": "Insights de roster",
     "app.page.features.roster.body":
       "Descubre qué movimientos ayudan más a tu alineación cada semana.",
@@ -676,15 +676,15 @@ export const translations: Record<string, Record<string, string>> = {
 
     "app.page.demo.title": "Cómo se ve Sports App",
     "app.page.demo.subtitle":
-      "Previsualiza cómo se combinan análisis de traspasos, rosters e insights de jugadores en una sola experiencia.",
+      "Previsualiza cómo se combinan análisis de intercambios, rosters e insights de jugadores en una sola experiencia.",
     "app.page.quickLinks.title": "Accesos rápidos",
     "app.page.quickLinks.shell": "Abrir shell de Sports App",
     "app.page.quickLinks.leagues": "Ver tus ligas",
-    "app.page.quickLinks.trade": "Abrir Trade Analyzer",
-    "app.page.demo.tradeResult.title": "Resultado del análisis de traspaso",
+    "app.page.quickLinks.trade": "Abrir el analizador de intercambios",
+    "app.page.demo.tradeResult.title": "Resultado del análisis de intercambio",
     "app.page.demo.tradeResult.fairness": "Puntuación de equidad",
     "app.page.demo.tradeResult.body":
-      "Traspaso parejo con ligera ventaja para Team A según el impacto en la alineación.",
+      "Intercambio parejo con ligera ventaja para Team A según el impacto en la alineación.",
     "app.page.demo.roster.title": "Panel del roster",
     "app.page.demo.roster.weekOverview": "Resumen de la semana 6",
     "app.page.demo.roster.row2": "RB · D. Henry",
@@ -695,9 +695,9 @@ export const translations: Record<string, Record<string, string>> = {
     "app.page.footer.disclaimer": "Descargo",
 
     "app.page.ai.title": "Insights de fantasy impulsados por Chimmy",
-    "app.page.ai.trade.title": "Evaluación de traspasos",
+    "app.page.ai.trade.title": "Evaluación de intercambios",
     "app.page.ai.trade.body":
-      "Pasa tus traspasos por Chimmy para entender justicia, riesgo e impacto a largo plazo.",
+      "Pasa tus intercambios por Chimmy para entender justicia, riesgo e impacto a largo plazo.",
     "app.page.ai.compare.title": "Comparación de jugadores",
     "app.page.ai.compare.body":
       "Compara rápidamente jugadores por rol, uso y proyección a futuro.",
@@ -726,12 +726,12 @@ export const translations: Record<string, Record<string, string>> = {
     "app.page.cta.subtitle":
       "Únete a AllFantasy Sports App y empieza a usar herramientas con Chimmy para cada liga.",
     "app.page.cta.primary": "Crear cuenta",
-    "app.page.cta.secondary": "Abrir Trade Analyzer",
+    "app.page.cta.secondary": "Abrir el analizador de intercambios",
 
     // Tools hub
     "toolsHub.title": "Hub de herramientas fantasy",
     "toolsHub.subtitle":
-      "Descubre herramientas de AllFantasy por deporte y categoría. Trade analyzer, mock draft, asistente de agentes libres, bracket challenge, power rankings y Chimmy en un solo lugar.",
+      "Descubre herramientas de AllFantasy por deporte y categoría. Analizador de intercambios, mock draft, asistente de agentes libres, bracket challenge, power rankings y Chimmy en un solo lugar.",
     "toolsHub.featured.title": "Herramientas destacadas",
     "toolsHub.open": "Abrir",
     "toolsHub.openWithPath": "Abrir",
@@ -749,9 +749,9 @@ export const translations: Record<string, Record<string, string>> = {
     "toolsHub.experiences.legacy": "AllFantasy Legacy",
     "toolsHub.chimmy.title": "Chimmy",
     "toolsHub.chimmy.subtitle":
-      "Tu asistente fantasy para drafts, traspasos, agentes libres y enfrentamientos",
+      "Tu asistente fantasy para drafts, intercambios, agentes libres y enfrentamientos",
     "toolsHub.backHome": "Volver a AllFantasy Home",
-    "toolsHub.category.trade": "Traspasos",
+    "toolsHub.category.trade": "Intercambios",
     "toolsHub.category.waiver": "Agentes libres y alineación",
     "toolsHub.category.draft": "Draft",
     "toolsHub.category.simulate": "Simular",
@@ -766,9 +766,9 @@ export const translations: Record<string, Record<string, string>> = {
     "toolsHub.sport.fantasy-soccer": "Herramientas de fantasy soccer",
     "toolsHub.sport.ncaa-football-fantasy": "Herramientas de fantasy NCAA football",
     "toolsHub.sport.ncaa-basketball-fantasy": "Herramientas de fantasy y bracket NCAA basketball",
-    "toolsHub.tool.trade-analyzer.headline": "Fantasy Trade Analyzer",
+    "toolsHub.tool.trade-analyzer.headline": "Analizador de intercambios de fantasy",
     "toolsHub.tool.trade-analyzer.description":
-      "Evalúa traspasos de fantasy en los principales deportes con calificaciones Chimmy, análisis contextual y contraofertas.",
+      "Evalúa intercambios de fantasy en los principales deportes con calificaciones Chimmy, análisis contextual y contraofertas.",
     "toolsHub.tool.mock-draft-simulator.headline": "Mock Draft Simulator",
     "toolsHub.tool.mock-draft-simulator.description":
       "Ejecuta mocks snake y subasta con sugerencias Chimmy para practicar antes de tu draft real.",
@@ -806,11 +806,11 @@ export const translations: Record<string, Record<string, string>> = {
     "aiToolLanding.footer.toolsHub": "Tools Hub",
 
     // Trade analyzer landing
-    "trade.landing.title": "Analizador de traspasos que realmente entiende tu liga.",
+    "trade.landing.title": "Analizador de intercambios que realmente entiende tu liga.",
     "trade.landing.subtitle": "Deja de pelear en el chat. Muestra los datos.",
     "trade.landing.body":
-      "El analizador de traspasos de AllFantasy convierte jugadores y picks en calificaciones deterministas, explicaciones y contraofertas en menos de un minuto.",
-    "trade.landing.openAnalyzer": "Abrir Trade Analyzer",
+      "El analizador de intercambios de AllFantasy convierte jugadores y picks en calificaciones deterministas, explicaciones y contraofertas en menos de un minuto.",
+    "trade.landing.openAnalyzer": "Abrir el analizador de intercambios",
     "trade.landing.signIn": "Iniciar sesión",
     "trade.landing.signUp": "Crear cuenta",
     "trade.landing.feature.grades": "Calificaciones con letra en lugar de solo sensaciones.",
@@ -818,34 +818,34 @@ export const translations: Record<string, Record<string, string>> = {
     "trade.landing.feature.counter": "Sugiere mejores contraofertas para no regalar valor.",
 
     // Trade analyzer page sections
-    "trade.page.hero.h1": "Chimmy Fantasy Trade Analyzer",
+    "trade.page.hero.h1": "Analizador de intercambios de fantasy de Chimmy",
     "trade.page.hero.subtitle":
-      "Evalúa traspasos de fantasy con insights impulsados por Chimmy y toma mejores decisiones de roster.",
+      "Evalúa intercambios de fantasy con insights impulsados por Chimmy y toma mejores decisiones de roster.",
     "trade.page.hero.supporting":
-      "Usa AllFantasy para analizar valor de traspasos, comparar activos y ver con más claridad si un movimiento ayuda a tu equipo.",
-    "trade.page.hero.cta.analyze": "Analizar traspaso",
+      "Usa AllFantasy para analizar valor de intercambios, comparar activos y ver con más claridad si un movimiento ayuda a tu equipo.",
+    "trade.page.hero.cta.analyze": "Analizar intercambio",
     "trade.page.hero.cta.signup": "Crear cuenta",
     "trade.page.hero.cta.app": "Abrir Sports App",
 
-    "trade.page.entry.title": "Empieza a evaluar un traspaso",
+    "trade.page.entry.title": "Empieza a evaluar un intercambio",
     "trade.page.entry.body":
-      "Describe ambos lados de tu traspaso y entra directo al analizador. Sin configuraciones complicadas.",
+      "Describe ambos lados de tu intercambio y entra directo al analizador. Sin configuraciones complicadas.",
 
-    "trade.page.how.title": "Cómo funciona el Trade Analyzer",
-    "trade.page.how.step1.title": "Ingresa tu traspaso",
+    "trade.page.how.title": "Cómo funciona el analizador de intercambios",
+    "trade.page.how.step1.title": "Ingresa tu intercambio",
     "trade.page.how.step1.body": "Añade jugadores, picks y activos involucrados en cada lado.",
     "trade.page.how.step2.title": "Recibe insights con Chimmy",
     "trade.page.how.step2.body":
       "Revisa calificaciones, contexto y riesgos generados por Chimmy para cada equipo.",
     "trade.page.how.step3.title": "Toma mejores decisiones",
     "trade.page.how.step3.body":
-      "Usa el análisis para decidir si el traspaso ayuda a tu roster y a tu liga.",
+      "Usa el análisis para decidir si el intercambio ayuda a tu roster y a tu liga.",
 
-    "trade.page.benefits.title": "Por qué usar AllFantasy Trade Analyzer",
+    "trade.page.benefits.title": "Por qué usar el analizador de intercambios de AllFantasy",
     "trade.page.benefits.card1.title": "Análisis impulsado por Chimmy",
     "trade.page.benefits.card1.body":
-      "Obtén feedback inteligente sobre traspasos más rápido que discutiendo en el chat.",
-    "trade.page.benefits.card2.title": "Decisiones de traspaso más claras",
+      "Obtén feedback inteligente sobre intercambios más rápido que discutiendo en el chat.",
+    "trade.page.benefits.card2.title": "Decisiones de intercambio más claras",
     "trade.page.benefits.card2.body":
       "Entiende si un movimiento mejora tu equipo a corto y largo plazo.",
     "trade.page.benefits.card3.title": "Hecho para jugadores de fantasy",
@@ -853,13 +853,13 @@ export const translations: Record<string, Record<string, string>> = {
       "Usa una herramienta diseñada para ligas reales, rosters y formatos keeper/dynasty.",
     "trade.page.benefits.card4.title": "Rápido y fácil de usar",
     "trade.page.benefits.card4.body":
-      "Empieza a evaluar traspasos en pocos clics, sin hojas de cálculo.",
+      "Empieza a evaluar intercambios en pocos clics, sin hojas de cálculo.",
 
     "trade.page.sports.title": "Deportes de fantasy compatibles",
     "trade.page.sports.helper":
-      "Usa el Trade Analyzer en tus formatos de fantasy favoritos.",
+      "Usa el analizador de intercambios en tus formatos de fantasy favoritos.",
 
-    "trade.page.trust.title": "Pensado para apoyar traspasos de fantasy más inteligentes",
+    "trade.page.trust.title": "Pensado para apoyar intercambios de fantasy más inteligentes",
     "trade.page.trust.item1":
       "Análisis de fantasy con Chimmy ajustado a ligas reales.",
     "trade.page.trust.item2":
@@ -867,10 +867,10 @@ export const translations: Record<string, Record<string, string>> = {
     "trade.page.trust.item3":
       "Diseñado para encajar en tus flujos actuales de liga y chat.",
 
-    "trade.page.cta.title": "¿Listo para evaluar tu próximo traspaso de fantasy?",
+    "trade.page.cta.title": "¿Listo para evaluar tu próximo intercambio de fantasy?",
     "trade.page.cta.subtitle":
-      "Usa el AllFantasy Trade Analyzer para tener respuestas más claras antes de darle a aceptar.",
-    "trade.page.cta.primary": "Analizar traspaso",
+      "Usa el analizador de intercambios de AllFantasy para tener respuestas más claras antes de darle a aceptar.",
+    "trade.page.cta.primary": "Analizar intercambio",
     "trade.page.cta.secondary": "Crear cuenta",
 
     // Bracket page sections
@@ -1337,11 +1337,11 @@ export const translations: Record<string, Record<string, string>> = {
     "createLeague.g30.advanced.locked": "Bloqueado",
     "createLeague.g30.advanced.unlocked": "Desbloqueado",
     "createLeague.g30.advanced.aiCommissionerTools": "Herramientas de Commissioner Intelligence",
-    "createLeague.g30.advanced.tradeApprovalAutomation": "Automatización de aprobación de trades",
+    "createLeague.g30.advanced.tradeApprovalAutomation": "Automatización de aprobación de intercambios",
     "createLeague.g30.advanced.leagueHealthMonitoring": "Monitoreo de salud de liga",
     "createLeague.g30.upsell.eyebrow": "AF Commissioner",
     "createLeague.g30.upsell.title": "Desbloquea configuración avanzada",
-    "createLeague.g30.upsell.body": "Obtén Commissioner Intelligence, aprobación automática de trades y monitoreo de salud de liga para cada liga que administras.",
+    "createLeague.g30.upsell.body": "Obtén Commissioner Intelligence, aprobación automática de intercambios y monitoreo de salud de liga para cada liga que administras.",
     "createLeague.g30.upsell.cta": "Ver AF Commissioner",
     "createLeague.g30.name.hint": "De 3 a 100 caracteres",
     "createLeague.g30.name.tooShort": "Usa al menos 3 caracteres.",
@@ -1403,7 +1403,7 @@ export const translations: Record<string, Record<string, string>> = {
     "league.welcome.setDraft": "Fija la hora del draft",
     "league.welcome.reviewSettings": "Revisar ajustes de la liga",
     "league.welcome.goToLeague": "Ir a mi liga",
-    "createLeague.g30.help.advanced": "Extras opcionales incluidos con un plan AF Commissioner: herramientas de Commissioner Intelligence, aprobación automática de trades y monitoreo de salud de liga. Todo lo demás en este asistente es gratis.",
+    "createLeague.g30.help.advanced": "Extras opcionales incluidos con un plan AF Commissioner: herramientas de Commissioner Intelligence, aprobación automática de intercambios y monitoreo de salud de liga. Todo lo demás en este asistente es gratis.",
     "createLeague.section.conceptTitle": "1 · Concepto de liga",
     "createLeague.section.conceptHint": "Elige el formato primero: desbloquea deportes, puntuación, equipos y draft.",
     "createLeague.section.sportTitle": "2 · Deporte y plantilla de puntuación",
@@ -1457,7 +1457,7 @@ export const translations: Record<string, Record<string, string>> = {
     "createLeague.summary.title": "Resumen en vivo",
     "createLeague.summary.heading": "Tu liga",
     "createLeague.summary.blurb":
-      "Ajustes avanzados como agentes libres, roster, trades y playoffs se pueden personalizar en Ajustes de liga tras crear.",
+      "Ajustes avanzados como agentes libres, roster, intercambios y playoffs se pueden personalizar en Ajustes de liga tras crear.",
     "createLeague.summary.leagueSettings": "Ajustes de liga",
     "createLeague.summary.concept": "Tipo de liga",
     "createLeague.summary.sport": "Deporte",
@@ -2135,8 +2135,8 @@ export const translations: Record<string, Record<string, string>> = {
     "dashboard.pulse.kind.injuryWatch": "Lesión a vigilar",
     "dashboard.pulse.kind.aiRecommendation": "Movimiento recomendado",
     "dashboard.pulse.kind.waiverPickups": "Altas disponibles",
-    "dashboard.pulse.kind.pendingTrades": "Cambios por revisar",
-    "dashboard.pulse.kind.expiringTrade": "Cambio por vencer",
+    "dashboard.pulse.kind.pendingTrades": "Intercambios por revisar",
+    "dashboard.pulse.kind.expiringTrade": "Intercambio por vencer",
     "dashboard.pulse.kind.draftSoon": "El draft comienza pronto",
     "dashboard.pulse.kind.healthLow": "{{metric}} necesita atención",
     "dashboard.pulse.kind.needsAttention": "La liga necesita atención",
@@ -2207,13 +2207,13 @@ export const translations: Record<string, Record<string, string>> = {
     "dashboard.warroom.commissionerHQ.health.activeManagers": "Activos",
     "dashboard.warroom.commissionerHQ.health.inactiveManagers": "Inactivos",
     "dashboard.warroom.commissionerHQ.health.lineupRate": "Alineaciones",
-    "dashboard.warroom.commissionerHQ.health.tradeActivity": "Trades (7d)",
+    "dashboard.warroom.commissionerHQ.health.tradeActivity": "Intercambios (7d)",
     "dashboard.warroom.commissionerHQ.health.waiverActivity": "Reclamos (7d)",
     "dashboard.warroom.commissionerHQ.health.engagement": "Actividad",
     "dashboard.warroom.commissionerHQ.health.participation": "Participación",
     "dashboard.warroom.commissionerHQ.health.overallScore": "Salud",
     "dashboard.warroom.commissionerHQ.health.engagementScore": "Actividad",
-    "dashboard.warroom.commissionerHQ.health.engagementWhy": "Actividad — proporción de alineaciones enviadas, cambios y reclamos activos en tu liga. Toca para ver el detalle completo.",
+    "dashboard.warroom.commissionerHQ.health.engagementWhy": "Actividad — proporción de alineaciones enviadas, intercambios y reclamos activos en tu liga. Toca para ver el detalle completo.",
     "dashboard.warroom.commissionerHQ.health.fairnessScore": "Equidad",
     "dashboard.warroom.commissionerHQ.health.sustainabilityScore": "Sostenibilidad",
     "dashboard.warroom.commissionerHQ.recommendations.title": "Recomendaciones del Comisionado",
@@ -2240,7 +2240,7 @@ export const translations: Record<string, Record<string, string>> = {
     "dashboard.warroom.coachNotes.title": "Plan de Juego de la Semana",
     "dashboard.warroom.activityFeed.loading": "Cargando actividad...",
     "dashboard.warroom.activityFeed.emptyTitle": "Todo tranquilo por aquí",
-    "dashboard.warroom.activityFeed.emptyDesc": "Los trades, reclamos y movimientos de la liga aparecerán aquí a medida que ocurran.",
+    "dashboard.warroom.activityFeed.emptyDesc": "Los intercambios, reclamos y movimientos de la liga aparecerán aquí a medida que ocurran.",
 
     "dashboard.warroom.hero.todayCount": "{{n}} hoy",
     "dashboard.warroom.hero.artPlaceholder": "Robot King (próximamente)",

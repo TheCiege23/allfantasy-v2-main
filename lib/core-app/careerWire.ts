@@ -122,6 +122,8 @@ export async function getCareerWire(args: {
   now: Date
   /** False for a prefetch or any speculative render: read the Wire, never move the visit. */
   recordVisit: boolean
+  /** The reader's language, for the question each change sends to Chimmy. */
+  language?: string
 }): Promise<CareerWireData> {
   const { userId, now } = args
   const leagues = latestSeasonOnly(await withLeagueColumns(args.leagues))
@@ -145,7 +147,7 @@ export async function getCareerWire(args: {
   return {
     platforms: buildPlatformHealth(wireLeagues),
     leagues: wireLeagues,
-    changes: decorateChanges(diffStandings(window.baseline, current, names), wireLeagues),
+    changes: decorateChanges(diffStandings(window.baseline, current, names), wireLeagues, args.language),
     sinceAt: window.sinceAt.toISOString(),
     firstVisit: window.firstVisit,
     windowCapped: window.windowCapped,

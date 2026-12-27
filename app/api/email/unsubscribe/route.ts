@@ -49,7 +49,8 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null)
-  const token = typeof body?.token === "string" ? body.token : ""
+  // One-click unsubscribe from a mail app posts a form to the link itself, so the token is in the address.
+  const token = typeof body?.token === "string" ? body.token : new URL(request.url).searchParams.get("token") ?? ""
   const verified = verifyEmailUnsubscribeToken(token)
   if (!verified) {
     return NextResponse.json({ ok: false, error: "Invalid unsubscribe token." }, { status: 400 })

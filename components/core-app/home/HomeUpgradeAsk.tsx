@@ -77,12 +77,15 @@ function useSeenOnce(ref: React.RefObject<HTMLElement | null>, active: boolean, 
 
 export function HomeUpgradeAsk({
   launchOffer,
+  saleApplies = true,
   commissioner,
   leagueCount,
   runCount,
   price,
 }: {
   launchOffer: LaunchOfferView | null
+  /** False when checkout would not give this viewer the running sale (holidaySaleAppliesToUser). */
+  saleApplies?: boolean
   /** Runs at least one league: the Commissioner plan is the ask, not Pro. */
   commissioner: boolean
   leagueCount: number
@@ -91,7 +94,8 @@ export function HomeUpgradeAsk({
   price: string | null
 }) {
   const m = useMessages(homeGlanceMessages)
-  const sale = useHolidaySale()
+  const runningSale = useHolidaySale(launchOffer)
+  const sale = saleApplies ? runningSale : null
   /*
    * Read once mounted: whether this is the Android app (a Trusted Web Activity) — the sale strip hides
    * itself there, so the sale must not win and leave a lone "Not now" — and, through it, whether the

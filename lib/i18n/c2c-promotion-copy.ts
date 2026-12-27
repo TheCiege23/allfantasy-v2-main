@@ -39,7 +39,7 @@ export const C2C_PROMOTION_COPY = defineMessages({
     promoteName: (name: string) => `Ascender a ${name}`,
     promoting: 'Ascendiendo…',
     promoted: (name: string) => `${name} ya está en la plantilla profesional.`,
-    full: 'La plantilla profesional está llena. Suelta o cambia a un jugador para hacer espacio.',
+    full: 'La plantilla profesional está llena. Suelta o intercambia a un jugador para hacer espacio.',
     limit: 'Este equipo ya usó sus ascensos de este año.',
     otherTeams: 'Otros equipos (comisionado)',
     choose: 'Elegir jugador',

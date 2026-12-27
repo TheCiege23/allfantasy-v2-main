@@ -95,27 +95,27 @@ const HOOK_TEMPLATES: Record<string, TemplateSet> = {
   },
   trade_rematch_contribution: {
     en: '{fromTeam} traded {player} to {team} in {tradeSeason}. {player} has put up {playerPoints} points as a starter for {team} this season. The teams enter the rematch at {oldRecord} and {newRecord}.',
-    es: '{fromTeam} cambió a {player} a {team} en {tradeSeason}. {player} ha sumado {playerPoints} puntos como titular de {team} esta temporada. Los equipos llegan a la revancha con marcas de {oldRecord} y {newRecord}.',
+    es: '{fromTeam} envió a {player} a {team} en un intercambio en {tradeSeason}. {player} ha sumado {playerPoints} puntos como titular de {team} esta temporada. Los equipos llegan a la revancha con marcas de {oldRecord} y {newRecord}.',
   },
   draft_pick_trade: {
     en: '{fromTeam} traded a round {round} pick for the {pickYear} draft to {team}.',
-    es: '{fromTeam} cambió una selección de la ronda {round} del draft de {pickYear} a {team}.',
+    es: '{fromTeam} envió a {team} una selección de la ronda {round} del draft de {pickYear} en un intercambio.',
   },
   completed_trade: {
     en: 'Trade completed: {fromTeam} sent {player} to {team}.',
-    es: 'Cambio completado: {fromTeam} envió a {player} a {team}.',
+    es: 'Intercambio completado: {fromTeam} envió a {player} a {team}.',
   },
   completed_trade_package: {
     en: 'Trade completed: {fromTeam} sent {player} to {team} in a deal involving {assetCount} assets.',
-    es: 'Cambio completado: {fromTeam} envió a {player} a {team} en un cambio de {assetCount} activos.',
+    es: 'Intercambio completado: {fromTeam} envió a {player} a {team} en un intercambio de {assetCount} activos.',
   },
   trade_rematch: {
     en: '{fromTeam} traded {player} to {team} in {tradeSeason}. The teams meet again this week.',
-    es: '{fromTeam} cambió a {player} a {team} en {tradeSeason}. Los equipos vuelven a enfrentarse esta semana.',
+    es: '{fromTeam} envió a {player} a {team} en un intercambio en {tradeSeason}. Los equipos vuelven a enfrentarse esta semana.',
   },
   trade_rematch_records: {
     en: '{fromTeam} traded {player} to {team} in {tradeSeason}. Entering the rematch, {team} is {newRecord} and {fromTeam} is {oldRecord}.',
-    es: '{fromTeam} cambió a {player} a {team} en {tradeSeason}. Antes de la revancha, {team} tiene marca de {newRecord} y {fromTeam} de {oldRecord}.',
+    es: '{fromTeam} envió a {player} a {team} en un intercambio en {tradeSeason}. Antes de la revancha, {team} tiene marca de {newRecord} y {fromTeam} de {oldRecord}.',
   },
   waiver_pickup: {
     en: '{team} added {player} on waivers.',
@@ -834,7 +834,7 @@ function buildEventHooks(data: StoryData, lang: HookLanguage, matchup: StoryHook
     } else if (event.kind === 'world_role') {
       const title: Record<string, [string, string]> = {
         starter: ['a starter', 'titular'], benched: ['benched', 'suplente'], out: ['out', 'fuera'],
-        active: ['active', 'activo'], traded: ['traded', 'traspasado'], transferred: ['transferred', 'transferido'],
+        active: ['active', 'activo'], traded: ['traded', 'intercambiado'], transferred: ['transferred', 'transferido'],
         signed: ['signed', 'fichado'], released: ['released', 'dado de baja'],
       }
       const role = title[event.role]?.[lang === 'es' ? 1 : 0]

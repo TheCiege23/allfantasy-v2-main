@@ -26,7 +26,13 @@ const PRIVATE_SECTIONS = [
   'support/welcome', 'team-invitation', 'vpn-blocked',
 ]
 
+/** Searchable themselves, private one level down: `/league-health` is a landing page, `/league-health/<id>` one league. */
+const PRIVATE_BELOW = ['league-health']
+
 export function isPrivatePage(pathname: string): boolean {
   const path = pathname.replace(/^\/+|\/+$/g, '').toLowerCase()
-  return PRIVATE_SECTIONS.some((section) => path === section || path.startsWith(`${section}/`))
+  return (
+    PRIVATE_SECTIONS.some((section) => path === section || path.startsWith(`${section}/`)) ||
+    PRIVATE_BELOW.some((section) => path.startsWith(`${section}/`))
+  )
 }

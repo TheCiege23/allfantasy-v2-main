@@ -7,6 +7,7 @@ import { prisma } from '@/lib/prisma'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { findSportsPlayerByLeagueId } from '@/lib/player-identity/findSportsPlayerByLeagueId'
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/carryDynastyRosters'
+import { collegePlayerIds } from '@/lib/c2c/campusLineup'
 import { slotTypeFor } from './redraftSlotType'
 import { isFantraxProspectId, nhlProspectRosterMeta } from '@/lib/waiver-wire/nhlProspectFreeAgency'
 import { isSoccerYouthFreeAgentId, soccerYouthRosterMeta } from '@/lib/waiver-wire/soccerYouthFreeAgency'
@@ -249,6 +250,9 @@ export async function planRedraftRosterMoveWrites(
       }))
       continue
     }
+
+    // A college player drafted here has no season row (lib/c2c/collegeRosterPlayers.ts), so a trade gives him none.
+    if (move.fromRosterId && collegePlayerIds(toData).has(move.playerId)) continue
 
     const meta = input.playerMeta?.get(move.playerId) ?? await resolvePlayerMeta(db, sport, move.playerId)
     writes.push(db.redraftRosterPlayer.create({

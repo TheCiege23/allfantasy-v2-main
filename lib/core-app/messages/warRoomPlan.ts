@@ -90,10 +90,10 @@ export const warRoomPlanMessages = defineMessages({
     readyThin: (pos, name, drop) => `Punto más débil: ${pos} — perder a ${name} cuesta ${drop} pts/semana frente al siguiente.`,
     faab: (amount, budget, rank, of, useIt) =>
       `FAAB: me quedan ${amount}${budget ? ` de ${budget}` : ''}, puesto ${rank} de ${of}${useIt ? ' — liga redraft, así que no compra nada después de la temporada' : ''}.`,
-    deadline: (week, left) => `Fecha límite de cambios: semana ${week} (${left === 0 ? 'esta semana' : left === 1 ? 'en 1 semana' : `en ${left} semanas`}).`,
-    deadlinePassed: 'Los cambios están cerrados.',
+    deadline: (week, left) => `Fecha límite de intercambios: semana ${week} (${left === 0 ? 'esta semana' : left === 1 ? 'en 1 semana' : `en ${left} semanas`}).`,
+    deadlinePassed: 'Los intercambios están cerrados.',
     trade: (send, get, partner, delta, odds) =>
-      `Mejor cambio encontrado: enviar a ${send}, recibir a ${get} de ${partner} (${delta} prob. de ${odds === 'title' ? 'título' : 'playoffs'}).`,
+      `Mejor intercambio encontrado: enviar a ${send}, recibir a ${get} de ${partner} (${delta} prob. de ${odds === 'title' ? 'título' : 'playoffs'}).`,
     sell: (player, partner) => `Veterano que querrían los contendientes: ${player} (más ayuda a ${partner}).`,
     edge: (pos, d) => `Mi mayor ventaja: ${pos} (${d} pts/semana sobre el titular promedio de la liga).`,
     hole: (pos, d) => `Mi mayor hueco: ${pos} (${d} pts/semana por debajo).`,

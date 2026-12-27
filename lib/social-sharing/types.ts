@@ -18,6 +18,9 @@ export const ACHIEVEMENT_SHARE_TYPES = [
 
 export type AchievementShareType = (typeof ACHIEVEMENT_SHARE_TYPES)[number];
 
+/** What a caption can be written for. A season recap is Career Share's own, so it stays out of the achievements gallery. */
+export type ShareCopyType = AchievementShareType | 'season_recap';
+
 export interface AchievementShareContext {
   leagueName?: string;
   leagueId?: string;

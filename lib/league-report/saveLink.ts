@@ -16,15 +16,15 @@ import { normalizeSleeperLeagueId } from './leagueId'
 export type SaveIntent = {
   username: string
   leagueId: string
-  /** Where to land afterwards: the league itself, or its alert settings. */
-  then: 'league' | 'alerts'
+  /** Where to land afterwards: the league itself, its alert settings, or (from a shared link) their own team. */
+  then: 'league' | 'alerts' | 'team'
   /** They run this league on Sleeper, so it opens on the Commissioner Hub. */
   runs: boolean
 }
 
 export function savePath(intent: SaveIntent, lang: 'en' | 'es' = 'en'): string {
   const params = new URLSearchParams({ u: intent.username, league: intent.leagueId })
-  if (intent.then === 'alerts') params.set('then', 'alerts')
+  if (intent.then !== 'league') params.set('then', intent.then)
   if (intent.runs) params.set('runs', '1')
   if (lang === 'es') params.set('lang', 'es')
   return `/league-health/save?${params.toString()}`
@@ -37,7 +37,8 @@ export function readSaveIntent(query: Query): SaveIntent | null {
   const username = normalizeSleeperUsername(first(query.u))
   const leagueId = normalizeSleeperLeagueId(first(query.league))
   if (!username || !leagueId) return null
-  return { username, leagueId, then: first(query.then) === 'alerts' ? 'alerts' : 'league', runs: first(query.runs) === '1' }
+  const then = first(query.then)
+  return { username, leagueId, then: then === 'alerts' || then === 'team' ? then : 'league', runs: first(query.runs) === '1' }
 }
 
 export function reportPath(intent: Pick<SaveIntent, 'username' | 'leagueId'>, lang: 'en' | 'es' = 'en'): string {
@@ -50,6 +51,7 @@ export function reportPath(intent: Pick<SaveIntent, 'username' | 'leagueId'>, la
 export function savedLeaguePath(leagueId: string, intent: Pick<SaveIntent, 'then' | 'runs'>): string {
   const league = `?league=${encodeURIComponent(leagueId)}`
   if (intent.then === 'alerts') return `/core/notifications${league}`
+  if (intent.then === 'team') return `/core/my-team${league}`
   return intent.runs ? `/core/commissioner${league}` : `/core${league}`
 }
 

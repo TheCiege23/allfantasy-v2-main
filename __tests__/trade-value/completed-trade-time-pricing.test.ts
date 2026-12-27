@@ -368,7 +368,7 @@ describe('the frozen original (v2)', () => {
     expect(view).toMatchObject({ frozenBasis: 'first_graded', pricedAsOf: NOW.toISOString(), current: null })
     expect(h.table[0]!.payloadJson).toMatchObject({ v: 2, basis: 'first_graded', pricedAsOf: NOW.toISOString() })
     expect(gradeMoment(view)).toBe('from Oct 3, 2026, 15 days after the trade (no market record from the trade date)')
-    expect(gradeMoment(view, 'es')).toBe('del 3 oct 2026, 15 días después del traspaso (no hay registro del mercado de la fecha del traspaso)')
+    expect(gradeMoment(view, 'es')).toBe('del 3 oct 2026, 15 días después del intercambio (no hay registro del mercado de la fecha del intercambio)')
   })
 
   it('a pick drafted since: the original prices the PICK on the trade date; today’s line prices the player', async () => {

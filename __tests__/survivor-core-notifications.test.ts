@@ -91,6 +91,12 @@ describe('queue and dispatch', () => {
     expect(call.emailOverride.html).toContain('Votes close in 2 hours')
   })
 
+  it('sends "your vote is due sooner" only to managers at the open council who have not voted', async () => {
+    db.survivorNotification.findMany.mockResolvedValue([{ id: 'n3', leagueId: 'L1', type: 'council_moved_up', recipientUserId: null, recipientRole: 'active', title: 'Your vote is due sooner', body: 'b', deepLinkPath: '/survivor/L1/tribal', isSpoilerSafe: true, urgency: 'high', status: 'pending', scheduledFor: new Date() }])
+    await processNotificationQueue('L1')
+    expect(dispatch.mock.calls[0][0]).toMatchObject({ userIds: ['u-not'], type: 'survivor:council_moved_up', title: 'Your vote is due sooner' })
+  })
+
   it('keeps the plain email for other Survivor notifications', async () => {
     db.leagueTeam.findMany.mockResolvedValue([{ claimedByUserId: 'u1' }])
     db.survivorNotification.findMany.mockResolvedValue([{ id: 'n2', leagueId: 'L1', type: 'merge_announced', recipientUserId: null, recipientRole: 'all', title: 't', body: 'b', deepLinkPath: null, isSpoilerSafe: false, urgency: 'high', status: 'pending', scheduledFor: new Date() }])

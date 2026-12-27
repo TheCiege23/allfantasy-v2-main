@@ -50,6 +50,27 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('claiming a team from a shared report', () => {
+  const CLAIM: SaveIntent = { ...INTENT, then: 'team', runs: false }
+
+  it('opens their team, and talks about a team rather than a report', async () => {
+    open(CLAIM)
+    const yes = await screen.findByRole('button', { name: 'Claim my team' })
+    expect(fetchMock).not.toHaveBeenCalled()
+    fireEvent.click(yes)
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/core/my-team?league=af-league-1'))
+  })
+
+  it('goes back to the link they were sent, and sign-up says what it is for', async () => {
+    open(CLAIM)
+    await screen.findByRole('button', { name: 'Claim my team' })
+    expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toContain('/league-health/1000001')
+    expect(readSaveIntent({ u: 'Guap', league: '1000001', then: 'team' })?.then).toBe('team')
+    expect(signupVariant(null, savePath(CLAIM), 'en').key).toBe('join')
+    expect(signupVariant(null, savePath(INTENT), 'en').key).toBe('report')
+  })
+})
+
 describe('after sign-up: the league from the report comes in', () => {
   it('imports it with nothing typed again and opens it', async () => {
     rememberSavePress(INTENT.leagueId)

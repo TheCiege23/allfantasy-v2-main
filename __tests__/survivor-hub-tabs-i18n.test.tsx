@@ -50,7 +50,7 @@ describe('Survivor Hub tabs in Spanish', () => {
     h.language = 'es'
     h.tab = 'governance'
     const { unmount } = render(<SurvivorCommissionerDashboard leagueId="L1" />)
-    expect(screen.getByText('Faltas de conducta, Novatos contra Veteranos e intercambios de tribu.')).toBeTruthy()
+    expect(screen.getByText('Faltas de conducta, Novatos contra Veteranos y cambios de tribu.')).toBeTruthy()
     unmount()
     h.language = 'en'
     render(<SurvivorCommissionerDashboard leagueId="L1" />)

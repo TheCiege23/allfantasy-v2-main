@@ -118,6 +118,15 @@ export function isReturnHost(host: string | null | undefined): boolean {
   return value !== null && (value === "localhost" || RETURN_HOSTS.some((h) => hostMatches(value, h)))
 }
 
+/**
+ * A League Health report somebody sent to their league (`/league-health/<league id>`). The link carries no
+ * tracking tag, because a commissioner pastes it into their group chat: the address itself says how the
+ * visitor got here. Which league it was is not kept.
+ */
+export const SHARED_REPORT_SOURCE = "league_share"
+const SHARED_REPORT_PATH = /^\/league-health\/\d{6,24}\/?$/
+const SHARED_REPORT_LANDING = "/league-health/shared"
+
 /** Cap every stored field so a hostile or accidental mega-query can't bloat the cookie or a DB row. */
 const MAX_FIELD_LENGTH = 120
 
@@ -215,6 +224,18 @@ export function extractReferrerHost(
   }
 }
 
+/** Did one of our own pages lead here? */
+function isOwnPage(referrer: string | null | undefined, selves: Array<string | null | undefined>): boolean {
+  const raw = clean(referrer)
+  if (!raw) return false
+  try {
+    const host = canonicalHost(new URL(raw).hostname)
+    return host !== null && selves.some((self) => canonicalHost(self) === host)
+  } catch {
+    return false
+  }
+}
+
 /**
  * Build a touch from a request URL. Returns null when there is no campaign signal AND no
  * external referrer — an ordinary internal navigation must not overwrite a real touch.
@@ -230,11 +251,15 @@ export function parseAttributionTouch(input: {
   const params = url.searchParams
 
   const hasCampaignSignal = CAMPAIGN_QUERY_KEYS.some((key) => clean(params.get(key)) !== null)
-  const referrerHost = extractReferrerHost(referrer, [url.hostname, ...(selfHosts ?? [])])
+  const selves = [url.hostname, ...(selfHosts ?? [])]
+  const referrerHost = extractReferrerHost(referrer, selves)
+  const isSharedReport = SHARED_REPORT_PATH.test(url.pathname)
+  // Walking there from one of our own pages is not arriving by a shared link.
+  const arrivedByShare = isSharedReport && !isOwnPage(referrer, selves)
 
-  if (!hasCampaignSignal && !referrerHost) return null
+  if (!hasCampaignSignal && !referrerHost && !arrivedByShare) return null
 
-  const source = clean(params.get("utm_source"))
+  const source = clean(params.get("utm_source")) ?? (arrivedByShare ? SHARED_REPORT_SOURCE : null)
 
   return {
     platform: normalizePlatform(source, referrerHost),
@@ -245,7 +270,7 @@ export function parseAttributionTouch(input: {
     term: clean(params.get("utm_term")),
     campaignId: clean(params.get("af_cid")),
     referralCode: clean(params.get("ref")),
-    landingPath: url.pathname.slice(0, MAX_FIELD_LENGTH) || "/",
+    landingPath: isSharedReport ? SHARED_REPORT_LANDING : url.pathname.slice(0, MAX_FIELD_LENGTH) || "/",
     referrerHost,
     at: now.toISOString(),
   }

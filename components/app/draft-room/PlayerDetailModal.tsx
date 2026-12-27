@@ -395,9 +395,10 @@ export function PlayerDetailModal(props: PlayerDetailModalProps) {
 
   // Rendered into <body>: inside a panel (the phone's player tray is `relative z-10`) a
   // `fixed` overlay is trapped in that panel's stacking context and can land under other layers.
+  // <body> is outside the room's `af-draft-dark`, so this always-dark card carries it itself.
   const card = (
     <div
-      className="fixed inset-0 z-[120] flex items-start justify-center bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
+      className="af-draft-dark fixed inset-0 z-[120] flex items-start justify-center bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
       onClick={onClose}
       data-testid="player-detail-modal"
     >
