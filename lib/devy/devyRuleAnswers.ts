@@ -7,12 +7,10 @@ import 'server-only'
  * was not set up (owner, 2026-12-26). The numbers here are the ones the app runs on: taxi, the draft and the rookie draft
  * come from the league rules popup's own reader (lib/league-rules-explainer), so chat and popup cannot disagree, and
  * promotions from `getPromotionRules`, which every promotion checks.
- *
- * The yearly devy draft rounds a commissioner can set are left out on purpose: no code opens that draft yet.
  */
 import { prisma } from '@/lib/prisma'
 import { leagueRulesCopyEn } from '@/lib/i18n/league-rules-copy'
-import { readStartupCollegeDraft } from '@/lib/draft-defaults/startupCollegeDraft'
+import { readStartupCollegeDraft, supportsSeparateStartupDrafts } from '@/lib/draft-defaults/startupCollegeDraft'
 import { explainLeagueRules } from '@/lib/league-rules-explainer/explain'
 import { loadRuleSnapshot } from '@/lib/league-rules-explainer/load'
 import { renderRuleText } from '@/lib/league-rules-explainer/render'
@@ -81,6 +79,13 @@ function draftLines(lines: PopupLine[], settings: unknown): string[] {
   ]
 }
 
+/** The devy draft each rookie draft opens (lib/draft-defaults/yearlyCollegeDraft.ts): none in a college-sport league. */
+async function yearlyDevyDraftLines(leagueId: string, sport: string): Promise<string[]> {
+  if (!supportsSeparateStartupDrafts('devy', sport)) return []
+  const rounds = (await getDevyConfig(leagueId))?.devyDraftRounds ?? 0
+  return rounds > 0 ? [`Every year after the first, the rookie draft is followed by a devy draft with ${counted(rounds, 'round')} of college players.`] : []
+}
+
 /** The reply, or null when the league's settings could not be read. */
 export async function devyRuleAnswer(leagueId: string, topic: DevyRuleTopic): Promise<string | null> {
   const row = await prisma.league.findUnique({ where: { id: leagueId }, select: RULES_LEAGUE_SELECT })
@@ -92,7 +97,7 @@ export async function devyRuleAnswer(leagueId: string, topic: DevyRuleTopic): Pr
       ? await devyLines(leagueId)
       : topic === 'taxi'
         ? (await popupLines(leagueId, row)).filter((l) => l.section === 'dynasty' && l.id.startsWith('dynasty-taxi')).map((l) => l.text)
-        : draftLines(await popupLines(leagueId, row), row.settings)
+        : [...draftLines(await popupLines(leagueId, row), row.settings), ...(await yearlyDevyDraftLines(leagueId, String(row.sport)))]
   return lines.length ? [TITLE[topic], ...lines.map((line) => `• ${line}`)].join('\n') : null
 }
 

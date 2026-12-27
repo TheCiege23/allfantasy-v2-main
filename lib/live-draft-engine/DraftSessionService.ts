@@ -1548,7 +1548,7 @@ export async function completeDraftSession(leagueId: string, expectedId?: string
     }
 
     await recordArchiveEvent(tx, {...session, status:'completed'}, 'complete', {}, completedAt)
-    // The first of a startup's two drafts opens the second; the season waits for it, so the lifecycle does not move yet.
+    // A startup's first draft opens its second, and a yearly rookie draft the devy draft: the season waits for that one.
     const { openStartupFollowUpDraftInTransaction } = await import('@/lib/draft-defaults/startupFollowUpDraft')
     if (await openStartupFollowUpDraftInTransaction(tx, leagueId, session)) {
       return { ok: true as const, transitioned: true as const, sessionId: session.id, followUp: true }
@@ -1563,8 +1563,8 @@ export async function completeDraftSession(leagueId: string, expectedId?: string
 
   if (!outcome.ok) return false
   if ('followUp' in outcome && outcome.followUp) {
-    const { finalizeRosterAssignments } = await import('./RosterAssignmentService')
-    await finalizeRosterAssignments(leagueId, outcome.sessionId)
+    const { placeBoardBeforeNextDraft } = await import('@/lib/draft-defaults/followUpBoard')
+    await placeBoardBeforeNextDraft(leagueId, outcome.sessionId)
   } else {
     const { runPostDraftFinalizationArtifacts } = await import('./postDraftFinalizeArtifacts')
     await runPostDraftFinalizationArtifacts(leagueId, outcome.sessionId).catch(() => {

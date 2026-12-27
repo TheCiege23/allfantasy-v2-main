@@ -7,7 +7,8 @@ import { prisma } from '@/lib/prisma'
 import { readCollegeConferenceScope } from '@/lib/college/conferenceScope'
 import { devySchoolsInScope, loadDevySchoolConferences } from '@/lib/college/devySchoolConferences'
 import { currentNcaabRosterEvidence } from '@/lib/devy/ncaabRosterPool'
-import { draftRoundSide } from '@/lib/draft-defaults/startupCollegeDraft'
+import { notHeldInLeague } from '@/lib/devy/heldCollegePlayers'
+import { draftRoundSide, yearlyCollegeDraftSeason } from '@/lib/draft-defaults/startupCollegeDraft'
 import { devyPoolSportForDraftSport } from '@/lib/draft-room/nonNflRookieFields'
 
 const DEVY_POOL_LIMIT = 200
@@ -37,8 +38,11 @@ export function collegePoolSize(session: DraftShape | null | undefined): number 
  * Read as a `school: { in }` list so the page is filled from in-scope players; no filter when there is no scope, or when
  * schools could not be placed. A basketball player is eligible only while a fresh, unambiguous school roster confirms
  * him; a failed read withholds the pool rather than showing old players.
+ *
+ * A yearly draft (lib/draft-defaults/yearlyCollegeDraft.ts) leaves out everyone a team already holds. Here and not after
+ * the read: the best prospects are the held ones, so a page read first and filtered after could come back empty.
  */
-export async function collegeDraftPlayerQuery(league: { sport: string; settings: unknown }, session: DraftShape | null | undefined) {
+export async function collegeDraftPlayerQuery(league: { id?: string; sport: string; settings: unknown }, session: DraftShape | null | undefined) {
   const sport = devyPoolSportForDraftSport(league.sport)
   if (!sport) return null
   const scope = readCollegeConferenceScope(league.settings, sport)
@@ -46,11 +50,13 @@ export async function collegeDraftPlayerQuery(league: { sport: string; settings:
   const currentIds = sport === 'NCAAB'
     ? await currentNcaabRosterEvidence(prisma, new Date()).then((evidence) => evidence.athletes.map((athlete) => athlete.id)).catch(() => [])
     : null
+  const available = league.id && yearlyCollegeDraftSeason(session) !== null ? await notHeldInLeague(prisma, league.id) : null
   return {
     where: {
       sport, devyEligible: true, graduatedToNFL: false,
       ...(schools ? { school: { in: schools } } : {}),
       ...(currentIds ? { id: { in: currentIds }, source: 'espn_ncaab_roster' } : {}),
+      ...(available ?? {}),
     },
     take: collegePoolSize(session),
     orderBy: sport === 'NCAAB' ? [{ recruitingRanking: 'asc' as const }, { id: 'asc' as const }] : { devyAdp: 'asc' as const },

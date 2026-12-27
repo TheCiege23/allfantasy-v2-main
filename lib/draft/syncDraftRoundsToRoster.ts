@@ -26,6 +26,7 @@ import {
   STARTUP_COLLEGE_DRAFT_LABEL,
   STARTUP_COLLEGE_DRAFT_SETTINGS_KEY,
   STARTUP_PRO_DRAFT_LABEL,
+  yearlyCollegeDraftSeason,
   type StartupCollegeDraftState,
 } from '@/lib/draft-defaults/startupCollegeDraft'
 
@@ -58,7 +59,7 @@ type PreDraftSession = {
 /**
  * A Devy or C2C startup follows a roster edit on BOTH sides: the pro spots set the pro draft, the college seats set the
  * college draft that waits for it (or, merged, the last rounds of the one draft). Null when the draft that is next is
- * not one of these.
+ * not one of these: a yearly devy or college draft's rounds are a setting of their own, not the roster's.
  *
  * 🛑 THE COLLEGE SIDE MOVES EVEN WHEN THE PRO ROUNDS DO NOT. Adding a devy seat leaves the pro draft alone, and its length
  * used to be the only thing compared, so the college draft opened at its old length and the new seat stayed empty.
@@ -72,7 +73,7 @@ async function syncStartupDrafts(
   const state = readStartupCollegeDraft(settings)
   const label = String(session.draftModeLabel ?? '').trim().toLowerCase()
   const isNext = state != null && label === (state.mode === 'merged' ? '' : state.status === 'pending' ? STARTUP_PRO_DRAFT_LABEL : STARTUP_COLLEGE_DRAFT_LABEL)
-  if (!state || !isNext) return null
+  if (!state || !isNext || yearlyCollegeDraftSeason(session) !== null) return null
 
   const seats = await loadStartupDraftSeats(leagueId)
   if (!seats) return { synced: false, reason: 'no_template' }

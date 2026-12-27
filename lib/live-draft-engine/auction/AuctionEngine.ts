@@ -760,8 +760,8 @@ async function _resolveAuctionWinCore(
     // draft puts this board on the rosters now, and its season waits for that draft.
     try {
       if (followUpDraft) {
-        const { finalizeRosterAssignments } = await import('@/lib/live-draft-engine/RosterAssignmentService')
-        await finalizeRosterAssignments(leagueId, session.id)
+        const { placeBoardBeforeNextDraft } = await import('@/lib/draft-defaults/followUpBoard')
+        await placeBoardBeforeNextDraft(leagueId, session.id)
       } else {
         const { runPostDraftFinalizationArtifacts } = await import('@/lib/live-draft-engine/postDraftFinalizeArtifacts')
         await runPostDraftFinalizationArtifacts(leagueId, session.id)

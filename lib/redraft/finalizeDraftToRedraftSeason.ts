@@ -28,7 +28,7 @@ import { byeForTeam, resolveTeamByeWeeks } from '@/lib/schedule/teamByeWeeks'
 import { getPlatformEvents, EVENT } from '@/lib/events'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { readStartupRookieDraft, STARTUP_ROOKIE_DRAFT_LABEL, STARTUP_VETERAN_DRAFT_LABEL } from '@/lib/draft-defaults/startupRookieDraft'
-import { readStartupCollegeDraft, STARTUP_COLLEGE_DRAFT_LABEL, STARTUP_PRO_DRAFT_LABEL } from '@/lib/draft-defaults/startupCollegeDraft'
+import { readStartupCollegeDraft, STARTUP_COLLEGE_DRAFT_LABEL, STARTUP_PRO_DRAFT_LABEL, yearlyCollegeDraftSeason } from '@/lib/draft-defaults/startupCollegeDraft'
 import { getGuillotineConfig, isGuillotineLeague } from '@/lib/guillotine/GuillotineLeagueConfig'
 import { resolveSeasonStartWeek } from '@/lib/redraft/seasonStartWeek'
 import { STANDARD_WEEKLY_SEASON_FORMATS } from '@/lib/season-week/standardSeasonScope'
@@ -518,7 +518,13 @@ export async function ensureScheduleForNewSeason(params: {
 export async function syncCompletedDraftToRedraftSeason(
   leagueId: string,
   job?: { sessionId: string; seats: string[]; seasonId?: string; attempt: number },
+  /**
+   * `boardOnly`: put this finished draft's players on their teams and stop. The season stays in setup, because another
+   * draft has opened that it waits for (lib/draft-defaults/followUpBoard.ts).
+   */
+  options: { boardOnly?: string } = {},
 ): Promise<RedraftDraftFinalizationSummary> {
+  const { boardOnly } = options
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
     select: { id: true, survivorMode: true, settings: true, leagueVariant: true, sport: true },
@@ -563,7 +569,7 @@ export async function syncCompletedDraftToRedraftSeason(
    */
 
   const session = await prisma.draftSession.findFirst({
-    where: { leagueId },
+    where: { leagueId, ...(boardOnly ? { id: boardOnly } : {}) },
     orderBy: CURRENT_DRAFT_SESSION_ORDER,
     include: {
       finalization: true,
@@ -586,7 +592,10 @@ export async function syncCompletedDraftToRedraftSeason(
   // the pro ones (found by __tests__/devy/nba-devy-draft-db.test.ts: 40 college players, 0 of 168 pros).
   const afterVeterans = session.draftModeLabel === STARTUP_ROOKIE_DRAFT_LABEL && readStartupRookieDraft(league.settings)?.status === 'open'
   const afterPros = String(session.draftModeLabel ?? '').toLowerCase() === STARTUP_COLLEGE_DRAFT_LABEL && readStartupCollegeDraft(league.settings)?.status === 'open'
-  const previousDraft = afterVeterans || afterPros
+  // A yearly devy draft follows the rookie draft, whose players joined their teams when it ended. That board is read
+  // again only for a rookie who was missed then.
+  const afterRookies = yearlyCollegeDraftSeason(session) !== null
+  const previousDraft = afterVeterans || afterPros || afterRookies
     ? await prisma.draftSession.findFirst({
         where: {
           leagueId,
@@ -599,7 +608,7 @@ export async function syncCompletedDraftToRedraftSeason(
         include: { picks: { orderBy: { overall: 'asc' } } },
       })
     : null
-  const firstBoardLabel = afterVeterans ? STARTUP_VETERAN_DRAFT_LABEL : afterPros ? STARTUP_PRO_DRAFT_LABEL : null
+  const firstBoardLabel = afterVeterans ? STARTUP_VETERAN_DRAFT_LABEL : afterRookies ? STARTUP_ROOKIE_DRAFT_LABEL : afterPros ? STARTUP_PRO_DRAFT_LABEL : null
   const veteranDraft = previousDraft?.status === 'completed' && firstBoardLabel != null && String(previousDraft.draftModeLabel ?? '').toLowerCase() === firstBoardLabel
     ? previousDraft
     : null
@@ -819,6 +828,12 @@ export async function syncCompletedDraftToRedraftSeason(
           select: { id: true },
         }))
       if (existingActive) return null
+      // Weeks can pass between a rookie draft and the devy draft after it. A rookie traded or dropped since has a row in
+      // this season already, on whichever team moved him: he is not his drafting team's player again.
+      if (afterRookies && draftId !== session.id && await tx.redraftRosterPlayer.findFirst({
+        where: { playerId, roster: { seasonId: season.id } },
+        select: { id: true },
+      })) return null
       return tx.redraftRosterPlayer.create({
         data: selection,
       })
@@ -829,7 +844,7 @@ export async function syncCompletedDraftToRedraftSeason(
       continue
     }
     redraftPlayersCreated += 1
-    if (draftId === session.id && slotType === 'bench' && createdRow.id) {
+    if ((draftId === session.id || afterRookies) && slotType === 'bench' && createdRow.id) {
       draftedBenchRows.push({ rowId: createdRow.id, rosterId, playerId })
     }
   }
@@ -920,7 +935,7 @@ export async function syncCompletedDraftToRedraftSeason(
    * their own calendars.
    */
   // A failure here must not fail draft completion: it falls back to week 1, the old behavior.
-  const scheduleStartWeek = await resolveStartWeekForFreshSeason(leagueId, season).catch((err) => {
+  const scheduleStartWeek = boardOnly ? 1 : await resolveStartWeekForFreshSeason(leagueId, season).catch((err) => {
     if (job) throw err
     console.warn('[syncCompletedDraftToRedraftSeason] start week unresolved; starting at week 1', {
       leagueId,
@@ -930,7 +945,7 @@ export async function syncCompletedDraftToRedraftSeason(
     return 1
   })
 
-  if (season.status === 'setup' || season.currentWeek === 0 || scheduleStartWeek > Math.max(1, season.currentWeek ?? 1)) {
+  if (!boardOnly && (season.status === 'setup' || season.currentWeek === 0 || scheduleStartWeek > Math.max(1, season.currentWeek ?? 1))) {
     await prisma.redraftSeason.update({
       where: { id: season.id },
       data: {
@@ -945,7 +960,7 @@ export async function syncCompletedDraftToRedraftSeason(
    * A rookie draft's picks go onto the taxi squad while it has room (placeDraftedRookiesOnTaxi.ts).
    * After the housekeeping above, so spots it freed count. Must not fail draft completion.
    */
-  const toTaxi = rowsForTaxiPlacement(session.playerPool, draftedBenchRows)
+  const toTaxi = rowsForTaxiPlacement(afterRookies ? veteranDraft?.playerPool : session.playerPool, draftedBenchRows)
   if (toTaxi.length > 0) {
     await placeDraftedRookiesOnTaxi(leagueId, toTaxi).catch((err) => {
       console.warn('[syncCompletedDraftToRedraftSeason] rookies not placed on the taxi squad', {
@@ -970,7 +985,7 @@ export async function syncCompletedDraftToRedraftSeason(
     })
   })
 
-  await ensureScheduleForNewSeason({
+  if (!boardOnly) await ensureScheduleForNewSeason({
     seasonId: season.id,
     leagueId,
     sport: season.sport,
@@ -1011,7 +1026,7 @@ export async function syncCompletedDraftToRedraftSeason(
   // G15.2 / G12: DRAFT_COMPLETED is now emitted generically from completeDraftSession
   // (all league types). SEASON_ACTIVATED remains here — it carries the season-specific
   // payload and is Redraft-concept-specific.
-  if (!job) await emitSeasonActivated(leagueId, season)
+  if (!job && !boardOnly) await emitSeasonActivated(leagueId, season)
 
   // The League page's draft recap, once per draft (lib/league/format-artifact-service.ts). Best-effort: a recap that
   // could not be written never undoes a finalized draft.

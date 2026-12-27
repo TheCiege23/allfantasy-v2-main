@@ -31,6 +31,7 @@ on:
       - '__tests__/draft-defaults/startup-auction-seats-db.test.ts'
       - '__tests__/c2c/campus-lineup-after-draft-db.test.ts'
       - '__tests__/devy/traded-college-rights-db.test.ts'
+      - '__tests__/devy/yearly-devy-draft-db.test.ts'
       - 'lib/c2c/**'
       - 'lib/league/collegePro/**'
       - 'lib/league-runtime/redraftRosterMoveSync.ts'
@@ -205,6 +206,10 @@ jobs:
         run: npx vitest run --hookTimeout=180000 --testTimeout=120000 __tests__/devy/traded-college-rights-db.test.ts
         env:
           RUN_TRADED_COLLEGE_RIGHTS_DB: '1'
+      - name: The yearly devy or college draft opens after the rookie draft, and the season starts when it ends
+        run: npx vitest run --hookTimeout=180000 --testTimeout=600000 __tests__/devy/yearly-devy-draft-db.test.ts
+        env:
+          RUN_YEARLY_DEVY_DRAFT_DB: '1'
   # A database must be buildable from prisma/migrations alone. Production ran migrations whose files were never
   # committed, and one committed migration could not run on a fresh database; nothing noticed for two months.
   history:

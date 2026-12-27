@@ -103,6 +103,7 @@ describe.each([
     expect(lines[2]).toMatch(/every round is for pro players only/)
     expect(lines[3]).toBe(`• College players have their own draft after it, with ${size.devySlotCount} rounds.`)
     expect(lines.slice(4).join('\n')).toContain(`• The rookie draft has ${size.rookieRounds} rounds, in the same order every round.`)
+    expect(lines.at(-1)).toBe('• Every year after the first, the rookie draft is followed by a devy draft with 4 rounds of college players.')
   })
 
   it('no answer says the league is not set up, or shows a raw setting name', async () => {
@@ -141,6 +142,13 @@ describe('the commissioner changes the settings', () => {
     const text = (await ask('draft format')).join('\n')
     expect(text).toContain('Rounds 22–27 are devy rounds')
     expect(text).not.toContain('their own draft')
+  })
+
+  it('the yearly devy draft follows its own rounds, and is not promised when they are 0', async () => {
+    db.devyConfig!.devyDraftRounds = 1
+    expect((await ask('draft format')).at(-1)).toContain('a devy draft with 1 round of college players')
+    db.devyConfig!.devyDraftRounds = 0
+    expect((await ask('draft format')).join('\n')).not.toContain('devy draft')
   })
 
   it('a college draft that is already open is not promised again', async () => {

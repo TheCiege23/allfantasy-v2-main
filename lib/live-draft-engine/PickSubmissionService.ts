@@ -59,6 +59,7 @@ import { loadNbaSurvivorRosterEligibility, nbaSurvivorPlayerIdMatches } from '@/
 import { ESPN_NCAAB_DEVY_ID_PREFIX } from '@/lib/devy/ncaabRosterEvidence'
 import { verifyNcaabCollegeDraftPick } from '@/lib/devy/verifyNcaabDraftPick'
 import { createDraftCollegeRight } from '@/lib/devy/nbaDraftRights'
+import { clearCollegeRightsNobodyHolds } from '@/lib/devy/heldCollegePlayers'
 import { isDevyLeague } from '@/lib/devy/DevyLeagueConfig'
 import { draftRoundSide } from '@/lib/draft-defaults/startupCollegeDraft'
 import { auctionBoardOf, auctionSideOf, auctionSideRefusal, auctionSideRoom } from '@/lib/live-draft-engine/auction/auctionSeatSides'
@@ -647,6 +648,9 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       }
       const { draftCollegeRightsId: _untrustedRightsId, ...clientMetadata } = input.pickMetadata ?? {}
       let draftCollegeRightsId: string | undefined
+      if (!annualCombined && !skip && (assetType === 'devy_pick' || assetType === 'c2c_college') && input.playerId && input.source !== 'promoted_devy') {
+        await clearCollegeRightsNobodyHolds(tx, input.leagueId, input.playerId)
+      }
       if (draftCollegeAsset && input.playerId) {
         draftCollegeRightsId = await createDraftCollegeRight(tx, {
           leagueId: input.leagueId, rosterId: effectiveRosterId, playerId: input.playerId, assetType: draftCollegeAsset,

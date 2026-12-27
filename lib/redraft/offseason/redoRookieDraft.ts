@@ -24,6 +24,7 @@ import type { Prisma } from '@prisma/client'
 import { readPickTermsRecords } from '@/lib/league-trade-engine/pickTerms'
 import { parseInventoryPickId } from '@/lib/league-trade-engine/nativeFuturePicks'
 import { nativeLeagueStatusPatch } from '@/lib/league/nativeLeagueStatus'
+import { yearlyCollegeDraftSeason } from '@/lib/draft-defaults/startupCollegeDraft'
 
 const NOT_STARTED = ['pre_draft', 'configuring', 'configured']
 
@@ -35,10 +36,12 @@ export type RookieDraftRedo = { ok: true; sessionId: string } | { ok: false; rea
 export async function rookieDraftRedoCheck(db: Db, input: { leagueId: string; since: Date; season: number; settings: unknown }): Promise<RookieDraftRedo | null> {
   const sessions = await db.draftSession.findMany({
     where: { leagueId: input.leagueId, createdAt: { gte: input.since } },
-    select: { id: true, status: true, draftType: true },
+    select: { id: true, status: true, draftType: true, draftModeLabel: true, devyConfig: true, c2cConfig: true },
   })
   if (!sessions.length) return null
   const refuse = (why: string): RookieDraftRedo => ({ ok: false, reason: `Next season’s rookie draft ${why}, so the team count can no longer change this offseason.` })
+  // The yearly devy draft opens when the rookie draft ends.
+  if (sessions.some((s) => yearlyCollegeDraftSeason(s) !== null)) return refuse('is over')
   if (sessions.length > 1) return refuse('has been created more than once')
   const session = sessions[0]!
   if (!NOT_STARTED.includes(session.status)) return refuse('has started')
