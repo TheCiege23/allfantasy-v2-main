@@ -457,6 +457,116 @@ export async function readHomePortfolio(
   return { ...data, summary: meta }
 }
 
+/* ── Saved lineups first ──────────────────────────────────────────────────────────────────────── */
+
+/** The portfolio as it was last built, for the top of the home to show while the current one loads. */
+export type SavedHomePortfolio = {
+  data: Dash34Result
+  /** When it was built, ISO — the reader is always told. */
+  savedAt: string
+}
+
+/** Older than this, the home waits for the current lineups instead. */
+export const SAVED_HOME_MAX_AGE_MS = 24 * 60 * 60_000
+/**
+ * Longer than `DURABLE_READ_TIMEOUT_MS`, because nothing waits for this one: the current portfolio is
+ * loading beside it, and a saved copy that takes a second still beats a check that takes four.
+ */
+export const SAVED_HOME_READ_TIMEOUT_MS = 1_500
+/** A record already in memory answers at once; only past this is there a wait worth filling. */
+const SAVED_HOME_HEAD_START_MS = 25
+/** How long a record counts as current enough to be the page's answer (its own TTL and window). */
+const HOME_PORTFOLIO_HOLD_MS = HOME_PORTFOLIO_TTL_MS + HOME_PORTFOLIO_SWR_MS
+
+/**
+ * May this stored record stand in while the current one loads?
+ *
+ * ⚠ THE SAME LEAGUES, NOT THE SAME FINGERPRINT. A finished sync changes the fingerprint and is the
+ * usual reason the current portfolio has to be rebuilt; refusing the saved copy for it would refuse
+ * it nearly every time. A league that joined or left since is different: the saved copy would list a
+ * league you no longer have, or count without one you just imported.
+ */
+export function savedHomePortfolio(
+  entry: { data: unknown; fetchedAt: number } | null | undefined,
+  rows: readonly Dash34LeagueRow[],
+  now: Date,
+): SavedHomePortfolio | null {
+  const data = (entry?.data as Partial<StoredSummary<Dash34Result>> | null | undefined)?.data
+  const leagues = data?.allLeagues
+  if (!entry || !data || !Array.isArray(leagues) || leagues.length === 0) return null
+  const age = now.getTime() - entry.fetchedAt
+  if (!Number.isFinite(age) || age >= SAVED_HOME_MAX_AGE_MS) return null
+  const current = new Set(rows.filter((row) => row.hasUnifiedRecord !== false).map((row) => row.id))
+  const saved = new Set(leagues.map((league) => league.id))
+  if (saved.size !== current.size || [...saved].some((id) => !current.has(id))) return null
+  return { data: refreshRelative(data, now), savedAt: new Date(entry.fetchedAt).toISOString() }
+}
+
+/**
+ * The home's portfolio in two answers: the last one we hold, at once, and the current one when it is
+ * ready (owner, 2026-12-27: "show saved lineups first instead of waiting for Sleeper").
+ *
+ * WHY. The current portfolio asks Sleeper about every league. On a 101-league account that held the
+ * top of the home for 3.3 to 6.1 seconds on 6 of 11 logged visits, while the previous answer sat unused
+ * in `SportsDataCache`: it is kept for a day and served for 13 minutes.
+ *
+ * ⚠ `saved` IS A PLACEHOLDER, NEVER THE PAGE'S ANSWER. It goes to one card, which says how old it is
+ * and gives way to `current`. Everything that counts, stores or acts on lineups reads `current`.
+ *
+ * ⚠ SO A RECORD PAST ITS WINDOW MUST NOT ANSWER `current` EITHER. `readThrough` hands back any durable
+ * row it finds, whatever its age, and refreshes behind it, which left a day-old lineup on the page for
+ * the whole visit. Here an old row is a miss for `current` (it is rebuilt now) and is what `saved` shows.
+ *
+ * One database read serves both.
+ */
+export function openHomePortfolio(
+  userId: string,
+  rows: readonly Dash34LeagueRow[],
+  now: Date = new Date(),
+  deps: ReadSummaryDeps<Dash34Result> = {},
+): {
+  current: Promise<Dash34Result & { summary: PortfolioSummaryMeta }>
+  /** Null when there is nothing to show meanwhile, or no wait to fill. Never rejects. */
+  saved: Promise<SavedHomePortfolio | null>
+} {
+  const store = deps.durable === undefined ? sportsDataCacheTier() : deps.durable
+  if (!store) return { current: readHomePortfolio(userId, rows, now, deps), saved: Promise.resolve(null) }
+
+  let row: ReturnType<DurableCacheTier['read']> | null = null
+  const readOnce: DurableCacheTier['read'] = (key) => (row ??= store.read(key))
+  const current = readHomePortfolio(userId, rows, now, {
+    ...deps,
+    durable: boundedDurableTier({
+      write: (key, entry) => store.write(key, entry),
+      remove: store.remove ? (key) => store.remove!(key) : undefined,
+      read: async (key) => {
+        const entry = await readOnce(key)
+        return entry && Date.now() - entry.fetchedAt < HOME_PORTFOLIO_HOLD_MS ? entry : null
+      },
+    }),
+  })
+
+  const startedAt = Date.now()
+  const saved = (async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const waited = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(true), SAVED_HOME_HEAD_START_MS)
+    })
+    // A check that FAILED leaves a gap too: the saved lineups are then all there is to show.
+    const waiting = await Promise.race([current.then(() => false, () => true), waited])
+    if (timer) clearTimeout(timer)
+    if (!waiting) return null
+    const entry = await boundedDurableTier({ read: readOnce, write: async () => undefined }, SAVED_HOME_READ_TIMEOUT_MS)
+      .read(homePortfolioKey(userId))
+    const found = savedHomePortfolio(entry, rows, now)
+    // How soon the top of the home had something to show, beside `[core-card-timing]` for the check itself.
+    if (found) console.info('[core-home-saved]', JSON.stringify({ readyMs: Date.now() - startedAt, ageMin: Math.round((now.getTime() - entry!.fetchedAt) / 60_000), leagues: found.data.allLeagues!.length }))
+    return found
+  })().catch(() => null)
+
+  return { current, saved }
+}
+
 /** The exposure card's panel, from its record. */
 export async function readHomeExposure(
   userId: string,
