@@ -160,7 +160,7 @@ const zombieScenes: Record<string, { label: string; detail: string }> = {
   matchups: { label: 'The battlefield', detail: 'See the week’s matchups and scores.' },
   waivers: { label: 'Supply search', detail: 'Find players and manage roster moves.' },
   trades: { label: 'The exchange', detail: 'Review offers and build a deal.' },
-  standings: { label: 'Survival rankings', detail: 'Follow the league standings and playoff race.' },
+  standings: { label: 'Survival rankings', detail: 'See where every team stands.' },
   scores: { label: 'Live signals', detail: 'Keep track of the latest scores.' },
   schedule: { label: 'Outbreak calendar', detail: 'See the road ahead.' },
   players: { label: 'Player scouting', detail: 'Find the players who fit your team.' },
