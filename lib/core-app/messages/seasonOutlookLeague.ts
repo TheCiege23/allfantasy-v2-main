@@ -182,7 +182,7 @@ export const seasonOutlookLeagueMessages = defineMessages({
     movesUnavailable: 'No se pudieron preparar movimientos para esta liga ahora mismo.',
     movesNote: (iterations) =>
       `Cada movimiento se simula con y sin él sobre la misma temporada${
-        iterations != null ? `, ${iterations.toLocaleString('es-ES')} veces cada uno` : ''
+        iterations != null ? `, ${iterations.toLocaleString('es-US')} veces cada uno` : ''
       }. Aquí no se sugieren intercambios: prueba uno en Escenarios.`,
     everyFactor: 'Todos los factores que medimos',
     rosterRiskUnavailable: 'No se pudo leer el riesgo de plantilla de esta liga.',

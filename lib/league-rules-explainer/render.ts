@@ -5,14 +5,13 @@
  * an English "0.5" or "Mon, Tue" into a Spanish line.
  */
 
+import { getIntlLocale } from '@/lib/i18n/constants'
 import { interpolateTemplate } from '@/lib/i18n/interpolate'
 import type { ChangeLine, RuleText, RuleVar } from './types'
 
 type Translate = (key: string) => string
 
-function locale(lang: string): string {
-  return lang === 'es' ? 'es-ES' : 'en-US'
-}
+const locale = (lang: string): string => getIntlLocale(lang)
 
 function formatNumber(n: number, lang: string): string {
   try {

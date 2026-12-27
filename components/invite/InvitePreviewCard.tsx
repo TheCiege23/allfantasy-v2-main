@@ -1,5 +1,6 @@
 'use client'
 
+import { getIntlLocale } from '@/lib/i18n/constants'
 import Link from 'next/link'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { sportDisplayName } from '@/lib/league-settings-hub/sportProfile'
@@ -42,7 +43,7 @@ export function InvitePreviewCard({
     : null
   const expiry = expiresAt ? new Date(expiresAt) : null
   const expiryText = expiry && !Number.isNaN(expiry.getTime())
-    ? new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(expiry)
+    ? new Intl.DateTimeFormat(getIntlLocale(language), { dateStyle: 'medium', timeStyle: 'short' }).format(expiry)
     : null
 
   return (

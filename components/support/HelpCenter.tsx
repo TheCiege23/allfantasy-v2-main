@@ -79,7 +79,7 @@ const COPY = {
     signIn: "Inicia sesión para escribirnos",
     signInBody: "Inicia sesión para que nuestra respuesta te llegue. O escribe a support@allfantasy.ai.",
     newMessage: "Nuevo mensaje",
-    tooLong: `Menos de ${SUPPORT_MESSAGE_MAX.toLocaleString("es-ES")} caracteres, por favor.`,
+    tooLong: `Menos de ${SUPPORT_MESSAGE_MAX.toLocaleString("es-US")} caracteres, por favor.`,
     discordTitle: "¿Prefieres Discord?",
     discordBody: "Pregunta en #support del servidor AllFantasy Support. Respondemos ahí y te llega una notificación. Las preguntas de cuenta y pagos, mejor aquí, porque el canal es público.",
     discordCta: "Abrir #support en Discord",

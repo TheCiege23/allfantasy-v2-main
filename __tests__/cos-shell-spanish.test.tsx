@@ -410,7 +410,7 @@ describe('server-built sentences are held to their loaders', () => {
     expect(shortDate(at, 'es')).toBe('9 sep')
     expect(mediumDate(at, 'es')).toBe('9 sep 2026')
     expect(longDate(at, 'es')).toBe('9 de septiembre de 2026')
-    expect(dateTime(at, 'es')).toBe('9 sep 2026, 10:30 p. m. EDT')
+    expect(dateTime(at, 'es')).toBe('9 sep 2026, 10:30 p.m. EDT')
     expect(longDate(null, 'es')).toBe('—')
   })
 })

@@ -1017,7 +1017,7 @@ describe('scoring-format names: the scoring part of a label is translated, every
   })
 
   it("the Portfolio help tip names the scoring buckets the way the board shows them", () => {
-    expect(OUTLOOK_TOPICS.ppr.es.body).toContain('menos de 0,25 es Estándar, menos de 0,75 es Medio PPR y cualquier valor mayor es PPR')
+    expect(OUTLOOK_TOPICS.ppr.es.body).toContain('menos de 0.25 es Estándar, menos de 0.75 es Medio PPR y cualquier valor mayor es PPR')
     expect(OUTLOOK_TOPICS.ppr.es.body).not.toMatch(/\bHalf PPR\b|\bStandard\b/)
     expect(OUTLOOK_TOPICS.ppr.en.body).toBe(
       'Read from each league’s own points per catch: under 0.25 is Standard, under 0.75 is Half PPR, anything higher is PPR. “Rulebook not stored” means we have no per-catch setting for that league.',

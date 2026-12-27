@@ -1,5 +1,6 @@
 "use client"
 
+import { readerLocale } from "@/lib/i18n/appLocale"
 import Link from "next/link"
 import { useState } from "react"
 import { CommishReputationBadge } from "@/components/commish-reputation/CommishReputationBadge"
@@ -50,7 +51,7 @@ function formatDraftTime(iso: string, timeZone: string | null): string | null {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return null
   try {
-    return new Intl.DateTimeFormat(undefined, {
+    return new Intl.DateTimeFormat(readerLocale(), {
       weekday: "short",
       month: "short",
       day: "numeric",

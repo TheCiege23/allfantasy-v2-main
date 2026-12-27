@@ -86,7 +86,7 @@ describe('the caption tool', () => {
     expect(es.size).toBe(en.size)
     expect([...es].filter((p) => en.has(p))).toEqual([])
     expect([...es].filter((p) => /\b(the|your|you|and|with|for|caption|share|trade|player|league|waiver|week)\b/i.test(p))).toEqual([])
-    expect([...es]).toEqual(expect.arrayContaining(['12 equipos · Medio PPR · Dynasty', 'LISTO PARA COMPETIR', 'élite', 'Nivel 8', '2200 caracteres']))
+    expect([...es]).toEqual(expect.arrayContaining(['12 equipos · Medio PPR · Dynasty', 'LISTO PARA COMPETIR', 'élite', 'Nivel 8', '2,200 caracteres']))
   })
 
   it('writes for the linked Sleeper account, in the reader\'s language', async () => {
@@ -166,7 +166,7 @@ describe('the original career image', () => {
       '|ZZ|MANAGER CAREER CARD|Zz Uno|1 league · 9 seasons synced|90-61-1|ALL-TIME RECORD|3|TITLES|15,234|POINTS FOR|2|RECORDS HELD|TRADE RÉSUMÉ · 12 graded · 2 too early|3×A  4×B  1×F|net +212 pts while assets held|DRAFT RÉSUMÉ · 1 graded|1×A|-14 value over round medians|Counted from synced league history, graded trades, and graded drafts|AllFantasy.ai · a Brown Pig LLC product|',
     )
     expect(text('es')).toBe(
-      '|ZZ|TARJETA DE TRAYECTORIA|Zz Uno|1 liga · 9 temporadas sincronizadas|90-61-1|RÉCORD HISTÓRICO|3|TÍTULOS|15.234|PUNTOS A FAVOR|2|RÉCORDS VIGENTES|INTERCAMBIOS · 12 evaluados · 2 aún sin evaluar|3×A  4×B  1×F|saldo de +212 pts mientras tuvo lo que recibió|DRAFTS · 1 evaluado|1×A|-14 de valor sobre la mediana de cada ronda|Calculado con el historial sincronizado y los intercambios y drafts evaluados|AllFantasy.ai · un producto de Brown Pig LLC|',
+      '|ZZ|TARJETA DE TRAYECTORIA|Zz Uno|1 liga · 9 temporadas sincronizadas|90-61-1|RÉCORD HISTÓRICO|3|TÍTULOS|15,234|PUNTOS A FAVOR|2|RÉCORDS VIGENTES|INTERCAMBIOS · 12 evaluados · 2 aún sin evaluar|3×A  4×B  1×F|saldo de +212 pts mientras tuvo lo que recibió|DRAFTS · 1 evaluado|1×A|-14 de valor sobre la mediana de cada ronda|Calculado con el historial sincronizado y los intercambios y drafts evaluados|AllFantasy.ai · un producto de Brown Pig LLC|',
     )
     expect(text('es', { managerName: 'Manager' })).toContain('|MÁ|TARJETA DE TRAYECTORIA|Mánager|')
   })

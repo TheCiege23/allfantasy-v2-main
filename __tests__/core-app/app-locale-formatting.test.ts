@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { getAppIntlLocale, setAppIntlLanguage } from '@/lib/i18n/appLocale'
+import { getAppIntlLocale, setAppIntlLanguage, readerLocale } from '@/lib/i18n/appLocale'
 import { applyLanguageToDocument } from '@/lib/preferences/HtmlPreferenceSync'
 import { formatCompact, formatValue } from '@/components/core-app/portfolio/PortfolioCharts'
 
@@ -20,8 +20,10 @@ describe('getAppIntlLocale', () => {
 
   it('follows applyLanguageToDocument', () => {
     applyLanguageToDocument('es')
-    expect(getAppIntlLocale()).toBe('es')
-    expect((12345).toLocaleString(getAppIntlLocale())).toBe('12.345')
+    // US Spanish: the same separators as the scores beside it (spanish-number-style.test.ts).
+    expect(getAppIntlLocale()).toBe('es-US')
+    expect((12345).toLocaleString(getAppIntlLocale())).toBe('12,345')
+    expect(new Date('2026-10-05T12:00:00Z').toLocaleDateString(getAppIntlLocale(), { weekday: 'long' })).toBe('lunes')
     applyLanguageToDocument('en')
     expect((12345).toLocaleString(getAppIntlLocale())).toBe('12,345')
   })
@@ -30,7 +32,7 @@ describe('getAppIntlLocale', () => {
     expect(formatValue(2_050_000)).toBe('2.05M')
     setAppIntlLanguage('es')
     expect(formatValue(2_050_000)).not.toBe('2.05M')
-    expect(formatCompact(2_100_000)).toMatch(/2,1/)
+    expect(formatCompact(2_100_000)).toMatch(/^2\.1\sM$/)
   })
 })
 
@@ -59,5 +61,15 @@ describe('no locale-less formatting left in /core', () => {
       )
       .map(([f, n]) => `${f}:${n}`)
     expect(offenders).toEqual([])
+  })
+
+  it('keeps the device’s own style in English, and uses the app’s Spanish on an English phone', () => {
+    setAppIntlLanguage('en')
+    expect(readerLocale()).toBeUndefined()
+    setAppIntlLanguage('es')
+    expect(readerLocale()).toBe('es-US')
+    const at = new Date('2026-09-13T13:30:00Z')
+    expect(at.toLocaleDateString(readerLocale(), { weekday: 'short', timeZone: 'America/New_York' })).toMatch(/^dom/)
+    setAppIntlLanguage('en')
   })
 })

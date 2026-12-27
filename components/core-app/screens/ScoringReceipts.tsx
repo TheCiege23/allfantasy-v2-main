@@ -15,7 +15,7 @@ const messages = defineMessages({
     original: 'Original proposal', receipt: 'Receipt', inactive: 'No longer pending',
   },
   es: {
-    locale: 'es-ES', title: 'Comprobantes de puntuación recientes', actor: 'Comisionado anterior',
+    locale: 'es-US', title: 'Comprobantes de puntuación recientes', actor: 'Comisionado anterior',
     keep: 'Reglas de juego conservadas', defer: 'Decisión aplazada', propose: 'Propuesta registrada', cancel: 'Propuesta cancelada',
     scope: (season, teams) => `Temporada ${season} · ${teams} equipos`,
     range: (week, through) => week === through ? `Semana ${week}` : `Semanas ${week}–${through}`,

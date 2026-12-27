@@ -1,5 +1,6 @@
 "use client"
 
+import { readerLocale } from "@/lib/i18n/appLocale"
 import { useMemo, useRef, useEffect, useState } from "react"
 import {
   ArrowDownRight,
@@ -175,7 +176,7 @@ export default function WorldCupLeaderboard({
 
   // Last synced formatted date
   const lastSyncedLabel = view.challenge.lastSyncedAt
-    ? new Date(view.challenge.lastSyncedAt).toLocaleString(undefined, {
+    ? new Date(view.challenge.lastSyncedAt).toLocaleString(readerLocale(), {
         month: "short",
         day: "numeric",
         hour: "numeric",
@@ -481,7 +482,7 @@ export default function WorldCupLeaderboard({
           {view.leaderboard.map((row) => {
             const breakdown = Object.entries(row.roundBreakdown ?? {})
             const updatedLabel = row.updatedAt
-              ? new Date(row.updatedAt).toLocaleString(undefined, {
+              ? new Date(row.updatedAt).toLocaleString(readerLocale(), {
                   month: "short",
                   day: "numeric",
                   hour: "numeric",

@@ -1,5 +1,6 @@
 'use client'
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import { zombieArt, zombieIcon } from '@/lib/zombie/zombieArt'
 import { useState, useEffect, useCallback } from 'react'
 import clsx from 'clsx'
@@ -43,7 +44,7 @@ const CELL_TONE: Record<ZombieChipStatus, string> = {
   whisperer: 'border-violet-400/40 bg-violet-500/20 text-violet-50',
 }
 
-const fmt = (n: number) => (Math.round(n * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 })
+const fmt = (n: number) => (Math.round(n * 10) / 10).toLocaleString(readerLocale(), { maximumFractionDigits: 1 })
 const pct = (share: number) => `${Math.round(share * 100)}%`
 
 function statusLine(summary: ZombieSummary, chip: ZombieChipStatus | null, turned: number, total: number): string {

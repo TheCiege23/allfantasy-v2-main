@@ -1,4 +1,5 @@
 "use client"
+import { readerLocale } from "@/lib/i18n/appLocale"
 import { useEffect, useMemo, useState } from "react"
 import { ChevronRight, Clock, Lock, Trophy } from "lucide-react"
 import { makeWcT } from "@/lib/world-cup/worldCupI18n"
@@ -40,7 +41,7 @@ function calcTimeLeft(lockAtIso: string): TimeLeft {
 
 function formatKickoffLocal(iso: string): string {
   try {
-    return new Date(iso).toLocaleString(undefined, {
+    return new Date(iso).toLocaleString(readerLocale(), {
       weekday: "short",
       month: "short",
       day: "numeric",

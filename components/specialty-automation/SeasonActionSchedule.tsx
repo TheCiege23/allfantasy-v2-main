@@ -1,5 +1,6 @@
 'use client'
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import { useState, type FormEvent } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 
@@ -119,7 +120,7 @@ export default function SeasonActionSchedule({ leagueId, season, leagueType, var
     </form>
     <p role="status">{notice}</p>
     <ul>{jobs.map(job => <li className="border-t border-slate-700 py-2" key={job.id}>
-      {labels[job.metadata.kind ?? job.metadata.action?.kind ?? '']} · {new Date(job.scheduledFor).toLocaleString()} · {statuses[job.status] ?? job.status}
+      {labels[job.metadata.kind ?? job.metadata.action?.kind ?? '']} · {new Date(job.scheduledFor).toLocaleString(readerLocale())} · {statuses[job.status] ?? job.status}
       {(() => {
         const action = job.metadata.action ?? job.metadata
         const result = job.metadata.result

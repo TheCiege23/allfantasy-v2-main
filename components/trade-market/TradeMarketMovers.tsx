@@ -1,5 +1,6 @@
 'use client'
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
@@ -101,7 +102,7 @@ function MoverList({ title, rows, tone, t }: { title: string; rows: Mover[]; ton
                 {r.adjustmentPercent}%
               </span>
               <small className={styles.meta}>
-                {r.trades} {t.trades} · {r.marketValue.toLocaleString()} {t.market}
+                {r.trades} {t.trades} · {r.marketValue.toLocaleString(readerLocale())} {t.market}
               </small>
             </li>
           ))}
@@ -170,7 +171,7 @@ export function TradeMarketMovers({
     return () => controller.abort()
   }, [limit, qb, format])
 
-  const updated = board?.generatedAt ? new Date(board.generatedAt).toLocaleDateString() : null
+  const updated = board?.generatedAt ? new Date(board.generatedAt).toLocaleDateString(readerLocale()) : null
 
   return (
     <section className={styles.card} aria-labelledby={`${testId}-title`} data-testid={testId}>

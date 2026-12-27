@@ -59,7 +59,7 @@ function juryAnswerEs(ctx: SurvivorRulesContext): string {
   const s = ctx.settings
   const f = ctx.finale ?? SURVIVOR_FINALE_DEFAULTS
   const w = ctx.finaleWindows ?? null
-  const when = (iso: string | null | undefined) => windowWhen(iso, 'es-ES')
+  const when = (iso: string | null | undefined) => windowWhen(iso, 'es-US')
   const qClose = when(w?.questionsDeadline)
   const qOpen = when(w?.questionsOpenAt)
   const aClose = when(w?.answersDeadline)

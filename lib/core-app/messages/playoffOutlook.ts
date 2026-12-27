@@ -26,7 +26,7 @@ export const playoffOutlookMessages = defineMessages({
     sample: (record, mean, played, spots, teams) =>
       `Tu equipo va ${record} y promedia ${mean} puntos en ${played} semanas. Clasifican ${spots} de ${teams} equipos.`,
     model: remaining =>
-      `Simulamos 10.000 veces ${remaining === 1 ? 'la última semana' : 'las ' + remaining + ' semanas restantes'} y los playoffs según el calendario y la variación de puntos de cada equipo. No incluimos lesiones ni cambios de alineación.`,
+      `Simulamos 10,000 veces ${remaining === 1 ? 'la última semana' : 'las ' + remaining + ' semanas restantes'} y los playoffs según el calendario y la variación de puntos de cada equipo. No incluimos lesiones ni cambios de alineación.`,
     median: 'Incluye el partido contra la mediana.',
   },
 })

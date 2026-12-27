@@ -21,8 +21,8 @@ function easternParts(at: Date, locale: string) {
 /** The words, in the league's language. `due` and `usualDue` are when ballots are due, not the ceremony. */
 export function movedUpCouncilCopy(language: string | null | undefined, input: { week: number; due: Date; usualDue: Date }): { chat: string; title: string; body: string } {
   if (governanceLang(language) === 'es') {
-    const due = easternParts(input.due, 'es-ES')
-    const usual = easternParts(input.usualDue, 'es-ES').weekday
+    const due = easternParts(input.due, 'es-US')
+    const usual = easternParts(input.usualDue, 'es-US').weekday
     const when = `${due.date} a las ${due.time} ET`
     return {
       chat: `El Consejo Tribal de la semana ${input.week} está abierto. Los votos vencen el ${when}, no el ${usual} de siempre, para que la temporada siga el ritmo de los partidos.`,

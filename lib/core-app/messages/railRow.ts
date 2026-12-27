@@ -229,7 +229,7 @@ export const railRowMessages = defineMessages({
     chopLine: (team, value) => `Más bajo: ${team} · ${value}`,
     toPass: (team, value) => `Por superar: ${team} · ${value}`,
     weeksLeft: (n) => (n === 1 ? 'queda 1 semana' : `quedan ${n} semanas`),
-    dateLocale: 'es',
+    dateLocale: 'es-US',
     shortTime: (time) => time,
     weekLabel: (label) => label.replace(/^Week (\d+)/, 'Semana $1'),
     onTheBlock: 'en la línea de corte',

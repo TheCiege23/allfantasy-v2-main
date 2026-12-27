@@ -1,5 +1,6 @@
 'use client'
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useMessages } from '@/components/i18n/useMessages'
@@ -267,7 +268,7 @@ export function DevySpecialtyHome({
                   id: f.id,
                   icon: specialtyAsset('devy', f.kind === 'declare_detected' ? 'icon-promote.svg' : f.kind.includes('promot') ? 'icon-class.svg' : 'icon-stash.svg'),
                   title: f.title,
-                  sub: new Date(f.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+                  sub: new Date(f.at).toLocaleDateString(readerLocale(), { month: 'short', day: 'numeric' }),
                 }))}
               />
             </SpecialtyCard>

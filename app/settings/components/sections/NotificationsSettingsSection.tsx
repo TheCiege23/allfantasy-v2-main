@@ -1,5 +1,6 @@
 "use client"
 
+import { readerLocale } from "@/lib/i18n/appLocale"
 import { useState, useEffect } from "react"
 import { useLanguage } from "@/components/i18n/LanguageProviderClient"
 import { useMessages } from "@/components/i18n/useMessages"
@@ -754,7 +755,7 @@ export function NotificationsSettingsSection({
             >
               <p>
                 {tInterpolate("settings.notifications.emailUnsubscribed", {
-                  date: new Date(unsubscribedAt).toLocaleDateString(),
+                  date: new Date(unsubscribedAt).toLocaleDateString(readerLocale()),
                 })}
               </p>
               <button

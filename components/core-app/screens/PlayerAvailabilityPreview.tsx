@@ -15,7 +15,7 @@ export const playerAvailabilityCopy = {
     example: 'Ejemplo de actualización',
     player: 'Theo Banks',
     status: 'Inactivo',
-    update: 'Descartado a las 11:40 a. m.',
+    update: 'Descartado a las 11:40 a.m.',
   },
 }
 

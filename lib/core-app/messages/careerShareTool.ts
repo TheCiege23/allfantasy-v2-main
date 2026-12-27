@@ -214,7 +214,7 @@ export const careerShareToolMessages = defineMessages({
     leagueName: 'Nombre de la liga',
     myRank: 'Mi puesto',
     totalTeams: 'Total de equipos',
-    rosterValue: 'Valor de la plantilla (p. ej., 52.400)',
+    rosterValue: 'Valor de la plantilla (p. ej., 52,400)',
     outlook: 'Perspectiva de Chimmy (p. ej., candidato)',
     dynastyContender: 'Candidato en dynasty',
 

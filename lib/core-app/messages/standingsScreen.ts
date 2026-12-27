@@ -346,7 +346,7 @@ export const standingsBoardMessages = defineMessages({
       ` (${runs} simulaciones), que ordena por victorias y luego por puntos a favor. «Dentro» y «Fuera» solo aparecen cuando la propia aritmética de esta tabla lo ha decidido.`,
     luckNote: (medianGames) =>
       `Las victorias esperadas miden, cada semana, a qué parte de la liga superó un equipo. La suerte es la diferencia entre las victorias reales y las esperadas${medianGames ? '; no incluye partidos contra la mediana' : ''}.`,
-    numberLocale: 'es-ES',
+    numberLocale: 'es-US',
     orderReason: (_english, rebuild) => rebuild(),
     tiebreak: (english, rebuild) => rebuild() ?? english,
   },

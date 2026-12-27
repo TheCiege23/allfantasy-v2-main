@@ -1,5 +1,6 @@
 'use client'
 
+import { getIntlLocale } from '@/lib/i18n/constants'
 import { useLeagueResults } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import { ArrowLeftRight, Bell, ChevronRight, ClipboardList, Clock, Megaphone, MessageSquare, Newspaper, SlidersHorizontal, Users } from 'lucide-react'
@@ -328,7 +329,7 @@ function ScopedNotificationsCenter({ data }: NotificationsCenterProps) {
   )
   /* One row per sport's news per day; everything else stays a row of its own. */
   const feed = useMemo(() => groupNewsByDay(rest), [rest])
-  const dayOf = (iso: string) => new Date(iso).toLocaleDateString(language, { dateStyle: 'medium', timeZone: 'UTC' })
+  const dayOf = (iso: string) => new Date(iso).toLocaleDateString(getIntlLocale(language), { dateStyle: 'medium', timeZone: 'UTC' })
   const filterLabel = (id: NotificationFilter) =>
     id === 'news' ? m.news : copy(FILTERS.find((f) => f.id === id)?.label ?? 'All')
 
@@ -401,7 +402,7 @@ function ScopedNotificationsCenter({ data }: NotificationsCenterProps) {
           <h1 className="af-display af-nt-heading">{copy('Notifications')}</h1>
           <p className="af-nt-sub" data-testid="notifications-count">
             {unread > 0
-              ? m.unread(unread.toLocaleString(language), !!data.leagueId)
+              ? m.unread(unread.toLocaleString(getIntlLocale(language)), !!data.leagueId)
               : data.leagueId
                 ? copy('Nothing is waiting on you in this league.')
                 : copy('Nothing is waiting on you.')}

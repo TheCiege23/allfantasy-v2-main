@@ -289,7 +289,7 @@ describe('Scoring receipts and cancellation', () => {
     render(<ScoringPreview preview={history} language="es" />)
     fireEvent.click(screen.getByText(/Comprobantes de puntuación/))
     expect(screen.getByText('recepción')).toBeTruthy()
-    expect(screen.getByText('0,5')).toBeTruthy()
+    expect(screen.getByText('0.5')).toBeTruthy()
     expect(screen.getByText(/Alex/)).toBeTruthy()
     expect(screen.queryByRole('button')).toBeNull()
     expect((await submit({ ...body, version: history.version })).status).toBe(409)

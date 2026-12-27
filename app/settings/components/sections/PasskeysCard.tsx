@@ -1,5 +1,6 @@
 "use client"
 
+import { getIntlLocale } from "@/lib/i18n/constants"
 import { useCallback, useEffect, useState } from "react"
 import { Loader2 } from "lucide-react"
 
@@ -16,7 +17,7 @@ type SavedPasskey = { id: string; label: string | null; createdAt: string; lastU
 function day(iso: string | null, language: string): string {
   const d = iso ? new Date(iso) : null
   if (!d || Number.isNaN(d.getTime())) return "—"
-  return d.toLocaleDateString(language, { month: "short", day: "numeric", year: "numeric" })
+  return d.toLocaleDateString(getIntlLocale(language), { month: "short", day: "numeric", year: "numeric" })
 }
 
 /**

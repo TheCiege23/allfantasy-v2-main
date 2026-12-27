@@ -131,6 +131,6 @@ export const dynastyHomeDeckMessages = defineMessages({
     heldInAll: (n) => `${n} en total`,
     noNextDraftPicks: (season) => `Sin selecciones en el draft de ${season}`,
     draftHq: 'Draft HQ →',
-    locale: 'es-ES',
+    locale: 'es-US',
   },
 })

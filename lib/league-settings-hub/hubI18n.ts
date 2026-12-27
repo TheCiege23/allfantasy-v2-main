@@ -1486,7 +1486,7 @@ const PATTERNS: Array<[RegExp, (m: RegExpExecArray, tr: Tr) => string]> = [
   [/^An average (defense|pitching staff)\. Expect close to the projection\.$/, (m) => `${m[1] === 'defense' ? 'Una defensa promedio' : 'Un cuerpo de lanzadores promedio'}. Espera algo cercano a la proyección.`],
   [/^A strong (defense|pitching staff)\. Your player is more likely to fall short\.$/, (m) => `${m[1] === 'defense' ? 'Una defensa fuerte' : 'Un cuerpo de lanzadores fuerte'}. Es más probable que tu jugador se quede corto.`],
   // formatDate in hubModel: "Nov 13, 2026, 3:00 PM"
-  [/^([A-Z][a-z]{2}) (\d{1,2}), (\d{4}), (\d{1,2}):(\d{2}) (AM|PM)$/, (m) => `${m[2]} ${MONTHS_ES[m[1]!] ?? m[1]} ${m[3]}, ${m[4]}:${m[5]} ${m[6] === 'AM' ? 'a. m.' : 'p. m.'}`],
+  [/^([A-Z][a-z]{2}) (\d{1,2}), (\d{4}), (\d{1,2}):(\d{2}) (AM|PM)$/, (m) => `${m[2]} ${MONTHS_ES[m[1]!] ?? m[1]} ${m[3]}, ${m[4]}:${m[5]} ${m[6] === 'AM' ? 'a.m.' : 'p.m.'}`],
 ]
 
 function isSpanish(lang: string | null | undefined): boolean {
