@@ -1,10 +1,12 @@
 """Cuts the robot out of a create-page sport still and takes every brand mark off its kit.
 
-    python scripts/media/league-intros/cut_robots.py hockey soccer basketball      (from the repo root)
+    python scripts/media/league-intros/cut_robots.py football hockey soccer      (from the repo root)
 
 Reads public/media/create-league/sports/thumbnail/<Sport>.png and writes art/<sport>.webp here, from the head to the
-hips. The stills carry league, sponsor and kit-maker marks, so the films use these instead. The outlines and the marks
-are traced by hand, in the still's own pixels (832 x 1248). Needs numpy and Pillow.
+hips. The outlines and the marks are traced by hand, in the still's own pixels (832 x 1248). Needs numpy and Pillow.
+
+The stills used to carry league, sponsor and kit-maker marks. They have been painted out of the stills themselves now,
+before football was cut, which is why football lists none. The other lists say where the marks were.
 """
 import sys
 from pathlib import Path
@@ -19,6 +21,28 @@ STILLS = HERE.parents[2] / "public/media/create-league/sports/thumbnail"
 # marks: (outline, cloth). The fill comes only from cloth of that colour, so a stripe beside the mark cannot bleed in.
 # bands: (outline, (left, join, right), line). A striped band carried on over a mark, mirrored in from its two sides.
 ROBOTS = {
+    "football": {
+        "still": "Football.png", "box": (244, 268, 650, 850),
+        "body": [
+            [(415, 279), (430, 281), (443, 286), (452, 292), (460, 299), (467, 308), (472, 318), (476, 328), (478, 339), (480, 346), (480, 356), (478, 362),
+             (480, 374), (478, 385), (479, 396), (475, 407), (468, 416), (460, 423), (453, 428), (459, 431), (466, 428), (473, 425), (480, 424), (490, 427),
+             (498, 424), (510, 423), (520, 424), (532, 428), (545, 433), (556, 438), (564, 446), (571, 454), (575, 461), (579, 471), (582, 480), (586, 490),
+             (591, 501), (589, 508), (580, 515), (587, 521), (596, 532), (604, 543), (612, 554), (609, 558), (616, 568), (621, 566), (627, 569), (632, 575),
+             (637, 584), (639, 595), (638, 605), (636, 612), (631, 618), (627, 622), (621, 627), (613, 638), (602, 649), (591, 657), (581, 665), (576, 675),
+             (569, 680), (574, 700), (578, 720), (581, 735), (585, 760), (589, 785), (593, 805), (596, 825), (598, 850), (303, 850), (308, 800), (311, 780),
+             (313, 760), (315, 740), (318, 722), (308, 723), (299, 720), (293, 713), (288, 705), (284, 697), (283, 689), (278, 684), (275, 675), (272, 667),
+             (270, 658), (270, 651), (273, 646), (267, 640), (262, 632), (260, 624), (257, 614), (255, 606), (256, 598), (259, 591), (263, 586), (271, 584),
+             (278, 580), (276, 575), (279, 565), (285, 552), (292, 541), (298, 536), (281, 525), (286, 512), (290, 500), (295, 487), (300, 475), (305, 464),
+             (312, 456), (322, 449), (332, 443), (345, 440), (357, 439), (366, 437), (385, 437), (394, 437), (396, 433), (388, 430), (378, 427), (370, 422),
+             (363, 414), (359, 405), (357, 395), (357, 385), (357, 375), (355, 360), (352, 355), (352, 349), (356, 345), (358, 339), (357, 330), (359, 320),
+             (361, 310), (366, 301), (375, 293), (384, 287), (395, 281.5), (405, 279)],
+        ],
+        "holes": [
+            [(312, 604), (322, 594), (334, 583), (332, 602), (329, 632), (325, 660), (312, 661), (304, 662), (303, 655), (307, 641), (308, 626), (306, 612)],
+            [(558, 583), (566, 585), (573, 591), (576, 598), (569, 611), (563, 622), (561, 610), (559, 595)],
+        ],
+        "marks": [],
+    },
     "hockey": {
         "still": "Hockey.png", "box": (256, 330, 600, 880),
         "body": [

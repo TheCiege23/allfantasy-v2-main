@@ -1,5 +1,5 @@
 /*
- * What the sport intro films share (hockey, soccer, basketball and baseball.html): the arena, the robot, the
+ * What the sport intro films share (football, hockey, soccer, basketball and baseball.html): the arena, the robot, the
  * draft board, the shot and the cup. Each page brings its colours, its shot and its words, and calls sportFilm().
  *
  * EVERYTHING IN THE PICTURE IS OURS. The films these replaced carried league shields, sponsor boards and real
@@ -57,6 +57,18 @@ const FLOORS = {
     const f = x.createLinearGradient(0, FLOOR, 0, H); f.addColorStop(0, '#8d5a2b'); f.addColorStop(0.4, '#c58a4b'); f.addColorStop(1, '#8a5423'); x.fillStyle = f; x.fillRect(0, FLOOR, W, H)
     const r = rng(3); lanes(x, 60, 17, (i, at) => { x.fillStyle = `rgba(${r() < 0.5 ? '60,28,6' : '255,214,150'},${0.05 + r() * 0.13})`; x.beginPath(); x.moveTo(at(FLOOR), FLOOR); x.lineTo(at(FLOOR) + 17, FLOOR); x.lineTo(at(H) + 17 * (H - FLOOR + 90) / 90, H); x.lineTo(at(H), H); x.fill() })
     x.strokeStyle = 'rgba(50,24,6,.4)'; x.lineWidth = 1.2; lanes(x, 60, 17, (i, at) => { x.beginPath(); x.moveTo(at(FLOOR), FLOOR); x.lineTo(at(H), H); x.stroke() })
+    board(x, FLOOR - 62, 62, 0.95)
+  },
+  /** A football field, from behind the kicker, at 1944 / far pixels to a foot. The posts belong on the end line, 120 feet off. */
+  gridiron(x) {
+    const on = (across, far) => [HERO + (1944 * across) / far, 560 + 12000 / far]
+    const strip = (a0, a1, f0, f1, color) => { x.fillStyle = color; x.beginPath(); for (const [i, p] of [[a0, f0], [a1, f0], [a1, f1], [a0, f1]].entries()) (i ? x.lineTo(...on(...p)) : x.moveTo(...on(...p))); x.closePath(); x.fill() }
+    const f = x.createLinearGradient(0, FLOOR, 0, H), chalk = 'rgba(255,255,255,.9)'; f.addColorStop(0, '#1b5f2a'); f.addColorStop(0.45, '#2c8338'); f.addColorStop(1, '#1f6a2b'); x.fillStyle = f; x.fillRect(0, FLOOR, W, H)
+    for (let far = 90; far > 10; far -= 30) strip(-300, 300, far, Math.max(12, far - 15), 'rgba(196,255,160,.12)') // every other five yards, mown the other way
+    strip(-300, 300, 120, 90, '#1d3f8f'); for (let a = -300; a < 300; a += 14) { x.fillStyle = 'rgba(255,255,255,.14)'; x.beginPath(); x.moveTo(...on(a, 119)); x.lineTo(...on(a + 5, 119)); x.lineTo(...on(a + 11, 91)); x.lineTo(...on(a + 6, 91)); x.fill() } // the end zone
+    strip(-300, 300, 122, 119.4, chalk); strip(-300, 300, 91, 89.4, chalk); for (const far of [75, 60, 45, 30]) strip(-300, 300, far + 0.35, far - 0.35, chalk)
+    for (let far = 87; far > 22; far -= 3) for (const s of [-1, 1]) { strip(s * 9.25, s * 11.4, far + 0.22, far - 0.22, chalk); strip(s * 58, s * 60.2, far + 0.22, far - 0.22, chalk) }
+    const r = rng(13); for (let i = 0; i < 5200; i++) { const k = r(), y = FLOOR + 6 + k ** 1.4 * 434; x.fillStyle = r() < 0.5 ? 'rgba(10,50,16,.32)' : 'rgba(150,225,110,.18)'; x.fillRect(r() * W, y, 1.4, 2 + k * 9) }
     board(x, FLOOR - 62, 62, 0.95)
   },
   /** A ballpark, from behind the plate. on() lays a point of the field, feet across and feet out, on the picture. */
@@ -132,6 +144,7 @@ const KITS = [['#1d4fb8', '#ffcf4a'], ['#b3202c', '#ffffff'], ['#0f7a5a', '#d9fb
 const CUTS = {
   long: [[-0.13, -0.42], [-0.29, -0.36], [-0.49, 0.2], [-0.35, 0.26], [-0.25, -0.02], [-0.27, 0.44]],
   short: [[-0.12, -0.43], [-0.28, -0.37], [-0.47, -0.1], [-0.35, 0], [-0.25, -0.1], [-0.25, 0.44]],
+  pads: [[-0.1, -0.41], [-0.34, -0.39], [-0.485, -0.09], [-0.35, -0.01], [-0.26, -0.12], [-0.24, 0.44]],
   button: [[-0.11, -0.43], [-0.28, -0.37], [-0.47, -0.08], [-0.35, 0.02], [-0.25, -0.1], [-0.25, 0.44]],
   tank: [[-0.13, -0.44], [-0.22, -0.44], [-0.19, -0.24], [-0.21, -0.12], [-0.27, -0.06], [-0.27, 0.44]],
 }
@@ -144,6 +157,7 @@ function shirt(s, [cloth, trim]) {
   if (LOOK.shirt === 'long') { g.fillRect(-s, 0.27 * s, s * 2, 0.05 * s); g.fillRect(-s, 0.35 * s, s * 2, 0.03 * s); for (const side of [-1, 1]) { g.save(); g.scale(side, 1); g.translate(-0.42 * s, 0.09 * s); g.rotate(0.38); g.fillRect(-0.12 * s, 0, 0.26 * s, 0.05 * s); g.fillRect(-0.12 * s, 0.08 * s, 0.26 * s, 0.025 * s); g.restore() } }
   else if (tank) for (const side of [-1, 1]) g.fillRect(side * 0.245 * s - 0.03 * s, -0.1 * s, 0.06 * s, s)
   else for (const side of [-1, 1]) { g.save(); g.scale(side, 1); g.translate(-0.43 * s, -0.09 * s); g.rotate(0.68); g.fillRect(-0.05 * s, -0.02 * s, 0.24 * s, 0.045 * s); g.restore() }
+  if (LOOK.shirt === 'pads') { g.fillRect(-s, 0.33 * s, s * 2, 0.03 * s); for (const side of [-1, 1]) { g.save(); g.scale(side, 1); g.translate(-0.4 * s, -0.17 * s); g.rotate(0.6); g.fillRect(-0.08 * s, -0.02 * s, 0.24 * s, 0.028 * s); g.restore() } } // two bars on each sleeve
   if (LOOK.shirt === 'button') { for (const x of [-0.045, 0.03]) g.fillRect(x * s, -0.4 * s, 0.015 * s, s); for (let i = 0; i < 6; i++) { g.beginPath(); g.arc(0, (-0.2 + i * 0.115) * s, 0.011 * s, 0, TAU); g.fill() } }
   const fold = g.createLinearGradient(-0.3 * s, 0, 0.3 * s, 0); stops(fold, [[0, 0.34], [0.3, 0], [0.62, 0], [1, 0.4]], '0,0,0'); g.fillStyle = fold; g.fillRect(-s, -s, s * 2, s * 2)
   const shine = g.createLinearGradient(0, -0.4 * s, 0, 0.4 * s); stops(shine, [[0, 0.22], [0.5, 0]], '255,255,255'); g.fillStyle = shine; g.fillRect(-s, -s, s * 2, s * 2)
@@ -158,7 +172,7 @@ function card(x, y, h, turn, kit, { alpha = 1, shine = 0 } = {}) {
   const f = g.createLinearGradient(0, -h / 2, 0, h / 2); f.addColorStop(0, '#f6f8fc'); f.addColorStop(0.7, '#c3cddd'); f.addColorStop(1, '#8794ab'); g.fillStyle = f; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, h * 0.06); g.fill(); g.shadowColor = 'transparent'
   g.fillStyle = '#0c1630'; g.beginPath(); g.roundRect(-w / 2 + h * 0.035, -h / 2 + h * 0.035, w - h * 0.07, h * 0.8, h * 0.04); g.fill()
   g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha *= 0.5; g.drawImage(GLOW[LOOK.glow], -w * 0.6, -h * 0.55, w * 1.2, h * 0.95); g.restore()
-  g.save(); g.translate(0, -h * 0.055); shirt(h * { long: 0.61, short: 0.65, button: 0.65, tank: 0.76 }[LOOK.shirt], kit); g.restore()
+  g.save(); g.translate(0, -h * 0.055); shirt(h * { long: 0.61, short: 0.65, button: 0.65, pads: 0.65, tank: 0.76 }[LOOK.shirt], kit); g.restore()
   g.fillStyle = '#33415f'; g.beginPath(); g.roundRect(-w * 0.32, h * 0.385, w * 0.64, h * 0.045, h * 0.02); g.fill()
   g.lineWidth = h * 0.018; g.strokeStyle = shine > 0 ? `rgba(255,215,106,${clamp(shine)})` : LOOK.accent; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, h * 0.06); g.stroke(); g.restore()
 }
