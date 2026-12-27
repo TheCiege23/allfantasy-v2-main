@@ -149,6 +149,9 @@ function promoteRights(
       if (rosters.some((r) => r.id !== right.rosterId && rosterContainsPlayer(r.playerData, proId))) {
         throw new PromotionRefused('Another team in this league already has this player.')
       }
+      if (rosters.some((r) => r.id !== right.rosterId && rosterContainsPlayer(r.playerData, right.devyPlayerId))) {
+        throw new PromotionRefused('He is on another team now, so this team cannot promote him.')
+      }
       const own = rosters.find((r) => r.id === right.rosterId)
       if (!own) throw new PromotionRefused('Roster not found')
       const playerData = withCollegePlayerPromoted(own.playerData, right.devyPlayerId, proId)

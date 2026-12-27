@@ -23,6 +23,7 @@ import { settleTradeContracts, type SalarySettlementEvidence } from '@/lib/salar
 import { isCurrentDraftPickLeague } from '@/lib/league/keeper-policy'
 import { applyRedraftRosterMoves } from '@/lib/league-runtime/redraftRosterMoveSync'
 import { withCollegePlayerTraded } from '@/lib/league/collegePro/collegeRosterData'
+import { collegeTradeMoves, moveCollegeRights } from '@/lib/devy/tradeRights'
 import { copyGenericFaabToRedraft } from '@/lib/league/faabMirror'
 
 export type LeagueTradeTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0]
@@ -84,7 +85,7 @@ export async function applyTradeAssetsInTransaction(
 ): Promise<SalarySettlementEvidence | undefined> {
   const tournamentLeague = await tx.league.findUnique({
     where: { id: input.leagueId },
-    select: { settings: true, leagueType: true, isDynasty: true, season: true },
+    select: { settings: true, leagueType: true, isDynasty: true, season: true, sport: true },
   })
   // Redraft and keeper: this season's draft only, so a dated future pick never moves.
   const redraftLeague = Boolean(tournamentLeague) && isCurrentDraftPickLeague(tournamentLeague ?? {})
@@ -99,11 +100,20 @@ export async function applyTradeAssetsInTransaction(
   if (rosters.length !== participantIds.length) throw new Error('Roster league mismatch')
   const dataByRoster = new Map<string, unknown>(rosters.map((r) => [r.id, r.playerData]))
   const faabByRoster = new Map<string, number>(rosters.map((r) => [r.id, r.faabRemaining ?? 0]))
+  const playerMoves = input.assets
+    .filter((a) => a.itemType === 'player' && a.itemReference)
+    .map((a) => ({ playerId: String(a.itemReference), fromRosterId: a.fromRosterId, toRosterId: a.toRosterId }))
+  // Before anyone moves: the team giving him up is the one whose roster says he is a college player.
+  const collegeMoves = collegeTradeMoves(playerMoves, {
+    sport: tournamentLeague?.sport,
+    holdingData: (move) => dataByRoster.get(move.fromRosterId),
+  })
 
   const salaryEvidence = await settleTradeContracts(tx, input.leagueId, participantIds,
     input.assets.filter(a => a.itemType === 'player').map(a => ({
       playerId: a.itemReference ?? '', fromRosterId: a.fromRosterId, toRosterId: a.toRosterId,
     })))
+  await moveCollegeRights(tx, { leagueId: input.leagueId, moves: collegeMoves, reason: 'trade', tradeId: input.tradeId })
 
   for (const a of input.assets) {
     const fromId = a.fromRosterId
@@ -211,9 +221,7 @@ export async function applyTradeAssetsInTransaction(
   await applyRedraftRosterMoves(tx, {
     leagueId: input.leagueId,
     acquisitionType: 'trade',
-    moves: input.assets
-      .filter((a) => a.itemType === 'player' && a.itemReference)
-      .map((a) => ({ playerId: String(a.itemReference), fromRosterId: a.fromRosterId, toRosterId: a.toRosterId })),
+    moves: playerMoves,
     playerDataByRoster: dataByRoster,
   })
   return salaryEvidence
