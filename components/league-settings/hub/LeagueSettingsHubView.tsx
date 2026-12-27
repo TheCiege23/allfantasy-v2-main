@@ -2159,7 +2159,7 @@ function SetupTab({ data, cb, busyField, skinPicker }: { data: HubViewData; cb: 
             <>
               <div className="af-lsh-row" style={{ borderTop: '1px solid var(--lsh-rule)' }}>
                 <div className="af-lsh-row-copy"><span>{t('Scoring Preset')}</span></div>
-                <span className="af-lsh-value">{scoring.preset ?? t('Custom')}</span>
+                <span className="af-lsh-value">{t(scoring.preset ?? 'Custom')}</span>
               </div>
               <div className="af-lsh-pills" role="group" aria-label={t('Scoring categories')}>
                 {scoring.categories.map((c) => (

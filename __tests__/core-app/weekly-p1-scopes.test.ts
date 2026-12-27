@@ -33,6 +33,12 @@ describe('weekly format capabilities', () => {
     [[{ draft_type: 'live' }, { scoring_type: 'roto' }], 'roto'],
   ])('reads a Yahoo league from its stored scoring_type %j', (yahoo_settings, expected) =>
     expect(weeklyFormat({ settings: { yahoo_settings } })).toBe(expected))
+  it('🛑 a Yahoo football league is scored in points: football is the one sport where its "head" is not categories', () => {
+    const settings = { yahoo_settings: { scoring_type: 'head' } }
+    expect(weeklyFormat({ sport: 'NFL', settings })).toBe('head-to-head')
+    expect(weeklyFormat({ sport: 'MLB', settings })).toBe('categories')
+    expect(weeklyFormat({ sport: 'NFL', settings: { yahoo_settings: { scoring_type: 'roto' } } })).toBe('roto')
+  })
   it('requires stated survival rules, regardless of a league name or missing pairs', () => { expect(weeklyFormat({ leagueType: 'redraft' })).toBe('head-to-head'); expect(weeklyFormat({ leagueType: 'guillotine' })).toBe('elimination') })
   it('qualifies external IDs by provider and native IDs by league', () => {
     expect(weeklyScopeKey({ id:'A', platform:'espn', platformLeagueId:'123' })).not.toBe(weeklyScopeKey({ id:'B', platform:'yahoo', platformLeagueId:'123' }))

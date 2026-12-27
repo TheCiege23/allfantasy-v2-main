@@ -55,7 +55,8 @@
 .wn-note-tag {
   display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 6px;
   font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
-  background: color-mix(in srgb, var(--wn-accent) 18%, transparent); color: var(--wn-accent);
+  /* A light tint: at 18% the accent text measured 4.24:1 in light mode, under the 4.5:1 minimum. */
+  background: color-mix(in srgb, var(--wn-accent) 10%, transparent); color: var(--wn-accent);
 }
 
 .wn-meta { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 14px 0 0; }

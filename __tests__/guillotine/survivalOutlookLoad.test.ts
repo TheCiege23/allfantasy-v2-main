@@ -91,6 +91,41 @@ const football = () => {
   ] }
 }
 
+describe('a live game', () => {
+  /** Allen is in the third quarter with 20 of his 24 projected; Taylor has not kicked off; Kittle is done. */
+  const live = () => {
+    football()
+    h.scores = [{ week: 16, playerId: 'allen', points: 20 }, { week: 16, playerId: 'kittle', points: 8 }]
+  }
+
+  it("🛑 imported: a starter's points so far come off what is still to come", async () => {
+    live()
+    const { prisma } = await import('@/lib/prisma')
+    vi.mocked(prisma.league.findUnique).mockResolvedValueOnce({ sport: 'NFL', season: 2026, platformLeagueId: 'SLEEPER-2' } as never)
+    vi.mocked(prisma.roster.findMany).mockResolvedValueOnce([{ id: 'R1', platformUserId: 'u1', playerData: { starters: ['allen', 'taylor', 'kittle'] } }] as never)
+    const o = await loadImportedSurvivalOutlook('L', 16, ['1'])
+    expect(o?.['1']).toEqual({ playersLeft: 2, starters: 3, gamesLeft: 2, remainingProjection: 20, partial: false })
+    expect(vi.mocked(prisma.leaguePlayerWeeklyScore.findMany).mock.calls.at(-1)?.[0]).toMatchObject({ where: { leagueId: 'SLEEPER-2', seasonYear: 2026, week: { in: [16] } } })
+  })
+
+  it('native: the same, from our own league id', async () => {
+    h.games = [game('BOS', 'NYK', 'in_progress'), game('LAL', 'PHX', 'scheduled')]
+    h.scores = [{ week: 6, playerId: 'p1', points: 45 }]
+    const o = await loadSurvivalOutlook('L', 6)
+    expect(o?.R1).toEqual({ playersLeft: 1, starters: 1, gamesLeft: 1, remainingProjection: 15, partial: false })
+    const { prisma } = await import('@/lib/prisma')
+    expect(vi.mocked(prisma.leaguePlayerWeeklyScore.findMany).mock.calls.at(-1)?.[0]).toMatchObject({ where: { leagueId: 'L', seasonYear: 2026, week: { in: [6] } } })
+  })
+
+  it('points it cannot read leave the outlook as it was before kickoff', async () => {
+    live()
+    const { prisma } = await import('@/lib/prisma')
+    vi.mocked(prisma.leaguePlayerWeeklyScore.findMany).mockRejectedValueOnce(new Error('timeout'))
+    vi.mocked(prisma.roster.findMany).mockResolvedValueOnce([{ id: 'R1', platformUserId: 'u1', playerData: { starters: ['allen', 'taylor', 'kittle'] } }] as never)
+    expect((await loadImportedSurvivalOutlook('L', 16, ['1']))?.['1']?.remainingProjection).toBe(40)
+  })
+})
+
 describe('an imported best ball league', () => {
   const BEST_BALL = { sport: 'NFL', season: 2026, platformLeagueId: 'SLEEPER-1', bestBallMode: true, settings: { roster_positions: ['FLEX', 'SUPER_FLEX', 'BN', 'BN'] } }
   const playerData = {

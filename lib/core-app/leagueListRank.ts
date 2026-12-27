@@ -22,6 +22,8 @@ export type LeagueListFact =
   | { kind: 'title'; pct: number }
   | { kind: 'wins'; wins: number }
   | { kind: 'alive'; alive: number }
+  /** No playoffs: first place wins it, and you are this many wins behind it. */
+  | { kind: 'first'; behind: number; tied: boolean }
   | { kind: 'playoffs'; pct: number }
   | ({ kind: 'place' } & FinalPlace)
   | { kind: 'pick'; season: number; round: number; slot: number | null }
@@ -60,6 +62,8 @@ export type LeagueStanding = {
   winsToTitle: number | null
   /** Teams left in an elimination league. */
   field: number | null
+  /** A league with no playoffs, where first place wins it: how far you are from first. */
+  first?: { behind: number; tied: boolean } | null
   place: FinalPlace | null
   /** Your best pick in the next draft; `none` when it is known you hold no pick; null when not on file. */
   pick: NextPick | 'none' | null
@@ -111,7 +115,7 @@ function evenChance(r: LeagueStanding): number | null {
 
 function inSeason(r: LeagueStanding): LeagueListRank {
   const fact: LeagueListFact | null =
-    r.playoffPct != null ? { kind: 'playoffs', pct: r.playoffPct } : r.field != null && r.alive ? { kind: 'alive', alive: r.field } : null
+    r.first ? { kind: 'first', ...r.first } : r.playoffPct != null ? { kind: 'playoffs', pct: r.playoffPct } : r.field != null && r.alive ? { kind: 'alive', alive: r.field } : null
   return { group: 'season', score: r.playoffPct ?? r.titlePct ?? evenChance(r) ?? -1, fact }
 }
 
@@ -124,6 +128,7 @@ function rankOne(r: LeagueStanding, started: boolean): LeagueListRank {
      */
     const fact: LeagueListFact | null =
       r.field != null ? { kind: 'alive', alive: r.field }
+      : r.first ? { kind: 'first', ...r.first }
       : r.winsToTitle === 1 ? { kind: 'wins', wins: 1 }
       : r.stage === 'season' && r.playoffPct != null ? { kind: 'playoffs', pct: r.playoffPct }
       : r.titlePct != null ? { kind: 'title', pct: r.titlePct }

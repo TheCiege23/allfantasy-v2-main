@@ -62,9 +62,10 @@ import { DraftLastPickToast } from '@/components/app/draft-room/DraftLastPickToa
 import { useYourTurnSignals } from '@/components/app/draft-room/useYourTurnSignals'
 import { DraftDayShow } from '@/components/draft-day/DraftDayShow'
 import { DraftIntroGate } from '@/components/draft/DraftIntroGate'
-import type { DraftAiOverlaySignal, PlayerEntry } from '@/components/app/draft-room/PlayerPanel'
+import type { AuctionPoolSides, DraftAiOverlaySignal, PlayerEntry } from '@/components/app/draft-room/PlayerPanel'
 import type { AuctionSpotlightPanelProps } from '@/components/app/draft-room/AuctionSpotlightPanel'
 import { buildAuctionTeamLines } from '@/lib/draft-room/auctionTeamLines'
+import { pickIsCollege, poolPlayerSide } from '@/lib/draft-room/draftSides'
 import { useContractTerms } from '@/components/salary-cap/ContractYearsPicker'
 import { defaultAuctionYears } from '@/lib/salary-cap/contractTerms'
 import { isSalaryCapWorkspaceLeague } from '@/lib/salary-cap/workspaceTabs'
@@ -3389,18 +3390,13 @@ export function DraftRoomPageClient({
     />
   )
   const draftTeamPanelProps = useMemo(() => {
-    const devyRoundsSet = new Set<number>(
-      ((session as DraftSessionSnapshot | null)?.c2c?.enabled
-        ? []
-        : (session as DraftSessionSnapshot | null)?.devy?.devyRounds) ?? [],
-    )
-    const c2cCollegeRoundsSet = new Set<number>(
-      (session as DraftSessionSnapshot | null)?.c2c?.collegeRounds ?? [],
-    )
+    const collegeRounds = [
+      ...((session as DraftSessionSnapshot | null)?.c2c?.enabled ? [] : (session as DraftSessionSnapshot | null)?.devy?.devyRounds ?? []),
+      ...((session as DraftSessionSnapshot | null)?.c2c?.collegeRounds ?? []),
+    ]
     const showRosterStrip =
       isDynasty ||
-      devyRoundsSet.size > 0 ||
-      c2cCollegeRoundsSet.size > 0 ||
+      collegeRounds.length > 0 ||
       presentationVariant === 'redraft_snake'
     return {
       leagueName,
@@ -3419,7 +3415,7 @@ export function DraftRoomPageClient({
         // Commit S — flow byeWeek through so the war room can detect
         // bye-week clusters in the focus team's drafted starters.
         byeWeek: (p as { byeWeek?: number | null }).byeWeek ?? null,
-        isDevy: devyRoundsSet.has(p.round) || c2cCollegeRoundsSet.has(p.round),
+        isDevy: pickIsCollege(p, collegeRounds, session?.draftType),
         isTaxi: session?.taxiRounds?.includes(p.round) ?? false,
       })),
       teamCount: session?.teamCount ?? 0,
@@ -3497,6 +3493,17 @@ export function DraftRoomPageClient({
   const { t: tRoom, language: roomLanguage } = useOptionalLanguage()
   const spanishRoom = roomLanguage === 'es'
   const draftRoomCopy = useMessages(draftRoomRedesignMessages)
+  // A Devy or C2C auction: the pool opens on the side the viewer fills next, and says which side they may not nominate.
+  const seatSides = session?.auction?.seatSides
+  const auctionPoolSides = useMemo<AuctionPoolSides | null>(() => {
+    if (!seatSides) return null
+    const blocked: AuctionPoolSides['blocked'] = {}
+    for (const side of ['pro', 'college'] as const) {
+      const why = seatSides.nominate[side]
+      if (why) blocked[side] = { label: draftRoomCopy.sideFullShort(side), reason: why === 'all_full' ? draftRoomCopy.everySideFull(side) : draftRoomCopy.sideFull(side) }
+    }
+    return { next: seatSides.teams[currentUserRosterId ?? '']?.next ?? null, blocked }
+  }, [seatSides, currentUserRosterId, draftRoomCopy])
   /*
    * Dynasty identity for the top bar and the pool. Dynasty rooms stay OFF the `redraft_snake`
    * variant on purpose: that variant also switches on this-season-only behaviour — redraft
@@ -4176,6 +4183,7 @@ export function DraftRoomPageClient({
         aiAdpLowSampleWarning={aiAdpLowSampleWarning}
         canNominate={draftRoomState.isAuction ? draftRoomState.canNominate : false}
         onNominate={draftRoomState.isAuction ? handleAuctionNominate : undefined}
+        auctionSides={auctionPoolSides}
         /*
          * ⚠ FALL BACK ON THE SESSION CONFIG'S PRESENCE, NOT ON ITS `enabled`.
          *
@@ -4243,6 +4251,7 @@ export function DraftRoomPageClient({
       effectiveDraftSport,
       draftRoomState.isAuction,
       draftRoomState.canNominate,
+      auctionPoolSides,
       canDraft,
       handleAddToQueue,
       handleMakePick,
@@ -4653,7 +4662,10 @@ export function DraftRoomPageClient({
           rosterSize: session.rounds ?? null,
           picks: session.picks ?? null,
           leagueId,
-          queue: queue.map((q) => ({ playerName: q.playerName, position: q.position, team: q.team ?? null })),
+          queue: queue.map((q) => {
+            const inPool = seatSides ? poolEntryFor(q, players) : undefined
+            return { playerName: q.playerName, position: q.position, team: q.team ?? null, ...(inPool ? { side: poolPlayerSide(inPool) } : {}) }
+          }),
           nominationMedia: auctionNominationMedia(auctionSnapshot?.state?.currentNomination ?? null, players),
           sport: typeof effectiveDraftSport === 'string' ? effectiveDraftSport : String(sport),
         }
@@ -4689,8 +4701,8 @@ export function DraftRoomPageClient({
   const myDevyAssetCount = myDraftedPicks.filter((p) => {
     const source = String((p as { source?: string | null }).source ?? '').toLowerCase()
     if (p.assetType === 'c2c_college' || source === 'devy' || source === 'college') return true
-    if ((session as DraftSessionSnapshot).devy?.enabled && (session as DraftSessionSnapshot).devy?.devyRounds?.includes(p.round)) return true
-    if ((session as DraftSessionSnapshot).c2c?.enabled && (session as DraftSessionSnapshot).c2c?.collegeRounds?.includes(p.round)) return true
+    if ((session as DraftSessionSnapshot).devy?.enabled && pickIsCollege(p, (session as DraftSessionSnapshot).devy?.devyRounds ?? [], session.draftType)) return true
+    if ((session as DraftSessionSnapshot).c2c?.enabled && pickIsCollege(p, (session as DraftSessionSnapshot).c2c?.collegeRounds ?? [], session.draftType)) return true
     return false
   }).length
   const myPromotedAssetCount = myDraftedPicks.filter((p) => {
@@ -4831,10 +4843,14 @@ export function DraftRoomPageClient({
             playerName: p.playerName,
             position: p.position,
             overall: p.overall,
-            isDevy:
-              ((session as DraftSessionSnapshot).c2c?.enabled ? [] : (session as DraftSessionSnapshot).devy?.devyRounds ?? []).includes(
-                p.round,
-              ) || ((session as DraftSessionSnapshot).c2c?.collegeRounds ?? []).includes(p.round),
+            isDevy: pickIsCollege(
+              p,
+              [
+                ...((session as DraftSessionSnapshot).c2c?.enabled ? [] : (session as DraftSessionSnapshot).devy?.devyRounds ?? []),
+                ...((session as DraftSessionSnapshot).c2c?.collegeRounds ?? []),
+              ],
+              session.draftType,
+            ),
             isTaxi: session.taxiRounds?.includes(p.round) ?? false,
           }))}
           starterSlots={draftTeamPanelProps.starterSlots ?? null}
@@ -4875,7 +4891,7 @@ export function DraftRoomPageClient({
             const c2cCollegeRounds = (session as DraftSessionSnapshot).c2c?.collegeRounds ?? []
             const combined = dynastyDraftKind === 'combined'
             const c2c = Boolean((session as DraftSessionSnapshot).c2c?.enabled)
-            const isCollegeAsset = combined ? p.assetType === 'c2c_college' : c2c && (source === 'college' || c2cCollegeRounds.includes(p.round))
+            const isCollegeAsset = combined ? p.assetType === 'c2c_college' : c2c && (source === 'college' || pickIsCollege(p, c2cCollegeRounds, session.draftType))
             const isProAsset = (combined || c2c) && !isCollegeAsset
             return (
               <li

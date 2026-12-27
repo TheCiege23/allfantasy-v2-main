@@ -260,7 +260,7 @@ export function SwitchingLeagueTeamView({ leagueId, state, onChanged }: { league
           : `Try your team here. Until your commissioner makes it official, ${platform} still counts, so moves here are practice.`}
       </p>
       {error ? <p className="m-0 text-[13px] font-semibold" style={{ color: '#ff6b81' }} role="alert">{error}</p> : null}
-      <button type="button" className="min-h-[40px] self-start rounded-full px-4 text-[13px] font-bold disabled:opacity-60" style={teamPrimary} disabled={busy} onClick={switchTeam}>
+      <button type="button" className="min-h-[44px] self-start rounded-full px-4 text-[13px] font-bold disabled:opacity-60" style={teamPrimary} disabled={busy} onClick={switchTeam}>
         {busy ? 'Switching…' : 'Switch to AllFantasy'}
       </button>
     </section>

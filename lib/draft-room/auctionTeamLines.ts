@@ -13,6 +13,8 @@ export type AuctionTeamLine = {
   /** Null when the roster size is unknown, so no max is drawn rather than a wrong one. */
   max: number | null
   spots: number | null
+  /** The same spots by side, in a Devy or C2C auction that fills pro spots and college seats. Null in every other auction. */
+  sides: { pro: number; college: number } | null
   /** Share of the starting budget still unspent, 0–100. */
   leftPct: number
 }
@@ -23,7 +25,7 @@ export type AuctionTeamLine = {
  * auction keepers count as filled spots, as they do on the server.
  */
 export function buildAuctionTeamLines(input: {
-  auction: Pick<AuctionSessionSnapshot, 'nominationOrder' | 'budgets' | 'budgetPerTeam'> & Partial<Pick<AuctionSessionSnapshot, 'keeperSpots'>>
+  auction: Pick<AuctionSessionSnapshot, 'nominationOrder' | 'budgets' | 'budgetPerTeam'> & Partial<Pick<AuctionSessionSnapshot, 'keeperSpots' | 'seatSides'>>
   rosterSize?: number | null
   picks?: Pick<DraftPickSnapshot, 'rosterId' | 'playerName'>[] | null
   minimumBid?: number
@@ -48,6 +50,7 @@ export function buildAuctionTeamLines(input: {
       left,
       max,
       spots,
+      sides: input.auction.seatSides?.teams[entry.rosterId] ?? null,
       leftPct: Math.max(0, Math.min(100, Math.round((left / total) * 100))),
     }
   })

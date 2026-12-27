@@ -24,6 +24,7 @@ vi.mock('@/components/core-app/CoreDepthLockCta', () => ({
 vi.mock('@/components/i18n/LanguageProviderClient', () => ({ useOptionalLanguage: () => ({ language: 'en' }) }))
 
 import { buildHomeGlance } from '@/lib/core-app/homeGlance'
+import { homeGlanceMessages } from '@/lib/core-app/messages/homeGlance'
 import { HomeAround, HomeGlance } from '@/components/core-app/home/HomeGlance'
 import { chooseHomeAsk, HomeUpgradeAsk, HOME_ASK_SNOOZE_MS } from '@/components/core-app/home/HomeUpgradeAsk'
 import { readPinnedHomeSections, togglePinnedHomeSection, PINNED_HOME_SECTIONS_KEY } from '@/lib/core-app/homeSections'
@@ -140,6 +141,40 @@ describe('HomeGlance — what the top of the home says', () => {
     // The platform by its name, never its key.
     expect(screen.getByTestId('home-glance-needs').textContent).toContain('NFL · Sleeper')
     expect(screen.getByRole('link', { name: 'Create or import' }).getAttribute('href')).toBe('/import')
+  })
+
+  /*
+   * The last lineups we hold, shown while today's are checked (owner, 2026-12-27). It is drawn as a Suspense
+   * fallback, which React never attaches to, so every button in it must be off and every link must work.
+   */
+  it('says how old saved lineups are, with working links and no live button', () => {
+    const now = Date.parse('2026-12-27T18:00:00Z')
+    const g = buildHomeGlance([league('a', { hurtStarters: 1 }), ...Array.from({ length: 11 }, (_, i) => league(`s${i}`))], now)
+    const view = (checking: boolean, at = '2026-12-27T17:40:30Z') =>
+      <HomeGlance viewerId="saved" glance={g} nowMs={now} leagueCount={12} streakDays={null} saved={{ at, checking }} />
+    const { rerender, container } = render(view(true))
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('1 league needs you')
+    expect(screen.getByTestId('home-glance-saved').textContent).toBe('Saved 19 min ago · Checking lineups…')
+    expect(screen.queryByText(/All 12 leagues on Home/)).toBeNull()
+    expect(screen.getByTestId('home-glance-primary').getAttribute('href')).toBe('/core/my-team?league=a')
+    const buttons = [...container.querySelectorAll('button, input')]
+    expect(buttons.length).toBeGreaterThan(2)
+    expect(buttons.filter((b) => !b.closest('fieldset[disabled]'))).toEqual([])
+
+    // The check failed: the lineups stay, say so, and the page is attached again, so the buttons are back.
+    rerender(view(false, '2026-12-27T14:30:00Z'))
+    expect(screen.getByTestId('home-glance-saved').textContent).toBe('Saved 3 hr ago · Could not check lineups')
+    expect(container.querySelector('fieldset')).toBeNull()
+
+    // The checked headline says nothing about being saved.
+    rerender(<HomeGlance viewerId="saved" glance={g} nowMs={now} leagueCount={12} streakDays={null} />)
+    expect(screen.queryByTestId('home-glance-saved')).toBeNull()
+    expect(screen.getByText(/All 12 leagues on Home/)).toBeTruthy()
+  })
+
+  it('says it in Spanish too', () => {
+    expect(homeGlanceMessages.es!.savedChecking!(19)).toBe('Guardado hace 19 min · Revisando…')
+    expect(homeGlanceMessages.es!.savedUnchecked!(0)).toBe('Guardado ahora · No se pudo revisar')
   })
 
   it('a questionable starter is an amber pill and a "Check your lineup" button', () => {

@@ -15,6 +15,7 @@ import { resolveEffectiveRedraftWeek } from '@/lib/season-week'
 import { regularSeasonCapApplies, regularSeasonLengthCapRefusal } from '@/lib/redraft/regularSeasonCap'
 import { resolveRedraftRosterLookupReadOnly } from '@/lib/redraft/redraftRosterIdentity'
 import { isImportedPlatform } from '@/lib/league/isNativeLeague'
+import { resolveViewingRoster } from '@/lib/league/viewerTeams'
 
 export const dynamic = 'force-dynamic'
 
@@ -54,10 +55,13 @@ export async function GET(req: NextRequest) {
   const gate = await assertLeagueMember(season.leagueId, userId)
   if (!gate.ok) return NextResponse.json({ error: 'Forbidden' }, { status: gate.status })
 
-  const { id, leagueId: ownLeagueId } = season
-  /** `viewer=1`: which roster is the reader's, in a league from another platform. Looked up, never repaired. */
+  const { id, leagueId: ownLeagueId, rosters } = season
+  /** `viewer=1`: which roster is the reader's, so a screen can open on it. Looked up, never repaired. */
   const viewer = async (platform: string | null | undefined) => {
-    if (req.nextUrl.searchParams?.get('viewer') !== '1' || !isImportedPlatform(platform)) return {}
+    if (req.nextUrl.searchParams?.get('viewer') !== '1') return {}
+    // A league run here says it itself: the team they last switched to, or the one they co-own.
+    const held = isImportedPlatform(platform) ? null : await resolveViewingRoster(ownLeagueId, userId).catch(() => null)
+    if (held?.redraftRosterId && rosters.some((row) => row.id === held.redraftRosterId)) return { viewerRosterId: held.redraftRosterId }
     const found = await resolveRedraftRosterLookupReadOnly({ userId, seasonId: id, leagueId: ownLeagueId }).catch(() => null)
     return { viewerRosterId: found?.roster?.id ?? null }
   }

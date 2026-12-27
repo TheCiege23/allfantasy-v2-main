@@ -21,6 +21,7 @@ import { piratePlayoffStart, readPirateRules } from '@/lib/pirate/rules'
 import { describeByePlan, isNaturalByePlan, naturalByePlan, parseStoredByePlan } from '@/lib/playoff-brackets/byePlan'
 import { maxPlayoffStartWeekForSport } from '@/lib/redraft/regularSeasonCap'
 import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings, type DailyWaiverSchedule } from '@/lib/waivers/dailyWaiverSchedule'
+import { scoringFormatText } from './scoringFormatText'
 import { resolveHubSport, scoringCategories, scoringCategoryFor, sportCopy, sportDisplayName, sportFamily, SPORT_SLOT_NAMES, statLabel } from './sportProfile'
 
 export type HubKind =
@@ -453,7 +454,7 @@ export function buildGeneralGroups(p: HubSettingsPayload, kind: HubKind): HubGro
     { key: 'teams', label: 'Teams', value: teamCount != null ? `${teamCount} Teams` : DASH },
     { key: 'sport', label: 'Sport', value: sportDisplayName(str(l.sport)) },
     { key: 'season', label: 'Season', value: num(l.season) != null ? String(l.season) : DASH },
-    { key: 'scoring', label: 'Scoring Format', value: str(l.scoring) },
+    { key: 'scoring', label: 'Scoring Format', value: scoringFormatText(l.scoring) },
   ]
   // A guillotine league has no matchups, so no median game to play: the row is not offered there.
   const sleeperRedraft = kind === 'redraft'

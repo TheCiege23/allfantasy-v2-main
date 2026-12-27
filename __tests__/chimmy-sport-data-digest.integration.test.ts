@@ -282,8 +282,9 @@ describe('buildChimmySportDataDigest seeded fixture scenarios', () => {
       abbrev: string,
       position: number,
       record: { won: number; lost: number | null; pointsFor?: number; pointsAgainst?: number },
+      season = 2026,
     ): Row => ({
-      ...row(`${sport}:standings:2026:${abbrev}`, `${abbrev} team`, position),
+      ...row(`${sport}:standings:${season}:${abbrev}`, `${abbrev} team`, position),
       data: { teamName: `${abbrev} team`, position, pointsFor: 0, pointsAgainst: 0, ...record },
     })
 
@@ -294,7 +295,7 @@ describe('buildChimmySportDataDigest seeded fixture scenarios', () => {
       return { heading, lines }
     }
 
-    async function digestFor(sport: 'NFL' | 'NBA' | 'NCAAF' | 'NCAAB' | 'all') {
+    async function digestFor(sport: 'NFL' | 'NBA' | 'MLB' | 'NCAAF' | 'NCAAB' | 'all') {
       const { buildChimmySportDataDigest } = await import('@/lib/chimmy/chimmy-sport-data-digest')
       return buildChimmySportDataDigest({ sport, question: 'standings', includeNewsApi: false })
     }
@@ -394,6 +395,38 @@ describe('buildChimmySportDataDigest seeded fixture scenarios', () => {
         heading: '### NFL — Standings snapshot (DB)',
         lines: ['- #1 BUF team · W-L 12-2', '- #1 SF team · W-L 13-1', '- #2 DEN team · W-L 11-3'],
       })
+    })
+
+    /*
+     * 🛑 ROWS OUTLIVE THEIR SEASON BY UP TO SIX HOURS. On the day a season starts both are unexpired,
+     * and the summary listed last season's leaders beside this season's.
+     */
+    it('lists only the new season while the old one has not expired yet', async () => {
+      const oldSeason = [
+        team('NBA', 'BOS', 1, { won: 64, lost: 18 }, 2025),
+        team('NBA', 'OKC', 1, { won: 68, lost: 14 }, 2025),
+      ].map((r) => ({ ...r, createdAt: new Date('2026-10-21T20:00:00.000Z') }))
+      const newSeason = [
+        team('NBA', 'BOS', 2, { won: 0, lost: 1 }),
+        team('NBA', 'NYK', 1, { won: 1, lost: 0 }),
+      ].map((r) => ({ ...r, createdAt: new Date('2026-10-21T00:05:00.000Z') }))
+      const returned = serveFrom([...oldSeason, ...newSeason])
+
+      const digest = await digestFor('NBA')
+      expect(returned.map((keys) => keys.length)).toEqual([4])
+      expect(standingsSection(digest.text).lines).toEqual(['- #1 NYK team · W-L 1-0', '- #2 BOS team · W-L 0-1'])
+      // The date given for the standings is the listed rows' own, not the old season's.
+      expect(digest.freshness.perSource.standings_NBA).toBe('2026-10-21T00:05:00.000Z')
+    })
+
+    it('still lists last season when it is the only one stored', async () => {
+      serveFrom([
+        team('MLB', 'LAD', 1, { won: 103, lost: 59 }, 2025),
+        team('MLB', 'MIL', 2, { won: 97, lost: 65 }, 2025),
+      ])
+
+      const { lines } = standingsSection((await digestFor('MLB')).text)
+      expect(lines).toEqual(['- #1 LAD team · W-L 103-59', '- #2 MIL team · W-L 97-65'])
     })
   })
 })

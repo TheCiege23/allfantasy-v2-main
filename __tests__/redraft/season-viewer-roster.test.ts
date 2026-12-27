@@ -1,9 +1,9 @@
 /**
- * `GET /api/redraft/season?viewer=1` also says which roster is the signed-in manager's, in a league played on another
- * platform (2026-12-26). The Season Hub opened such a league on the first roster in the list, whoever was reading.
+ * `GET /api/redraft/season?viewer=1` also says which roster is the signed-in manager's (2026-12-26 for a league played
+ * on another platform, 2026-12-27 for one run on AllFantasy). The Season Hub opened on the first roster in the list,
+ * whoever was reading.
  *
- * Only that question gets the extra field: a league run on AllFantasy, and every caller that does not ask, get the
- * answer they always got.
+ * Only that question gets the extra field: every caller that does not ask gets the answer it always got.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -13,11 +13,23 @@ const h = vi.hoisted(() => ({
   lookup: vi.fn(),
   writeLookup: vi.fn(),
   fantrax: vi.fn(),
+  held: vi.fn(),
+  generic: vi.fn(),
+  coOwned: vi.fn(),
+  cookie: vi.fn(),
 }))
 
 vi.mock('next-auth', () => ({ getServerSession: vi.fn(async () => ({ user: { id: 'user-1' } })) }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
-vi.mock('@/lib/prisma', () => ({ prisma: { redraftSeason: { findFirst: h.season }, league: { findUnique: h.league } } }))
+vi.mock('next/headers', () => ({ cookies: async () => ({ get: h.cookie }) }))
+vi.mock('@/lib/prisma', () => ({
+  prisma: {
+    redraftSeason: { findFirst: h.season },
+    league: { findUnique: h.league },
+    roster: { findMany: h.held, findFirst: h.generic },
+  },
+}))
+vi.mock('@/lib/team-coowners/access', () => ({ acceptedCoOwnerRosterId: h.coOwned }))
 vi.mock('@/lib/league/league-access', () => ({ assertLeagueMember: vi.fn(async () => ({ ok: true })), assertLeagueCommissioner: vi.fn() }))
 vi.mock('@/lib/post-draft', () => ({ ensurePostDraftFinalized: vi.fn() }))
 vi.mock('@/lib/season-week', () => ({ resolveEffectiveRedraftWeek: vi.fn(async () => 7) }))
@@ -42,6 +54,10 @@ beforeEach(() => {
   h.league.mockResolvedValue({ platform: 'sleeper' })
   h.lookup.mockResolvedValue({ roster: { id: 'r2' } })
   h.fantrax.mockResolvedValue(null)
+  h.held.mockResolvedValue([])
+  h.generic.mockResolvedValue(null)
+  h.coOwned.mockResolvedValue(null)
+  h.cookie.mockReturnValue(undefined)
 })
 
 describe('GET /api/redraft/season, the reader’s own roster', () => {
@@ -74,16 +90,58 @@ describe('GET /api/redraft/season, the reader’s own roster', () => {
     expect(season).toEqual({ ...stored, currentWeek: 7, viewerRosterId: null })
   })
 
-  it.each([['allfantasy'], [null]])('[control] a league run on AllFantasy (%s) gets the answer it always got', async (platform) => {
+  it.each([['sleeper'], ['allfantasy']])('[control] a caller that does not ask (%s) gets no extra field and no extra read', async (platform) => {
     h.league.mockResolvedValue({ platform })
-    const { season } = await ask('leagueId=lg&viewer=1')
-    expect(season).toEqual({ ...stored, currentWeek: 7 })
-    expect(h.lookup).not.toHaveBeenCalled()
-  })
-
-  it('[control] a caller that does not ask gets no extra field and no extra read', async () => {
     const { season } = await ask('leagueId=lg')
     expect(season).toEqual({ ...stored, currentWeek: 7 })
     expect(h.lookup).not.toHaveBeenCalled()
+    expect(h.held).not.toHaveBeenCalled()
+  })
+})
+
+describe('GET /api/redraft/season, the reader’s own roster in a league run on AllFantasy', () => {
+  const mine = async () => (await ask('leagueId=lg&viewer=1')).season.viewerRosterId
+  beforeEach(() => {
+    h.league.mockResolvedValue({ platform: 'allfantasy' })
+  })
+
+  it.each([['allfantasy'], [null]])('🛑 names the team they run (platform %s)', async (platform) => {
+    h.league.mockResolvedValue({ platform })
+    h.lookup.mockResolvedValue({ roster: null })
+    h.held.mockResolvedValue([{ id: 'generic-2', redraftRosterId: 'r2' }])
+    const { season } = await ask('leagueId=lg&viewer=1')
+    expect(season).toEqual({ ...stored, currentWeek: 7, viewerRosterId: 'r2' })
+    expect(h.writeLookup).not.toHaveBeenCalled()
+  })
+
+  it('🛑 with two teams, names the one they last switched to in the league header', async () => {
+    h.lookup.mockResolvedValue({ roster: { id: 'r0' } })
+    h.held.mockResolvedValue([{ id: 'generic-0', redraftRosterId: 'r0' }, { id: 'generic-2', redraftRosterId: 'r2' }])
+    h.cookie.mockReturnValue({ value: 'generic-2' })
+    expect(await mine()).toBe('r2')
+  })
+
+  it('names the team they co-own when they run none', async () => {
+    h.lookup.mockResolvedValue({ roster: null })
+    h.coOwned.mockResolvedValue('generic-2')
+    h.generic.mockResolvedValue({ redraftRosterId: 'r2' })
+    expect(await mine()).toBe('r2')
+  })
+
+  it('🛑 never names a roster this season does not have', async () => {
+    h.lookup.mockResolvedValue({ roster: { id: 'r2' } })
+    h.held.mockResolvedValue([{ id: 'generic-2', redraftRosterId: 'last-seasons-row' }])
+    expect(await mine()).toBe('r2')
+  })
+
+  it.each([
+    ['they have no team here', () => h.held.mockResolvedValue([])],
+    ['the read fails', () => h.held.mockRejectedValue(new Error('timeout'))],
+  ])('names none, and still answers the season, when %s', async (_name, arrange) => {
+    h.lookup.mockResolvedValue({ roster: null })
+    arrange()
+    const { status, season } = await ask('leagueId=lg&viewer=1')
+    expect(status).toBe(200)
+    expect(season).toEqual({ ...stored, currentWeek: 7, viewerRosterId: null })
   })
 })

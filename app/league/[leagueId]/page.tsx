@@ -36,6 +36,7 @@ import { PublishNoRailScores, PublishRailScores } from '@/components/core-app/ra
 import { playoffPosition } from '@/lib/core-app/playoffPosition'
 import type { RailRecord } from '@/lib/core-app/railRecordRank'
 import { getRailPlayoffBrackets } from '@/lib/core-app/railPlayoffBrackets'
+import { bracketsInListOrder } from '@/lib/core-app/playoffFilter'
 import { getRailRecords } from '@/lib/core-app/railRecords'
 import { readUrgencyLeagueIds } from '@/lib/core-app/urgencyBadges'
 import { getLeaguePreferences } from '@/lib/core-app/leaguePreferencesStore'
@@ -544,7 +545,7 @@ export default async function LeaguePage(
       const sourceLinkLeagueId = linkableSourceLeagueId(league, fantraxIds)
       const leagueRail = {
         records: railRecords,
-        brackets: playoffBrackets ?? {},
+        brackets: bracketsInListOrder(playoffBrackets ?? {}, leagueRanks),
         positions: Object.fromEntries(allLeagues.filter(l => !pausedSyncIds.has(l.id)).map(l => [l.id, playoffPosition({
           settings: (l.settings as Record<string, unknown> | null) ?? undefined,
           status: l.status ?? undefined, lifecycleState: l.lifecycleState, teamCount: l.leagueSize ?? 0,

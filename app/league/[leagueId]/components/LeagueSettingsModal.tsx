@@ -53,6 +53,8 @@ import { ThemeModeSelect } from '@/components/theme/ThemeModeSelect'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { resolveLegacySettingsPanel } from '@/lib/league-settings-home/settingsEntryRouting'
 import type { SettingsSubPageId } from '@/lib/league-settings-home/buildLeagueSettingsHome'
+import { hubText } from '@/lib/league-settings-hub/hubI18n'
+import { scoringFormatText } from '@/lib/league-settings-hub/scoringFormatText'
 import { PlayerCsvDownload } from '@/components/league-export/PlayerCsvDownload'
 import { ImportedLeagueSkin } from '@/components/league-settings/ImportedLeagueSkin'
 import {
@@ -179,7 +181,7 @@ function ImportedLeagueSummary({
   /** What the viewer may do with the league's skin; null while it loads, and the card waits for it. */
   skinAccess: { canEdit: boolean; hasAfCommissionerSub: boolean } | null
 }) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const settings = (league.settings && typeof league.settings === 'object' && !Array.isArray(league.settings)
     ? (league.settings as Record<string, unknown>)
     : {}) as Record<string, unknown>
@@ -208,7 +210,7 @@ function ImportedLeagueSummary({
     // Format values (Redraft / Dynasty / Keeper / Best Ball) are the product's own terms, kept as-is
     // in Spanish too — the es dictionary already says "Dynasty".
     [t('lsModal.imported.format'), String(displayLeague.format ?? (league.isDynasty ? 'Dynasty' : 'Redraft'))],
-    [t('lsModal.imported.scoring'), String(displayLeague.scoring ?? league.scoring ?? '—')],
+    [t('lsModal.imported.scoring'), hubText(language, scoringFormatText(displayLeague.scoring ?? league.scoring) ?? '—')],
     [t('lsModal.imported.status'), STATUS_KEYS[rawStatus] ? t(STATUS_KEYS[rawStatus]) : rawStatus.replace(/_/g, ' ')],
   ]
   if (waiverType) rows.push([t('lsModal.imported.waivers'), waiverType])

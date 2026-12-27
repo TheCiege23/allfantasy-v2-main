@@ -339,14 +339,14 @@ export function RosterSettingsEditor({ leagueId, sport: leagueSport }: { leagueI
       {canEdit && templates.length > 0 && (
         <div className="af-ls-card space-y-2">
           <label htmlFor={`roster-template-${leagueId}`} className="af-ls-eyebrow block">{t('lsEd.ro.template')}</label>
-          <div className="flex min-w-0 gap-2">
+          <div className="flex min-w-0 flex-wrap gap-2">
             <select
               id={`roster-template-${leagueId}`}
               value={selectedTemplateKey}
               onChange={(event) => setSelectedTemplateKey(event.target.value)}
               aria-label={t('lsEd.ro.templateAria')}
               title={t('lsEd.ro.templateAria')}
-              className="min-w-0 flex-1 truncate rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-[13px] text-white outline-none focus:border-cyan-500/50"
+              className="min-w-0 flex-1 basis-20 truncate rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-[13px] text-white outline-none focus:border-cyan-500/50"
             >
               {templates.map((template) => (
                 <option key={template.key} value={template.key}>

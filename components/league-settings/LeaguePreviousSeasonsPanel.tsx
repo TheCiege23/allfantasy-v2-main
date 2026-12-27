@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Calendar, Trophy, ChevronRight } from 'lucide-react'
+import { scoringFormatText } from '@/lib/league-settings-hub/scoringFormatText'
 
 type SeasonRow = {
   season: number
@@ -120,7 +121,7 @@ export function LeaguePreviousSeasonsPanel({ leagueId, sportLabel, leagueFormatL
                     )}
                     {s.runnerUpName ? <span>Runner-up · {s.runnerUpName}</span> : null}
                     {s.teamCount != null ? <span>{s.teamCount} teams</span> : null}
-                    {s.scoringFormat ? <span className="truncate">{s.scoringFormat}</span> : null}
+                    {s.scoringFormat ? <span className="truncate">{scoringFormatText(s.scoringFormat)}</span> : null}
                   </div>
                 </div>
                 <ChevronRight className="h-4 w-4 shrink-0 text-white/25" />
