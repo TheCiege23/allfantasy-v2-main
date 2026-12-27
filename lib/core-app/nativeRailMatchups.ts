@@ -472,6 +472,36 @@ export async function getNativeRailMatchups(userId: string, leagueIds: readonly 
   return { byLeague }
 }
 
+/**
+ * Your lineup's projected total in each native league that is playing but has no game for you this week: a Survivor
+ * tribe has no opponent, and a schedule can be missing. A team that is out has no lineup to project, and in the
+ * playoffs a team with no game has finished.
+ */
+export async function getNativeLineupRows(userId: string, leagueIds: readonly string[]): Promise<Record<string, RailMatchup>> {
+  if (leagueIds.length === 0 || !userId) return {}
+  const rows = await prisma.redraftSeason.findMany({
+    where: { leagueId: { in: [...leagueIds] }, league: { platform: { in: [...NATIVE_PLATFORM_VALUES] } }, rosters: { some: { ownerId: userId } } },
+    orderBy: { season: 'desc' },
+    select: {
+      id: true, leagueId: true, season: true, status: true, currentWeek: true, playoffStartWeek: true, sport: true,
+      rosters: { where: { ownerId: userId }, select: { id: true, ownerId: true, ownerName: true, teamName: true, avatarUrl: true, isEliminated: true } },
+    },
+  })
+  const newest = [...new Map([...rows].reverse().map((s) => [s.leagueId, s])).values()]
+  const playing = newest.filter((s) => s.currentWeek >= 1 && !/^(setup|complete|completed)$/i.test(s.status) && !(s.playoffStartWeek > 0 && s.currentWeek >= s.playoffStartWeek))
+  const asks = playing.flatMap((season) => { const me = season.rosters.find((r) => !r.isEliminated); return me ? [{ season, me }] : [] })
+  const projections = await projectStarters(userId, asks.map(({ season, me }) => ({ season, me: me.id, them: null })))
+  return Object.fromEntries(asks.flatMap(({ season, me }) => {
+    const projection = projections.get(me.id)
+    return projection ? [[season.leagueId, {
+      leagueId: season.leagueId, yourTeam: nameOf(me), yourAvatarUrl: managerArtUrl({ avatarUrl: me.avatarUrl, platform: 'allfantasy' }),
+      yourScore: 0, yourProjection: projection, opponentTeam: null, opponentAvatarUrl: null, opponentScore: 0, opponentProjection: null,
+      unpaired: false, standing: null, scored: false, freshAt: null, source: 'live_cache' as const,
+      season: season.season, week: season.currentWeek, noGame: true,
+    }]] : []
+  }))
+}
+
 type PlayoffGame = { seasonId: string; leagueId: string; week: number; homeRosterId: string; awayRosterId: string | null; homeScore: number; awayScore: number; status: string }
 
 /**

@@ -45,6 +45,7 @@ import { clubGameIndex, starterGameStates, type StarterGameState } from './match
 import { gameResultFor, nflStatLine, type GameResult } from './matchupGameLine'
 import { bestBallProjectedFinal } from './bestBallForecast'
 import { realManagerName, rosterLabel } from './managerName'
+import { buildRosterIdMap, rosterIdsMatch } from './rosterIdMatch'
 import { eliminationFormat, type EliminationFormat } from './railMatchupMode'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { readExtraMatchupViewForSeason } from '@/lib/redraft/oddTeamExtraMatchup'
@@ -825,7 +826,8 @@ async function buildMatchupData(
   // directly -- was Number.parseInt(...), which stopped matching the moment
   // rosterId became a native string instead of an Int this always had to
   // round-trip through.
-  const myRosterId = myTeam.externalId
+  // Yahoo's rows carry only the team number at the end of the stored team key (rosterIdMatch.ts).
+  const myRosterId = rows.find((r) => rosterIdsMatch(myTeam.externalId, r.rosterId))?.rosterId ?? myTeam.externalId
   // A league that plays several games a week has one row per game; the one asked for, else the first.
   const myGames = teamGamesInWeek(rows, myRosterId)
   const mine = myGames.find((r) => (r.game ?? 1) === gameParam) ?? myGames[0]
@@ -887,7 +889,7 @@ async function buildMatchupData(
           select: { seasonYear: true, week: true, rosterId: true, matchupId: true, pointsFor: true },
         }))
         .then(async (rowsAll) => {
-          const opponent = (await teamsRead).find(t => String(t.externalId) === opponentRow.rosterId)
+          const opponent = (await teamsRead).find(t => rosterIdsMatch(t.externalId, opponentRow.rosterId))
           const [earlier, starts] = platform === 'sleeper' && myTeam.platformUserId && opponent?.platformUserId
             ? await Promise.all([
                 previousMeetings(league.id, latest.seasonYear, myTeam.platformUserId,
@@ -906,7 +908,7 @@ async function buildMatchupData(
     : Promise.resolve(null)
 
   const teams = await teamsRead
-  const teamByExternal = new Map(teams.map((t) => [String(t.externalId), t]))
+  const teamByExternal = buildRosterIdMap(teams, (t) => String(t.externalId))
 
   const oppTeam = opponentRow ? teamByExternal.get(String(opponentRow.rosterId)) : undefined
   const weekGames = weekGameLines(rows, myGames, mine ?? null, (rosterId) => teamByExternal.get(String(rosterId))?.teamName?.trim() || null)
@@ -923,7 +925,7 @@ async function buildMatchupData(
     userId,
     you: { platformUserId: myTeam.platformUserId, externalId: myTeam.externalId },
     opponent: opponentRow
-      ? { platformUserId: oppTeam?.platformUserId ?? null, rosterId: String(opponentRow.rosterId) }
+      ? { platformUserId: oppTeam?.platformUserId ?? null, rosterId: oppTeam?.externalId ?? String(opponentRow.rosterId) }
       : null,
     // A Sleeper league's live lineups for this week, where Sleeper can vouch for them. Not once the league
     // is official: a switched team's lineup is set here, and AllFantasy's stored lineups cover every team.

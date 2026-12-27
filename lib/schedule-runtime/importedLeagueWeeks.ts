@@ -10,6 +10,7 @@
  */
 import { prisma } from '@/lib/prisma'
 import { isImportedPlatform } from '@/lib/league/isNativeLeague'
+import { buildRosterIdMap } from '@/lib/core-app/rosterIdMatch'
 import { pairPlatformWeeks } from '@/lib/league/switching/takeOverSchedule'
 import { resolveEffectiveRedraftWeek } from '@/lib/season-week/effectiveRedraftWeek'
 import type { ScheduleRuntimeMatchupInput } from './canonicalScheduleRuntime'
@@ -52,7 +53,7 @@ export async function loadImportedLeagueWeeks(season: ImportedSeason, league: Im
       where: { leagueId: season.leagueId, redraftRosterId: { not: null } },
       select: { redraftRosterId: true, playerData: true },
     })
-    const rosterOf = new Map(links.map((link) => [sourceTeamId(link.playerData), link.redraftRosterId as string]))
+    const rosterOf = buildRosterIdMap(links, (link) => sourceTeamId(link.playerData), (link) => link.redraftRosterId as string)
     if (paired.pairs.some((pair) => !rosterOf.has(pair.home.rosterId) || !rosterOf.has(pair.away.rosterId))) return null
 
     // An imported season's stored week is never advanced, so the sport's calendar says which week it is.

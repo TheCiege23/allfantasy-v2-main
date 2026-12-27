@@ -272,6 +272,10 @@ export type RailMatchupSummary = {
   native?: boolean
   /** An odd-team native league's extra matchup this week (lib/core-app/railMatchups.ts). */
   extraMatchup?: { label: string; line: string; yourScore: number | null; theirScore: number | null } | null
+  /** No game on file this week: the row shows your side and its projected total alone (lib/core-app/railLineups.ts). */
+  noGame?: boolean
+  /** The league is won on categories, so the row says that where a point total would be. */
+  byCategory?: boolean
 }
 
 export type CoreNavKey =
@@ -2596,7 +2600,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                 open={railOpen} onToggle={() => toggleSportFold(sectionKey)} />
             ) : null,
             ...(folded ? [] : rows).map((l) => {
-            if (l.hub) return <ConnectedLeagueRailGroup key={l.hub.id} hub={l.hub} selectedLeagueId={props.selectedLeagueId} expanded={railOpen} onNavigate={(href, event) => { saveRailScroll(railScrollRef.current, railLayout); if (railOpen && typeof window !== 'undefined' && window.innerWidth <= 720 && !event.metaKey && !event.ctrlKey) { event.preventDefault(); setRailChoice('closed'); router.push(href) } }} />
+            if (l.hub) return <ConnectedLeagueRailGroup key={l.hub.id} hub={l.hub} selectedLeagueId={props.selectedLeagueId} expanded={railOpen} matchupOf={(id) => (pausedIds.includes(id) ? null : props.railMatchups?.[id])} onNavigate={(href, event) => { saveRailScroll(railScrollRef.current, railLayout); if (railOpen && typeof window !== 'undefined' && window.innerWidth <= 720 && !event.metaKey && !event.ctrlKey) { event.preventDefault(); setRailChoice('closed'); router.push(href) } }} />
             const { m, live, delayed, isLive, attention, mark } = railRowState(l)
             const unread = unreadBadgeText(props.railUnread?.[l.id])
             /* A field race's line is its place among the survivors; a W-L record says nothing there. */

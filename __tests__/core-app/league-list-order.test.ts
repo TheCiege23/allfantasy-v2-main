@@ -97,6 +97,22 @@ describe('the league list in playoff order', () => {
     expect(startedSports([league('old', { season: 2025, stage: 'over' }), league('now', { stage: 'season' })])).toEqual([])
     expect(startedSports([league('old', { season: 2025, stage: 'over' }), league('now')])).toEqual(['NFL'])
   })
+
+  /* The owner's account, 2026-12-25: a 2027 and a 2028 test league hid the playoffs of 60 others. */
+  it('is not held back by a league already made for a later season', () => {
+    const later = [league('next-year', { season: 2027, stage: 'before' }), league('devy', { season: 2028, stage: 'before' })]
+    expect(startedSports([alive('mine', 40), ...later])).toEqual(['NFL'])
+    expect(order([alive('mine', 40), ...later])[0]).toEqual(['hunt', ['mine']])
+  })
+
+  it('ends once most of a sport has moved on to the next season', () => {
+    const done = ['a', 'b', 'c'].map((id) => league(id, { stage: 'over' }))
+    const renewed = (n: number) => Array.from({ length: n }, (_, i) => league(`new-${i}`, { season: 2027, stage: 'before' }))
+    expect(startedSports([...done, ...renewed(2)])).toEqual(['NFL'])
+    expect(startedSports([...done, ...renewed(3)])).toEqual([])
+    // A game still to play keeps it, however many leagues have been renewed.
+    expect(startedSports([alive('final', 50, 1), ...renewed(3)])).toEqual(['NFL'])
+  })
 })
 
 describe('the chance to win the title', () => {

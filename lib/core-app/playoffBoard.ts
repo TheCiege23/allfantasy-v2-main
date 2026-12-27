@@ -8,6 +8,7 @@ import { loadFinishedNflWeeks, type FinishedNflWeeks } from './finishedNflWeeks'
 import { leagueContextFor, type LeagueContext } from './leagueContext'
 import { leagueWeekProgress } from './leagueWeekProgress'
 import { rosterLabel } from './managerName'
+import { rowsUnderTeamIds } from './rosterIdMatch'
 import {
   assembleBracket,
   gamesFromPairings,
@@ -76,7 +77,7 @@ export async function getPlayoffBoard(leagueId: string, userId: string, ctx?: Le
     String(league.sport ?? '').toUpperCase() === 'NFL' && currentWeek != null
       ? await loadFinishedNflWeeks([{ season, week: currentWeek }]).catch(() => undefined)
       : undefined
-  return playoffBoardFrom({ league, mine: mine?.externalId ?? null, teamRows, weekly, structure, finished })
+  return playoffBoardFrom({ league, mine: mine?.externalId ?? null, teamRows, weekly: rowsUnderTeamIds(weekly, teamRows.map((t) => t.externalId)), structure, finished })
 }
 
 type BoardLeague = {

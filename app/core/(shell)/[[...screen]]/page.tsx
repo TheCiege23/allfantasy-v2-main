@@ -175,6 +175,7 @@ import ImportV4, { type ImportPreviewState } from '@/components/core-app/screens
 import { getCareerData } from '@/lib/core-app/career'
 import { leagueArtUrl } from '@/lib/core-app/leagueArt'
 import { getRailMatchups } from '@/lib/core-app/railMatchups'
+import { getRailLineups } from '@/lib/core-app/railLineups'
 import { playoffPosition } from '@/lib/core-app/playoffPosition'
 import type { RailRecord } from '@/lib/core-app/railRecordRank'
 import { getRailPlayoffBrackets } from '@/lib/core-app/railPlayoffBrackets'
@@ -1268,6 +1269,8 @@ export default async function AfCorePage({
         }) === 'guillotine',
     })),
   ).catch(() => null)))
+  /* Your projected total in the leagues with no game on file. Only the list waits for it. */
+  const railLineupsRead = railMatchupsRead.then((rail) => timeShell('railLineups', getRailLineups(userId, playedLeagues.map((l) => l.id), rail))).catch(() => ({}))
   const shellReads = Promise.all([
     timeShell('activity', getCoreActivitySnapshot(
       playedLeagues.map((league) => league.id),
@@ -2110,7 +2113,7 @@ export default async function AfCorePage({
         it does when the read fails.
       */}
       <Suspense fallback={null}>
-        <RailScoresSlot read={railMatchupsRead} afAccess={resolveCoreDepth(userId, 'af_intelligence', { email: session?.user?.email ?? null }).catch(() => null)} />
+        <RailScoresSlot read={railMatchupsRead} lineups={railLineupsRead} afAccess={resolveCoreDepth(userId, 'af_intelligence', { email: session?.user?.email ?? null }).catch(() => null)} />
       </Suspense>
 
       {/*
@@ -2146,14 +2149,16 @@ async function LeagueDataCoverageSection({ record }: { record: LeagueDataCoverag
 /** The rail's matchup scores and week label, published to the shell once the rail's read lands. */
 async function RailScoresSlot({
   read,
+  lineups,
   afAccess,
 }: {
   read: Promise<Awaited<ReturnType<typeof getRailMatchups>> | null>
+  lineups: ReturnType<typeof getRailLineups>
   /** AF Intelligence: the rail's AF projection is withheld from a viewer whose plan does not include it. */
   afAccess: Promise<CoreDepthAccess | null>
 }) {
-  const [rawRail, access] = await Promise.all([read, afAccess])
-  const railMatchups = afIntelligenceFor(rawRail, access)
+  const [rawRail, noGame, access] = await Promise.all([read, lineups, afAccess])
+  const railMatchups = afIntelligenceFor(rawRail && { ...rawRail, byLeague: { ...noGame, ...rawRail.byLeague } }, access)
   if (!railMatchups) return <PublishNoRailScores />
   return (
     <PublishRailScores
