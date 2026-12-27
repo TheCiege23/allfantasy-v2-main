@@ -14,6 +14,7 @@ import {
 } from '@/lib/playoff-runtime'
 import { createLeagueOsLoaders } from '@/lib/decision-os/league-os'
 import { emitFeedOutcomes } from '@/lib/decision-os/core/parity'
+import { seasonHasNoPlayoffs } from '@/lib/redraft/seasonWithoutPlayoffs'
 
 export const dynamic = 'force-dynamic'
 
@@ -101,6 +102,20 @@ export async function GET(req: NextRequest) {
   if (!resolved.ok) {
     const status = resolved.reason === 'season_not_found' || resolved.reason === 'league_not_found' ? 404 : 400
     return NextResponse.json({ error: resolved.reason }, { status })
+  }
+
+  /*
+   * A league whose season has no playoffs (season-total best ball, rotisserie, a tournament) gets the answer Zombie and
+   * Guillotine get, so the page offers no bracket the generator would refuse. A bracket that exists is left alone.
+   * 🛑 Here and not in the resolver: the weekly waiver order reads the resolver's standings for these leagues too.
+   */
+  const { bracket } = resolved.state
+  if (!bracket.generated && !bracket.bracketId) {
+    const league = await prisma.league.findUnique({
+      where: { id: leagueId },
+      select: { leagueType: true, leagueVariant: true, bbContestId: true, bestBallMode: true, settings: true },
+    })
+    if (league && seasonHasNoPlayoffs(league)) return NextResponse.json({ error: 'not_nfl_redraft' }, { status: 400 })
   }
 
   return NextResponse.json({ playoffs: resolved.state, isCommissioner: commissioner.ok })

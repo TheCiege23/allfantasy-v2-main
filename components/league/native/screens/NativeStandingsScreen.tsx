@@ -24,6 +24,8 @@ import { DynastyLotteryCard } from '@/components/dynasty/DynastyLotteryCard'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { isPirateLeague } from '@/lib/pirate/rules'
+import { isBestBallNoPlayoffLeague, noPlayoffChampionRule } from '@/lib/bestball/noPlayoffSeason'
+import { seasonHasNoPlayoffs } from '@/lib/redraft/seasonWithoutPlayoffs'
 
 /**
  * Standings & playoffs — handoff §3, `Standings.png` / `MobileStandings.png`.
@@ -48,6 +50,8 @@ type StandingsData = {
   divisionPlayoffRule?: 'top_seeds' | 'guaranteed' | 'none' | null
   /** King of the Hill only: the team wearing the crown. Absent before the first one. */
   king?: StandingsKing | null
+  /** Hosted here only: this season has no playoffs, and no bracket was ever made for it. */
+  noPlayoffs?: boolean
 }
 type Forecast = { teamId: string; teamName?: string; playoffProbability: number; byeProbability: number }
 type Seed = { rosterId: string; seed: number | null; teamName: string }
@@ -148,8 +152,19 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
     const byName = new Map((forecast ?? []).filter((f) => f.teamName).map((f) => [String(f.teamName).toLowerCase(), f]))
     return (r: Row) => byId.get(r.rosterId) ?? byName.get(r.teamName.toLowerCase()) ?? null
   }, [forecast])
-  const cut = format.teams ?? null
-  const byes = format.byes ?? 0
+  /*
+   * A season with no playoffs (season-total best ball, Zombie, a tournament): the table and nothing about a bracket. The
+   * league answers until the standings load, so the title never changes under the reader; then the server does, because
+   * only it knows about a bracket that already exists.
+   */
+  const noPlayoffs = data ? data.noPlayoffs === true : isNativePlatform(league.platform) && seasonHasNoPlayoffs(league)
+  const shown: View = noPlayoffs ? 'standings' : view
+  const cut = noPlayoffs ? null : format.teams ?? null
+  const byes = noPlayoffs ? 0 : format.byes ?? 0
+  const noPlayoffsNote =
+    noPlayoffs && isBestBallNoPlayoffLeague(league)
+      ? `There are no playoffs: the ${noPlayoffChampionRule(league.settings) === 'points_leader' ? 'points leader' : 'best record'} wins the league. `
+      : ''
   const viewer = rows.find((r) => r.rosterId === data?.viewerRosterId) ?? null
   const viewerOdds = viewer ? oddsFor(viewer) : null
   const power = useMemo(() => powerOrder(rows), [rows])
@@ -290,27 +305,27 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
   return (
     <RedraftScreen identity={rd}>
     <div className="nls" data-testid="native-standings-screen" data-find-scope="" data-rd-screen={rd ? 'standings' : undefined}>
-      <ScreenHead eyebrow={scored ? `After week ${scored}` : `${season} season`} title="Standings & playoffs">
-        <Segmented label="Standings view" value={view} onChange={setView} options={[{ id: 'standings', label: 'Standings' }, { id: 'playoffs', label: 'Playoffs' }]} />
+      <ScreenHead eyebrow={scored ? `After week ${scored}` : `${season} season`} title={noPlayoffs ? 'Standings' : 'Standings & playoffs'}>
+        {noPlayoffs ? null : <Segmented label="Standings view" value={view} onChange={setView} options={[{ id: 'standings', label: 'Standings' }, { id: 'playoffs', label: 'Playoffs' }]} />}
       </ScreenHead>
 
       {error ? <p className="nls-error" role="alert">{error}</p> : null}
       {loading && !data ? <p className="nls-empty" role="status">Loading standings…</p> : null}
 
-      {data && view !== 'playoffs' && rows.length > 0 && (
-        <LeagueFinder mode="teams" key={view} mine={Boolean(viewer)}
-          line={view === 'standings' && cut != null && cut > 0 && cut < rows.length} />
+      {data && shown !== 'playoffs' && rows.length > 0 && (
+        <LeagueFinder mode="teams" key={shown} mine={Boolean(viewer)}
+          line={shown === 'standings' && cut != null && cut > 0 && cut < rows.length} />
       )}
       {data ? (
         <div className="nls-cols">
-          <section className="nls-card nls-card-flush" aria-label={view === 'power' ? 'Power rankings' : view === 'playoffs' ? 'Playoff picture' : 'Standings'}>
-            {view === 'playoffs' && isDynastyLeague(league) ? (
+          <section className="nls-card nls-card-flush" aria-label={shown === 'power' ? 'Power rankings' : shown === 'playoffs' ? 'Playoff picture' : 'Standings'}>
+            {shown === 'playoffs' && isDynastyLeague(league) ? (
               <DynastyPostseason native leagueId={league.id} week={league.currentWeek} fallback={
                 <><p className="nls-table-note">Projected championship bracket</p><RedraftBracket columns={projectedBracket} /></>
               } />
             ) : !rows.length ? (
               <p className="nls-empty">{noScheduleYet(league) ? 'Standings start after the draft.' : 'Standings appear once the first week is scored.'}</p>
-            ) : view === 'standings' ? (
+            ) : shown === 'standings' ? (
               <>
                 <table className="nls-table">
                   <caption className="nls-sr">{season} standings</caption>
@@ -322,7 +337,7 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
                       <th scope="col">PF</th>
                       <th scope="col" data-hide="phone">PA</th>
                       <th scope="col" data-hide="phone">Strk</th>
-                      <th scope="col" data-align="left"><span className="nls-rd-th-lead">Playoff </span>odds</th>
+                      {noPlayoffs ? null : <th scope="col" data-align="left"><span className="nls-rd-th-lead">Playoff </span>odds</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -341,7 +356,7 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
                           <td>{fmt1(r.pointsFor)}</td>
                           <td data-hide="phone" className="nls-muted">{fmt1(r.pointsAgainst)}</td>
                           <td data-hide="phone" data-pts={streakTone(r.streak)}>{r.streak ?? '—'}</td>
-                          <td data-align="left">{oddsCell(r)}</td>
+                          {noPlayoffs ? null : <td data-align="left">{oddsCell(r)}</td>}
                         </tr>
                       </Fragment>
                     ))}
@@ -350,11 +365,11 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
                 {/* Redraft labels its cut line in the table ("PLAYOFF LINE · TOP 6"), so its note only says what the
                     table cannot (2026-11-24, the simplify pass): why the odds are missing. Other formats keep theirs. */}
                 {rd ? (
-                  !anyOdds ? <p className="nls-table-note">Playoff odds appear after AF runs this week’s forecast.</p> : null
+                  !anyOdds && !noPlayoffs ? <p className="nls-table-note">Playoff odds appear after AF runs this week’s forecast.</p> : null
                 ) : (
                   <p className="nls-table-note">
-                    {cut ? `Cyan line = playoff cut (top ${cut}). ` : ''}Order and tiebreaks follow your league&apos;s settings.
-                    {!anyOdds ? ' Playoff odds appear after AF runs this week’s forecast.' : ''}
+                    {noPlayoffsNote}{cut ? `Cyan line = playoff cut (top ${cut}). ` : ''}Order and tiebreaks follow your league&apos;s settings.
+                    {!anyOdds && !noPlayoffs ? ' Playoff odds appear after AF runs this week’s forecast.' : ''}
                   </p>
                 )}
                 {divisionTables.length ? (
@@ -392,16 +407,16 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
                         </tbody>
                       </table>
                     ))}
-                    {divisionRuleNote ? <p className="nls-table-note">{divisionRuleNote}</p> : null}
+                    {divisionRuleNote && !noPlayoffs ? <p className="nls-table-note">{divisionRuleNote}</p> : null}
                   </div>
                 ) : null}
               </>
-            ) : view === 'playoffs' && bracket.length ? (
+            ) : shown === 'playoffs' && bracket.length ? (
               <>
                 <RedraftBracket columns={bracket} championRosterId={rd ? null : pirateChampionId} />
                 <p className="nls-table-note">Bracket as generated for this league; scores update as each round is played.</p>
               </>
-            ) : view === 'playoffs' ? (
+            ) : shown === 'playoffs' ? (
               <>
                 {/*
                   The bracket as the league's playoff settings will run it (owner, 2026-11-28, Sleeper's pre-draft
@@ -451,7 +466,7 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
             odds column; the playoff format belongs with the Playoffs view; the rest are folded into one row.
           */}
           <aside className="nls-aside" aria-label="League extras">
-            {view === 'playoffs' ? (
+            {shown === 'playoffs' ? (
               <Card label="Playoff format">
                 <dl className="nls-dl">
                   <div><dt>Teams</dt><dd className="nls-mono">{format.playIn ? `${format.playIn.qualifiers} + play-in · ${format.playIn.games.map(([a, b]) => `#${a} v #${b}`).join(', ')}` : format.teams != null ? `${format.teams}${format.byes ? ` · ${format.byes} byes` : ''}` : 'League default'}</dd></div>
