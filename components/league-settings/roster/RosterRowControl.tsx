@@ -35,22 +35,27 @@ function rosterDotClass(def: SlotDef): string {
   return SLOT_DOT_CLASS[def.key] ?? CATEGORY_DOT_CLASS[def.category] ?? 'bg-white/60'
 }
 
-/** The slot's name, with its short code when the long label does not already say it. */
+/**
+ * The slot's name in full, with its short code when the long label does not already say it. Under 6rem of room the name
+ * drops below the code, so a phone breaks it between words and not inside one.
+ */
 export function RosterSlotLabel({ def }: { def: SlotDef }) {
   const short = def.shortLabel || def.key
   const showShort = short && short.toUpperCase() !== def.label.toUpperCase()
   return (
-    <span className="flex min-w-0 items-center gap-2">
+    <span className="flex min-w-0 flex-1 basis-24 items-center gap-2">
       <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${rosterDotClass(def)}`} aria-hidden />
-      {showShort ? (
-        <span className="w-11 shrink-0 font-mono text-[12px] font-bold text-white">{short}</span>
-      ) : null}
-      <span className="min-w-0 truncate text-[13px] text-white/80">{def.label}</span>
+      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
+        {showShort ? (
+          <span className="w-11 shrink-0 font-mono text-[12px] font-bold text-white">{short}</span>
+        ) : null}
+        <span className="min-w-0 flex-1 basis-24 break-words text-[13px] leading-tight text-white/80">{def.label}</span>
+      </span>
     </span>
   )
 }
 
-/** One editable roster slot: label left, a compact [− n +] stepper right — never wider than the screen. */
+/** One editable roster slot: label left, a compact [− n +] stepper right, or under it on a folded phone. */
 export function RosterRowControl({
   def,
   count,
@@ -66,7 +71,7 @@ export function RosterRowControl({
   const decrease = t('lsEd.ro.decrease').replace('{{label}}', def.label)
   const increase = t('lsEd.ro.increase').replace('{{label}}', def.label)
   return (
-    <div className="af-ls-stepper-row" data-testid={`roster-row-${def.key}`}>
+    <div className="af-ls-stepper-row flex-wrap" data-testid={`roster-row-${def.key}`}>
       <RosterSlotLabel def={def} />
       <div className="af-ls-stepper">
         <button
