@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const h = vi.hoisted(() => ({
   findMany: vi.fn(), ingestBatch: vi.fn(),
   identityFind: vi.fn(), rawQuery: vi.fn(), profileFind: vi.fn(),
-  rosterFind: vi.fn(), appUserFind: vi.fn(),
+  rosterFind: vi.fn(), appUserFind: vi.fn(), starterRows: vi.fn(),
 }))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
@@ -13,6 +13,7 @@ vi.mock('@/lib/prisma', () => ({
     roster: { findMany: h.rosterFind },
     appUser: { findMany: h.appUserFind },
     $queryRawUnsafe: h.rawQuery,
+    $queryRaw: h.starterRows,
   },
 }))
 vi.mock('@/lib/notification-engine', () => ({ ingestBatch: h.ingestBatch }))
@@ -52,6 +53,14 @@ beforeEach(() => {
   h.profileFind.mockReset(); h.profileFind.mockResolvedValue([])
   h.rosterFind.mockReset(); h.rosterFind.mockResolvedValue([])
   h.appUserFind.mockReset(); h.appUserFind.mockResolvedValue([])
+  // The starters of the rosters asked for, out of those the wide read found.
+  h.starterRows.mockReset()
+  h.starterRows.mockImplementation(async (_sql: TemplateStringsArray, ids: string[]) => {
+    const found = (await Promise.all(h.rosterFind.mock.results.map((r) => r.value))).flat()
+    return found.filter((r) => ids.includes(r.id)).map((r) => ({
+      id: r.id, starters: r.playerData.starters ?? null, sectionStarters: r.playerData.lineup_sections?.starters ?? null,
+    }))
+  })
 })
 
 describe('who gets told', () => {
@@ -241,6 +250,7 @@ describe('imported leagues', () => {
       fantraxId: 'fx-101', mflId: null, fleaflickerId: null,
     }])
     h.rosterFind.mockResolvedValue([{
+      id: 'roster-cut',
       platformUserId: 'af-user-9',
       playerData: { starters: ['fx-101'], players: ['fx-101'] },
       redraftRoster: null,
@@ -381,6 +391,7 @@ describe('one sport per play — no cross-sport recipients', () => {
     { sport: 'NCAAB', rollingInsightsId: '101', sleeperId: null, espnId: '4433', fantraxId: null, mflId: null, fleaflickerId: null },
   ]
   const leagueRoster = (sport: string, leagueName: string, userId: string, starter: string, platform = 'fantrax') => ({
+    id: `roster-${sport}`,
     sport,
     platformUserId: userId,
     playerData: { starters: [starter], players: [starter] },
@@ -472,6 +483,7 @@ describe('one id column per league platform — no cross-provider recipients', (
     espnId: '4241', fantraxId: null, mflId: null, fleaflickerId: '9001',
   }
   const roster = (leagueId: string, platform: string, userId: string, starter: string) => ({
+    id: `roster-${leagueId}`,
     platformUserId: userId,
     playerData: { starters: [starter], players: [starter] },
     redraftRoster: null,
@@ -505,6 +517,39 @@ describe('one id column per league platform — no cross-provider recipients', (
     const impacts = await starterImpactsByPlayerId(['101'], 'NFL')
     const leagues = (impacts.get('101') ?? []).flatMap((u) => u.leagues.map((l) => l.leagueId)).sort()
     expect(leagues).toEqual(['espn-own', 'flea-own', 'native-own', 'sleeper-own'])
+  })
+
+  it('reads starters only, and only for rosters whose manager has an account', async () => {
+    const stranger = roster('no-account', 'sleeper', 'sleeper-user-9', '11560')
+    stranger.league.teams[0]!.claimedByUserId = null as unknown as string
+    ROSTERS.push(stranger)
+    h.appUserFind.mockResolvedValue(ROSTERS.filter((r) => r !== stranger).map((r) => ({ id: r.platformUserId })))
+    try {
+      await starterImpactsByPlayerId(['101'], 'NFL')
+      const found = await h.rosterFind.mock.results[0]!.value
+      expect(found.map((r: { id: string }) => r.id)).toContain('roster-no-account')
+      expect(h.rosterFind.mock.calls[0]![0].select).not.toHaveProperty('playerData')
+      const asked = h.starterRows.mock.calls[0]![1] as string[]
+      expect(asked).toHaveLength(found.length - 1)
+      expect(asked).not.toContain('roster-no-account')
+    } finally {
+      ROSTERS.pop()
+    }
+  })
+
+  it('the saved lineup decides who starts, ahead of the plain starters list', async () => {
+    const listed = roster('listed', 'sleeper', 'u-listed', '11560')
+    const benched = { ...listed, playerData: { ...listed.playerData, lineup_sections: { starters: [{ id: '999' }] } } }
+    h.appUserFind.mockResolvedValue([{ id: 'u-listed' }])
+    h.rosterFind.mockReset(); h.rosterFind.mockResolvedValue([benched])
+    expect((await starterImpactsByPlayerId(['101'], 'NFL')).size).toBe(0)
+    h.rosterFind.mockReset(); h.rosterFind.mockResolvedValue([listed])
+    expect((await starterImpactsByPlayerId(['101'], 'NFL')).get('101')?.map((u) => u.userId)).toEqual(['u-listed'])
+  })
+
+  it('tells nobody when the starters cannot be read', async () => {
+    h.starterRows.mockRejectedValue(new Error('db down'))
+    expect((await starterImpactsByPlayerId(['101'], 'NFL')).size).toBe(0)
   })
 
   it('a Yahoo starter is matched only by a roster id that says it is ours', async () => {
