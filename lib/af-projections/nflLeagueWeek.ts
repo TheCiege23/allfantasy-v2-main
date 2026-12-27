@@ -153,9 +153,8 @@ async function applyNflFactors(result: Map<string, NflWeekLine>, at: { season: n
  * (`AFProjectionSnapshot`, season rows) are recomputed once a day (`/api/cron/compute-projections`, 07:50). The
  * database half is ~40 ms, but turning ~1,900 rows (~2 MB, 1.1 KB each) into lines costs ~0.8 s on a busy process,
  * and at 60 seconds nearly every /core open more than a minute apart paid it: production's `[rail-boards-timing]`
- * showed the first four boards finishing at the same instant (776/776/776 ms), all waiting on this read. Five
- * minutes matches `FOOTBALL_SEASON_ROWS_TTL_MS` beside it. The cost: a daily recompute shows up to five minutes
- * later than before, instead of up to one.
+ * showed the first four boards finishing at the same instant (776/776/776 ms), all waiting on this read. The
+ * cost: a daily recompute shows up to five minutes later than before, instead of up to one.
  *
  * ⚠ SINCE #4083 THIS READ ALSO APPLIES THE LEARNED FACTORS (`applyNflFactors`, above), which come from players'
  * recent game lines — so it is heavier than when this window was set, and those factors can also be up to five
