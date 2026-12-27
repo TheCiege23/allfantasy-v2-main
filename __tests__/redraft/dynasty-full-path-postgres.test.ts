@@ -288,19 +288,25 @@ describe.runIf(enabled)('native NFL dynasty from an invite through year-two scor
       const rows = await prisma.redraftRosterPlayer.findMany({ where: { playerId, droppedAt: null, roster: { leagueId } }, select: { slotType: true, roster: { select: { season: { select: { season: true } } } } } })
       return Object.fromEntries(rows.map((row) => [row.roster.season.season, isScoringStarterSlot(row.slotType)]))
     }
-    /** What the Team tab saves when a starter and a bench player at his position trade places. */
-    async function swapOneStarter() {
+    /**
+     * What the Team tab saves when a starter and a bench player at his position trade places. `toTaxi`: bench players
+     * the manager moves to the taxi squad in the same save.
+     */
+    async function swapOneStarter(toTaxi: string[] = []) {
       const { POST } = await import('@/app/api/leagues/roster/save/route')
       fixture.user = commissioner
       const mine = await prisma.roster.findFirstOrThrow({ where: { leagueId, platformUserId: commissioner.id } })
       type Entry = { id: string; position: string; slotIndex?: number }
       const sections = (mine.playerData as unknown as { lineup_sections: Record<string, Entry[]> }).lineup_sections
-      const out = sections.starters!.find((s) => sections.bench!.some((b) => b.position === s.position))!
-      const into = sections.bench!.find((b) => b.position === out.position)!
+      const stashed = sections.bench!.filter((b) => toTaxi.includes(b.id))
+      const bench = sections.bench!.filter((b) => !toTaxi.includes(b.id))
+      const out = sections.starters!.find((s) => bench.some((b) => b.position === s.position))!
+      const into = bench.find((b) => b.position === out.position)!
       const roster = {
         ...sections,
         starters: sections.starters!.map((s) => (s.id === out.id ? { ...into, slotIndex: s.slotIndex } : s)),
-        bench: sections.bench!.map((b) => (b.id === into.id ? { ...out, slotIndex: undefined } : b)),
+        bench: bench.map((b) => (b.id === into.id ? { ...out, slotIndex: undefined } : b)),
+        taxi: [...(sections.taxi ?? []), ...stashed],
       }
       const response = await POST(new NextRequest('http://dynasty.audit.invalid/api/leagues/roster/save', {
         method: 'POST', body: JSON.stringify({ leagueId, rosterId: mine.id, week: 1, roster }),
@@ -337,7 +343,8 @@ describe.runIf(enabled)('native NFL dynasty from an invite through year-two scor
     expect(await linkedSeasons(), 'every team moved into the new season').toEqual([yearTwo.season])
     // The Thursday before its first week.
     vi.setSystemTime(new Date(Date.UTC(yearTwo.season, 8, 2, 15)))
-    const inSeason = await swapOneStarter()
+    // The two drafted rookies put his bench over its limit, so he stashes them before he can save.
+    const inSeason = await swapOneStarter(rookieClass.map((p) => p.id))
     expect(await startsIn(inSeason.out)).toMatchObject({ [yearTwo.season]: false })
     expect(await startsIn(inSeason.into)).toMatchObject({ [yearTwo.season]: true })
     expect(await finishedSeason(), 'the finished season is untouched').toEqual(lastYear)
