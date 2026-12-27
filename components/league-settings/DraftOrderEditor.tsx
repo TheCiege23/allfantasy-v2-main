@@ -8,7 +8,7 @@
  * team's name needs the room.
  */
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react'
 import { moveTeam } from '@/lib/draft-order/manualDraftOrder'
 
 export interface DraftOrderRow {
@@ -81,14 +81,17 @@ export function DraftOrderEditor({ rows, saving, error, onSave, onCancel, t }: {
           const name = nameOf(team)
           return (
             <li key={team.teamId} data-team-id={team.teamId} className="flex min-h-[52px] min-w-0 items-center gap-2 rounded-lg px-1.5 py-1">
-              <select
-                data-control="place" value={at} disabled={saving}
-                aria-label={fill(t('lsEd.dr.hand.placeFor'), { team: name })}
-                onChange={(e) => move(at, Number(e.target.value), 'place')}
-                className="min-h-[44px] w-[60px] shrink-0 rounded-lg border border-white/15 bg-[#0d1526] px-2 text-base font-semibold tabular-nums text-white disabled:opacity-50"
-              >
-                {places.map((place, k) => <option key={place} value={k}>{place}</option>)}
-              </select>
+              <span className="relative w-[60px] shrink-0">
+                <select
+                  data-control="place" value={at} disabled={saving}
+                  aria-label={fill(t('lsEd.dr.hand.placeFor'), { team: name })}
+                  onChange={(e) => move(at, Number(e.target.value), 'place')}
+                  className="min-h-[44px] w-full appearance-none rounded-lg border border-white/15 bg-[#0d1526] py-2 pl-2.5 pr-6 text-base font-semibold tabular-nums text-white disabled:opacity-50"
+                >
+                  {places.map((place, k) => <option key={place} value={k}>{place}</option>)}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/60" aria-hidden />
+              </span>
               {team.avatarUrl ? (
                 <img src={team.avatarUrl} alt="" className="hidden h-7 w-7 shrink-0 rounded-full border border-white/10 object-cover min-[420px]:block" />
               ) : null}
