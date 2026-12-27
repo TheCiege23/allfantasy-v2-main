@@ -27,7 +27,7 @@ export async function finishedSeasonRosters(db: Db, redraftRosterIds: readonly s
     where: { id: { in: [...redraftRosterIds] }, season: { status: 'complete' } },
     select: { id: true, leagueId: true, seasonId: true, ownerId: true },
   })
-  if (teams.length === 0) return []
+  if (!teams?.length) return []
   const rosters = await db.roster.findMany({
     where: { leagueId: { in: [...new Set(teams.map((t) => t.leagueId))] }, redraftRosterId: { not: null } },
     select: {
