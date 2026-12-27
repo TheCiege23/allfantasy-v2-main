@@ -2616,6 +2616,15 @@ html[data-mode='light'] .af-core {
     display: block;
     flex: 1 1 auto;
   }
+
+  /* The account photo is a `width: 100%` img: it fills the collapsed square, and took the whole open row. */
+  .af-core.af-shell:not([data-rail-open='false']) .af-rail-foot .af-rail-profile > .af-rail-tile-img,
+  .af-core.af-shell[data-rail-open='true'] .af-rail-foot .af-rail-profile > .af-rail-tile-img {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    border-radius: 8px;
+  }
 }
 
 @media (max-width: 720px) {

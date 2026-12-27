@@ -370,6 +370,12 @@ describe('the filter chips stick flush to the top of the open list', () => {
 
 describe('nothing in the list reads under 12px, and names keep room on a 280px cover', () => {
   const shell = css('af-core-shell.css')
+
+  /* A `width: 100%` img in a flex row: 261px square on the owner's first draw, over the leagues (2026-12-27). */
+  it('keeps the account photo at 24px beside the name while the list is open', () => {
+    const wide = shell.slice(shell.lastIndexOf('@media (min-width: 721px)', shell.indexOf(".af-rail-foot .af-rail-profile > .af-rail-tile-img")))
+    expect(wide).toMatch(/:not\(\[data-rail-open='false'\]\) \.af-rail-foot \.af-rail-profile > \.af-rail-tile-img,\n[^{]*\{\s*flex: none;\s*width: 24px;\s*height: 24px;/)
+  })
   it('the rail labels that were 11px are floored at 12px', () => {
     const floor = shell.match(/\/\* Nothing in the league list reads smaller than 12px[^]*?\*\/\n([^{]+)\{\s*font-size: 12px;/)
     expect(floor).not.toBeNull()
