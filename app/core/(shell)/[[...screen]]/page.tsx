@@ -2815,7 +2815,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
    */
   const rankings =
     activeKey === 'rankings' && rankingsView !== 'compare'
-      ? await getRankingsData(userId, selectedLeagueId, sp as Record<string, string | string[] | undefined>).catch(
+      ? await getRankingsData(userId, selectedLeagueId, sp as Record<string, string | string[] | undefined>, new Date(), language).catch(
           (e: unknown) => {
             console.error('[core/rankings] read failed', e)
             return null
@@ -2832,15 +2832,15 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
     compareKind === 'managers' && typeof sp.user === 'string' ? sp.user.trim() : ''
   const compare: CompareResult | null =
     compareKind === 'managers' && compareQuery
-      ? await getCompareData(userId, compareQuery, sp as Record<string, string | string[] | undefined>).catch(() => null)
+      ? await getCompareData(userId, compareQuery, sp as Record<string, string | string[] | undefined>, language).catch(() => null)
       : null
   const leagueCompare =
     compareKind === 'leagues'
-      ? await getLeagueCompareData(userId, sp as Record<string, string | string[] | undefined>).catch(() => null)
+      ? await getLeagueCompareData(userId, sp as Record<string, string | string[] | undefined>, language).catch(() => null)
       : null
   const teamCompare =
     compareKind === 'teams'
-      ? await getTeamCompareData(userId, selectedLeagueId, sp as Record<string, string | string[] | undefined>).catch(() => null)
+      ? await getTeamCompareData(userId, selectedLeagueId, sp as Record<string, string | string[] | undefined>, language).catch(() => null)
       : null
   const playerPick =
     compareKind === 'players'
@@ -6163,10 +6163,11 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
             filterPairs={rankingFilterPairs}
             lookupPlatform={typeof sp.lookup === 'string' ? sp.lookup : undefined}
             compareScope={typeof sp.compareScope === 'string' ? sp.compareScope : undefined}
+            language={language}
           />
         ) : rankings ? (
           rankingsView === 'faq' ? (
-            <RankingsFaq data={rankings} />
+            <RankingsFaq data={rankings} language={language} />
           ) : (
             <Rankings data={rankings} leagueId={selectedLeagueId} language={language} />
           )

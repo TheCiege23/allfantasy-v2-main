@@ -1,0 +1,208 @@
+import { countIn } from '@/lib/i18n/countText'
+import { defineMessages } from '@/lib/i18n/messages'
+
+/**
+ * The legacy report card, the per-format breakdown and the insight beside them
+ * (components/legacy/Overview*.tsx). The labels lib/legacy/overview-scoring.ts stores on the profile —
+ * tags, skills, a format's strength and next edge — are here word for word, so the screen can look the
+ * stored English up and show it in the reader's language.
+ */
+export type LaneClass = 'dynasty' | 'redraft' | 'specialty'
+const es = countIn('es')
+/** "3 ligas dynasty": the words that follow "liga(s)" in a Spanish sentence. */
+const ES_LANE: Record<LaneClass, string> = { dynasty: 'dynasty', redraft: 'redraft', specialty: 'de formatos especiales' }
+
+export const legacyOverviewMessages = defineMessages({
+  en: {
+    // Report card
+    score: 'Legacy Score',
+    outOf: 'out of 100',
+    scoreAria: 'What this means',
+    scoreTitle: 'What this means',
+    scoreClose: 'Close',
+    scoreBody:
+      'Your Legacy Score combines **volume** (how many leagues you play) and **difficulty** (SF, TEP, large leagues). Higher difficulty leagues earn more credit. Win rate, playoff rate, and championships are all weighted and difficulty-adjusted.',
+    weightWin: 'Win Rate: 30% weight',
+    weightPlayoffs: 'Playoff Rate: 25% weight',
+    weightTitles: 'Championships: 25% weight',
+    weightVolume: 'Volume + Difficulty: 20% weight',
+    tier: 'Legacy Tier',
+    tierNone: 'Competitor',
+    level: (level: number) => `Level ${level}`,
+    winRate: 'Win Rate',
+    raw: 'Raw',
+    adjusted: 'Difficulty-adjusted',
+    avgDifficulty: (x: number) => `Avg difficulty: ${x}x`,
+    adjustedTitle: 'Difficulty-Adjusted Performance',
+    laneRaw: (pct: number, x: number) => `raw ${pct}% · ${x}x diff`,
+    tags: 'Strength Tags',
+    grades: 'Skill Grades',
+    readOnly: 'Read-only analysis',
+    noPasswords: 'No passwords',
+
+    // Stored labels
+    tag_playoffs: 'Playoff Regular',
+    tag_closer: 'Closer',
+    tag_volume: 'Volume Grinder',
+    tag_winning: 'Winning Machine',
+    tag_difficulty: 'Difficulty Hunter',
+    tag_variance: 'High Variance Hunter',
+    tag_elite: 'Elite Contender',
+    tag_rising: 'Rising Competitor',
+    skill_roster: 'Roster Build',
+    skill_trade: 'Trade Skill',
+    skill_waiver: 'Waiver Skill',
+    strength_winner: 'Consistent winner with a strong regular season foundation',
+    strength_playoffs: 'Reliable playoff contender who consistently reaches the postseason',
+    strength_closer: 'Championship closer who converts playoff runs into titles',
+    strength_volume: 'High-volume competitor with extensive league experience',
+    edge_wins: 'Your next edge: locking in regular season wins to secure a higher playoff seed',
+    edge_waivers: 'Your next edge: using late-season waiver moves to push into the playoffs',
+    edge_titles: 'Your next edge: converting your playoff runs into championship finishes',
+
+    // Career breakdown
+    breakdown: 'Career Breakdown',
+    byType: 'by league type',
+    all: 'All',
+    lane_dynasty: 'Dynasty Career',
+    lane_redraft: 'Redraft Career',
+    lane_specialty: 'Specialty Formats',
+    short_dynasty: 'Dynasty',
+    short_redraft: 'Redraft',
+    short_specialty: 'Specialty',
+    leagues: (count: number) => `${count} league${count !== 1 ? 's' : ''}`,
+    record: 'Record',
+    playoffRate: 'Playoff Rate',
+    titleRate: 'Ship Rate',
+    difficulty: 'Difficulty',
+    tougher: (adjusted: number, raw: number) => `In tougher formats, you perform at **${adjusted}%** (raw: ${raw}%)`,
+
+    // Insight
+    insight: 'Chimmy Insight',
+    computed: 'Computed from stats',
+    head_elite: 'Elite legacy — championship proven across formats',
+    head_strong: 'Strong foundation with room to dominate',
+    head_tested: 'Battle-tested in the toughest formats',
+    head_momentum: 'Competitive manager building momentum',
+    head_titles: 'Championship experience fueling your rise',
+    head_default: 'Every season sharpens your edge',
+    summaryDifficulty: (x: string) => ` Your ${x}x average difficulty means your raw stats understate your real skill.`,
+    summaryRare: (pct: number, leagues: number, titles: number, difficulty: string) =>
+      `Sustaining ${pct}% across ${leagues} leagues while winning ${titles} championship${titles !== 1 ? 's' : ''} is rare.${difficulty} Keep stacking.`,
+    summaryTitles: (leagues: number, titles: number, difficulty: string) =>
+      `${titles} championship${titles !== 1 ? 's' : ''} across ${leagues} leagues shows you know how to close.${difficulty} Focus on building consistency to turn good seasons into great ones.`,
+    summaryNone: (leagues: number, difficulty: string) =>
+      `Across ${leagues} leagues, you're building the experience base for a championship breakthrough.${difficulty} Every season sharpens your edge.`,
+    showLess: 'Show less',
+    showMore: (lanes: number) => `View per-format breakdown (${lanes} lanes)`,
+    footnote: 'All insights are computed from your imported stats. No hallucinated analysis.',
+    nextEdge: 'Next edge:',
+
+    // One format, in sentences
+    lane_strongWin: (pct: number, lane: string, _kind: LaneClass) => `${pct}% win rate in ${lane.toLowerCase()} leagues shows strong roster management`,
+    lane_steady: (pct: number, leagues: number, lane: string, _kind: LaneClass) =>
+      `Sustaining ${pct}% across ${leagues} ${lane.toLowerCase()} leagues demonstrates competitive depth`,
+    lane_playoffs: (pct: number) => `${pct}% playoff rate means you're consistently building contending rosters`,
+    lane_titles: (count: number) => `${count} championships prove you know how to close when it matters`,
+    lane_oneTitle: 'Your championship shows you can peak at the right time',
+    lane_tougher: (x: number) => `Competing in tougher formats (difficulty ${x}x) makes your results even more impressive`,
+    lane_building: (leagues: number, lane: string, _kind: LaneClass) => `You're building experience across ${leagues} ${lane.toLowerCase()} leagues`,
+    lane_understate: (x: number) => `Playing in ${x}x difficulty formats means your stats understate your skill`,
+    open_waiver: 'Open Waiver Chimmy',
+    open_trade: 'Open Trade Hub',
+    open_rankings: 'Open Rankings',
+  },
+  es: {
+    score: 'Puntuación de legado',
+    outOf: 'de 100',
+    scoreAria: 'Qué significa',
+    scoreTitle: 'Qué significa',
+    scoreClose: 'Cerrar',
+    scoreBody:
+      'Tu puntuación de legado combina **volumen** (en cuántas ligas juegas) y **dificultad** (SF, TEP, ligas grandes). Las ligas más difíciles suman más. El % de victorias, el % en playoffs y los campeonatos se ponderan y se ajustan por dificultad.',
+    weightWin: '% de victorias: pesa un 30%',
+    weightPlayoffs: '% en playoffs: pesa un 25%',
+    weightTitles: 'Campeonatos: pesan un 25%',
+    weightVolume: 'Volumen y dificultad: pesan un 20%',
+    tier: 'Rango de legado',
+    tierNone: 'Competidor',
+    level: (level) => `Nivel ${level}`,
+    winRate: '% de victorias',
+    raw: 'Sin ajustar',
+    adjusted: 'Ajustado por dificultad',
+    avgDifficulty: (x) => `Dificultad media: ${x}x`,
+    adjustedTitle: 'Rendimiento ajustado por dificultad',
+    laneRaw: (pct, x) => `sin ajustar ${pct}% · dificultad ${x}x`,
+    tags: 'Tus puntos fuertes',
+    grades: 'Calificaciones por habilidad',
+    readOnly: 'Análisis de solo lectura',
+    noPasswords: 'Sin contraseñas',
+
+    tag_playoffs: 'Habitual de playoffs',
+    tag_closer: 'Cerrador',
+    tag_volume: 'Incansable',
+    tag_winning: 'Máquina de ganar',
+    tag_difficulty: 'Cazador de retos',
+    tag_variance: 'A todo o nada',
+    tag_elite: 'Aspirante de élite',
+    tag_rising: 'Competidor en ascenso',
+    skill_roster: 'Armar plantilla',
+    skill_trade: 'Intercambios',
+    skill_waiver: 'Reclamos',
+    strength_winner: 'Ganas con constancia y tienes una base sólida en temporada regular',
+    strength_playoffs: 'Aspirante fiable que llega a playoffs con regularidad',
+    strength_closer: 'Sabes cerrar: conviertes tus playoffs en títulos',
+    strength_volume: 'Juegas mucho y tienes amplia experiencia en ligas',
+    edge_wins: 'Tu próxima mejora: asegurar victorias en temporada regular para entrar mejor sembrado en playoffs',
+    edge_waivers: 'Tu próxima mejora: reclamar jugadores al final de la temporada para meterte en playoffs',
+    edge_titles: 'Tu próxima mejora: convertir tus playoffs en campeonatos',
+
+    breakdown: 'Tu trayectoria por formato',
+    byType: 'por tipo de liga',
+    all: 'Todos',
+    lane_dynasty: 'Trayectoria en dynasty',
+    lane_redraft: 'Trayectoria en redraft',
+    lane_specialty: 'Formatos especiales',
+    short_dynasty: 'Dynasty',
+    short_redraft: 'Redraft',
+    short_specialty: 'Especiales',
+    leagues: (count) => es(count, 'liga', 'ligas'),
+    record: 'Récord',
+    playoffRate: '% en playoffs',
+    titleRate: '% de títulos',
+    difficulty: 'Dificultad',
+    tougher: (adjusted, raw) => `En formatos más difíciles rindes al **${adjusted}%** (sin ajustar: ${raw}%)`,
+
+    insight: 'Análisis de Chimmy',
+    computed: 'Calculado con tus datos',
+    head_elite: 'Legado de élite: títulos en varios formatos',
+    head_strong: 'Base sólida, con margen para dominar',
+    head_tested: 'Con experiencia en los formatos más duros',
+    head_momentum: 'Mánager competitivo que gana impulso',
+    head_titles: 'Tus títulos impulsan tu ascenso',
+    head_default: 'Cada temporada te hace mejor',
+    summaryDifficulty: (x) => ` Tu dificultad media de ${x}x indica que tus números se quedan cortos frente a tu nivel real.`,
+    summaryRare: (pct, leagues, titles, difficulty) =>
+      `Mantener un ${pct}% en ${es(leagues, 'liga', 'ligas')} y ganar ${es(titles, 'campeonato', 'campeonatos')} es poco común.${difficulty} Sigue sumando.`,
+    summaryTitles: (leagues, titles, difficulty) =>
+      `${es(titles, 'campeonato', 'campeonatos')} en ${es(leagues, 'liga', 'ligas')}: sabes cerrar.${difficulty} Busca más constancia para convertir las buenas temporadas en grandes temporadas.`,
+    summaryNone: (leagues, difficulty) =>
+      `En ${es(leagues, 'liga', 'ligas')} estás ganando la experiencia que necesitas para dar el salto al campeonato.${difficulty} Cada temporada te hace mejor.`,
+    showLess: 'Ver menos',
+    showMore: (lanes) => `Ver el desglose por formato (${lanes})`,
+    footnote: 'Todo este análisis se calcula con tus datos importados. Nada es inventado.',
+    nextEdge: 'Próxima mejora:',
+
+    lane_strongWin: (pct, _lane, kind) => `Un ${pct}% de victorias en ligas ${ES_LANE[kind]} demuestra que manejas bien tus plantillas`,
+    lane_steady: (pct, leagues, _lane, kind) => `Mantener un ${pct}% en ${es(leagues, 'liga', 'ligas')} ${ES_LANE[kind]} demuestra que compites de verdad`,
+    lane_playoffs: (pct) => `Llegar a playoffs el ${pct}% de las veces significa que siempre armas plantillas competitivas`,
+    lane_titles: (count) => `${es(count, 'campeonato demuestra', 'campeonatos demuestran')} que sabes cerrar cuando importa`,
+    lane_oneTitle: 'Tu campeonato demuestra que sabes llegar en tu mejor momento',
+    lane_tougher: (x) => `Competir en formatos más difíciles (dificultad ${x}x) hace que tus resultados valgan aún más`,
+    lane_building: (leagues, _lane, kind) => `Estás ganando experiencia en ${es(leagues, 'liga', 'ligas')} ${ES_LANE[kind]}`,
+    lane_understate: (x) => `Jugar en formatos de dificultad ${x}x indica que tus números se quedan cortos frente a tu nivel`,
+    open_waiver: 'Agentes libres con Chimmy',
+    open_trade: 'Abrir el centro de intercambios',
+    open_rankings: 'Abrir Clasificaciones',
+  },
+})

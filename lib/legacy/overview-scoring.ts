@@ -1,4 +1,9 @@
+import { legacyOverviewMessages } from '@/lib/core-app/messages/legacyOverview'
+
 type LeagueClass = 'dynasty' | 'redraft' | 'specialty'
+
+/** Stored on the profile in English; the screen shows them through the same catalog. */
+const LABELS = legacyOverviewMessages.en
 
 export interface LeagueRecord {
   league_id: string
@@ -123,17 +128,17 @@ function deriveLaneInsights(x: {
   championships: number
 }): { topStrength: string; nextEdge: string } {
   const strengths: { label: string; score: number }[] = [
-    { label: 'Consistent winner with a strong regular season foundation', score: x.winRate },
-    { label: 'Reliable playoff contender who consistently reaches the postseason', score: x.playoffRate },
-    { label: 'Championship closer who converts playoff runs into titles', score: x.championshipRate * 3 },
-    { label: 'High-volume competitor with extensive league experience', score: Math.min(100, x.n * 2) },
+    { label: LABELS.strength_winner, score: x.winRate },
+    { label: LABELS.strength_playoffs, score: x.playoffRate },
+    { label: LABELS.strength_closer, score: x.championshipRate * 3 },
+    { label: LABELS.strength_volume, score: Math.min(100, x.n * 2) },
   ]
   strengths.sort((a, b) => b.score - a.score)
 
   const edges: { label: string; score: number }[] = [
-    { label: 'Your next edge: locking in regular season wins to secure a higher playoff seed', score: 100 - x.winRate },
-    { label: 'Your next edge: using late-season waiver moves to push into the playoffs', score: 100 - x.playoffRate },
-    { label: 'Your next edge: converting your playoff runs into championship finishes', score: x.playoffRate > 0 ? 100 - (x.championshipRate / Math.max(1, x.playoffRate) * 100) : 0 },
+    { label: LABELS.edge_wins, score: 100 - x.winRate },
+    { label: LABELS.edge_waivers, score: 100 - x.playoffRate },
+    { label: LABELS.edge_titles, score: x.playoffRate > 0 ? 100 - (x.championshipRate / Math.max(1, x.playoffRate) * 100) : 0 },
   ]
   edges.sort((a, b) => b.score - a.score)
 
@@ -148,16 +153,16 @@ function deriveStrengthTags(
 ): StrengthTag[] {
   const tags: StrengthTag[] = []
 
-  if (stats.playoffRate >= 50) tags.push({ label: 'Playoff Regular', color: 'cyan' })
-  if (stats.championships >= 3) tags.push({ label: 'Closer', color: 'amber' })
-  if (stats.leagues >= 50) tags.push({ label: 'Volume Grinder', color: 'purple' })
-  if (stats.winRate >= 55) tags.push({ label: 'Winning Machine', color: 'emerald' })
-  if (stats.adjustedWinRate - stats.winRate >= 3) tags.push({ label: 'Difficulty Hunter', color: 'rose' })
-  if (stats.championships >= 1 && stats.winRate < 50) tags.push({ label: 'High Variance Hunter', color: 'rose' })
-  if (stats.playoffRate >= 60 && stats.championships >= 2) tags.push({ label: 'Elite Contender', color: 'amber' })
+  if (stats.playoffRate >= 50) tags.push({ label: LABELS.tag_playoffs, color: 'cyan' })
+  if (stats.championships >= 3) tags.push({ label: LABELS.tag_closer, color: 'amber' })
+  if (stats.leagues >= 50) tags.push({ label: LABELS.tag_volume, color: 'purple' })
+  if (stats.winRate >= 55) tags.push({ label: LABELS.tag_winning, color: 'emerald' })
+  if (stats.adjustedWinRate - stats.winRate >= 3) tags.push({ label: LABELS.tag_difficulty, color: 'rose' })
+  if (stats.championships >= 1 && stats.winRate < 50) tags.push({ label: LABELS.tag_variance, color: 'rose' })
+  if (stats.playoffRate >= 60 && stats.championships >= 2) tags.push({ label: LABELS.tag_elite, color: 'amber' })
 
   if (tags.length === 0) {
-    tags.push({ label: 'Rising Competitor', color: 'cyan' })
+    tags.push({ label: LABELS.tag_rising, color: 'cyan' })
   }
 
   return tags.slice(0, 4)
@@ -189,9 +194,9 @@ function computeSubGrades(
   )
 
   return [
-    { label: 'Roster Build', grade: scoreToGrade(rosterScore), score: Math.round(rosterScore) },
-    { label: 'Trade Skill', grade: scoreToGrade(tradeScore), score: Math.round(tradeScore) },
-    { label: 'Waiver Skill', grade: scoreToGrade(waiverScore), score: Math.round(waiverScore) },
+    { label: LABELS.skill_roster, grade: scoreToGrade(rosterScore), score: Math.round(rosterScore) },
+    { label: LABELS.skill_trade, grade: scoreToGrade(tradeScore), score: Math.round(tradeScore) },
+    { label: LABELS.skill_waiver, grade: scoreToGrade(waiverScore), score: Math.round(waiverScore) },
   ]
 }
 
@@ -232,9 +237,9 @@ export function computeCompositeProfile(leagues: LeagueRecord[]): CompositeProfi
   const specialtyLeagues = leagues.filter(l => classifyLeague(l) === 'specialty')
 
   const lanes: LaneStats[] = []
-  if (dynastyLeagues.length > 0) lanes.push(computeLaneStats(dynastyLeagues, 'Dynasty Career', 'dynasty'))
-  if (redraftLeagues.length > 0) lanes.push(computeLaneStats(redraftLeagues, 'Redraft Career', 'redraft'))
-  if (specialtyLeagues.length > 0) lanes.push(computeLaneStats(specialtyLeagues, 'Specialty Formats', 'specialty'))
+  if (dynastyLeagues.length > 0) lanes.push(computeLaneStats(dynastyLeagues, LABELS.lane_dynasty, 'dynasty'))
+  if (redraftLeagues.length > 0) lanes.push(computeLaneStats(redraftLeagues, LABELS.lane_redraft, 'redraft'))
+  if (specialtyLeagues.length > 0) lanes.push(computeLaneStats(specialtyLeagues, LABELS.lane_specialty, 'specialty'))
 
   const totalWins = leagues.reduce((s, l) => s + l.wins, 0)
   const totalLosses = leagues.reduce((s, l) => s + l.losses, 0)
@@ -283,7 +288,8 @@ export function computeCompositeProfile(leagues: LeagueRecord[]): CompositeProfi
   }
 }
 
-export function generateLaneInsight(lane: LaneStats): {
+/** One format's strengths and next step, in the language of the copy it is given (English by default). */
+export function generateLaneInsight(lane: LaneStats, m: typeof legacyOverviewMessages.en = legacyOverviewMessages.en): {
   strengths: string[]
   nextEdge: string
   nextAction: { label: string; tab: string }
@@ -291,42 +297,42 @@ export function generateLaneInsight(lane: LaneStats): {
   const strengths: string[] = []
 
   if (lane.winRate >= 55) {
-    strengths.push(`${lane.winRate}% win rate in ${lane.label.toLowerCase()} leagues shows strong roster management`)
+    strengths.push(m.lane_strongWin(lane.winRate, lane.label, lane.leagueClass))
   } else if (lane.winRate >= 45) {
-    strengths.push(`Sustaining ${lane.winRate}% across ${lane.leagues} ${lane.label.toLowerCase()} leagues demonstrates competitive depth`)
+    strengths.push(m.lane_steady(lane.winRate, lane.leagues, lane.label, lane.leagueClass))
   }
 
   if (lane.playoffRate >= 50) {
-    strengths.push(`${lane.playoffRate}% playoff rate means you're consistently building contending rosters`)
+    strengths.push(m.lane_playoffs(lane.playoffRate))
   }
 
   if (lane.championships >= 2) {
-    strengths.push(`${lane.championships} championships prove you know how to close when it matters`)
+    strengths.push(m.lane_titles(lane.championships))
   } else if (lane.championships === 1) {
-    strengths.push(`Your championship shows you can peak at the right time`)
+    strengths.push(m.lane_oneTitle)
   }
 
   if (lane.difficultyScore >= 1.15) {
-    strengths.push(`Competing in tougher formats (difficulty ${lane.difficultyScore}x) makes your results even more impressive`)
+    strengths.push(m.lane_tougher(lane.difficultyScore))
   }
 
   if (strengths.length === 0) {
-    strengths.push(`You're building experience across ${lane.leagues} ${lane.label.toLowerCase()} leagues`)
+    strengths.push(m.lane_building(lane.leagues, lane.label, lane.leagueClass))
   }
 
   const nextEdge = lane.nextEdge
   let nextAction: { label: string; tab: string }
 
   if (lane.playoffRate < 40) {
-    nextAction = { label: 'Open Waiver Chimmy', tab: 'waiver' }
+    nextAction = { label: m.open_waiver, tab: 'waiver' }
   } else if (lane.championshipRate < 10 && lane.playoffRate >= 40) {
-    nextAction = { label: 'Open Trade Hub', tab: 'trade' }
+    nextAction = { label: m.open_trade, tab: 'trade' }
   } else {
-    nextAction = { label: 'Open Rankings', tab: 'rankings' }
+    nextAction = { label: m.open_rankings, tab: 'rankings' }
   }
 
   if (lane.difficultyScore >= 1.15) {
-    strengths.push(`Playing in ${lane.difficultyScore}x difficulty formats means your stats understate your skill`)
+    strengths.push(m.lane_understate(lane.difficultyScore))
   }
 
   return {

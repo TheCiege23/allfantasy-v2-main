@@ -7,6 +7,7 @@ import { requireFeatureEntitlement } from '@/lib/subscription/entitlement-middle
 import { buildRateLimit429, consumeRateLimit, getClientIp } from '@/lib/rate-limit'
 import { recordLlmUsage } from '@/lib/telemetry/llm-usage'
 import { buildDynastyRoadmapPrompt } from '@/lib/rankings-engine/dynastyRoadmapPrompt'
+import { roadmapLanguageRule } from '@/lib/legacy/shareCaptionLanguage'
 
 const openai = getOpenAIRouteClient()
 
@@ -35,6 +36,8 @@ interface RoadmapRequest {
   weakPositions: string[]
   topAssets: string[]
   leagueName?: string
+  /** The reader's language; English when omitted. */
+  language?: string
 }
 
 interface YearPlan {
@@ -100,6 +103,7 @@ export const POST = withApiUsage({ endpoint: "/api/rankings/dynasty-roadmap", to
       topAssets,
       leagueName,
       sport,
+      language,
     } = body
 
     if (!rosterSignals || !Array.isArray(rosterSignals) || rosterSignals.length === 0) {
@@ -147,7 +151,7 @@ export const POST = withApiUsage({ endpoint: "/api/rankings/dynasty-roadmap", to
 
     const response = await openai.chat.completions.create({
       model: ROADMAP_MODEL,
-      messages: [{ role: 'user', content: prompt }],
+      messages: [{ role: 'user', content: prompt + roadmapLanguageRule(typeof language === 'string' ? language : null) }],
       response_format: { type: 'json_object' },
       temperature: 0.7,
       max_tokens: ROADMAP_MAX_TOKENS,

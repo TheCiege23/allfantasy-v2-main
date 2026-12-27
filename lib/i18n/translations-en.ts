@@ -3835,12 +3835,11 @@ export const translationsEn: Record<string, string> = {
 
   "powerRankingsPage.badge": "Power Rankings",
   "powerRankingsPage.loginTitle": "Sign in to open your league rankings",
-  "powerRankingsPage.loginBody":
-    "League selection, rankings refresh jobs, manager psychology, and dynasty roadmap tools require an authenticated account.",
+  "powerRankingsPage.loginBody": "Sign in to pick a league, refresh its rankings and build a dynasty plan.",
   "powerRankingsPage.goToLogin": "Go to Login",
   "powerRankingsPage.selectLeagueTitle": "Select a League",
   "powerRankingsPage.selectLeagueBody":
-    "Choose a synced league first. The page will load the rankings board, expanded manager detail, and worker-powered psychology and roadmap tools.",
+    "Pick a synced league to see its rankings, each manager in detail and the dynasty tools.",
   "powerRankingsPage.noLeaguesTitle": "No leagues connected yet",
   "powerRankingsPage.noLeaguesBody":
     "Import a league first so the rankings board can read your league and roster context.",
@@ -3862,11 +3861,10 @@ export const translationsEn: Record<string, string> = {
   "powerRankingsPage.refreshRankings": "Refresh Rankings",
   "powerRankingsPage.refreshingRankings": "Refreshing Rankings...",
   "powerRankingsPage.changeLeague": "Change League",
-  "powerRankingsPage.introKicker": "League-Gated Rankings",
-  "powerRankingsPage.introTitle":
-    "Read the full rankings table, expand each manager, and run worker-backed psychology and dynasty roadmap jobs.",
+  "powerRankingsPage.introKicker": "Inside your league",
+  "powerRankingsPage.introTitle": "See where every team in your league stands, and why.",
   "powerRankingsPage.introBody":
-    "The board loads from the existing rankings engine, then adds queue-driven refresh, coaching, and roadmap workflows on top.",
+    "Open a manager to see what moved their rank, their odds and their next steps. Refresh whenever you like, or ask for a 3-5 year dynasty plan.",
   "powerRankingsPage.hero.champion": "Champion Favorite",
   "powerRankingsPage.hero.championDetail": "Rank #{{rank}} · {{record}} · Score {{score}}",
   "powerRankingsPage.hero.strongest": "Strongest Roster",

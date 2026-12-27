@@ -3,6 +3,8 @@
 import Link from 'next/link'
 import { useRef } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
+import { useMessages } from '@/components/i18n/useMessages'
+import { rankTableMessages } from '@/lib/core-app/messages/rankTable'
 
 /**
  * RankTable — the one table every Rankings view renders.
@@ -119,6 +121,7 @@ function VirtualTable({
   rowHeaderIndex: number
   phoneSort: boolean
 }) {
+  const m = useMessages(rankTableMessages)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -140,7 +143,7 @@ function VirtualTable({
         ref={scrollRef}
         className="af-rk-tablewrap af-rk-tablewrap--virtual"
         role="region"
-        aria-label={`${caption} — scroll to see all ${rows.length} rows`}
+        aria-label={m.scrollAria(caption, rows.length)}
         tabIndex={0}
         style={{ maxHeight: VIEW_HEIGHT }}
       >
@@ -174,7 +177,7 @@ function VirtualTable({
       </div>
       <noscript>
         <p className="af-rk-note">
-          Showing the first {items.length} of {rows.length} rows. Use the filters above to narrow the list.
+          {m.firstRows(items.length, rows.length)}
         </p>
       </noscript>
     </>
@@ -187,12 +190,13 @@ function VirtualTable({
  * same links the header carries, nothing new to keep in step.
  */
 export function PhoneSort({ columns }: { columns: RankColumn[] }) {
+  const m = useMessages(rankTableMessages)
   const sortable = columns.filter((c) => c.sortHref)
   if (sortable.length === 0) return null
   return (
-    <nav className="af-rk-phonesort" aria-label="Sort">
+    <nav className="af-rk-phonesort" aria-label={m.sort}>
       <span className="af-rk-phonesort-label" aria-hidden="true">
-        Sort
+        {m.sort}
       </span>
       {sortable.map((c) => (
         <Link
@@ -202,7 +206,7 @@ export function PhoneSort({ columns }: { columns: RankColumn[] }) {
           className="af-rk-tab"
           aria-current={c.sort && c.sort !== 'none' ? 'true' : undefined}
         >
-          {c.label === '#' ? 'Rank' : c.label}
+          {c.label === '#' ? m.rank : c.label}
           {c.sort === 'ascending' ? ' ▲' : c.sort === 'descending' ? ' ▼' : ''}
         </Link>
       ))}
@@ -211,15 +215,17 @@ export function PhoneSort({ columns }: { columns: RankColumn[] }) {
 }
 
 function Caption({ caption, count }: { caption: string; count: number }) {
+  const m = useMessages(rankTableMessages)
   return (
     <caption className="af-rk-caption">
       {caption}
-      <span className="af-rk-sr"> — {count} {count === 1 ? 'row' : 'rows'}</span>
+      <span className="af-rk-sr"> — {m.rows(count)}</span>
     </caption>
   )
 }
 
 function Head({ columns, sticky = false }: { columns: RankColumn[]; sticky?: boolean }) {
+  const m = useMessages(rankTableMessages)
   return (
     <thead className={sticky ? 'af-rk-sticky' : undefined}>
       <tr aria-rowindex={1}>
@@ -235,9 +241,7 @@ function Head({ columns, sticky = false }: { columns: RankColumn[]; sticky?: boo
                 href={c.sortHref}
                 scroll={false}
                 className="af-rk-sortlink"
-                aria-label={`${c.srLabel ?? c.label}${
-                  c.sort === 'ascending' ? ', sorted ascending' : c.sort === 'descending' ? ', sorted descending' : ''
-                }. Activate to sort.`}
+                aria-label={m.sortAria(c.srLabel ?? c.label, c.sort && c.sort !== 'none' ? c.sort : null)}
               >
                 {c.label}
                 <span aria-hidden="true" className="af-rk-sorticon">
@@ -275,6 +279,7 @@ function Row({
   /** The virtualiser's measurer — a row with a sub-line is taller than the estimate. */
   measureRef?: (el: Element | null) => void
 }) {
+  const m = useMessages(rankTableMessages)
   return (
     <tr
       ref={measureRef}
@@ -296,7 +301,7 @@ function Row({
         const firstValue = columns.findIndex((c, i) => i !== 0 && i !== rowHeaderIndex && !c.hideOnPhone)
         const card = ci === 0 ? 'lead' : ci === rowHeaderIndex ? 'title' : ci === firstValue ? 'value' : 'detail'
         // A chip whose text already says what it is ("Why") needs no label in front of it.
-        const label = col?.label === '#' ? 'Rank' : col?.label === cell.text ? '' : col?.label
+        const label = col?.label === '#' ? m.rank : col?.label === cell.text ? '' : col?.label
         const cls =
           [col?.align ? `af-rk-${col.align}` : '', col?.hideOnPhone ? 'af-rk-hide-phone' : '', cell.tone ? `af-rk-tone-${cell.tone}` : '']
             .join(' ')
@@ -354,6 +359,7 @@ function hiddenOnPhone(columns: RankColumn[]): number {
 }
 
 function PhoneMore({ row, columns }: { row: RankRow; columns: RankColumn[] }) {
+  const m = useMessages(rankTableMessages)
   /*
    * ⚠ ONE HIDDEN COLUMN STAYS A CHIP. Measured at 375px: a toggle for a single value made the
    * league table's rows taller (65px → 80px), not shorter. The row's `data-phonemore` is what
@@ -365,7 +371,7 @@ function PhoneMore({ row, columns }: { row: RankRow; columns: RankColumn[] }) {
   return (
     <td className="af-rk-phonemore" data-card="more">
       <details>
-        <summary>More</summary>
+        <summary>{m.more}</summary>
         <dl className="af-rk-phonemore-list">
           {hidden.map(({ col, cell }) => (
             <div key={col.key}>

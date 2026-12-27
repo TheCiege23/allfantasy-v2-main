@@ -1,6 +1,10 @@
 'use client'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Trophy, TrendingUp, Target, Zap } from 'lucide-react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
+import { legacyOverviewMessages } from '@/lib/core-app/messages/legacyOverview'
+import { translateKnown } from '@/lib/i18n/messages'
 import type { LaneStats } from '@/lib/legacy/overview-scoring'
 
 const LANE_CONFIGS: Record<string, { icon: typeof Trophy; gradient: string; accent: string; border: string }> = {
@@ -17,6 +21,8 @@ const TAB_STYLES: Record<string, { active: string; inactive: string }> = {
 }
 
 function LaneCard({ lane }: { lane: LaneStats }) {
+  const m = useMessages(legacyOverviewMessages)
+  const { language } = useOptionalLanguage()
   const config = LANE_CONFIGS[lane.leagueClass] ?? LANE_CONFIGS.redraft
 
   return (
@@ -26,46 +32,55 @@ function LaneCard({ lane }: { lane: LaneStats }) {
           <config.icon className={`w-5 h-5 ${config.accent}`} />
         </div>
         <div>
-          <h4 className={`text-lg font-bold ${config.accent}`}>{lane.label}</h4>
-          <p className="text-xs text-white/50">{lane.leagues} league{lane.leagues !== 1 ? 's' : ''}</p>
+          <h4 className={`text-lg font-bold ${config.accent}`}>{m[`lane_${lane.leagueClass}`]}</h4>
+          <p className="text-xs text-white/50">{m.leagues(lane.leagues)}</p>
         </div>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="text-center p-2.5 rounded-xl bg-black/20 border border-white/5">
           <div className="text-lg font-bold text-white">{lane.wins}-{lane.losses}{lane.ties > 0 ? `-${lane.ties}` : ''}</div>
-          <div className="text-[11px] text-white/40 mt-0.5">Record</div>
+          <div className="text-[11px] text-white/40 mt-0.5">{m.record}</div>
         </div>
         <div className="text-center p-2.5 rounded-xl bg-black/20 border border-white/5">
           <div className="text-lg font-bold text-emerald-300">{lane.playoffRate}%</div>
-          <div className="text-[11px] text-white/40 mt-0.5">Playoff Rate</div>
+          <div className="text-[11px] text-white/40 mt-0.5">{m.playoffRate}</div>
         </div>
         <div className="text-center p-2.5 rounded-xl bg-black/20 border border-white/5">
           <div className="text-lg font-bold text-amber-300">{lane.championshipRate}%</div>
-          <div className="text-[11px] text-white/40 mt-0.5">Ship Rate</div>
+          <div className="text-[11px] text-white/40 mt-0.5">{m.titleRate}</div>
         </div>
         <div className="text-center p-2.5 rounded-xl bg-black/20 border border-white/5">
           <div className="text-lg font-bold text-purple-300">{lane.difficultyScore}x</div>
-          <div className="text-[11px] text-white/40 mt-0.5">Difficulty</div>
+          <div className="text-[11px] text-white/40 mt-0.5">{m.difficulty}</div>
         </div>
       </div>
 
       <div className="space-y-2">
         <div className="flex items-start gap-2">
           <TrendingUp className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0 mt-0.5" />
-          <p className="text-xs text-white/70 leading-relaxed">{lane.topStrength}</p>
+          <p className="text-xs text-white/70 leading-relaxed">{translateKnown(legacyOverviewMessages, lane.topStrength, language)}</p>
         </div>
         <div className="flex items-start gap-2">
           <Target className="w-3.5 h-3.5 text-cyan-400 flex-shrink-0 mt-0.5" />
-          <p className="text-xs text-white/60 leading-relaxed">{lane.nextEdge}</p>
+          <p className="text-xs text-white/60 leading-relaxed">{translateKnown(legacyOverviewMessages, lane.nextEdge, language)}</p>
         </div>
       </div>
 
       {lane.adjustedWinRate > lane.winRate + 1 && (
         <div className="px-3 py-2 rounded-xl bg-black/20 border border-white/5">
           <p className="text-[11px] text-white/50">
-            In tougher formats, you perform at <span className="text-cyan-300 font-semibold">{lane.adjustedWinRate}%</span>
-            {' '}(raw: {lane.winRate}%)
+            {m.tougher(lane.adjustedWinRate, lane.winRate)
+              .split('**')
+              .map((part, i) =>
+                i === 1 ? (
+                  <span key={i} className="text-cyan-300 font-semibold">
+                    {part}
+                  </span>
+                ) : (
+                  <Fragment key={i}>{part}</Fragment>
+                ),
+              )}
           </p>
         </div>
       )}
@@ -76,15 +91,16 @@ function LaneCard({ lane }: { lane: LaneStats }) {
 type LaneFilter = 'all' | 'dynasty' | 'redraft' | 'specialty'
 
 export default function OverviewLanes({ lanes }: { lanes: LaneStats[] }) {
+  const m = useMessages(legacyOverviewMessages)
   const [activeLane, setActiveLane] = useState<LaneFilter>('all')
 
   if (lanes.length === 0) return null
 
   const availableTabs: { id: LaneFilter; label: string }[] = [
-    { id: 'all', label: 'All' },
+    { id: 'all', label: m.all },
     ...lanes.map(l => ({
       id: l.leagueClass as LaneFilter,
-      label: l.label.replace(' Career', '').replace(' Formats', ''),
+      label: m[`short_${l.leagueClass}`],
     })),
   ]
 
@@ -95,8 +111,8 @@ export default function OverviewLanes({ lanes }: { lanes: LaneStats[] }) {
   return (
     <div className="space-y-4">
       <h3 className="text-lg font-bold text-white flex items-center gap-2">
-        Career Breakdown
-        <span className="text-xs font-normal text-white/40">by league type</span>
+        {m.breakdown}
+        <span className="text-xs font-normal text-white/40">{m.byType}</span>
       </h3>
 
       <div className="flex gap-1.5 overflow-x-auto pb-1">
