@@ -280,7 +280,7 @@ import { useMyLeaguesRailCollapse } from '@/hooks/useMyLeaguesRailCollapse'
 import { SpecialtyLeagueAtmosphere } from '@/components/league-atmosphere/SpecialtyLeagueAtmosphere'
 import { useGuillotineAtmosphere } from '@/components/league-atmosphere/useGuillotineAtmosphere'
 import { isGuillotineAtmosphereLeague } from '@/lib/guillotine/guillotineAtmosphere'
-import { GUILLY_MATCHUP_ALIASES, importedPlayoffStartWeek, nativeLeagueLandingTab, nativeLeaguePhase } from '@/lib/league/nativeLeagueNavigation'
+import { GUILLY_MATCHUP_ALIASES, nativeLeagueLandingTab, nativeLeaguePhase, seasonRaceWeeks } from '@/lib/league/nativeLeagueNavigation'
 import { TournamentIntroVideoOverlay } from '@/components/tournament/TournamentIntroVideoOverlay'
 import {
   SpecialtyLeagueHomeHero,
@@ -632,16 +632,14 @@ export function LeagueShell({
   // own numbers: the RedraftSeason row when one is loaded, else the commissioner's chosen playoff week
   // (never the sport default) and the trade-deadline column. A missing value drops its marker. ESPN and Fantrax
   // imports hold a playoff week of 14 that nobody chose, so theirs comes from the host's own settings.
-  const hostPlayoffWeek = importedPlayoffStartWeek(league)
   const redraftSeasonFacts = useMemo(
     () => ({
-      totalWeeks: redraftSeason?.totalWeeks ?? null,
-      playoffStartWeek: hostPlayoffWeek !== undefined ? hostPlayoffWeek : redraftSeason?.playoffStartWeek ?? readChosenPlayoffStartWeek(league),
+      ...seasonRaceWeeks(league, redraftSeason, readChosenPlayoffStartWeek(league)),
       tradeDeadlineWeek: leagueDeadlineWeek(league),
       // A RedraftSeason row is only created once the draft finalizes (see the note above).
       ...(redraftSeason ? { draftComplete: true } : {}),
     }),
-    [redraftSeason, league, hostPlayoffWeek],
+    [redraftSeason, league],
   )
 
   /*
