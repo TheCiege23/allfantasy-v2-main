@@ -35,7 +35,7 @@ import { prisma } from '@/lib/prisma'
 import { NATIVE_PLATFORM_VALUES } from '@/lib/dashboard/platform-label'
 import { FANTRAX_PERIOD_CALENDAR_SPORTS } from '@/lib/league-import/fantrax/fantraxProSports'
 import { IMPORTED_SEASON_SPORTS } from '@/lib/league-import/importedSeasonSports'
-import { refreshSeasonRosterRecords, type SeasonRosterRecordRefresh } from '@/lib/league-runtime/refreshSeasonRosterRecords'
+import { nameUnknownSeasonRosters, refreshSeasonRosterRecords, type SeasonRosterRecordRefresh } from '@/lib/league-runtime/refreshSeasonRosterRecords'
 import type { MaterializeResult } from '@/lib/league-runtime/materializeRedraftRosterPlayers'
 
 interface LeagueNeedingWork {
@@ -76,6 +76,8 @@ interface RefreshAfterSyncResult {
   /** Season rosters whose record was brought in line with their team's, or null when that step failed. */
   seasonRecords: SeasonRosterRecordRefresh | null
   seasonRecordsError: string | null
+  /** Season rosters called "Unknown" that took their team's name, or null when that step failed. */
+  seasonRostersNamed: number | null
   discoveryMs: number
   /** Set when discovery failed and the pass fell back to the changed leagues, in collector order. */
   discoveryError: string | null
@@ -99,6 +101,8 @@ interface RefreshAfterSyncInput {
   findLeaguesNeedingWork?: () => Promise<LeagueNeedingWork[]>
   /** Injectable for tests. Default = {@link refreshSeasonRosterRecords}. */
   refreshRecords?: () => Promise<SeasonRosterRecordRefresh>
+  /** Injectable for tests. Default = {@link nameUnknownSeasonRosters}. */
+  nameRosters?: () => Promise<number>
   /** Injectable for tests. */
   now?: () => number
 }
@@ -310,6 +314,7 @@ export async function refreshRedraftRosterPlayersAfterSync(
     seasonRostersCorrected: 0,
     seasonRecords: null,
     seasonRecordsError: null,
+    seasonRostersNamed: null,
     discoveryMs: 0,
     discoveryError: null,
     errors: [],
@@ -325,6 +330,11 @@ export async function refreshRedraftRosterPlayersAfterSync(
     out.seasonRecords = await (input.refreshRecords ?? refreshSeasonRosterRecords)()
   } catch (err) {
     out.seasonRecordsError = err instanceof Error ? err.message.slice(0, 160) : 'record refresh failed'
+  }
+  try {
+    out.seasonRostersNamed = await (input.nameRosters ?? nameUnknownSeasonRosters)()
+  } catch (err) {
+    console.warn('[sync] Could not name the season rosters still called "Unknown"', err instanceof Error ? err.message.slice(0, 160) : err)
   }
 
   let queue: string[]
