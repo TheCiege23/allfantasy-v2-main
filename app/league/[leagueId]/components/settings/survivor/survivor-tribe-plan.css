@@ -4,7 +4,7 @@
 .stp-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .stp-head h3 { margin: 0; font-size: 16px; font-weight: 700; }
 .stp-pill { padding: 4px 10px; border: 1px solid color-mix(in srgb, var(--p-gold-fg, currentColor) 45%, transparent); border-radius: 6px; color: var(--p-gold-fg, inherit); font-size: 12px; }
-.stp-label { margin: 0 0 8px; padding: 0; color: var(--faint, inherit); font: 700 11px/1 var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace); letter-spacing: .12em; text-transform: uppercase; }
+.stp-label { margin: 0 0 8px; padding: 0; color: var(--faint, inherit); font: 700 12px/1 var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace); letter-spacing: .12em; text-transform: uppercase; }
 .stp-controls { display: flex; flex-wrap: wrap; gap: 20px; }
 .stp-seg { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line2, rgba(255,255,255,.12)); border-radius: 8px; background: var(--surface2, transparent); }
 .stp-seg button { min-height: 44px; padding: 0 14px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text2, inherit); font-weight: 600; cursor: pointer; }
@@ -30,9 +30,9 @@
 .stp-count[data-off='true'] { color: var(--warn, inherit); }
 .stp-tribe ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .stp-tribe li { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 6px 4px 8px; border: 1px solid var(--line, transparent); border-radius: 8px; }
-.stp-avatar { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 999px; background: var(--chip, transparent); color: var(--text2, inherit); font-size: 11px; font-weight: 700; }
+.stp-avatar { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 999px; background: var(--chip, transparent); color: var(--text2, inherit); font-size: 12px; font-weight: 700; }
 .stp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; }
-.stp-af { color: var(--faint, inherit); font: 11px var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace); font-variant-numeric: tabular-nums; }
+.stp-af { color: var(--faint, inherit); font: 12px var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace); font-variant-numeric: tabular-nums; }
 .stp-move select { min-height: 36px; max-width: 110px; padding: 0 6px; border: 1px solid var(--line2, rgba(255,255,255,.12)); border-radius: 6px; background: var(--surface, transparent); color: var(--text, inherit); font-size: 12px; color-scheme: dark; }
 .stp-empty { color: var(--faint, inherit); font-size: 13px; }
 .stp-tribe footer { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; }

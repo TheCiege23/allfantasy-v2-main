@@ -1292,7 +1292,7 @@ function RookieRow({ slot, badge }: {
           {(slot.teamName ?? '?')[0]}
         </div>
       )}
-      <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-white/80">{slot.ownerName || slot.teamName}</span>
+      <span className="min-w-0 flex-1 text-[12px] font-medium text-white/80 [overflow-wrap:anywhere]">{slot.ownerName || slot.teamName}</span>
       {badge}
     </div>
   )

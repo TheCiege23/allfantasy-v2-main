@@ -298,7 +298,7 @@ export function CommissionerControlPanel({ leagueId, initialView = null }: Props
                   </div>
                 )}
                 <div className="min-w-0">
-                  <p className="truncate text-[11px] font-semibold text-white">{team.ownerName || team.teamName}</p>
+                  <p className="text-[11px] font-semibold text-white">{team.ownerName || team.teamName}</p>
                   <p className="text-[11px] text-white/30">{team.wins}-{team.losses}</p>
                 </div>
               </button>

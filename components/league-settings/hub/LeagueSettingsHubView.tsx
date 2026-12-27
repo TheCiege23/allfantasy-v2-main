@@ -2733,7 +2733,7 @@ function CorrectionChanges({ changes }: { changes: NonNullable<CorrectionWeek['c
             <div className="af-lsh-tr af-lsh-records" data-head="true"><span /><span>{t('Player')}</span><span className="r">{t('Change')}</span></div>
             {shown.map((c, i) => (
               <div className="af-lsh-tr af-lsh-records" key={`${c.player}-${c.team}-${i}`}>
-                <span style={{ color: 'var(--lsh-muted)', fontWeight: 700, fontSize: 11 }}>{c.position ?? ''}</span>
+                <span style={{ color: 'var(--lsh-muted)', fontWeight: 700, fontSize: 12 }}>{c.position ?? ''}</span>
                 <span className="af-lsh-who">
                   <span>
                     <strong>{c.player}</strong>
