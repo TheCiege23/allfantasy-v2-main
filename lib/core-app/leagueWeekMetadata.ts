@@ -11,6 +11,8 @@ export type LeagueWeekMetadata = {
   /** The league's sport — the schedule's "week is played" fact is NFL-only (see leagueWeekProgress). */
   sport: string | null
   settings: { leg?: string | null }
+  /** The platform sets the lineup itself, after the games (`isBestBallLeagueRow`, read without the settings blob). */
+  bestBall?: boolean
   /**
    * Fantrax only: the period the league is in by its own stored dates. `settings.leg` is the week of the last sync
    * and stands still when that does. Show this one; which weeks are FINISHED is still `leg`'s to say.
@@ -43,6 +45,7 @@ export async function readLeagueWeekMetadata(ids: string[], idSpace: 'internal' 
           settings#>>'{sleeperLeague,leg}', settings#>>'{sleeperLeague,current_week}', settings#>>'{sleeperLeague,currentWeek}',
           settings#>>'{league,leg}', settings#>>'{league,current_week}', settings#>>'{league,currentWeek}'
         )) AS settings,
+        (COALESCE("bestBallMode", false) OR COALESCE(settings->>'best_ball', '') IN ('1', 'true')) AS "bestBall",
         CASE WHEN lower(platform) = 'fantrax' THEN jsonb_build_object(
           'switching', settings#>'{switching}',
           'fantrax_settings', jsonb_build_object('scoringPeriods', settings#>'{fantrax_settings,scoringPeriods}')

@@ -167,6 +167,21 @@ describe('ingestSleeperPlayerScoresForWeek', () => {
     expect(r.scoresUpserted).toBe(0)
   })
 
+  /** Best ball: Sleeper leaves the starter slots empty until the week closes, so the team and its starters read 0. */
+  it('stores a best ball team whose players have scored while its starter slots are still empty', async () => {
+    getLeagueMatchups.mockResolvedValue([
+      {
+        matchup_id: null, roster_id: 7, points: 0,
+        starters: ['p1', '0'], starters_points: [0, 0],
+        players: ['p1', 'p2', 'p3'], players_points: { p1: 0, p2: 32.14, p3: 13.5 },
+      },
+    ])
+    const r = await ingestSleeperPlayerScoresForWeek('L1', 2026, 16)
+    expect(r.rostersSkippedUnscored).toBe(0)
+    expect(created('p2')?.points).toBe(32.14)
+    expect(written().sort()).toEqual(['p1', 'p2', 'p3'])
+  })
+
   /** A real zero inside a played week IS a fact and must be kept. */
   it('keeps a genuine zero when the week was played', async () => {
     getLeagueMatchups.mockResolvedValue([
