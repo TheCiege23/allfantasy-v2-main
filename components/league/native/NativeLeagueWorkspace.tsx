@@ -525,7 +525,7 @@ export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null,
     return [
       sectionIsHeaded(section.key, list.length) ? <RailSectionHeading key={`sport-${key}`} section={section.key} count={rows.length} folded={folded} open={expanded} onToggle={() => toggleFold(key)} /> : null,
       ...(folded ? [] : rows).map(row => {
-        if (row.hub) return <ConnectedLeagueRailGroup key={row.hub.id} hub={row.hub} selectedLeagueId={league.id} expanded={expanded} onNavigate={() => onNavigate?.()} />
+        if (row.hub) return <ConnectedLeagueRailGroup key={row.hub.id} hub={row.hub} selectedLeagueId={league.id} expanded={expanded} matchupOf={(id) => (rail?.pausedIds?.includes(id) ? null : rail?.matchups?.[id])} onNavigate={() => onNavigate?.()} />
         const tile = leagueTile(row, expanded, onNavigate, inRail && expanded ? key : undefined, islands.has(row.id))
         if (!islands.has(row.id)) return tile
         return [<div key={`exile-link-${row.id}`} className="af-rail-exile-link" title={`${coreUiCopy('Exile Island for', hostLanguage)} ${(row.exileOf && rowLabels.get(row.exileOf)) ?? ''}`} aria-hidden>↕</div>, tile]

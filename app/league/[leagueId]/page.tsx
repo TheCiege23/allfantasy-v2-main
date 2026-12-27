@@ -31,6 +31,7 @@ import { LeagueShellClient } from './LeagueShellClient'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { Suspense } from 'react'
 import { getRailMatchups, type RailMatchups } from '@/lib/core-app/railMatchups'
+import { getRailLineups } from '@/lib/core-app/railLineups'
 import { PublishNoRailScores, PublishRailScores } from '@/components/core-app/railScores'
 import { playoffPosition } from '@/lib/core-app/playoffPosition'
 import type { RailRecord } from '@/lib/core-app/railRecordRank'
@@ -139,14 +140,16 @@ function logLeaguePageFailure(details: {
 }
 
 /** The list's scores and projections, handed to the shell once every league's week has been read. */
-async function LeagueRailScores({ read, access }: {
+async function LeagueRailScores({ read, lineups, access }: {
   read: Promise<RailMatchups | null>
+  /** Your projected total in the leagues with no game on file (railLineups.ts). */
+  lineups: ReturnType<typeof getRailLineups>
   /** AF Intelligence: the rail's AF projection only for AF Pro, AF Commissioner and AF Supreme. */
   access: Awaited<ReturnType<typeof resolveCoreDepth>> | null
 }) {
-  const rail = await read
+  const [rail, noGame] = await Promise.all([read, lineups])
   if (!rail) return <PublishNoRailScores />
-  return <PublishRailScores byLeague={afIntelligenceFor(rail.byLeague, access)} weekLabel={rail.week != null ? `Week ${rail.week}` : null} />
+  return <PublishRailScores byLeague={afIntelligenceFor({ ...noGame, ...rail.byLeague }, access)} weekLabel={rail.week != null ? `Week ${rail.week}` : null} />
 }
 
 export default async function LeaguePage(
@@ -482,6 +485,7 @@ export default async function LeaguePage(
         console.error('[league page] rail matchups failed', { userId, err })
         return null
       })
+      const railLineupsRead = railMatchupsRead.then((rail) => getRailLineups(userId, allLeagues.map((l) => l.id), rail)).catch(() => ({}))
       const [draftSetupSession, railRecords, playoffBrackets, railPrefs, railNeeds, fantraxIds, intelligenceDepth, keeperSeason, leagueRanks] = await Promise.all([
         prisma.draftSession.findFirst({
           where: { leagueId },
@@ -596,7 +600,7 @@ export default async function LeaguePage(
             isHeadCommissioner={isHeadCommissioner}
             allLeagues={allLeagues.map(toSidebarLeague)}
             leagueRail={leagueRail}
-            railScores={<Suspense key="rail-scores" fallback={null}><LeagueRailScores read={railMatchupsRead} access={intelligenceDepth} /></Suspense>}
+            railScores={<Suspense key="rail-scores" fallback={null}><LeagueRailScores read={railMatchupsRead} lineups={railLineupsRead} access={intelligenceDepth} /></Suspense>}
             sourceLinkLeagueId={sourceLinkLeagueId}
             calendarWeek={league.season != null ? storedFantraxPeriod(league, league.season) : null}
             userId={userId}

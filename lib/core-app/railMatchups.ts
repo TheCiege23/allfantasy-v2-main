@@ -13,6 +13,7 @@ import { eliminationFormat, resolveRailMatchupMode } from './railMatchupMode'
 import { WEEKLY_FORMAT_SETTINGS_BLOCKS, WEEKLY_FORMAT_SETTINGS_KEYS, weeklyFormat } from './weeklyCapabilities'
 import { loadUnavailableBySport } from './unavailableStarters'
 import { isForeignIdSpace } from './rosterIdSpace'
+import { rosterIdMapKeys, rosterIdsMatch } from './rosterIdMatch'
 import { declaredLineupIds } from './declaredSleeperId'
 import type { RailGuillotineLine } from './railGuillotineLine'
 import { getNativeRailMatchups } from './nativeRailMatchups'
@@ -258,6 +259,10 @@ export type RailMatchup = {
    * row above IS that game; for the chosen team its own game stays the row and this is the second one.
    */
   extraMatchup?: { label: string; line: string; yourScore: number | null; theirScore: number | null } | null
+  /** No game on file this week, only your lineup and its projected total (`railLineups.ts`). For the league list only. */
+  noGame?: boolean
+  /** The league is won on categories, not points: there is no point total to project, and the row says so. */
+  byCategory?: boolean
 }
 
 export type RailMatchups = {
@@ -681,7 +686,7 @@ async function getImportedRailMatchups(userId: string, leagues: RailLeagueInput[
       avatarUrl: managerArtUrl({ avatarUrl: t.avatarUrl, platform: t.league?.platform ?? null }),
       isYours: t.claimedByUserId === userId,
     }
-    teamByKey.set(`${pid}:${t.externalId}`, meta)
+    for (const key of rosterIdMapKeys(String(t.externalId))) teamByKey.set(`${pid}:${key}`, meta)
     if (meta.isYours) yourRosterByLeague.set(pid, String(t.externalId))
   }
 
@@ -722,7 +727,7 @@ async function getImportedRailMatchups(userId: string, leagues: RailLeagueInput[
 
   for (const m of matchups) {
     const yourRoster = yourRosterByLeague.get(m.leagueId)
-    if (yourRoster == null || String(m.rosterId) !== yourRoster) continue
+    if (!rosterIdsMatch(yourRoster, m.rosterId)) continue
 
     const you = teamByKey.get(`${m.leagueId}:${m.rosterId}`)
     if (!you) continue
@@ -810,7 +815,8 @@ async function getImportedRailMatchups(userId: string, leagues: RailLeagueInput[
       yourTeam: you.name,
       yourAvatarUrl: you.avatarUrl,
       yourScore: row.pointsFor,
-      yourProjection: priced?.sides.get(you.externalId) ?? null,
+      yourProjection: priced?.sides.get(String(row.rosterId)) ?? null,
+      ...(projections.byCategory?.has(you.leagueId) ? { byCategory: true } : {}),
       /* The platform's own "Team N" for an unnamed roster, as Matchup and the home already print (rosterLabel). */
       opponentTeam: opponent ? rosterLabel([opponent.name], opponent.externalId) : null,
       opponentAvatarUrl: opponent?.avatarUrl ?? null,
@@ -879,6 +885,14 @@ type SidesForLeague = {
 type RailProjections = {
   byLeague: Map<string, SidesForLeague>
   projectionWeek: { season: string; week: number } | null
+  /** Leagues with no number because they are won on categories. */
+  byCategory?: ReadonlySet<string>
+}
+
+/** A category or roto league. `yahoo_settings` is selected whole for the scoring bridge; its `scoring_type` is read here. */
+function isCategoryScored(l: LeagueMetaRow): boolean {
+  const format = weeklyFormat({ leagueType: l.leagueType, settings: { ...(l.formatSettings && typeof l.formatSettings === 'object' ? (l.formatSettings as Record<string, unknown>) : {}), yahoo_settings: l.yahoo_settings } })
+  return format === 'categories' || format === 'roto'
 }
 
 const NO_PROJECTIONS: RailProjections = { byLeague: new Map(), projectionWeek: null }
@@ -1008,7 +1022,7 @@ export async function loadListProjections(args: Omit<Parameters<typeof loadRailP
   }))
   const weeks = new Map(args.fixtures.filter((f) => byLeague.has(f.dbLeagueId)).map((f) => [`${weekOf(f).season}:${weekOf(f).week}`, weekOf(f)]))
   const only = weeks.size === 1 ? [...weeks.values()][0]! : null
-  return { byLeague, projectionWeek: only ? { season: String(only.season), week: only.week } : null }
+  return { byLeague, byCategory: shared.byCategory, projectionWeek: only ? { season: String(only.season), week: only.week } : null }
 }
 
 export async function loadRailProjections(args: {
@@ -1131,7 +1145,7 @@ export async function loadRailProjections(args: {
       byLeague.set(meta.id, { sides: totals, elimination: eliminationFormat(meta) != null })
     }
     const period = requests.find(r => byLeague.has(r.leagueId))
-    return { byLeague, projectionWeek: period && requests.every(r => !byLeague.has(r.leagueId) || (r.week === period.week && r.season === period.season))
+    return { byLeague, byCategory: new Set(leagueMeta.filter(isCategoryScored).map(l => l.id)), projectionWeek: period && requests.every(r => !byLeague.has(r.leagueId) || (r.week === period.week && r.season === period.season))
       ? { season: String(period.season), week: period.week } : null }
   }
 
@@ -1201,9 +1215,7 @@ export async function loadRailProjections(args: {
    */
   const pointsWithheld = new Set<string>()
   for (const l of leagueMeta) {
-    // `yahoo_settings` is already selected whole for the scoring bridge; `weeklyFormat` reads its `scoring_type`.
-    const format = weeklyFormat({ leagueType: l.leagueType, settings: { ...(l.formatSettings && typeof l.formatSettings === 'object' ? (l.formatSettings as Record<string, unknown>) : {}), yahoo_settings: l.yahoo_settings } })
-    if (format === 'categories' || format === 'roto') pointsWithheld.add(l.id)
+    if (isCategoryScored(l)) pointsWithheld.add(l.id)
     scoringByLeague.set(
       l.id,
       extractScoringSettings({

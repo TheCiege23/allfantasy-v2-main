@@ -106,5 +106,6 @@ describe('a league AllFantasy’s board has nothing for', () => {
     const r = await load([{ id: 'ROTO', leagueType: 'roto', starters: ['11'] }, { id: 'NBA', sport: 'NBA', starters: ['11'] }])
     expect(r.byLeague.get('ROTO')).toBeUndefined()
     expect(r.byLeague.get('NBA')).toBeUndefined()
+    expect([...(r.byCategory ?? [])]).toEqual(['ROTO'])
   })
 })

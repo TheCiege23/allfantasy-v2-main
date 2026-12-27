@@ -27,6 +27,7 @@ import {
   type SlotTeam,
 } from './leagueListRank'
 import { hasImportedBracket, playoffBoardFrom, playoffWindow } from './playoffBoard'
+import { rowsUnderTeamIds } from './rosterIdMatch'
 import { aliveForTitle, assembleBracket, finalPlaceIn, yourPathIn, type BoardGameInput, type BoardTeam, type Bracket } from './playoffBoardModel'
 import { choppedBefore } from './railMatchups'
 import { nativeWeeklyLeague, weeklyFormat, weeklyScopeKey } from './weeklyCapabilities'
@@ -60,8 +61,13 @@ export async function getLeagueListRanks(userId: string, leagueIds: readonly str
   while (memo.size > MAX_ENTRIES) memo.delete(memo.keys().next().value!)
   load.then(
     () => { entry.ready = true },
-    // A failed read is not kept: the next page asks again.
-    () => { if (memo.get(key) === entry) memo.delete(key) },
+    // A failed read is not kept: the next page asks again. The list then draws in its usual order, which looks
+    // the same as "no playoffs yet", so say it here: the name and code only, never the message (it names the host).
+    (error: unknown) => {
+      if (memo.get(key) === entry) memo.delete(key)
+      const { name, code } = (error ?? {}) as { name?: string; code?: string }
+      console.error('[league-list-order] ranks failed', { name, code, leagues: leagueIds.length })
+    },
   )
   // A minute-old order is still the right order: show it now and let the new one replace it.
   if (hit?.ready && age < USABLE_MS) return hit.value
@@ -186,12 +192,13 @@ function importedStanding(args: {
   finished: Awaited<ReturnType<typeof loadFinishedNflWeeks>> | undefined
 }): Facts {
   const { league: l, teams } = args
+  const weeks = rowsUnderTeamIds(args.weeks, teams.map((t) => t.externalId))
   const mine = teams.filter((t) => t.claimedByUserId === args.userId)
   if (NOT_STARTED.test(l.status ?? '')) return { stage: 'before' }
   const over = COMPLETE.test(l.status ?? '')
   const week = leagueWeekProgress(l).currentWeek
 
-  if (ELIMINATION.has(formatOf(l))) return furthest(mine.map((me) => eliminationStanding(l, teams, me, args.weeks, week, over)))
+  if (ELIMINATION.has(formatOf(l))) return furthest(mine.map((me) => eliminationStanding(l, teams, me, weeks, week, over)))
 
   const seasonTable = weeklyFormat(l) === 'roto' || weeklyFormat(l) === 'season-points'
   if (seasonTable) return furthest(mine.map((me) => tableStanding(teams, me, over)))
@@ -209,7 +216,7 @@ function importedStanding(args: {
   const stage = over ? ('over' as const) : ('playoffs' as const)
   if (!window) return { stage, bracketed: false }
   return furthest(mine.map((me) => {
-    const board = playoffBoardFrom({ league: l, mine: me.externalId, teamRows: teams.map((t) => ({ ...t, teamName: null, ownerName: null, avatarUrl: null })), weekly: args.weeks, structure: args.structure, finished: args.finished })
+    const board = playoffBoardFrom({ league: l, mine: me.externalId, teamRows: teams.map((t) => ({ ...t, teamName: null, ownerName: null, avatarUrl: null })), weekly: weeks, structure: args.structure, finished: args.finished })
     if (!board?.you) {
       // No bracket on file: the standings say who made it, and nothing says who is still in it.
       const inside = me.currentRank != null && me.currentRank > 0 && me.currentRank <= window.spots

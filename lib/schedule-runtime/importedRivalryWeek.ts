@@ -11,6 +11,7 @@
  * provider is called.
  */
 import { prisma } from '@/lib/prisma'
+import { rowsUnderTeamIds } from '@/lib/core-app/rosterIdMatch'
 import { parseStandingsDivisions } from '@/lib/league-import/standingsDivisions'
 import { pairRivalryWeek } from './rivalryWeek'
 import { scoreNativeRivalries, type NativeRivalryGame } from './nativeRivalries'
@@ -100,7 +101,7 @@ export async function previewImportedRivalryWeek(leagueId: string): Promise<Resu
     teams: named,
     // No playoff week is passed: the league row's playoff week is a default for an imported league, and
     // calling a regular-season game a playoff meeting would put a false fact on the pairing.
-    games: gamesFromStoredRows(rows),
+    games: gamesFromStoredRows(rowsUnderTeamIds(rows, named.map((team) => team.id))),
     divisionOf: divisions ? new Map(Object.entries(divisions.teams)) : null,
   })
   if (!pairs) {

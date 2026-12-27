@@ -7,6 +7,7 @@ import { storedFantraxPeriod } from '@/lib/league-import/fantrax/fantraxSeasonCa
 import { currentScheduledLeagueWeek, leagueWeekProgress } from '@/lib/core-app/leagueWeekProgress'
 import { loadFinishedNflWeeks } from '@/lib/core-app/finishedNflWeeks'
 import { rosterLabel } from '@/lib/core-app/managerName'
+import { rowsUnderTeamIds } from '@/lib/core-app/rosterIdMatch'
 import { eliminationFormat } from '@/lib/core-app/railMatchupMode'
 import { importedBoardGames } from '@/lib/matchup-center/importedScoreboard'
 import type { NativeBoardGame } from '@/lib/matchup-center/nativeMatchupModel'
@@ -64,7 +65,7 @@ export async function loadImportedScoreboard(params: {
     lc.claimedTeam().catch(() => null),
   ])
   const byId = new Map(teams.map((t) => [String(t.externalId), t]))
-  const games = importedBoardGames(rows, {
+  const games = importedBoardGames(rowsUnderTeamIds(rows, byId.keys()), {
     nameOf: (id) => rosterLabel([byId.get(id)?.teamName, byId.get(id)?.ownerName], id),
     viewerRosterId: mine?.externalId ?? null,
     weekFinal: finalProgress.isFinal(seasonYear, week),

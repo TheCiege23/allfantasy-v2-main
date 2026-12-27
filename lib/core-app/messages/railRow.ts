@@ -34,6 +34,7 @@ export const railRowMessages = defineMessages({
       `Projection for ${pricedFrom ?? 0} of ${starterCount} starters this week · live score is shown separately`,
     /* The small label in front of each side's projected total. */
     projShort: 'proj',
+    byCategory: 'Categories',
     /* RailStanding */
     noHeadToHead: 'no head-to-head — rank not yet measurable',
     tiedPrefix: 'T-',
@@ -219,6 +220,7 @@ export const railRowMessages = defineMessages({
     sideTitlePlain: (pricedFrom, starterCount) =>
       `Proyección con ${pricedFrom ?? 0} de ${starterCount} titulares esta semana · el marcador en vivo se muestra aparte`,
     projShort: 'proy',
+    byCategory: 'Categorías',
     noHeadToHead: 'sin enfrentamiento directo: posición aún no medible',
     tiedPrefix: 'E-',
     rank: (n) => `#${n}`,
