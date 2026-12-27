@@ -7,12 +7,11 @@
  *
  * ASSET CHECKLIST — upload these files to activate.
  *
- * ⚠ TWO OF THESE WERE MARKED (exists) AND DO NOT. Checked against public/ and
- * against production, where both 404. A checklist that reports a missing file as
- * present is worse than no checklist, because it is the thing someone consults
- * before deciding whether an asset needs uploading.
+ * ⚠ Check public/ before marking a file (exists). Two were once marked that did
+ * not, and a checklist that reports a missing file as present is worse than none.
  *
- * ⬜  /videos/world-cup/af-world-cup-hero.mp4             (MISSING — was marked exists)
+ * ✅  /videos/brackets/world-cup/af-world-cup-challenge-hero.mp4        (exists)
+ * ✅  /images/brackets/world-cup/af-world-cup-challenge-hero-poster.png (exists)
  * ✅  /images/brackets/world-cup/af-world-cup-hero-poster.jpg (exists)
  * ✅  /images/brackets/world-cup/af-world-cup-logo.png    (exists)
  * ⬜  /images/brackets/world-cup/world-cup-bracket-template.png (MISSING — was marked exists; nothing reads bracketTemplateSrc today)
@@ -20,20 +19,19 @@
  * ⬜  /images/brackets/world-cup/world-cup-bracket-preview.jpg
  * ⬜  /images/brackets/world-cup/world-cup-ai-strategy.jpg
  *
- * The missing hero video is NOT currently a visible defect: WorldCupHeroMedia
- * falls back to the poster, which does exist, and fires its
- * onFallbackShown analytics event when it does. So the landing page has been
- * quietly serving the poster rather than the video.
+ * The clips, their posters and the logo are drawn by scripts/media/league-intros
+ * (bracket.html). They show our own cup, never the tournament's. The hero is the
+ * wordless clip, because the page lays badges over the foot of it.
  *
  * Components fall back to heroPosterSrc when a preferred asset is missing.
  */
 
 export const WC_ASSETS = {
   /** Main hero video (autoplay, muted, looped) — cinematic 16:9 */
-  heroVideoSrc: "/videos/world-cup/af-world-cup-hero.mp4",
+  heroVideoSrc: "/videos/brackets/world-cup/af-world-cup-challenge-hero.mp4",
 
   /** Poster image for heroVideoSrc — shown while loading / reduced-motion */
-  heroPosterSrc: "/images/brackets/world-cup/af-world-cup-hero-poster.jpg",
+  heroPosterSrc: "/images/brackets/world-cup/af-world-cup-challenge-hero-poster.png",
 
   /** World Cup logo mark */
   logoSrc: "/images/brackets/world-cup/af-world-cup-logo.png",

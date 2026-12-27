@@ -9,6 +9,7 @@ import {
   resolveBracketChallengeHero,
 } from '@/lib/brackets/bracketChallengeMedia'
 import { BracketChallengeHeroMedia } from '@/components/brackets/BracketChallengeHeroMedia'
+import { WC_ASSETS } from '@/lib/world-cup/worldCupMarketingAssets'
 
 const PUBLIC_DIR = path.join(process.cwd(), 'public')
 
@@ -48,6 +49,11 @@ describe('bracket challenge hero media', () => {
     const wc = resolveBracketChallengeHero('WORLD_CUP')!
     expect(wc.video).not.toBe('/videos/brackets/world-cup/af-world-cup-hero.mp4')
     expect(existsSync(path.join(PUBLIC_DIR, 'videos/brackets/world-cup/af-world-cup-hero.mp4'))).toBe(true)
+  })
+
+  it('the World Cup page points at a clip, a poster and a logo that ship', () => {
+    // heroVideoSrc named a file nobody had uploaded, and the page fell back to its poster, which was nearly black.
+    expect([WC_ASSETS.heroVideoSrc, WC_ASSETS.heroPosterSrc, WC_ASSETS.logoSrc].filter((url) => !shipped(url))).toEqual([])
   })
 
   it('fails closed for a live sport with no art, rather than guessing a path', () => {
