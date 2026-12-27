@@ -321,15 +321,19 @@ describe('card loaders', () => {
     })
   })
 
-  it('draft pick: each side gives one pick, linked to the draft room', async () => {
-    h.draftProposal = { id: 'dp1', giveRound: 3, giveSlot: 5, receiveRound: 2, receiveSlot: 9, proposerName: 'Dana', receiverName: 'Bob', createdAt: new Date() }
+  it('draft pick: each side gives one pick, named as the board names it, linked to the draft room', async () => {
+    h.draftProposal = {
+      id: 'dp1', giveRound: 3, giveSlot: 5, receiveRound: 2, receiveSlot: 9, proposerName: 'Dana', receiverName: 'Bob', createdAt: new Date(),
+      session: { teamCount: 12, draftType: 'snake', thirdRoundReversal: false, reversalRound: null },
+    }
     h.draftRoster = { platformUserId: 'uB' }
     const loaded = await loadDraftPickTradeOffer({ leagueId: 'L1', proposalId: 'dp1', proposerUserId: 'uA', receiverRosterId: 'rB' })
     expect(loaded!.card).toMatchObject({
       source: 'draft_pick',
       href: '/league/L1?tab=Draft',
-      proposer: { gives: [{ label: 'Round 3, pick 5' }] },
-      receiver: { gives: [{ label: 'Round 2, pick 9' }] },
+      proposer: { gives: [{ label: 'Pick 3.05' }] },
+      // Round 2 of a snake runs back, so slot 9 of 12 picks fourth.
+      receiver: { gives: [{ label: 'Pick 2.04' }] },
     })
   })
 

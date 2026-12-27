@@ -11,10 +11,10 @@ type AutoPlacement = NonNullable<KeeperSessionSnapshot['autoPlacement']>
 
 const COLLAPSE_PREF_KEY = 'af:draft-keeper-rollcall'
 
-/** "4.9" — the board label of the pick a keeper used (round . pick-in-round). */
+/** "4.09" — the board label of the pick a keeper used (round . pick-in-round). */
 export function keeperPickLabel(lock: Pick<KeeperLock, 'round' | 'overall'>, teamCount: number): string {
   const inRound = teamCount > 0 ? lock.overall - (lock.round - 1) * teamCount : lock.overall
-  return `${lock.round}.${inRound}`
+  return `${lock.round}.${String(inRound).padStart(2, '0')}`
 }
 
 /** The viewer's keepers first, then by draft slot, then by round. */

@@ -87,8 +87,8 @@ describe('keeper roll call', () => {
   beforeEach(() => window.localStorage.clear())
 
   it('labels the pick a keeper used as round.pick-in-round', () => {
-    expect(keeperPickLabel({ round: 4, overall: 39 }, 10)).toBe('4.9')
-    expect(keeperPickLabel({ round: 2, overall: 5 }, 3)).toBe('2.2')
+    expect(keeperPickLabel({ round: 4, overall: 39 }, 10)).toBe('4.09')
+    expect(keeperPickLabel({ round: 2, overall: 5 }, 3)).toBe('2.02')
   })
 
   it("puts the viewer's keepers first, then draft slot order", () => {
@@ -105,13 +105,13 @@ describe('keeper roll call', () => {
     expect(chips[0]).toHaveTextContent('Veteran Hands')
     expect(chips[1]).toHaveTextContent('Sunday Funday')
     expect(chips[1]).toHaveTextContent('RB · NYJ · costs Rd 3')
-    expect(screen.getByTestId('draft-keeper-rollcall-summary')).toHaveTextContent('Your 2.2 pick goes to Veteran Hands')
+    expect(screen.getByTestId('draft-keeper-rollcall-summary')).toHaveTextContent('Your 2.02 pick goes to Veteran Hands')
   })
 
   it('summarises several of the viewer’s keepers by pick label', () => {
     const two = [...locks, { ...locks[0], round: 1, slot: 2, overall: 2, rosterId: 'r2', playerName: 'Second Keeper' }]
     render(<KeeperRollCall locks={two} teamCount={3} currentUserRosterId="r2" />)
-    expect(screen.getByTestId('draft-keeper-rollcall-summary')).toHaveTextContent('2 of your picks go to keepers: 1.2, 2.2')
+    expect(screen.getByTestId('draft-keeper-rollcall-summary')).toHaveTextContent('2 of your picks go to keepers: 1.02, 2.02')
   })
 
   it('collapses, and remembers it', () => {
