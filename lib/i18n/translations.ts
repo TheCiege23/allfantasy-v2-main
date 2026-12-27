@@ -756,9 +756,10 @@ export const translations: Record<string, Record<string, string>> = {
     "toolsHub.category.draft": "Draft",
     "toolsHub.category.simulate": "Simular",
     "toolsHub.category.bracket": "Bracket",
-    "toolsHub.category.rankings": "Rankings",
+    "toolsHub.category.rankings": "Clasificaciones",
+    "toolsHub.category.transfer": "Transferir",
     "toolsHub.category.legacy": "Legacy y Dynasty",
-    "toolsHub.category.ai": "IA y asistente",
+    "toolsHub.category.ai": "Chimmy y asistente",
     "toolsHub.sport.fantasy-football": "Herramientas de fantasy football",
     "toolsHub.sport.fantasy-basketball": "Herramientas de fantasy basketball",
     "toolsHub.sport.fantasy-baseball": "Herramientas de fantasy baseball",
@@ -766,22 +767,22 @@ export const translations: Record<string, Record<string, string>> = {
     "toolsHub.sport.fantasy-soccer": "Herramientas de fantasy soccer",
     "toolsHub.sport.ncaa-football-fantasy": "Herramientas de fantasy NCAA football",
     "toolsHub.sport.ncaa-basketball-fantasy": "Herramientas de fantasy y bracket NCAA basketball",
-    "toolsHub.tool.trade-analyzer.headline": "Analizador de intercambios de fantasy",
+    "toolsHub.tool.trade-analyzer.headline": "Analizador de intercambios",
     "toolsHub.tool.trade-analyzer.description":
       "Evalúa intercambios de fantasy en los principales deportes con calificaciones Chimmy, análisis contextual y contraofertas.",
-    "toolsHub.tool.mock-draft-simulator.headline": "Mock Draft Simulator",
+    "toolsHub.tool.mock-draft-simulator.headline": "Simulador de mock drafts",
     "toolsHub.tool.mock-draft-simulator.description":
       "Ejecuta mocks snake y subasta con sugerencias Chimmy para practicar antes de tu draft real.",
     "toolsHub.tool.waiver-wire-advisor.headline": "Asesor de agentes libres",
     "toolsHub.tool.waiver-wire-advisor.description":
       "Recibe recomendaciones Chimmy de pickups entre los agentes libres y ayuda de alineación según tu liga.",
-    "toolsHub.tool.ai-draft-assistant.headline": "Chimmy Draft Assistant",
+    "toolsHub.tool.ai-draft-assistant.headline": "Asistente de draft con Chimmy",
     "toolsHub.tool.ai-draft-assistant.description":
       "Draftea mejor con rankings en vivo, tips de estrategia y guía de Chimmy durante el draft.",
     "toolsHub.tool.simulation-lab.headline": "Laboratorio de simulación",
     "toolsHub.tool.simulation-lab.description":
       "Simula temporadas, playoffs y dinastías para ver victorias esperadas, probabilidades de playoffs y opciones de título.",
-    "toolsHub.tool.bracket-challenge.headline": "Bracket Challenge",
+    "toolsHub.tool.bracket-challenge.headline": "NCAA Bracket Challenge",
     "toolsHub.tool.bracket-challenge.description":
       "Crea pools, invita amigos y sigue posiciones en vivo con apoyo de Chimmy para mejores picks.",
     "toolsHub.tool.power-rankings.headline": "Power Rankings",

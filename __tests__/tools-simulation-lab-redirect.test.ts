@@ -12,6 +12,9 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
+// As a crawler asks: no language cookie.
+vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }))
+
 // The sitemap reads blog and player rows; an empty DB keeps it to the static and slug-derived URLs.
 vi.mock('@/lib/prisma', () => ({
   prisma: {
