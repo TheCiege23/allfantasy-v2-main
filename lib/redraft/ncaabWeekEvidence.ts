@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client'
 import { isoDay, scheduleKeyPrefix, type ScheduleGame } from '@/lib/sports-data/riScheduleCache'
 import { normalizeGameStatus } from '@/lib/sports/gameStatus'
+import { resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
 import type { MissingStatVerdict } from './weekStatEvidence'
 
 type Starter = { playerId: string; sport: string; team: string | null; playerName?: string | null }
@@ -32,6 +33,17 @@ export function sameCollegeName(a?: string | null, b?: string | null) {
 
 /** How long after a week ends the provider gets to correct its rounded minutes. */
 export const COLLEGE_MINUTES_SETTLE_MS = 7 * dayMs
+
+/**
+ * When a college basketball week stops waiting for corrected boxes. `null` for any other sport, or when
+ * the week's dates are unknown. Same window and same limit as the finalizer, so "still waiting" here
+ * means exactly what `settled` means in `classifyCollegeWeek`.
+ */
+export function collegeWeekSettlesAt(sport: string, season: number, week: number): Date | null {
+  if (key(sport) !== 'NCAAB') return null
+  const window = resolveDailySportWeekWindow('NCAAB', season, week)
+  return window && new Date(window.end.getTime() + COLLEGE_MINUTES_SETTLE_MS)
+}
 /**
  * How far a settled box's minutes may sit from a whole game. Measured on production, 2026-11-10 to
  * 2026-12-14: of the ~1,870 team boxes whose points match the final score, every rounding slip was
