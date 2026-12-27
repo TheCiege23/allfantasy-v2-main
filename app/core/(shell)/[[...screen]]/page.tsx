@@ -1069,7 +1069,7 @@ export default async function AfCorePage({
       return (
         imageOf(l as unknown as Dash34LeagueRow) ??
         // No custom image: the AF sport crest for this league's sport and type, then the type's cover.
-        getLeagueCrestUrl(typeKey, l.sport ?? null, l.settings) ??
+        getLeagueCrestUrl(typeKey, l.sport ?? null, l.settings, l.leagueVariant) ??
         getLeagueTypeMedia(typeKey).defaultLeagueImageUrl
       )
     })(),
@@ -3899,6 +3899,8 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
     platformLeagueId: (l as { platformLeagueId?: string | null }).platformLeagueId ?? null,
     /* Only to flag elimination formats — the list already carries it. */
     leagueType: (l as { leagueType?: string | null }).leagueType ?? null,
+    // Names a Survivor Guilly league, for its crest.
+    leagueVariant: (l as { leagueVariant?: string | null }).leagueVariant ?? null,
     /*
      * The league's crest on the week board. Raw columns on purpose: the loader
      * resolves them through `leagueArtUrl`, because a Sleeper `avatarUrl` is an

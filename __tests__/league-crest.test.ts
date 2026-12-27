@@ -1,9 +1,10 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   getDraftCrestUrl,
   getLeagueCrestUrl,
+  getLeagueCrestUrlFor,
   getSportCrestUrl,
 } from '@/lib/league-media/leagueCrest'
 
@@ -44,6 +45,34 @@ describe('league crests', () => {
     expect(getLeagueCrestUrl('dynasty', 'NFL', eflPin)).toBe('/crests/leagues/nfl/efl.webp')
     // No confirmation and no pin: the column decides, as before.
     expect(getLeagueCrestUrl('dynasty', 'NFL', {})).toBe('/crests/leagues/nfl/dynasty.webp')
+  })
+
+  it('gives a Survivor Guilly league made here its own crest: its type says Redraft and only its variant names it', () => {
+    for (const sport of SPORTS) {
+      expect(getLeagueCrestUrl('redraft', sport, {}, 'survivor_guillotine')).toBe(
+        `/crests/leagues/${sport.toLowerCase()}/survivor_guillotine.webp`,
+      )
+    }
+    const made = { sport: 'NBA', leagueType: 'redraft', leagueVariant: 'survivor_guillotine', settings: {} }
+    expect(getLeagueCrestUrlFor(made)).toBe('/crests/leagues/nba/survivor_guillotine.webp')
+    // Any other variant leaves the type to decide.
+    expect(getLeagueCrestUrlFor({ ...made, leagueVariant: 'standard' })).toBe('/crests/leagues/nba/redraft.webp')
+    expect(getLeagueCrestUrl('redraft', 'NBA', {}, null)).toBe('/crests/leagues/nba/redraft.webp')
+  })
+
+  /* A caller that leaves the variant out gets the Redraft crest without a word. */
+  it('is handed the variant by every screen that reads its own leagues', () => {
+    const source = (file: string) => readFileSync(join(process.cwd(), file), 'utf8')
+    for (const file of [
+      'app/core/(shell)/[[...screen]]/page.tsx',
+      'app/league/[leagueId]/page.tsx',
+      'app/dashboard/components/LeagueTypeIcon.tsx',
+    ]) {
+      const calls = source(file).match(/getLeagueCrestUrl\(.*$/gm) ?? []
+      expect(calls.length, file).toBeGreaterThan(0)
+      for (const call of calls) expect(call, file).toContain('leagueVariant')
+    }
+    expect(source('lib/core-app/waiversBoard.ts')).toMatch(/leagueType: true,\s+(\/\/.*\s+)?leagueVariant: true,/)
   })
 
   it('returns null for an unknown sport or league type, so callers keep their fallback', () => {

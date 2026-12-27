@@ -157,9 +157,10 @@ export async function executeCanonicalLeagueCreation(args: {
         if (args.prepareImportedRosters) await args.prepareImportedRosters(tx as Prisma.TransactionClient, created.leagueId)
         if (sgCreate.kind === 'ok') {
           await writeSGRulesInTransaction(tx as Prisma.TransactionClient, created.leagueId, sgCreate.config, sgCreate.calendar)
-          // Land on the season setup page: tribes, powers and the calendar are tuned there.
+          // Land on the season setup page: tribes, powers and the calendar are tuned there. Either page plays the film.
           return { ...created, homepageUrl: sgCreate.config.eliminationPlan
-            ? '/survivor-guillotine/' + encodeURIComponent(created.leagueId) : sgSetupHref(created.leagueId),
+            ? '/survivor-guillotine/' + encodeURIComponent(created.leagueId) + '?playIntro=1'
+            : sgSetupHref(created.leagueId) + '&playIntro=1',
             universeId: undefined, children: [] }
         }
         return { ...created, universeId: undefined, children: [] }

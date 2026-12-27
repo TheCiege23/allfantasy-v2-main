@@ -2,6 +2,7 @@ import { normalizeLeagueTypeKey, resolveLeagueCardTypeKey } from '@/lib/league-m
 import { readConfirmedLeagueConcept } from '@/lib/league/leagueConceptOptions'
 import { readCommissionerTemplatePin } from '@/lib/commissioner-os/profile/templatePin'
 import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
+import { isSurvivorGuillyLeague } from '@/lib/survivor-guillotine/isSurvivorGuillyLeague'
 
 /**
  * AF sport crests — the AF shield with a sport border (football leather, basketball seams, …)
@@ -108,15 +109,17 @@ export function getSportCrestUrl(sport?: string | null): string | null {
  * The crest for a league of this sport and type, or null when either is unknown.
  * Pass the key from `resolveLeagueCardTypeKey` so the crest agrees with the rest of the app, and
  * the league's `settings` so a confirmed EFL, Pirate or Survivor Guilly league gets its own crest.
+ * `leagueVariant` is what names a Survivor Guilly league made on AllFantasy: nothing in its settings does.
  */
 export function getLeagueCrestUrl(
   leagueType?: string | null,
   sport?: string | null,
   settings?: unknown,
+  leagueVariant?: string | null,
 ): string | null {
   if (!USE_SPORT_CRESTS) return null
   const s = crestSportKey(sport)
-  const t = crestConceptKey(settings) ?? crestLeagueKey(leagueType)
+  const t = crestConceptKey(settings, leagueVariant) ?? crestLeagueKey(leagueType)
   return s && t ? `/crests/leagues/${s}/${t}.webp` : null
 }
 
@@ -131,7 +134,7 @@ const EFL_TEMPLATE_ID = 'efl_promotion_relegation_dynasty'
  * alone shows EFL leagues the Dynasty crest and never shows the Pirate or Survivor Guilly ones.
  * The confirmed concept wins, then the EFL Commissioner OS template pin (the EFL hub's own test).
  */
-function crestConceptKey(settings: unknown): string | null {
+function crestConceptKey(settings: unknown, leagueVariant?: string | null): string | null {
   /*
    * King of the Hill first (2026-12-23). The column holds its Redraft or Keeper base and the crown is not a type
    * a commissioner confirms, so nothing else here would ever name it: a King of the Hill league wore the plain
@@ -140,6 +143,8 @@ function crestConceptKey(settings: unknown): string | null {
    * confirming the league as its own base keeps the crown, so this is read ahead of that confirmation.
    */
   if (isKingOfTheHillLeague({ settings })) return 'king_of_the_hill'
+  // The same story: a Survivor Guilly league made here is saved as Redraft, and only its variant says what it plays.
+  if (isSurvivorGuillyLeague({ leagueVariant, settings })) return 'survivor_guillotine'
   const confirmed = readConfirmedLeagueConcept(settings)
   const fromConfirmed = confirmed ? crestLeagueKey(confirmed) : null
   if (fromConfirmed) return fromConfirmed
@@ -174,7 +179,7 @@ export function getLeagueCrestUrlFor(league: {
     guillotineMode: league.guillotineMode,
     bestBallMode: league.bestBallMode,
   })
-  return getLeagueCrestUrl(typeKey, league.sport == null ? null : String(league.sport), settings)
+  return getLeagueCrestUrl(typeKey, league.sport == null ? null : String(league.sport), settings, league.leagueVariant)
 }
 
 /** The crest for a draft of this sport and draft type (`snake`, `auction`, …), or null. */

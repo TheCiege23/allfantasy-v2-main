@@ -22,6 +22,8 @@ type LeagueConceptIntroGateProps = {
   guillotineMode?: boolean | null
   bestBallMode?: boolean | null
   settings?: unknown
+  /** The line under the film. A page with no replay button must not promise one. */
+  footnote?: string
   /**
    * Called once the requested intro is over — dismissed, finished, failed to load, already seen,
    * or nothing to play. The post-create welcome flow waits on it before showing the welcome sheet.
@@ -101,6 +103,7 @@ export function LeagueConceptIntroGate({
   guillotineMode,
   bestBallMode,
   settings,
+  footnote,
   onSettled,
 }: LeagueConceptIntroGateProps) {
   const onSettledRef = useRef(onSettled)
@@ -301,6 +304,7 @@ export function LeagueConceptIntroGate({
       conceptLabel={conceptLabel}
       videoSrc={videoSrc}
       posterSrc={posterSrc}
+      footnote={footnote}
       onDismiss={dismiss}
       onError={failed}
     />

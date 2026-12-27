@@ -346,6 +346,8 @@ function readClaimedTeams(userId: string) {
             /* Needed to tell one REAL league from one AF row of it — see realLeague.ts. */
             platformLeagueId: true,
             leagueType: true,
+            // Names a Survivor Guilly league, for its crest.
+            leagueVariant: true,
             /* ⚠ `scoring`, NOT `scoringType` — the column is named `scoring` on League. */
             scoring: true,
             logoUrl: true,
