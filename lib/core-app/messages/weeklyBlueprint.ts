@@ -108,7 +108,7 @@ export const weeklyBlueprintMessages = defineMessages({
     sportPlanBlurb:
       'El deporte no confirma el formato. Comprueba puntos, categorías, roto y reglas de bloqueo en cada liga. Los pronósticos de volumen, categorías y límites solo se muestran cuando hay datos verificados.',
     loadingLocalTime: 'Cargando hora local…',
-    timeLocale: 'es',
+    timeLocale: 'es-US',
     playoffPath: 'Tu camino a los playoffs',
     estimatedProbability: 'probabilidad estimada',
     statusClinched: 'Clasificación asegurada según las reglas modeladas.',

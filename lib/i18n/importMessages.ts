@@ -276,7 +276,7 @@ const spanish: typeof english = {
   allLeagues: 'Todas',
   filterAttention: 'Revisar',
   paused: 'En pausa',
-  locale: 'es',
+  locale: 'es-US',
   manage: 'Mis importaciones',
   intro: 'Consulta la última sincronización de cada liga.',
   settings: 'Ajustes de sincronización',

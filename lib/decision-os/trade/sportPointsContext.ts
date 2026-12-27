@@ -3,6 +3,7 @@ import 'server-only'
 import { readVerifiedNbaInactiveSince, readVerifiedNbaTeam } from '@/lib/af-projections/nbaVerifiedSeasonLines'
 
 import { providerIdentityColumn } from '@/lib/player-identity/resolveProviderRosterPlayers'
+import { tidyPlayerName } from '@/lib/player-match/displayNameCasing'
 import { declaredRollingInsightsId, toDeclaredRollingInsightsId } from '@/lib/player-identity/declaredRollingInsightsId'
 import { rosteredUnderUnknownId } from '@/lib/waivers/seasonRatePool'
 import { reduceCrosswalk } from '@/lib/core-app/crosswalkRules'
@@ -743,7 +744,7 @@ async function loadSoccerLines(now: Date, column: RosterIdColumn, claims: Roster
   const fantraxLinks = column === 'fantraxId'
     ? rosterProjectionLinks('SOCCER', column, identities, claims)
     : null
-  const names = new Map(identities.map((i) => [i.id, i.canonicalName]))
+  const names = new Map(identities.map((i) => [i.id, tidyPlayerName(i.canonicalName, 'SOCCER')]))
   const currentIds = new Set(current.map((row) => row.playerId))
   const linked = fantraxLinks && new Set([...fantraxLinks.values()].filter((id) => currentIds.has(id)))
   if (linked && linked.size === 0) {
@@ -862,7 +863,7 @@ async function loadSnapshotLines(
     const verifiedNbaTeam = sport === 'NBA' ? readVerifiedNbaTeam(r.adjustmentFactors) : undefined
     lines.push({
       id: r.playerId,
-      name: r.playerName,
+      name: tidyPlayerName(r.playerName, sport),
       ...(verifiedNbaInactiveSince ? { verifiedNbaInactiveSince } : {}),
       ...(verifiedNbaTeam ? { verifiedNbaTeam } : {}),
       position: String(r.position ?? '').trim().toUpperCase(),
@@ -891,7 +892,7 @@ async function loadSnapshotLines(
       if (!line) {
         const i = meta.get(id)
         if (!i?.canonicalName || !i.position) continue
-        active.push({ id, name: i.canonicalName, position: i.position, aliases: aliasesById.get(id) ?? [], rosterAlias: rosterAliasById.get(id),
+        active.push({ id, name: tidyPlayerName(i.canonicalName, sport), position: i.position, aliases: aliasesById.get(id) ?? [], rosterAlias: rosterAliasById.get(id),
           sourceSeason: season, stats: box.stats, sampleGames: box.games })
       } else if (line.sourceSeason === season - 1) {
         const w = blendWeight(box.games)

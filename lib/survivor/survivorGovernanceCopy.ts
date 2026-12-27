@@ -78,13 +78,15 @@ export function swapAnnouncementCopy(language: string | null | undefined, stage:
 
 const DAY_ES: Record<string, string> = { Sunday: 'domingo', Monday: 'lunes', Tuesday: 'martes', Wednesday: 'miércoles', Thursday: 'jueves', Friday: 'viernes', Saturday: 'sábado' }
 
-/** "Thursday 7:00 PM" / "jueves 19:00". */
+/** "Thursday 7:00 PM" / "jueves 7:00 p.m.". */
 export function dayTimeLabel(language: string | null | undefined, day: string, hhmm: string): string {
   const match = /^(\d{2}):(\d{2})$/.exec(hhmm)
-  if (governanceLang(language) === 'es') return `${DAY_ES[day] ?? day} ${match ? `${match[1]}:${match[2]}` : hhmm}`
-  if (!match) return `${day} ${hhmm}`
+  const es = governanceLang(language) === 'es'
+  const name = es ? DAY_ES[day] ?? day : day
+  if (!match) return `${name} ${hhmm}`
   const hour = Number(match[1])
-  return `${day} ${hour % 12 || 12}:${match[2]} ${hour >= 12 ? 'PM' : 'AM'}`
+  const half = es ? (hour >= 12 ? 'p.m.' : 'a.m.') : hour >= 12 ? 'PM' : 'AM'
+  return `${name} ${hour % 12 || 12}:${match[2]} ${half}`
 }
 
 /**

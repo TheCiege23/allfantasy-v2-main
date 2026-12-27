@@ -24,7 +24,8 @@ const base: SwitchingState = {
 const official: SwitchingState = {
   ...base,
   official: true,
-  invitePath: '/join/3f7c2a90-sample',
+  // As long as a real invite, which must be cut short beside its button, never widen the card.
+  invitePath: '/join/3f7c2a90-5b1e-4c7d-9a42-6e0d81f3b7c5-sample',
   myTeam: { name: 'Hail Shiva', switched: true },
   teams: [
     { name: 'Hail Shiva', manager: 'guap', switched: true },
@@ -38,7 +39,8 @@ const noop = () => {}
 
 function Frame({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="space-y-2">
+    // min-w-0, as on the real page (ImportedSwitchSlot in components/league-settings/hub/CommissionerHubExtras.tsx).
+    <div className="min-w-0 space-y-2">
       <p className="text-[11px] font-bold uppercase tracking-wide text-white/40">{title}</p>
       {children}
     </div>
@@ -50,7 +52,7 @@ export function SwitchingLeagueHarnessClient() {
     <main className="af-core min-h-screen p-6" style={{ background: "var(--bg)" }}>
       <div className="mx-auto grid max-w-3xl gap-6">
         {/* The Commissioner tab's own wrapper, which themes the card (components/league/league-admin.css). */}
-        <div className="af-core af-league-admin grid gap-6">
+        <div className="af-core af-league-admin grid min-w-0 gap-6">
           <Frame title="Commissioner tab — in season, not official">
             <SwitchingLeagueCommissionerView leagueId="sample" state={base} onChanged={noop} />
           </Frame>

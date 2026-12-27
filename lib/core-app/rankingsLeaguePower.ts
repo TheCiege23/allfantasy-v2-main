@@ -59,7 +59,8 @@ function asRows(teams: unknown): SnapshotTeamRow[] {
   )
 }
 
-export async function getLeaguePower(leagueId: string, userId: string): Promise<LeaguePowerView> {
+/** `unnamed` stands in for a team with no name, in the reader's language. */
+export async function getLeaguePower(leagueId: string, userId: string, unnamed = 'Team'): Promise<LeaguePowerView> {
   const [snaps, teams] = await Promise.all([
     getPowerRankingSnapshotsForLeague({ leagueId, rankingMode: 'current_power', limit: 1 }).catch(() => []),
     prisma.leagueTeam
@@ -80,7 +81,7 @@ export async function getLeaguePower(leagueId: string, userId: string): Promise<
       const isYou = mySlot != null && t.externalId != null ? slotKey(t.externalId) === mySlot : false
       return {
         rank: t.rank,
-        name: t.teamName?.trim() || 'Team',
+        name: t.teamName?.trim() || unnamed,
         powerScore: t.powerScore,
         move: t.rankDelta ?? (t.prevRank != null ? t.prevRank - t.rank : null),
         tier: t.tierLabel ?? t.tier ?? null,

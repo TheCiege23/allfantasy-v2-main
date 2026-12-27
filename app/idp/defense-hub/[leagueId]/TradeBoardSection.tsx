@@ -1,5 +1,6 @@
 'use client'
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import { useEffect, useMemo, useState } from 'react'
 
 import type { LeagueDefenderBoard, DefenderBoardRow } from '@/lib/values/leagueDefenderBoard'
@@ -313,11 +314,11 @@ function BoardRow({ row }: { row: DefenderBoardRow }) {
           </span>
         ) : row.valueIsFloor ? (
           <span className="text-[var(--muted)]" title={m.floorTip}>
-            {row.value.toLocaleString()}
+            {row.value.toLocaleString(readerLocale())}
             <span className="ml-1 text-[11px]"> {m.floor}</span>
           </span>
         ) : (
-          row.value.toLocaleString()
+          row.value.toLocaleString(readerLocale())
         )}
       </td>
       <td className="hidden px-4 py-3 sm:table-cell">

@@ -21,12 +21,11 @@ function formatVal(v: number | null): string {
  * The provenance suffix beside a Market ADP.
  *
  * 🛑 IT NAMES THE SOURCES AT EVERY COUNT, NOT JUST AT ONE. Rendering a bare "(5 sources)"
- * would assert a current five-platform agreement that does not exist: four of the six sources
- * behind `adp_data` come from `data/nfl-adp-multiplatform.csv`, frozen on 2026-03-08, and only
- * `ffc` is a live fetch. Naming them lets the reader see that for themselves.
+ * would assert an agreement the reader cannot check. Naming them lets the reader see that for
+ * themselves.
  *
  * The scoring basis is included because it is NOT the league's — the blended standard board is
- * requested on purpose (it is the only one carrying both veterans and rookies), so a PPR
+ * requested on purpose, so a PPR
  * comparison would otherwise show a standard-scoring ADP with nothing saying so.
  */
 function formatAdpProvenance(m: MarketAdpSignal): string {

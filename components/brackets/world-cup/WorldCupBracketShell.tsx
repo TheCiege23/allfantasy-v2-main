@@ -1,5 +1,6 @@
 "use client"
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import { paidToolFetchWithConfirm } from '@/lib/tokens/paidToolClient'
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react"
 import Link from "next/link"
@@ -4490,7 +4491,7 @@ export default function WorldCupBracketShell({
                     {completionReview.isLocked ? (
                       <div className="rounded-xl border border-rose-300/25 bg-rose-400/10 p-3 text-sm font-bold text-white/80">
                         {completionReview.submittedAt
-                          ? t("wc.review.lockedWithTime", { at: new Date(completionReview.submittedAt).toLocaleString() })
+                          ? t("wc.review.lockedWithTime", { at: new Date(completionReview.submittedAt).toLocaleString(readerLocale()) })
                           : t("wc.review.lockedNoTime")}
                       </div>
                     ) : completionReview.fullEntryComplete && completionReview.submittedAt ? (
@@ -4873,7 +4874,7 @@ function WorldCupFinalizedSuccessBlock({
   const submittedAtLabel = useMemo(() => {
     if (!hasMounted) return null
     try {
-      return new Date(submittedAt).toLocaleString()
+      return new Date(submittedAt).toLocaleString(readerLocale())
     } catch {
       return null
     }
@@ -6250,7 +6251,7 @@ function WorldCupCommunityFoundationPanel({
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-black text-slate-50">{message.senderName}</span>
                             <span className="flex items-center gap-1 text-[11px] text-slate-300/58">
-                              {new Date(message.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                              {new Date(message.createdAt).toLocaleTimeString(readerLocale(), { hour: "numeric", minute: "2-digit" })}
                               {/* A DM is a platform thread: the report and block routes DMs already use. */}
                               {selectedDmThreadId ? (
                                 <MessageModerationMenu

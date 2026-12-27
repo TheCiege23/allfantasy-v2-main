@@ -3,7 +3,7 @@ import { normalizeTeamAbbrev, normalizePosition, normalizePlayerName, playerName
 import { type FantasyCalcPlayer } from './fantasycalc'
 import { getFantasyCalcValuesDbFirst } from '@/lib/fantasycalc-db'
 import { findLiveAdp } from './adp/liveAdpFallback'
-import { findMultiADP, getConsensusADP } from './multi-platform-adp'
+import { findMultiADP, getConsensusADP, primeMultiPlatformADP } from './multi-platform-adp'
 import { getTeamLogoUrl as resolveTeamLogoUrl } from './player-media-urls'
 
 export interface UnifiedPlayer {
@@ -58,12 +58,11 @@ export interface MultiPlatformADPData {
   aav: number | null
   health: { status: string | null; injury: string | null } | null
   /**
-   * Where `consensusADP` came from. `csv` is the static multi-platform export;
-   * `live-adp` is lib/adp/liveAdpFallback.ts, which serves the players that export
-   * predates — it is dated 2026-03-08, before the April 2026 draft, so the whole 2026
-   * class resolves through the fallback. Optional so existing constructors stay valid.
+   * Where `consensusADP` came from. `market-board` is Sleeper's live board
+   * (lib/adp/nflMarketBoard.ts); `live-adp` is lib/adp/liveAdpFallback.ts, for the players
+   * that board does not price. Optional so existing constructors stay valid.
    */
-  origin?: 'csv' | 'live-adp'
+  origin?: 'market-board' | 'live-adp'
   /**
    * The sources behind `consensusADP` when `origin` is `live-adp`. A rookie is typically
    * priced by `ffc` alone, and `platformCount: 1` must not be read as five boards agreeing.
@@ -334,13 +333,13 @@ export async function enrichWithValuation(
     })
   }
 
+  await primeMultiPlatformADP()
   let multiADP = buildMultiPlatformADPData(player.canonicalName, player.position || undefined, player.currentTeam || undefined)
 
   /*
-   * ⚠ A CSV MISS IS NOT PROOF THE PLAYER IS UNRANKED. The export behind
-   * buildMultiPlatformADPData is dated 2026-03-08 — before the April 2026 draft — so the
-   * entire 2026 class misses, and without this the player falls through both branches
-   * below and is returned with NO valuation at all. adp_data already carries them.
+   * ⚠ A MISS IS NOT PROOF THE PLAYER IS UNRANKED. The market board may not be loaded, or may
+   * not price him while FFC does. Without this he falls through both branches below and is
+   * returned with NO valuation at all.
    */
   if (!multiADP) {
     const live = await findLiveAdp(player.canonicalName).catch(() => null)
@@ -350,7 +349,7 @@ export async function enrichWithValuation(
         platformCount: live.providerCount,
         adpSpread: live.adpSpread,
         tier: null,
-        // None of the five static columns priced this player; saying so beats inventing one.
+        // The market board did not price this player; saying so beats inventing one.
         redraft: { fantrax: null, sleeper: null, espn: null, mfl: null, nffc: null },
         dynastyADP: null,
         dynasty2QBADP: null,
@@ -411,7 +410,7 @@ function buildMultiPlatformADPData(name: string, position?: string, team?: strin
     dynasty2QBADP: entry.dynasty2QB.sleeper,
     aav: entry.aav.mfl ?? entry.aav.espn ?? null,
     health: entry.health.status || entry.health.injury ? entry.health : null,
-    origin: 'csv',
+    origin: 'market-board',
   }
 }
 

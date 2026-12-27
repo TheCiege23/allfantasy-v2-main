@@ -50,7 +50,7 @@ const TEXT = {
 
 function lockLabel(iso: string | null, lang: Lang): string {
   if (!iso) return ''
-  return new Date(iso).toLocaleString(lang === 'es' ? 'es' : undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+  return new Date(iso).toLocaleString(lang === 'es' ? 'es-US' : undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 }
 
 function Picks({ item, lang }: { item: RealGameChallengeView; lang: Lang }) {

@@ -27,6 +27,7 @@ import {
 } from '@/lib/playoff-runtime'
 import { finalizeSeasonAndEnterOffseason } from '@/lib/redraft/offseason/finalizeSeasonAndEnterOffseason'
 import { REDRAFT_SEASON_STATUS, engineSeasonScope } from '@/lib/redraft/seasonStatus'
+import { collegeWeekSettlesAt } from '@/lib/redraft/ncaabWeekEvidence'
 import { resolveRegularSeasonEndWeek } from './leagueSeasonWeek'
 import { activateImportedMlbSeasons } from './activateImportedMlbSeasons'
 import { activateDynastyNewSeasonsAtKickoff, type KickoffActivationOutcome } from '@/lib/redraft/offseason/startDynastyNewSeason'
@@ -47,6 +48,15 @@ export type WeekRollHoldReason =
   | 'REGULAR_SEASON_ENDED'
   /** The schedule runtime refused — most often because a matchup has not finalized. */
   | 'RUNTIME_REFUSED'
+  /**
+   * A college basketball week inside the provider's correction period (`collegeWeekSettlesAt`).
+   *
+   * The finalizer waits up to seven days for corrected box scores, and by then the next week has just
+   * ended, so a league is in this wait almost all season. Reported as a refusal it marked this job
+   * `partial` every hour (measured 2026-12-27: week 7 closed at 00:01Z, week 8 "failed" at 01:01Z).
+   * Once the period ends an unfinished week is a RUNTIME_REFUSED failure again.
+   */
+  | 'WEEK_SETTLING'
   /**
    * The schedule runtime does not cover this league's format at all.
    *
@@ -283,6 +293,7 @@ export async function rollSeasonWeeks(
       commissionerOverride: false,
     })
 
+    const settlesAt = collegeWeekSettlesAt(season.sport, season.season, plan.fromWeek)
     if (applied.ok) {
       advanced += 1
       outcomes.push({
@@ -296,6 +307,12 @@ export async function rollSeasonWeeks(
       outcomes.push({
         ...seasonFields(season),
         plan: { action: 'hold', reason: 'FORMAT_NOT_SUPPORTED', detail: applied.code },
+      })
+    } else if (applied.code === 'INCOMPLETE_WEEK' && settlesAt && now < settlesAt) {
+      held += 1
+      outcomes.push({
+        ...seasonFields(season),
+        plan: { action: 'hold', reason: 'WEEK_SETTLING', detail: settlesAt.toISOString() },
       })
     } else {
       failed += 1

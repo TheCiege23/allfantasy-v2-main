@@ -33,6 +33,7 @@
 
 import type { CareerLedgerRow } from '@/lib/rank/careerLedger'
 import { computePrestige, winRateOf } from '@/lib/core-app/prestige'
+import { rankingsScoreMessages } from '@/lib/core-app/messages/rankingsScore'
 
 /* ──────────────────────────────── constants ─────────────────────────────── */
 
@@ -336,6 +337,17 @@ export type ManagerScore = {
     /** Distinct years among result rows. */
     seasons: number
   }
+  /** What each part was measured over, so its sentence can be written in any language. */
+  counts: {
+    /** Result rows played as matchups, not by survival. */
+    matchupSeasons: number
+    /** Matchup rows whose season is decided. */
+    decidedSeasons: number
+    /** Decided rows whose playoff cut is known. */
+    cutSeasons: number
+    /** Elimination rows with a verified survival result. */
+    survivalSeasons: number
+  }
   totals: {
     wins: number
     losses: number
@@ -360,13 +372,13 @@ export type ManagerScore = {
 }
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n))
-const round1 = (n: number) => Math.round(n * 10) / 10
+export const round1 = (n: number) => Math.round(n * 10) / 10
 const survivalRatio = ({ periods, totalPeriods }: NonNullable<CareerLedgerRow['survival']>) => clamp01(periods / totalPeriods)
 
 export function survivalSeasonScore(survival: NonNullable<CareerLedgerRow['survival']>): number {
   return round1(survivalRatio(survival) * 100)
 }
-const pct1 = (n: number) => `${round1(n * 100).toFixed(1)}%`
+export const pct1 = (n: number) => `${round1(n * 100).toFixed(1)}%`
 
 function logCredit(ratio: number, span: number): number {
   return clamp01(0.5 + Math.log(ratio) / (2 * Math.log(span)))
@@ -419,23 +431,25 @@ export function scoreRows(rows: CareerLedgerRow[], cohorts: ScoringCohorts): Man
   )
   const playoffRatio = cutRows.length > 0 ? (playoffs + PLAYOFF_PRIOR) / (expectedPlayoffs + PLAYOFF_PRIOR) : null
 
+  /* English here; lib/core-app/rankingsScoreText.ts says the same in the reader's language. */
+  const words = rankingsScoreMessages.en
   const components: ScoreComponent[] = [
     {
       key: 'winRate',
-      label: 'Win rate',
+      label: words.winRate_label,
       weight: SCORE_WEIGHTS.winRate,
       appliedWeight: 0,
       credit: adjWinRate == null ? null : clamp01((adjWinRate - WIN_RATE_FLOOR) / (WIN_RATE_CEILING - WIN_RATE_FLOOR)),
       points: 0,
-      value: winRate == null ? '—' : `${pct1(winRate)} (adjusted ${pct1(adjWinRate as number)})`,
-      short: adjWinRate == null ? '—' : `${pct1(adjWinRate)} adjusted`,
-      basis: `${games.toLocaleString()} games in ${results.length} league-seasons`,
-      explain: `Counted per game, then blended with ${WIN_RATE_PRIOR_GAMES} games at .500 to limit the influence of a short record. ${pct1(WIN_RATE_FLOOR)} earns nothing and ${pct1(WIN_RATE_CEILING)} earns full credit.`,
+      value: winRate == null ? '—' : words.winRate_value(pct1(winRate), pct1(adjWinRate as number)),
+      short: adjWinRate == null ? '—' : words.winRate_short(pct1(adjWinRate)),
+      basis: words.winRate_basis(games, results.length),
+      explain: words.winRate_explain(WIN_RATE_PRIOR_GAMES, pct1(WIN_RATE_FLOOR), pct1(WIN_RATE_CEILING)),
       available: adjWinRate != null,
     },
     {
       key: 'scoring',
-      label: 'Scoring',
+      label: words.scoring_label,
       weight: SCORE_WEIGHTS.scoring,
       appliedWeight: 0,
       credit:
@@ -443,39 +457,36 @@ export function scoreRows(rows: CareerLedgerRow[], cohorts: ScoringCohorts): Man
           ? null
           : clamp01((scoringIndex - SCORING_INDEX_FLOOR) / (SCORING_INDEX_CEILING - SCORING_INDEX_FLOOR)),
       points: 0,
-      value: scoringIndex == null ? '—' : `${round1(scoringIndex).toFixed(1)} index`,
-      short: scoringIndex == null ? '—' : `${round1(scoringIndex).toFixed(1)} index`,
-      basis:
-        pricedGames > 0
-          ? `${pricedGames.toLocaleString()} games with points and a comparable format`
-          : 'No league-season with recorded points has a comparable format group yet',
-      explain: `Points per game against the average AllFantasy team in the same sport, season, scoring, superflex/TE-premium setting and best-ball flag (100 = average; a group needs ${SCORING_COHORT_MIN} teams). ${SCORING_INDEX_FLOOR} earns nothing and ${SCORING_INDEX_CEILING} earns full credit.`,
+      value: scoringIndex == null ? '—' : words.scoring_value(round1(scoringIndex).toFixed(1)),
+      short: scoringIndex == null ? '—' : words.scoring_value(round1(scoringIndex).toFixed(1)),
+      basis: words.scoring_basis(pricedGames),
+      explain: words.scoring_explain(SCORING_COHORT_MIN, SCORING_INDEX_FLOOR, SCORING_INDEX_CEILING),
       available: scoringIndex != null,
     },
     {
       key: 'titles',
-      label: 'Titles vs. field',
+      label: words.titles_label,
       weight: SCORE_WEIGHTS.titles,
       appliedWeight: 0,
       credit: titleRatio == null ? null : logCredit(titleRatio, TITLE_RATIO_SPAN),
       points: 0,
-      value: titleRatio == null ? '—' : `${titles} won vs ${round1(expectedTitles).toFixed(1)} expected`,
-      short: titleRatio == null ? '—' : `${titles} vs ${round1(expectedTitles).toFixed(1)} expected`,
-      basis: `${completed.length} completed league-seasons`,
-      explain: `Each completed league offers a 1-in-N title, so a 14-team title counts for more than an 8-team one. Matching the expectation earns half credit; ${TITLE_RATIO_SPAN}× earns full credit.`,
+      value: titleRatio == null ? '—' : words.titles_value(titles, round1(expectedTitles).toFixed(1)),
+      short: titleRatio == null ? '—' : words.titles_short(titles, round1(expectedTitles).toFixed(1)),
+      basis: words.titles_basis(completed.length),
+      explain: words.titles_explain(TITLE_RATIO_SPAN),
       available: titleRatio != null,
     },
     {
       key: 'playoffs',
-      label: 'Playoffs vs. cut',
+      label: words.playoffs_label,
       weight: SCORE_WEIGHTS.playoffs,
       appliedWeight: 0,
       credit: playoffRatio == null ? null : logCredit(playoffRatio, PLAYOFF_RATIO_SPAN),
       points: 0,
-      value: playoffRatio == null ? '—' : `${playoffs} berths vs ${round1(expectedPlayoffs).toFixed(1)} expected`,
-      short: playoffRatio == null ? '—' : `${playoffs} vs ${round1(expectedPlayoffs).toFixed(1)} expected`,
-      basis: `${cutRows.length} completed league-seasons with a known playoff cut`,
-      explain: `Judged against each league's own cut — 4 of 12 is harder than 6 of 10. Matching the expectation earns half credit; ${PLAYOFF_RATIO_SPAN}× earns full credit.`,
+      value: playoffRatio == null ? '—' : words.playoffs_value(playoffs, round1(expectedPlayoffs).toFixed(1)),
+      short: playoffRatio == null ? '—' : words.playoffs_short(playoffs, round1(expectedPlayoffs).toFixed(1)),
+      basis: words.playoffs_basis(cutRows.length),
+      explain: words.playoffs_explain(PLAYOFF_RATIO_SPAN),
       available: playoffRatio != null,
     },
   ]
@@ -483,15 +494,15 @@ export function scoreRows(rows: CareerLedgerRow[], cohorts: ScoringCohorts): Man
   if (survivalCredit != null) {
     components.push({
       key: 'survival',
-      label: 'Survival',
+      label: words.survival_label,
       weight: survival.length / allResults.length,
       appliedWeight: 0,
       credit: survivalCredit,
       points: 0,
-      value: `${pct1(survivalCredit)} of scoring periods survived`,
+      value: words.survival_value(pct1(survivalCredit)),
       short: pct1(survivalCredit),
-      basis: `${survival.length} elimination league-seasons`,
-      explain: 'Each completed Guillotine or Survivor season is scored by the share of its verified scoring periods you survived.',
+      basis: words.survival_basis(survival.length),
+      explain: words.survival_explain,
       available: true,
     })
   }
@@ -536,6 +547,12 @@ export function scoreRows(rows: CareerLedgerRow[], cohorts: ScoringCohorts): Man
       completedSeasons: completed.length + survival.length,
       games,
       seasons: years,
+    },
+    counts: {
+      matchupSeasons: results.length,
+      decidedSeasons: completed.length,
+      cutSeasons: cutRows.length,
+      survivalSeasons: survival.length,
     },
     totals: {
       wins,
@@ -586,13 +603,12 @@ export const BOARD_META: Record<BoardKey, { label: string; metricLabel: string; 
      * own uuid on others. A board built on that join would credit one manager's
      * draft to another.
      */
-    unavailable:
-      'Draft grades are stored per league roster, with no link back to an AllFantasy account. Ranking drafters across accounts needs that link before the board can be trusted.',
+    unavailable: rankingsScoreMessages.en.unavailable_drafters,
   },
   active: {
     label: 'Most active',
     metricLabel: 'Activity score',
-    unavailable: 'Activity scoring needs per-manager chat, trade and waiver counts, which are not being recorded yet.',
+    unavailable: rankingsScoreMessages.en.unavailable_active,
   },
 }
 

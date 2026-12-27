@@ -46,6 +46,6 @@ export const recentClipsMessages = defineMessages({
     hourlyRefresh: 'Actualización cada hora',
     privacyNote: 'Al cargar una publicación, X recibe datos del navegador. Algunos videos solo se reproducen en X.',
     xPrivacy: 'Privacidad de X',
-    timeLocale: 'es',
+    timeLocale: 'es-US',
   },
 })

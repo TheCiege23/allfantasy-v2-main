@@ -93,13 +93,13 @@ export function longDate(value: string | number | Date | null | undefined, langu
   return `${p.day} de ${MONTH_LONG_ES[p.month] ?? p.month} de ${p.year}`
 }
 
-/** "Sep 10, 2026, 3:05 PM EDT" — or "10 sep 2026, 3:05 p. m. EDT". The zone label stays. */
+/** "Sep 10, 2026, 3:05 PM EDT" — or "10 sep 2026, 3:05 p.m. EDT". The zone label stays. */
 export function dateTime(value: string | number | Date | null | undefined, language?: string | null): string {
   const d = parsed(value)
   if (!d) return '—'
   if (language !== 'es') return DATE_TIME.format(d)
   const p = partsOf(DATE_TIME, d)
-  const period = p.dayPeriod === 'AM' ? 'a. m.' : p.dayPeriod === 'PM' ? 'p. m.' : p.dayPeriod ?? ''
+  const period = p.dayPeriod === 'AM' ? 'a.m.' : p.dayPeriod === 'PM' ? 'p.m.' : p.dayPeriod ?? ''
   return `${p.day} ${MONTH_SHORT_ES[p.month] ?? p.month} ${p.year}, ${p.hour}:${p.minute} ${period} ${p.timeZoneName}`.replace(/\s+/g, ' ').trim()
 }
 

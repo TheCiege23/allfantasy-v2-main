@@ -1,13 +1,19 @@
 import { BOARD_META, DEFAULT_FILTERS, type BoardKey } from '@/lib/core-app/rankingsEngine'
 import type { BoardTableRow, RankingsData } from '@/lib/core-app/rankings'
+import { rankCardBoard, rankCardFilters } from '@/lib/core-app/rankCardText'
+import { rankingsDataMessages } from '@/lib/core-app/messages/rankingsData'
+import { messagesFor } from '@/lib/i18n/messages'
 
 /**
  * SAMPLE data for /e2e/rankings-guide (and the tests that render the same screen). Every figure is
  * invented. Kept out of page.tsx because a Next page may not export anything but the page.
  */
 
+const ended = (i: number) => (i === 2 ? 'champion' : i % 3 === 0 ? 'playoffs' : 'missed')
+
 /** SAMPLE portfolio — invented leagues and numbers, shaped like PortfolioView. */
-export function portfolio() {
+export function portfolio(language = 'en') {
+  const words = messagesFor(rankingsDataMessages, language)
   const comp = (key: string, label: string, weight: number, credit: number, value: string) => ({
     key, label, weight, appliedWeight: weight, credit, points: Math.round(credit * weight * 1000) / 10, value, short: value, basis: 'all leagues', explain: 'Sample.', available: true,
   })
@@ -23,7 +29,8 @@ export function portfolio() {
     record: `${8 - (i % 5)}-${5 + (i % 5)}`,
     ppg: (112 + i).toFixed(1),
     index: (96 + i).toFixed(1),
-    finish: i === 2 ? 'Champion' : i % 3 === 0 ? 'Playoffs' : 'Missed',
+    finish: words[`finish_${ended(i)}`],
+    finishKey: ended(i),
     score: 40 + i * 1.5,
     counted: i !== 11,
     updated: '2026-11-14T05:00:00.000Z',
@@ -33,6 +40,7 @@ export function portfolio() {
       score: 25.94,
       components: [comp('winRate', 'Win rate', 0.4, 0.52, '51.2%'), comp('titles', 'Titles', 0.2, 0.3, '1 / 1.6'), comp('playoffs', 'Playoffs', 0.2, 0.4, '0.9×'), comp('scoring', 'Scoring', 0.2, 0.55, '103.0')],
       sample: { leagueSeasons: 14, resultSeasons: 12, completedSeasons: 8, games: 160, seasons: 3 },
+      counts: { matchupSeasons: 12, decidedSeasons: 8, cutSeasons: 8, survivalSeasons: 0 },
       totals: { wins: 82, losses: 78, ties: 0, titles: 1, expectedTitles: 1.6, playoffs: 4, expectedPlayoffs: 4.4, winRate: 0.512, adjWinRate: 0.51, scoringIndex: 103, pricedGames: 160, titleRatio: 0.6, playoffRatio: 0.9 },
       field: { avgSize: 12, avgPlayoffShare: 0.5 },
       confidence: 'medium',
@@ -160,17 +168,18 @@ function rows(youAt: number | null): BoardTableRow[] {
   })
 }
 
-export function data(you: 'mid' | 'top' | 'none', sport: string | null, scope: 'global' | 'portfolio' | 'league' | 'class' = 'global'): RankingsData {
+export function data(you: 'mid' | 'top' | 'none', sport: string | null, scope: 'global' | 'portfolio' | 'league' | 'class' = 'global', language = 'en'): RankingsData {
+  const words = messagesFor(rankingsDataMessages, language)
   const youAt = you === 'none' ? null : you === 'top' ? 0 : 7
   const board = rows(youAt)
-  const meta = BOARD_META.overall
-  const tabs = (Object.keys(BOARD_META) as BoardKey[]).map((key) => ({ key, label: BOARD_META[key].label, href: `?board=${key}` }))
+  const meta = rankCardBoard('overall', language)
+  const tabs = (Object.keys(BOARD_META) as BoardKey[]).map((key) => ({ key, label: rankCardBoard(key, language).label, href: `?board=${key}` }))
   return {
     scope,
     panel: null,
     signedIn: true,
     filters: { ...DEFAULT_FILTERS, sport },
-    filtersLabel: sport ?? 'All leagues',
+    filtersLabel: rankCardFilters({ ...DEFAULT_FILTERS, sport }, null, language),
     options: {
       sports: [{ value: 'NFL', label: 'NFL', count: 1178 }, { value: 'NBA', label: 'NBA', count: 7 }],
       platforms: [{ value: 'sleeper', label: 'Sleeper', count: 1149 }],
@@ -183,9 +192,9 @@ export function data(you: 'mid' | 'top' | 'none', sport: string | null, scope: '
     xpRows:
       scope === 'portfolio'
         ? [
-            { key: 'wins', detail: '82 wins × 10', xp: 820, share: 1, hasBar: true },
-            { key: 'playoffs', detail: '4 playoff berths × 30', xp: 120, share: 0.15, hasBar: true },
-            { key: 'seasons', detail: '3 seasons × 10', xp: 30, share: 0.04, hasBar: true },
+            { key: 'wins', detail: words.xp_wins(82, 10), xp: 820, share: 1, hasBar: true },
+            { key: 'playoffs', detail: words.xp_playoffs(4, 30), xp: 120, share: 0.15, hasBar: true },
+            { key: 'seasons', detail: words.xp_seasons(3, 10), xp: 30, share: 0.04, hasBar: true },
           ]
         : [],
     reconciliation: scope === 'portfolio' ? { computed: 970, stored: 970, storedAt: '2026-11-14T05:40:00.000Z', matches: true } : null,
@@ -196,7 +205,7 @@ export function data(you: 'mid' | 'top' | 'none', sport: string | null, scope: '
     global: {
       board: 'overall',
       label: meta.label,
-      metricLabel: meta.metricLabel,
+      metricLabel: meta.metric,
       unavailable: null,
       tabs,
       rows: board,
@@ -215,7 +224,7 @@ export function data(you: 'mid' | 'top' | 'none', sport: string | null, scope: '
           ? [{ userId: 'u6', handle: 'SampleManagerSeven', rank: 7, level: 9, display: '30.3', yourDisplay: '25.9', headToHead: { wins: 1, losses: 2, ties: 0, lastSeason: 2025 }, compareHref: '#' }]
           : [],
     },
-    portfolio: scope === 'portfolio' ? portfolio() : null,
+    portfolio: scope === 'portfolio' ? portfolio(language) : null,
     league: scope === 'league' ? leagueView() : null,
     classView: scope === 'class' ? classView() : null,
   } as unknown as RankingsData

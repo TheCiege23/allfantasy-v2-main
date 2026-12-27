@@ -41,7 +41,7 @@ const URGENT_HOURS = 3
 
 const hoursUntil = (target: Date, now: Date) => (target.getTime() - now.getTime()) / 3_600_000
 
-/** "Thu 8:15 PM" / "jue 20:15" in US Eastern, the zone every Survivor deadline is set in. */
+/** "Thu 8:15 PM" / "jue, 8:15 p.m." in US Eastern, the zone every Survivor deadline is set in. */
 function easternClose(close: Date, es: boolean): string {
   return close.toLocaleString(es ? 'es-US' : 'en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })
 }

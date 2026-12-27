@@ -1,5 +1,6 @@
 "use client"
 
+import { readerLocale } from "@/lib/i18n/appLocale"
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { Trophy, Medal, Crown, Users, CalendarDays } from "lucide-react"
@@ -176,11 +177,11 @@ export function LegacyRankSettingsSection() {
               <div className="mt-1.5 text-xs" style={{ color: "var(--muted)" }}>
                 {xpInto != null && xpFor != null
                   ? tInterpolate("settings.rank.xpProgress", {
-                      into: xpInto.toLocaleString(),
-                      needed: xpFor.toLocaleString(),
+                      into: xpInto.toLocaleString(readerLocale()),
+                      needed: xpFor.toLocaleString(readerLocale()),
                     })
                   : xpTotal != null
-                    ? tInterpolate("settings.rank.xpTotal", { total: xpTotal.toLocaleString() })
+                    ? tInterpolate("settings.rank.xpTotal", { total: xpTotal.toLocaleString(readerLocale()) })
                     : ""}
                 {rank?.nextLevelName ? tInterpolate("settings.rank.nextLevel", { name: rank.nextLevelName }) : ""}
               </div>
@@ -274,7 +275,7 @@ export function LegacyRankSettingsSection() {
 
 function fmt(v: number | null | undefined): string {
   const n = num(v)
-  return n == null ? "—" : n.toLocaleString()
+  return n == null ? "—" : n.toLocaleString(readerLocale())
 }
 
 function winLoss(rank: RankData | null): string {

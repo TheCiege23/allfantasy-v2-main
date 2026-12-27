@@ -175,7 +175,7 @@ export function RedraftWarRoomPanel({ leagueId }: { leagueId: string }) {
         <Sparkles className="h-4 w-4 rdt-accent" />
         <h2 className="text-sm font-bold rdt-text">AF Legacy — Redraft</h2>
         <span className="rdt-season-chip">
-          {context.sport} · W{context.currentWeek}/{context.totalWeeks}
+          {context.sport} · Week {context.currentWeek}
         </span>
       </div>
 

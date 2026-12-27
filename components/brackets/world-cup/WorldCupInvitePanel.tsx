@@ -1,4 +1,5 @@
 "use client"
+import { readerLocale } from "@/lib/i18n/appLocale"
 import { useMemo, useState } from "react"
 import {
   Check,
@@ -85,7 +86,7 @@ export default function WorldCupInvitePanel({
     try {
       const date = new Date(iso)
       if (Number.isNaN(date.getTime())) return null
-      return date.toLocaleString(undefined, {
+      return date.toLocaleString(readerLocale(), {
         month: "long",
         day: "numeric",
         year: "numeric",

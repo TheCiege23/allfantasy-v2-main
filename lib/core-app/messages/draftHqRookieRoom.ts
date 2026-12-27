@@ -55,7 +55,7 @@ export const draftHqRookieRoomMessages = defineMessages({
     myTeam: 'My team →',
   },
   es: {
-    intlLocale: 'es-ES',
+    intlLocale: 'es-US',
     roomLabel: 'Sala del draft de novatos',
     dynasty: 'Dinastía',
     title: (kind, season) => {

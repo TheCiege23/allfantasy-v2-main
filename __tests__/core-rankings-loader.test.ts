@@ -267,6 +267,79 @@ describe('getRankingsData — portfolio scope', () => {
   })
 })
 
+describe('the screen’s own data in Spanish', () => {
+  /** Every figure in the payload, whatever sentence it sits in. */
+  const figures = (value: unknown) =>
+    (JSON.stringify(value).replace(/(\d)[.,\u00a0](?=\d{3}\b)/g, '$1').match(/\d+(?:\.\d+)?/g) ?? []).sort()
+
+  it.each([
+    ['community', {}],
+    ['why a row is where it is', { explain: 'u2' }],
+    ['a filtered board', { type: 'redraft', format: 'ppr', min: '1' }],
+    ['a board with no data', { board: 'drafters' }],
+    ['portfolio', { scope: 'portfolio' }],
+  ])('%s: the same figures, in the reader’s words', async (_name, params: Record<string, string>) => {
+    const { getRankingsData } = await import('@/lib/core-app/rankings')
+    const en = await getRankingsData('u1', null, params, NOW)
+    const es = await getRankingsData('u1', null, params, NOW, 'es')
+    expect({ ...es, computedAt: null }).not.toEqual({ ...en, computedAt: null })
+    expect(figures({ ...es, computedAt: null })).toEqual(figures({ ...en, computedAt: null }))
+  })
+
+  it('words your XP, your finishes and the filters, and keeps the keys the screen colours by', async () => {
+    const { getRankingsData } = await import('@/lib/core-app/rankings')
+    const params = { scope: 'portfolio', type: 'redraft' }
+    const en = await getRankingsData('u1', null, params, NOW)
+    const es = await getRankingsData('u1', null, params, NOW, 'es')
+    expect(en.xpRows[0].detail).toBe('55 wins × 10')
+    expect(es.xpRows[0].detail).toBe('55 victorias × 10')
+    expect([en.filtersLabel, es.filtersLabel]).toEqual(['Redraft', 'Redraft'])
+    expect(en.portfolio!.rows.map((r) => r.finishKey)).toContain('champion')
+    expect(es.portfolio!.rows.map((r) => r.finishKey)).toEqual(en.portfolio!.rows.map((r) => r.finishKey))
+    expect(new Set(es.portfolio!.rows.map((r) => r.finish))).not.toEqual(new Set(en.portfolio!.rows.map((r) => r.finish)))
+  })
+
+  it('compares two managers in Spanish with the same figures and the same winner of each line', async () => {
+    const { getCompareData } = await import('@/lib/core-app/rankings')
+    const en = await getCompareData('u1', 'bob', {})
+    const es = await getCompareData('u1', 'bob', {}, 'es')
+    if (!en.ok || !es.ok) throw new Error('expected both to compare')
+    expect(es.data.metrics.map((m) => m.leader)).toEqual(en.data.metrics.map((m) => m.leader))
+    expect(es.data.metrics.map((m) => m.label)).not.toEqual(en.data.metrics.map((m) => m.label))
+    expect(figures(es.data)).toEqual(figures(en.data))
+  })
+})
+
+describe('getRankCardData — the share image', () => {
+  const figures = (c: { components: Array<{ points: number; credit: number | null; value: string }> } & Record<string, unknown>) => ({
+    ...Object.fromEntries(['rank', 'metric', 'score', 'level', 'levelName', 'tier', 'confidence', 'handle'].map((k) => [k, c[k]])),
+    components: c.components.map((x) => [x.points, x.credit, x.value.match(/[\d.]+/g)]),
+  })
+
+  it('words the community card in the reader’s language, with the same figures', async () => {
+    const { getRankCardData } = await import('@/lib/core-app/rankings')
+    const en = (await getRankCardData('u1', { board: 'titles' }))!
+    const es = (await getRankCardData('u1', { board: 'titles' }, 'es'))!
+    expect(en).toMatchObject({ scopeLabel: 'AllFantasy community', boardLabel: 'Titles', filtersLabel: 'All leagues', rank: { rank: 1, of: 2 } })
+    expect(es).toMatchObject({ scopeLabel: 'Comunidad de AllFantasy', boardLabel: 'Títulos', filtersLabel: 'Todas las ligas' })
+    expect(en.sample).toMatch(/^\d+ league-seasons · [\d,]+ games$/)
+    expect(es.sample).toMatch(/^\d+ temporadas de liga · \d+\u00a0partidos$/)
+    expect(figures(es)).toEqual(figures(en))
+  })
+
+  it('does the same for the portfolio card, and carries the filters', async () => {
+    const { getRankCardData } = await import('@/lib/core-app/rankings')
+    const params = { scope: 'portfolio', type: 'redraft', format: 'half' }
+    const en = await getRankCardData('u1', { scope: 'portfolio' })
+    const es = await getRankCardData('u1', { scope: 'portfolio' }, 'es')
+    expect(en).toMatchObject({ scopeLabel: 'Across my imported leagues', boardLabel: 'AF manager score', rank: { rank: 1, of: 2 } })
+    expect(es).toMatchObject({ scopeLabel: 'En todas mis ligas importadas', boardLabel: 'Puntuación AF' })
+    expect(figures(es!)).toEqual(figures(en!))
+    // Nothing in the double is half PPR, so there is no score to put on a card.
+    expect(await getRankCardData('u1', params, 'es')).toBeNull()
+  })
+})
+
 describe('runRankingsDailySnapshot', () => {
   it('writes today’s Overall board once, keyed on the Eastern date', async () => {
     const { runRankingsDailySnapshot } = await import('@/lib/core-app/rankingsCommunity')

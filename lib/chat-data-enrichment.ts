@@ -9,7 +9,7 @@ import { findPlayerByName, getTrendingPlayers, getValueTier } from '@/lib/fantas
 import { getFantasyCalcValuesDbFirst } from '@/lib/fantasycalc-db'
 import { getLiveAdpByName, lookupLiveAdp, type LiveAdpEntry } from '@/lib/adp/liveAdpFallback'
 import { isInjuryDesignation, latestInjuryClaims } from '@/lib/injuries/matchInjuryRows'
-import { getConsensusADP } from '@/lib/multi-platform-adp'
+import { getConsensusADP, primeMultiPlatformADP } from '@/lib/multi-platform-adp'
 import { getTrendingAdds, getTrendingDrops, getPlayerName, getAllPlayers } from '@/lib/sleeper-client'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { resolvePlayerInjuryNewsBatch } from '@/lib/news-injury-aggregation/resolveBatch'
@@ -499,12 +499,11 @@ export async function enrichChatWithData(
         const trendingDown = getTrendingPlayers(allValues, 'down', 5)
 
         /*
-         * ⚠ THE CSV BEHIND getConsensusADP PREDATES THE 2026 DRAFT, so every rookie returns
-         * null below and loses its ADP clause entirely. That is not a visible gap — the
-         * clause simply is not appended, so Chimmy describes a rookie with no draft cost
-         * beside veterans that carry one. adp_data already holds them (from ffc), so read
-         * that instead of printing nothing.
+         * A player the market board does not price returns null below and would lose his ADP
+         * clause entirely, so Chimmy would describe him with no draft cost beside players that
+         * carry one. adp_data also holds FFC's prices, so read that instead of printing nothing.
          */
+        if (matched.length > 0) await primeMultiPlatformADP()
         const liveAdp = matched.length > 0
           ? await getLiveAdpByName().catch(() => new Map<string, LiveAdpEntry>())
           : new Map<string, LiveAdpEntry>()
@@ -516,7 +515,7 @@ export async function enrichChatWithData(
             let line = `- ${p.name} (${p.position}, ${p.team}): Value=${p.value} | Tier=${p.tier} | Rank=#${p.rank} | 30-Day Trend=${p.trend30Day > 0 ? '+' : ''}${p.trend30Day}`
             const consensus = getConsensusADP(p.name, p.position, p.team)
             if (consensus && consensus.consensusADP < 9999) {
-              line += ` | ConsensusADP: ${consensus.consensusADP.toFixed(1)} (${consensus.platformCount} platforms) [${consensus.tier}]`
+              line += ` | ConsensusADP: ${consensus.consensusADP.toFixed(1)} (${consensus.platformCount === 1 ? 'Sleeper market' : `${consensus.platformCount} platforms`}) [${consensus.tier}]`
               if (consensus.dynastyADP) line += ` DynADP:${consensus.dynastyADP.toFixed(1)}`
               if (consensus.aav) line += ` AAV:$${consensus.aav.toFixed(1)}`
               if (consensus.injury) line += ` ⚠${consensus.injury}`

@@ -14,6 +14,9 @@
  * ⚠ RANK IS INVERTED. On a rank line, up means better, so #1 plots at the top.
  */
 
+import { messagesFor } from '@/lib/i18n/messages'
+import { rankTableMessages } from '@/lib/core-app/messages/rankTable'
+
 type TrendDatum = { label: string; value: number | null; display?: string }
 
 const W = 240
@@ -27,6 +30,7 @@ export function TrendLine({
   format = (n) => n.toFixed(1),
   empty,
   unit,
+  language = 'en',
 }: {
   title: string
   points: TrendDatum[]
@@ -36,7 +40,9 @@ export function TrendLine({
   /** Shown instead of the chart when no point carries a value. */
   empty: string
   unit?: string
+  language?: string
 }) {
+  const m = messagesFor(rankTableMessages, language)
   const valued = points.filter((p): p is TrendDatum & { value: number } => p.value != null)
   if (valued.length === 0) {
     return (
@@ -93,20 +99,20 @@ export function TrendLine({
         )}
       </svg>
       <details className="af-rk-trend-table">
-        <summary>Show as a table</summary>
+        <summary>{m.asTable}</summary>
         <table className="af-rk-mini-table">
           <caption className="af-rk-sr">{title}</caption>
           <thead>
             <tr>
-              <th scope="col">Point</th>
-              <th scope="col">{invert ? 'Rank' : 'Value'}</th>
+              <th scope="col">{m.point}</th>
+              <th scope="col">{invert ? m.rank : m.value}</th>
             </tr>
           </thead>
           <tbody>
             {points.map((p) => (
               <tr key={p.label}>
                 <th scope="row">{p.label}</th>
-                <td>{p.value == null ? 'Not recorded' : show(p as TrendDatum & { value: number })}</td>
+                <td>{p.value == null ? m.notRecorded : show(p as TrendDatum & { value: number })}</td>
               </tr>
             ))}
           </tbody>

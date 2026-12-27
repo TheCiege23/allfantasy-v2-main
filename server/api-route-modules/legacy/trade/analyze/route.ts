@@ -11,6 +11,7 @@ import { trackLegacyToolUsage } from '@/lib/analytics-server'
 import { detectSFFromRosterPositions } from '@/lib/dynasty-tiers'
 import { legacyPromptSeason } from '@/lib/legacy/promptSeason'
 import { formatValuesForPrompt, FantasyCalcSettings, getPickValue } from '@/lib/fantasycalc'
+import { primeMultiPlatformADP } from '@/lib/multi-platform-adp'
 import { getPlayerValuesForNamesDbFirst } from '@/lib/fantasycalc-db'
 import { buildTradeHubIntelBlock, parseTradeIntelBlockMeta } from '@/lib/trade-engine/trade-analyzer-intel'
 import { recordTradeSurfaceShadow } from '@/lib/decision-os/trade/surfaceShadow'
@@ -1836,6 +1837,7 @@ export const POST = withApiUsage({ endpoint: "/api/legacy/trade/analyze", tool: 
       }
     }
 
+    if (sport === 'nfl') await primeMultiPlatformADP()
     const fantasyCalcValues = sport === 'nfl' && newsAdjustedCalcMap.size > 0
       ? formatValuesForPrompt(newsAdjustedCalcMap, involvedNames)
       : undefined

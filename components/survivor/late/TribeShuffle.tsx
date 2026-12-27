@@ -109,7 +109,9 @@ function SwapPanel({ view, onReveal, revealing, revealError, m }: { view: TribeS
           </h3>
         </div>
         {swap.sealed ? (
-          view.viewer.isCommissioner ? (
+          view.swapWaitsForVote ? (
+            <span className="svl-chip">{m.afterVote}</span>
+          ) : view.viewer.isCommissioner ? (
             <button type="button" className="svl-btn svl-btn-gold" onClick={onReveal} disabled={revealing}>{revealing ? m.revealing : m.revealNow}</button>
           ) : (
             <span className="svl-chip">{m.sealedUntil(new Date(swap.revealAt).toLocaleString(m.locale, { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}</span>
@@ -121,7 +123,7 @@ function SwapPanel({ view, onReveal, revealing, revealError, m }: { view: TribeS
         )}
       </div>
       {revealError ? <p role="alert" style={{ color: '#ff8a6a', fontSize: 13 }}>{revealError}</p> : null}
-      {swap.sealed ? <p className="svl-t2">{m.sealedNote}</p> : null}
+      {swap.sealed ? <p className="svl-t2">{view.swapWaitsForVote ? m.afterVoteNote : m.sealedNote}</p> : null}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20 }}>
         {columns.map((col) => {
           const tribe = tribeById.get(col.tribeId)

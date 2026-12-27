@@ -34,6 +34,7 @@ const ICON_BY_KIND: Readonly<Record<string, SurvivorNotificationIcon>> = {
   // Tribal Council
   votes_close_soon: 'ballot',
   vote_reminder: 'ballot',
+  council_moved_up: 'ballot',
   council_read: 'torch',
   elimination: 'skull',
   torch_out: 'skull',

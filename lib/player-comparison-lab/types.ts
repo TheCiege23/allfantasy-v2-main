@@ -38,15 +38,15 @@ export interface DeterministicSourceFlags {
 }
 
 /**
- * Draft cost read from `adp_data`, for the players the static CSV cannot see.
+ * Draft cost read from `adp_data`, for the players the market board does not price.
  *
- * 🛑 THE NUMBER TRAVELS WITH ITS PROVENANCE, DELIBERATELY. The comparison lab's only other
- * ADP fields are both unusable: `internalAdp` reads `ai_adp_snapshots`, which holds ZERO rows
+ * 🛑 THE NUMBER TRAVELS WITH ITS PROVENANCE, DELIBERATELY. The comparison lab's other
+ * ADP fields differ: `internalAdp` reads `ai_adp_snapshots`, which holds ZERO rows
  * in production (its writer `runAiAdpJob` has no scheduled caller), and `sleeperAdp` comes
- * from a column of `data/nfl-adp-multiplatform.csv` — a hand-placed export dated 2026-03-08,
- * before the April 2026 draft, covering 4 of ~377 skill-position rookies.
+ * from the Sleeper market board (`lib/adp/nflMarketBoard.ts`),
+ * a single live source.
  *
- * A 2026 rookie's figure here is priced by `ffc` ALONE at providerCount 1. Rendering it as a
+ * A figure here may be priced by `ffc` ALONE at providerCount 1. Rendering it as a
  * bare number beside a veteran's would assert a corroboration that does not exist, so every
  * surface that shows `adp` must also show `providerCount`/`providers` and `scoring`.
  *

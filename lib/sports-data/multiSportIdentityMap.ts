@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { tidyPlayerName } from '@/lib/player-match/displayNameCasing'
 import { normalizePlayerName, normalizePositionForSport, normalizeTeamAbbrev } from '@/lib/team-abbrev'
 
 /**
@@ -274,7 +275,7 @@ export async function backfillIdentityMapForSport(
       }
 
       pending.push({
-        canonicalName: rawName,
+        canonicalName: tidyPlayerName(rawName, sport),
         normalizedName,
         position,
         currentTeam,

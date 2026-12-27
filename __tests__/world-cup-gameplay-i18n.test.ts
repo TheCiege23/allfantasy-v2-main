@@ -464,7 +464,7 @@ describe("WC gameplay i18n: Review/finalize wiring", () => {
     // toLocaleString here does not regress SSR/CSR mismatch. Sanity:
     // it exists and is wrapped through t().
     expect(SHELL_SRC).toContain(
-      `t("wc.review.lockedWithTime", { at: new Date(completionReview.submittedAt).toLocaleString() })`
+      `t("wc.review.lockedWithTime", { at: new Date(completionReview.submittedAt).toLocaleString(readerLocale()) })`
     )
   })
 })

@@ -19,7 +19,11 @@ import {
 } from '@/lib/core-app/rankings'
 import { PageHeader } from '@/components/core-app/primitives/PageHeader'
 import '@/components/core-app/af-rankings-screen.css'
-import { getAppIntlLocale } from '@/lib/i18n/appLocale'
+import { messagesFor } from '@/lib/i18n/messages'
+import { rankingsCompareMessages } from '@/lib/core-app/messages/rankingsCompare'
+import { rankShareCardMessages } from '@/lib/core-app/messages/rankShareCard'
+import { scoreParts } from '@/lib/core-app/rankingsScoreText'
+import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 
 /**
  * Compare — handoff 14c, widened from managers to four kinds.
@@ -37,12 +41,9 @@ import { getAppIntlLocale } from '@/lib/i18n/appLocale'
  * each manager's own season, not who played whom each week.
  */
 
-const KINDS: Array<{ key: CompareKind; label: string }> = [
-  { key: 'managers', label: 'Managers' },
-  { key: 'leagues', label: 'Leagues' },
-  { key: 'teams', label: 'Teams' },
-  { key: 'players', label: 'Players' },
-]
+const KINDS: CompareKind[] = ['managers', 'leagues', 'teams', 'players']
+
+type Copy = typeof rankingsCompareMessages.en
 
 function qs(pairs: Array<[string, string | null | undefined]>): string {
   const p = new URLSearchParams()
@@ -61,6 +62,7 @@ export function RankingsCompare({
   filterPairs = [],
   lookupPlatform = 'allfantasy',
   compareScope,
+  language = 'en',
 }: {
   kind: CompareKind
   result: CompareResult | null
@@ -71,7 +73,9 @@ export function RankingsCompare({
   filterPairs?: Array<[string, string]>
   lookupPlatform?: string
   compareScope?: string
+  language?: string
 }) {
+  const m = messagesFor(rankingsCompareMessages, language)
   return (
     <div className="af-rk">
       <PageHeader
@@ -79,39 +83,47 @@ export function RankingsCompare({
         titleClassName="af-rk-title"
         subClassName="af-rk-sub"
         actionsClassName="af-rk-headact"
-        title="Compare"
-        sub="Side by side, on the same scale the rankings use."
+        title={m.title}
+        sub={m.sub}
         actions={
           <Link className="af-rk-btn" href={`/core/rankings${qs(filterPairs)}`}>
-            ← Rankings
+            {m.back}
           </Link>
         }
       />
 
-      <nav className="af-rk-tabs" aria-label="What to compare">
+      <nav className="af-rk-tabs" aria-label={m.kindsAria}>
         {KINDS.map((k) => (
           <Link
-            key={k.key}
-            href={`/core/rankings${qs([['view', 'compare'], ['kind', k.key === 'managers' ? null : k.key], ...(k.key === 'managers' ? filterPairs : [])])}`}
+            key={k}
+            href={`/core/rankings${qs([['view', 'compare'], ['kind', k === 'managers' ? null : k], ...(k === 'managers' ? filterPairs : [])])}`}
             className="af-rk-tab"
-            aria-current={k.key === kind ? 'page' : undefined}
+            aria-current={k === kind ? 'page' : undefined}
           >
-            {k.label}
+            {m[`kind_${k}`]}
           </Link>
         ))}
       </nav>
 
       {kind === 'managers' ? (
-        <ManagersCompare result={result} query={query} filterPairs={filterPairs} lookupPlatform={lookupPlatform} compareScope={compareScope} />
+        <ManagersCompare
+          result={result}
+          query={query}
+          filterPairs={filterPairs}
+          lookupPlatform={lookupPlatform}
+          compareScope={compareScope}
+          m={m}
+          language={language}
+        />
       ) : kind === 'leagues' && leagues ? (
-        <LeaguesCompare data={leagues} />
+        <LeaguesCompare data={leagues} m={m} language={language} />
       ) : kind === 'teams' && teams ? (
-        <TeamsCompare data={teams} />
+        <TeamsCompare data={teams} m={m} language={language} />
       ) : kind === 'players' && players ? (
-        <PlayersCompare data={players} />
+        <PlayersCompare data={players} m={m} />
       ) : (
         <section className="af-rk-card">
-          <p className="af-rk-a">This comparison could not be loaded just now.</p>
+          <p className="af-rk-a">{m.unread}</p>
         </section>
       )}
     </div>
@@ -126,120 +138,124 @@ function ManagersCompare({
   filterPairs,
   lookupPlatform,
   compareScope,
+  m,
+  language,
 }: {
   result: CompareResult | null
   query: string
   filterPairs: Array<[string, string]>
   lookupPlatform: string
   compareScope?: string
+  m: Copy
+  language: string
 }) {
   return (
     <>
-      <form className="af-rk-search" action="/core/rankings" method="get" aria-label="Compare with a manager">
+      <form className="af-rk-search" action="/core/rankings" method="get" aria-label={m.managerFormAria}>
         <input type="hidden" name="view" value="compare" />
         {filterPairs.filter(([key]) => key !== 'careerLeague').map(([k, v]) => (
           <input key={k} type="hidden" name={k} value={v} />
         ))}
         <label className="af-rk-field">
-          <span>Username platform</span>
+          <span>{m.lookup}</span>
           <select name="lookup" defaultValue={parseComparePlatform(lookupPlatform)}>
             {COMPARE_PLATFORMS.map((platform) => <option key={platform} value={platform}>{platformLabel(platform)}</option>)}
           </select>
         </label>
         <label className="af-rk-field">
-          <span>Compare results from</span>
+          <span>{m.scope}</span>
           <select name="compareScope" defaultValue={compareScope ?? (filterPairs.some(([key]) => key === 'platform') ? 'current' : 'all')}>
-            <option value="all">All platforms</option>
-            <option value="platform">Selected platform</option>
-            {filterPairs.some(([key]) => key === 'platform') ? <option value="current">Current board platform</option> : null}
+            <option value="all">{m.scopeAll}</option>
+            <option value="platform">{m.scopePlatform}</option>
+            {filterPairs.some(([key]) => key === 'platform') ? <option value="current">{m.scopeCurrent}</option> : null}
           </select>
         </label>
         <label className="af-rk-input">
           <span aria-hidden="true">@</span>
-          <input type="text" name="user" defaultValue={query} placeholder="username" aria-label="Manager username to compare against" autoComplete="off" />
+          <input type="text" name="user" defaultValue={query} placeholder={m.usernameHint} aria-label={m.usernameAria} autoComplete="off" />
         </label>
         <button type="submit" className="af-rk-btn af-rk-btn--primary">
-          Compare
+          {m.compare}
         </button>
       </form>
 
       {result == null ? (
         <section className="af-rk-card">
           <p className="af-rk-a">
-            Enter a ranked manager&apos;s AllFantasy username or a username they linked from another platform.
+            {m.managerPrompt}
           </p>
         </section>
       ) : !result.ok ? (
         <section className="af-rk-card">
-          <h2 className="af-rk-q">No comparison</h2>
+          <h2 className="af-rk-q">{m.none}</h2>
           <p className="af-rk-a">{result.message}</p>
           {result.reason === 'not-found' ? (
             <p className="af-rk-note">
-              Handles are matched exactly against display names and usernames — a near miss is reported as a miss rather
-              than compared against somebody else.
+              {m.noneNote}
             </p>
           ) : null}
         </section>
       ) : (
-        <ManagersBody data={result.data} />
+        <ManagersBody data={result.data} m={m} language={language} />
       )}
     </>
   )
 }
 
-function ManagerCard({ m, side }: { m: CompareManager; side: 'you' | 'them' }) {
+function ManagerCard({ manager, side, m }: { manager: CompareManager; side: 'you' | 'them'; m: Copy }) {
   return (
     <section className={`af-rk-card${side === 'you' ? ' af-rk-card--you' : ''}`}>
       <div className="af-rk-vsman">
-        {m.avatarUrl ? (
+        {manager.avatarUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img className="af-rk-crest" src={m.avatarUrl} alt="" width={54} height={54} />
+          <img className="af-rk-crest" src={manager.avatarUrl} alt="" width={54} height={54} />
         ) : (
           <span className="af-rk-crest" aria-hidden="true">
-            {getLevelIcon(m.tierGroup)}
+            {getLevelIcon(manager.tierGroup)}
           </span>
         )}
         <div style={{ minWidth: 0 }}>
           <p className="af-rk-vsname">
-            @{m.handle}
-            {side === 'you' ? <span className="af-rk-sr"> (you)</span> : null}
+            @{manager.handle}
+            {side === 'you' ? <span className="af-rk-sr">{m.you}</span> : null}
           </p>
           <p className="af-rk-vsmeta">
-            Lvl {m.level} {m.levelName} · {m.leagueSeasons.toLocaleString(getAppIntlLocale())} league-seasons · {m.confidence} confidence
+            {m.managerMeta(manager.level, manager.levelName, manager.leagueSeasons, manager.confidence)}
           </p>
         </div>
         <div className="af-rk-vsgrade">
-          <b aria-label={`Grade ${m.grade}`}>{m.grade}</b>
-          <span>{m.gradeScore == null ? '—' : m.gradeScore.toFixed(1)}</span>
+          <b aria-label={m.gradeAria(manager.grade)}>{manager.grade}</b>
+          <span>{manager.gradeScore == null ? '—' : manager.gradeScore.toFixed(1)}</span>
         </div>
       </div>
     </section>
   )
 }
 
-function ManagersBody({ data }: { data: CompareData }) {
+function ManagersBody({ data, m, language }: { data: CompareData; m: Copy; language: string }) {
+  const narrowed = data.filtersLabel !== messagesFor(rankShareCardMessages, language).allLeagues
   const pct = (v: number | null) => (v == null ? 0 : Math.max(0, Math.min(100, Math.round(v * 100))))
   return (
     <>
       <div className="af-rk-vs">
-        <ManagerCard m={data.you} side="you" />
+        <ManagerCard manager={data.you} side="you" m={m} />
         <div className="af-rk-vsmid" aria-hidden="true">
           <b>VS</b>
           <span className="af-rk-cellsub">{data.filtersLabel}</span>
         </div>
-        <ManagerCard m={data.them} side="them" />
+        <ManagerCard manager={data.them} side="them" m={m} />
       </div>
 
       <p className="af-rk-note af-rk-mono">
-        Grade scale {GRADE_SCALE.map((g) => `${g.grade} ${g.min === 0 ? 'below' : g.min}`).join(' · ')} — from the AF manager
-        score <TopicTip topic="letterGrade" />
+        {m.gradeScale(GRADE_SCALE.map((g) => `${g.grade} ${g.min === 0 ? m.below : g.min}`).join(' · '))}
+        <TopicTip topic="letterGrade" />
       </p>
 
       <section className="af-rk-card" style={{ padding: 0 }}>
-        <div className="af-rk-tablewrap" role="region" aria-label="Career comparison" tabIndex={0}>
+        <div className="af-rk-tablewrap" role="region" aria-label={m.careerAria} tabIndex={0}>
           <table className="af-rk-table">
             <caption className="af-rk-sr">
-              @{data.you.handle} against @{data.them.handle}, {data.filtersLabel}
+              {m.against(`@${data.you.handle}`, `@${data.them.handle}`)}, {data.filtersLabel}
             </caption>
             <thead>
               <tr>
@@ -247,25 +263,25 @@ function ManagersBody({ data }: { data: CompareData }) {
                   @{data.you.handle}
                 </th>
                 <th scope="col" style={{ textAlign: 'center' }}>
-                  Measure
+                  {m.measure}
                 </th>
                 <th scope="col">@{data.them.handle}</th>
               </tr>
             </thead>
             <tbody>
-              {data.metrics.map((m) => (
-                <tr key={m.label} className={m.signature ? 'sig' : undefined}>
-                  <td className={`n${m.leader === 'you' ? ' lead' : ''}`}>
-                    {m.you}
-                    {m.leader === 'you' ? <span className="af-rk-sr"> (leads)</span> : null}
+              {data.metrics.map((row) => (
+                <tr key={row.label} className={row.signature ? 'sig' : undefined}>
+                  <td className={`n${row.leader === 'you' ? ' lead' : ''}`}>
+                    {row.you}
+                    {row.leader === 'you' ? <span className="af-rk-sr">{m.leads}</span> : null}
                   </td>
                   <th scope="row" style={{ textAlign: 'center', color: 'var(--muted)', fontWeight: 600 }}>
-                    {m.label}
-                    {m.note || m.unavailable ? <span className="af-rk-cellsub">{m.unavailable ?? m.note}</span> : null}
+                    {row.label}
+                    {row.note || row.unavailable ? <span className="af-rk-cellsub">{row.unavailable ?? row.note}</span> : null}
                   </th>
-                  <td className={`n${m.leader === 'them' ? ' lead' : ''}`} style={{ textAlign: 'left' }}>
-                    {m.them}
-                    {m.leader === 'them' ? <span className="af-rk-sr"> (leads)</span> : null}
+                  <td className={`n${row.leader === 'them' ? ' lead' : ''}`} style={{ textAlign: 'left' }}>
+                    {row.them}
+                    {row.leader === 'them' ? <span className="af-rk-sr">{m.leads}</span> : null}
                   </td>
                 </tr>
               ))}
@@ -278,18 +294,18 @@ function ManagersBody({ data }: { data: CompareData }) {
         <div className="af-rk-col">
           <section className="af-rk-card">
             <p className="af-rk-eyebrow">
-              Season by season
+              {m.seasons}
               <span className="af-rk-spacer" />
-              <span>years you both played</span>
+              <span>{m.seasonsNote}</span>
             </p>
             {data.sharedSeasons.length === 0 ? (
-              <p className="af-rk-empty">You have no season with results in common{data.filtersLabel !== 'All leagues' ? ` in ${data.filtersLabel}` : ''}.</p>
+              <p className="af-rk-empty">{m.seasonsNone(narrowed ? data.filtersLabel : null)}</p>
             ) : (
-              <div className="af-rk-tablewrap" role="region" aria-label="Season by season" tabIndex={0}>
+              <div className="af-rk-tablewrap" role="region" aria-label={m.seasons} tabIndex={0}>
                 <table className="af-rk-table">
                   <thead>
                     <tr>
-                      <th scope="col">Season</th>
+                      <th scope="col">{m.season}</th>
                       <th scope="col">@{data.you.handle}</th>
                       <th scope="col">@{data.them.handle}</th>
                     </tr>
@@ -312,23 +328,23 @@ function ManagersBody({ data }: { data: CompareData }) {
                 </table>
               </div>
             )}
-            <p className="af-rk-note">Each year is scored on its own leagues. A year one of you sat out is left out, never counted as a loss.</p>
+            <p className="af-rk-note">{m.seasonsFoot}</p>
           </section>
 
           <section className="af-rk-card">
             <p className="af-rk-eyebrow">
-              Leagues you shared
+              {m.shared}
               <span className="af-rk-spacer" />
               <span>{data.sharedLeagues.length}</span>
             </p>
             {data.sharedLeagues.length === 0 ? (
-              <p className="af-rk-empty">No league-season appears in both careers.</p>
+              <p className="af-rk-empty">{m.sharedNone}</p>
             ) : (
-              <div className="af-rk-tablewrap" role="region" aria-label="Shared leagues" tabIndex={0}>
+              <div className="af-rk-tablewrap" role="region" aria-label={m.sharedAria} tabIndex={0}>
                 <table className="af-rk-table">
                   <thead>
                     <tr>
-                      <th scope="col">League</th>
+                      <th scope="col">{m.league}</th>
                       <th scope="col">@{data.you.handle}</th>
                       <th scope="col">@{data.them.handle}</th>
                     </tr>
@@ -354,17 +370,17 @@ function ManagersBody({ data }: { data: CompareData }) {
         <div className="af-rk-col">
           {data.verdict ? (
             <section className="af-rk-card">
-              <p className="af-rk-eyebrow">The verdict</p>
+              <p className="af-rk-eyebrow">{m.verdict}</p>
               <p className="af-rk-verdict-h">{data.verdict.headline}</p>
               <p className="af-rk-a">{data.verdict.body}</p>
             </section>
           ) : null}
           <section className="af-rk-card">
-            <p className="af-rk-eyebrow">Head to head</p>
+            <p className="af-rk-eyebrow">{m.headToHead}</p>
             <p className="af-rk-empty">{data.headToHeadNote}</p>
           </section>
           <section className="af-rk-card">
-            <p className="af-rk-eyebrow">Title conversion</p>
+            <p className="af-rk-eyebrow">{m.conversion}</p>
             {(['you', 'them'] as const).map((side) => (
               <div className="af-rk-ratebar" key={side}>
                 <div className="af-rk-ratebar-l">
@@ -376,7 +392,7 @@ function ManagersBody({ data }: { data: CompareData }) {
                 </div>
               </div>
             ))}
-            <p className="af-rk-note">Titles divided by playoff berths. A manager who never reached the playoffs has no rate rather than zero.</p>
+            <p className="af-rk-note">{m.conversionNote}</p>
           </section>
         </div>
       </div>
@@ -386,13 +402,25 @@ function ManagersBody({ data }: { data: CompareData }) {
 
 /* ──────────────────────────────── leagues ───────────────────────────────── */
 
-function LeagueSelect({ name, label, value, options }: { name: string; label: string; value: string | null; options: LeagueCompareData['options'] }) {
+function LeagueSelect({
+  name,
+  label,
+  value,
+  options,
+  prompt,
+}: {
+  name: string
+  label: string
+  value: string | null
+  options: LeagueCompareData['options']
+  prompt: string
+}) {
   const seasons = [...new Set(options.map((o) => o.season))]
   return (
     <label className="af-rk-field af-rk-field--wide">
       <span>{label}</span>
       <select name={name} defaultValue={value ?? ''}>
-        <option value="">Choose a league-season</option>
+        <option value="">{prompt}</option>
         {seasons.map((season) => (
           <optgroup key={season} label={String(season)}>
             {options
@@ -409,42 +437,43 @@ function LeagueSelect({ name, label, value, options }: { name: string; label: st
   )
 }
 
-function LeaguesCompare({ data }: { data: LeagueCompareData }) {
+function LeaguesCompare({ data, m, language }: { data: LeagueCompareData; m: Copy; language: string }) {
   if (!data.signedIn) {
     return (
       <section className="af-rk-card">
-        <p className="af-rk-a">Sign in to compare your own leagues.</p>
+        <p className="af-rk-a">{m.leaguesOut}</p>
       </section>
     )
   }
   const sides = [data.a, data.b].filter((s): s is LeagueCompareSide => s != null)
+  const parts = sides.map((s) => scoreParts(s.score, language))
   return (
     <>
-      <form className="af-rk-filters" action="/core/rankings" method="get" aria-label="Choose two league-seasons">
+      <form className="af-rk-filters" action="/core/rankings" method="get" aria-label={m.leaguesFormAria}>
         <input type="hidden" name="view" value="compare" />
         <input type="hidden" name="kind" value="leagues" />
-        <LeagueSelect name="a" label="First league-season" value={data.a?.key ?? null} options={data.options} />
-        <LeagueSelect name="b" label="Second league-season" value={data.b?.key ?? null} options={data.options} />
+        <LeagueSelect name="a" label={m.firstSeason} value={data.a?.key ?? null} options={data.options} prompt={m.pickSeason} />
+        <LeagueSelect name="b" label={m.secondSeason} value={data.b?.key ?? null} options={data.options} prompt={m.pickSeason} />
         <div className="af-rk-filter-actions">
           <button type="submit" className="af-rk-btn af-rk-btn--primary">
-            Compare
+            {m.compare}
           </button>
         </div>
       </form>
       {data.options.length === 0 ? (
-        <p className="af-rk-empty">You have no imported league-seasons yet.</p>
+        <p className="af-rk-empty">{m.leaguesEmpty}</p>
       ) : sides.length < 2 ? (
-        <p className="af-rk-empty">Choose two league-seasons to see them side by side.</p>
+        <p className="af-rk-empty">{m.leaguesPrompt}</p>
       ) : (
         <section className="af-rk-card" style={{ padding: 0 }}>
-          <div className="af-rk-tablewrap" role="region" aria-label="League comparison" tabIndex={0}>
+          <div className="af-rk-tablewrap" role="region" aria-label={m.leaguesAria} tabIndex={0}>
             <table className="af-rk-table">
               <caption className="af-rk-sr">
-                {sides[0].title} against {sides[1].title}
+                {m.against(sides[0].title, sides[1].title)}
               </caption>
               <thead>
                 <tr>
-                  <th scope="col">Measure</th>
+                  <th scope="col">{m.measure}</th>
                   <th scope="col">{sides[0].title}</th>
                   <th scope="col">{sides[1].title}</th>
                 </tr>
@@ -457,15 +486,15 @@ function LeaguesCompare({ data }: { data: LeagueCompareData }) {
                     <td>{sides[1].facts[i]?.value ?? '—'}</td>
                   </tr>
                 ))}
-                {sides[0].score.components.map((c, i) => {
-                  const other = sides[1].score.components[i]
+                {parts[0].map((c, i) => {
+                  const other = parts[1][i]
                   const lead =
                     c.credit != null && other?.credit != null && c.credit !== other.credit ? (c.credit > other.credit ? 0 : 1) : null
                   return (
                     <tr key={c.key} className={c.key === 'titles' ? 'sig' : undefined}>
                       <th scope="row">
                         {c.label}
-                        <span className="af-rk-cellsub">your result, normalised</span>
+                        <span className="af-rk-cellsub">{m.yourResult}</span>
                       </th>
                       <td className={lead === 0 ? 'af-rk-tone-good' : undefined}>{c.value}</td>
                       <td className={lead === 1 ? 'af-rk-tone-good' : undefined}>{other?.value ?? '—'}</td>
@@ -473,7 +502,7 @@ function LeaguesCompare({ data }: { data: LeagueCompareData }) {
                   )
                 })}
                 <tr className="sig">
-                  <th scope="row">Score for this league-season</th>
+                  <th scope="row">{m.seasonScore}</th>
                   <td className="af-rk-mono">{sides[0].score.score == null ? '—' : sides[0].score.score.toFixed(1)}</td>
                   <td className="af-rk-mono">{sides[1].score.score == null ? '—' : sides[1].score.score.toFixed(1)}</td>
                 </tr>
@@ -481,8 +510,7 @@ function LeaguesCompare({ data }: { data: LeagueCompareData }) {
             </table>
           </div>
           <p className="af-rk-note" style={{ padding: '0 16px 16px' }}>
-            A single league-season is a small sample, so each score is pulled toward average. Title odds are the 1-in-N chance
-            the league offered at the start.
+            {m.leaguesFoot}
           </p>
         </section>
       )}
@@ -492,17 +520,17 @@ function LeaguesCompare({ data }: { data: LeagueCompareData }) {
 
 /* ───────────────────────────────── teams ────────────────────────────────── */
 
-function TeamsCompare({ data }: { data: TeamCompareData }) {
+function TeamsCompare({ data, m, language }: { data: TeamCompareData; m: Copy; language: string }) {
   const sides = [data.a, data.b].filter((s): s is TeamCompareSide => s != null)
   return (
     <>
-      <form className="af-rk-filters" action="/core/rankings" method="get" aria-label="Choose a league and two teams">
+      <form className="af-rk-filters" action="/core/rankings" method="get" aria-label={m.teamsFormAria}>
         <input type="hidden" name="view" value="compare" />
         <input type="hidden" name="kind" value="teams" />
         <label className="af-rk-field af-rk-field--wide">
-          <span>League</span>
+          <span>{m.league}</span>
           <select name="league" defaultValue={data.leagueId ?? ''}>
-            <option value="">Choose a league</option>
+            <option value="">{m.pickLeague}</option>
             {data.leagues.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.name} · {l.season}<LeagueResultText id={l.id} />
@@ -514,9 +542,9 @@ function TeamsCompare({ data }: { data: TeamCompareData }) {
           <>
             {(['a', 'b'] as const).map((k, i) => (
               <label key={k} className="af-rk-field">
-                <span>{i === 0 ? 'First team' : 'Second team'}</span>
+                <span>{i === 0 ? m.firstTeam : m.secondTeam}</span>
                 <select name={k} defaultValue={data[k]?.rosterId ?? ''}>
-                  <option value="">Choose a team</option>
+                  <option value="">{m.pickTeam}</option>
                   {data.teams.map((t) => (
                     <option key={t.rosterId} value={t.rosterId}>
                       {t.name}
@@ -529,36 +557,36 @@ function TeamsCompare({ data }: { data: TeamCompareData }) {
         ) : null}
         <div className="af-rk-filter-actions">
           <button type="submit" className="af-rk-btn af-rk-btn--primary">
-            {data.teams.length > 0 ? 'Compare' : 'Load teams'}
+            {data.teams.length > 0 ? m.compare : m.loadTeams}
           </button>
         </div>
       </form>
 
       {data.reason ? (
-        <p className="af-rk-empty">{data.reason}</p>
+        <p className="af-rk-empty">{coreUiCopy(data.reason, language)}</p>
       ) : !data.leagueId ? (
         <p className="af-rk-empty">
-          {data.leagues.length === 0 ? 'You have no connected leagues yet.' : 'Choose one of your leagues, then two of its teams.'}
+          {data.leagues.length === 0 ? m.noLeagues : m.teamsPrompt}
         </p>
       ) : sides.length < 2 ? (
-        <p className="af-rk-empty">Choose two teams from {data.leagueName ?? 'this league'}.</p>
+        <p className="af-rk-empty">{m.teamsPick(data.leagueName)}</p>
       ) : (
         <section className="af-rk-card" style={{ padding: 0 }}>
-          <div className="af-rk-tablewrap" role="region" aria-label="Team comparison" tabIndex={0}>
+          <div className="af-rk-tablewrap" role="region" aria-label={m.teamsAria} tabIndex={0}>
             <table className="af-rk-table">
               <caption className="af-rk-sr">
-                {sides[0].name} against {sides[1].name} in {data.leagueName}
+                {m.teamsCaption(sides[0].name, sides[1].name, data.leagueName)}
               </caption>
               <thead>
                 <tr>
                   <th scope="col">{data.leagueName}</th>
                   <th scope="col">
                     {sides[0].name}
-                    {sides[0].isYou ? ' (you)' : ''}
+                    {sides[0].isYou ? m.you : ''}
                   </th>
                   <th scope="col">
                     {sides[1].name}
-                    {sides[1].isYou ? ' (you)' : ''}
+                    {sides[1].isYou ? m.you : ''}
                   </th>
                 </tr>
               </thead>
@@ -578,8 +606,7 @@ function TeamsCompare({ data }: { data: TeamCompareData }) {
             </table>
           </div>
           <p className="af-rk-note" style={{ padding: '0 16px 16px' }}>
-            From this league&apos;s own scored weeks. Both teams play the same schedule length and scoring, so no
-            normalisation is needed inside one league.
+            {m.teamsFoot}
           </p>
         </section>
       )}
@@ -589,7 +616,7 @@ function TeamsCompare({ data }: { data: TeamCompareData }) {
 
 /* ──────────────────────────────── players ───────────────────────────────── */
 
-function PlayersCompare({ data }: { data: PlayerPickData }) {
+function PlayersCompare({ data, m }: { data: PlayerPickData; m: Copy }) {
   const pick = (side: 'a' | 'b', ref: string) =>
     `/core/rankings${qs([
       ['view', 'compare'],
@@ -604,19 +631,19 @@ function PlayersCompare({ data }: { data: PlayerPickData }) {
     const matches = side === 'a' ? data.matchesA : data.matchesB
     const q = side === 'a' ? data.qa : data.qb
     const chosen = side === 'a' ? data.a : data.b
-    if (q.length < 2) return <p className="af-rk-note">Type at least two letters.</p>
+    if (q.length < 2) return <p className="af-rk-note">{m.twoLetters}</p>
     if (matches.length === 0) {
-      return <p className="af-rk-empty">No {data.position ?? ''} player matches “{q}”.</p>
+      return <p className="af-rk-empty">{m.noPlayer(data.position, q)}</p>
     }
     return (
-      <ul className="af-rk-leaguepick" aria-label={side === 'a' ? 'First player results' : 'Second player results'}>
-        {matches.map((m) => (
-          <li key={m.ref}>
-            <Link href={pick(side, m.ref)} aria-current={chosen === m.ref ? 'true' : undefined} scroll={false}>
-              <b>{m.name}</b>
+      <ul className="af-rk-leaguepick" aria-label={side === 'a' ? m.firstResults : m.secondResults}>
+        {matches.map((player) => (
+          <li key={player.ref}>
+            <Link href={pick(side, player.ref)} aria-current={chosen === player.ref ? 'true' : undefined} scroll={false}>
+              <b>{player.name}</b>
               <small>
-                {[m.position, m.team, m.sport].filter(Boolean).join(' · ')}
-                {m.rosteredIn != null ? ` · in ${m.rosteredIn} of your leagues` : ''}
+                {[player.position, player.team, player.sport].filter(Boolean).join(' · ')}
+                {player.rosteredIn != null ? m.rostered(player.rosteredIn) : ''}
               </small>
             </Link>
           </li>
@@ -626,13 +653,13 @@ function PlayersCompare({ data }: { data: PlayerPickData }) {
   }
   return (
     <>
-      <form className="af-rk-filters" action="/core/rankings" method="get" aria-label="Find two players">
+      <form className="af-rk-filters" action="/core/rankings" method="get" aria-label={m.playersFormAria}>
         <input type="hidden" name="view" value="compare" />
         <input type="hidden" name="kind" value="players" />
         <label className="af-rk-field">
-          <span>Position</span>
+          <span>{m.position}</span>
           <select name="pos" defaultValue={data.position ?? ''}>
-            <option value="">Any</option>
+            <option value="">{m.any}</option>
             {PLAYER_POSITIONS.map((p) => (
               <option key={p} value={p}>
                 {p}
@@ -641,36 +668,36 @@ function PlayersCompare({ data }: { data: PlayerPickData }) {
           </select>
         </label>
         <label className="af-rk-field af-rk-field--wide">
-          <span>First player</span>
-          <input type="search" name="qa" defaultValue={data.qa} placeholder="Name" autoComplete="off" />
+          <span>{m.firstPlayer}</span>
+          <input type="search" name="qa" defaultValue={data.qa} placeholder={m.nameHint} autoComplete="off" />
         </label>
         <label className="af-rk-field af-rk-field--wide">
-          <span>Second player</span>
-          <input type="search" name="qb" defaultValue={data.qb} placeholder="Name" autoComplete="off" />
+          <span>{m.secondPlayer}</span>
+          <input type="search" name="qb" defaultValue={data.qb} placeholder={m.nameHint} autoComplete="off" />
         </label>
         <div className="af-rk-filter-actions">
           <button type="submit" className="af-rk-btn af-rk-btn--primary">
-            Search
+            {m.search}
           </button>
         </div>
       </form>
       <div className="af-rk-cmpfoot af-rk-cmpfoot--even">
         <section className="af-rk-card">
-          <p className="af-rk-eyebrow">First player</p>
+          <p className="af-rk-eyebrow">{m.firstPlayer}</p>
           {list('a')}
         </section>
         <section className="af-rk-card">
-          <p className="af-rk-eyebrow">Second player</p>
+          <p className="af-rk-eyebrow">{m.secondPlayer}</p>
           {list('b')}
         </section>
       </div>
       <section className="af-rk-card">
         {data.compareHref ? (
           <Link className="af-rk-btn af-rk-btn--primary" href={data.compareHref}>
-            Open the side-by-side in Player Finder →
+            {m.openFinder}
           </Link>
         ) : (
-          <p className="af-rk-a">Pick one player from each list. The comparison opens in Player Finder, which scores both in each of your leagues with that league&apos;s own settings.</p>
+          <p className="af-rk-a">{m.playersPrompt}</p>
         )}
       </section>
     </>

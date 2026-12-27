@@ -4,7 +4,7 @@ import { isEvidencedPrice, pricePlayer, ValuationContext } from '@/lib/hybrid-va
 import { FantasyCalcPlayer } from '@/lib/fantasycalc'
 import { getFantasyCalcValuesDbFirst } from '@/lib/fantasycalc-db'
 import { findPlayerInCSV, getPlayerValue as getCSVPlayerValue } from '@/lib/player-values-csv'
-import { getConsensusADP } from '@/lib/multi-platform-adp'
+import { getConsensusADP, primeMultiPlatformADP } from '@/lib/multi-platform-adp'
 
 export const POST = withApiUsage({ endpoint: "/api/legacy/player-stock", tool: "LegacyPlayerStock" })(async (request: Request) => {
   try {
@@ -117,6 +117,7 @@ export const POST = withApiUsage({ endpoint: "/api/legacy/player-stock", tool: "
     const playerPosition = player?.player.position || csvPlayer?.pos || ''
     const playerTeam = player?.player.maybeTeam || csvPlayer?.team || 'FA'
 
+    await primeMultiPlatformADP()
     const multiPlatform = getConsensusADP(playerName || pricedPlayer.name, playerPosition, playerTeam)
 
     return NextResponse.json({

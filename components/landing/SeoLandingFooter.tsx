@@ -5,65 +5,71 @@ import { useSession } from 'next-auth/react'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import LanguageToggle from '@/components/i18n/LanguageToggle'
 import { loginUrlWithIntent } from '@/lib/auth/auth-intent-resolver'
+import { messagesFor } from '@/lib/i18n/messages'
+import { landingFooterMessages } from '@/lib/seo-landing/landingFooterCopy'
 
-const FOOTER_SECTIONS = [
+/** Headings and labels are keys of `landingFooterMessages`. */
+type FooterText = keyof typeof landingFooterMessages.en
+
+const FOOTER_SECTIONS: Array<{ heading: FooterText; links: Array<{ href: string; label: FooterText }> }> = [
   {
-    heading: 'Product',
+    heading: 'product',
     links: [
-      { href: '/commissioners', label: 'For Commissioners' },
-      { href: '/dashboard', label: 'Dashboard' },
-      { href: '/discover/leagues', label: 'Leagues' },
-      { href: '/war-room', label: 'AF Legacy' },
-      { href: '/ai/tools', label: 'Chimmy Intelligence Hub' },
-      { href: '/core/rankings', label: 'Rankings' },
-      { href: '/find-league', label: 'Find a League' },
+      { href: '/commissioners', label: 'commissioners' },
+      { href: '/dashboard', label: 'dashboard' },
+      { href: '/discover/leagues', label: 'leagues' },
+      { href: '/war-room', label: 'legacy' },
+      { href: '/ai/tools', label: 'chimmyHub' },
+      { href: '/core/rankings', label: 'rankings' },
+      { href: '/find-league', label: 'findLeague' },
     ],
   },
   {
-    heading: 'Sports',
+    heading: 'sports',
     links: [
       // /sports/* is the one sport lander; the bare /fantasy-* paths 308 to it
       // (next.config.js), so linking there would make every footer link a redirect.
-      { href: '/sports/fantasy-football', label: 'Fantasy Football' },
+      { href: '/sports/fantasy-football', label: 'football' },
       // /fantasy-football/dynasty was never a route — this 404'd on five
       // indexable landers. The live dynasty lander is the legacy-dynasty tool.
-      { href: '/tools/legacy-dynasty', label: 'Dynasty Football' },
-      { href: '/sports/fantasy-basketball', label: 'Fantasy Basketball' },
-      { href: '/sports/fantasy-baseball', label: 'Fantasy Baseball' },
-      { href: '/sports/fantasy-hockey', label: 'Fantasy Hockey' },
-      { href: '/brackets', label: 'World Cup Pools' },
+      { href: '/tools/legacy-dynasty', label: 'dynastyFootball' },
+      { href: '/sports/fantasy-basketball', label: 'basketball' },
+      { href: '/sports/fantasy-baseball', label: 'baseball' },
+      { href: '/sports/fantasy-hockey', label: 'hockey' },
+      { href: '/brackets', label: 'worldCup' },
     ],
   },
   {
     // Internal links to the format landers (lib/seo-landing/league-type-pages.ts). This footer
     // sits on every SEO lander, so it is how a crawler finds them besides the sitemap.
-    heading: 'League types',
+    heading: 'leagueTypes',
     links: [
-      { href: '/league-types/best-ball', label: 'Best Ball' },
-      { href: '/league-types/guillotine', label: 'Guillotine' },
-      { href: '/league-types/survivor', label: 'Survivor' },
-      { href: '/league-types/dynasty', label: 'Dynasty' },
-      { href: '/league-types/devy', label: 'Devy' },
-      { href: '/league-types', label: 'All league types' },
-      { href: '/league-types/faq', label: 'League Types FAQ' },
+      { href: '/league-types/best-ball', label: 'bestBall' },
+      { href: '/league-types/guillotine', label: 'guillotine' },
+      { href: '/league-types/survivor', label: 'survivor' },
+      { href: '/league-types/dynasty', label: 'dynasty' },
+      { href: '/league-types/devy', label: 'devy' },
+      { href: '/league-types', label: 'allLeagueTypes' },
+      { href: '/league-types/faq', label: 'leagueTypesFaq' },
     ],
   },
   {
-    heading: 'Company',
+    heading: 'company',
     links: [
-      { href: '/mission', label: 'Mission' },
+      { href: '/mission', label: 'mission' },
       // The blog's only internal links used to be /blog itself and the sitemap.
-      { href: '/blog', label: 'Blog' },
-      { href: '/no-gambling-policy', label: 'No Gambling Policy' },
-      { href: '/ai-transparency', label: 'AI Transparency' },
-      { href: '/privacy', label: 'Privacy' },
-      { href: '/contact', label: 'Contact' },
+      { href: '/blog', label: 'blog' },
+      { href: '/no-gambling-policy', label: 'noGambling' },
+      { href: '/ai-transparency', label: 'aiTransparency' },
+      { href: '/privacy', label: 'privacy' },
+      { href: '/contact', label: 'contact' },
     ],
   },
 ]
 
 export default function SeoLandingFooter() {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
+  const m = messagesFor(landingFooterMessages, language)
   // "Sign in" is for signed-out readers only; a signed-in one has Dashboard under Product.
   // Same test as app/page.tsx's `signedIn` (a real user id), and read defensively as
   // PostHogUserIdentifier does — a footer must never crash a page over the session.
@@ -84,7 +90,7 @@ export default function SeoLandingFooter() {
                 className="mb-3 text-[11px] font-bold uppercase tracking-widest"
                 style={{ color: 'var(--muted)' }}
               >
-                {section.heading}
+                {m[section.heading]}
               </h3>
               <ul className="space-y-2">
                 {section.links.map((link) => (
@@ -94,7 +100,7 @@ export default function SeoLandingFooter() {
                       className="text-sm transition-colors hover:opacity-100"
                       style={{ color: 'var(--muted2)', opacity: 0.85 }}
                     >
-                      {link.label}
+                      {m[link.label]}
                     </Link>
                   </li>
                 ))}
@@ -111,10 +117,10 @@ export default function SeoLandingFooter() {
       >
         <div className="mx-auto max-w-6xl space-y-3">
           <p className="text-xs leading-relaxed" style={{ color: 'var(--muted2)', opacity: 0.75 }}>
-            AllFantasy helps fantasy sports players manage leagues, analyze decisions, and build their fantasy legacy. We are not a sportsbook and do not offer gambling services.
+            {m.trust}
           </p>
           <p className="text-xs leading-relaxed italic" style={{ color: 'var(--muted2)', opacity: 0.6 }}>
-            "AllFantasy helps fantasy sports players draft smarter, manage better, and build a lasting legacy across every league, season, and sport — powered by Chimmy, built for commissioners, and designed without gambling."
+            {m.pledge}
           </p>
         </div>
       </div>
@@ -128,14 +134,14 @@ export default function SeoLandingFooter() {
           <Link
             href="/"
             className="flex items-center gap-3 opacity-80 transition-opacity hover:opacity-100"
-            aria-label="AllFantasy home"
+            aria-label={m.homeAria}
           >
             <img
               src="/brand/allfantasy-wordmark-transparent.png"
-              alt="AllFantasy wordmark"
+              alt={m.logoAlt}
               className="nav-wordmark footer-logo h-[24px] w-auto object-contain"
             />
-            <span className="text-xs">© {new Date().getFullYear()} AllFantasy.ai. All rights reserved.</span>
+            <span className="text-xs">© {new Date().getFullYear()} AllFantasy.ai. {m.rights}</span>
           </Link>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <Link href="/privacy" className="text-xs transition-colors hover:opacity-100" style={{ color: 'var(--muted)' }}>

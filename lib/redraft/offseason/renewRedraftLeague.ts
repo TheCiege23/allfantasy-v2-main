@@ -50,6 +50,7 @@ import { SEASON_DRAFT_MUTATION_BLOCKED } from '@/lib/tournament/seasonDraftMutat
 import { logAction } from '@/server/services/auditService'
 import { effectiveFaabRolloverRule, storedFaabRolloverRule, type RenewalFamily } from '@/lib/waiver-wire/faab-rollover'
 import { releaseRemovedManagers } from '@/lib/redraft/offseason/releaseRemovedManagers'
+import { moveSeasonLinks } from '@/lib/league-runtime/seasonRosterLink'
 import { applyNoPlayoffRenewalSwitch, seasonTotalNoPlayoffsAtRenewal } from '@/lib/bestball/seasonTotalRenewal'
 import { isSeasonTotalBestBallLeague } from '@/lib/bestball/seasonTotalLeague'
 
@@ -241,37 +242,6 @@ export async function worstToFirstDraftRosterIds(
     ids.push(rosterId)
   }
   return ids
-}
-
-/**
- * Point each team at its roster in the new season.
- *
- * 🛑 THE LINK STAYED ON LAST SEASON'S ROSTER (2026-12-24). Trades, waiver claims and the weekly chop reach a team's
- * season roster through `Roster.redraftRosterId`, and `reconcileRosterRedraftLinks` fills only empty links, so nothing
- * ever moved it. A renewed Guilly league marked last year's row as chopped and the new season's standings showed every
- * team still in. `renewNativeRedraft` already does this for the leagues it renews. The new season's rosters are copies
- * that keep their owner id, so the owner id is what joins the two; a team with no copy keeps its link.
- */
-async function moveSeasonLinks(tx: Prisma.TransactionClient, leagueId: string, incomingId: string): Promise<void> {
-  const [teams, incoming] = await Promise.all([
-    tx.roster.findMany({ where: { leagueId }, select: { id: true, platformUserId: true, redraftRosterId: true } }),
-    tx.redraftRoster.findMany({ where: { seasonId: incomingId }, select: { id: true, ownerId: true } }),
-  ])
-  const linkedIds = teams.flatMap((t) => (t.redraftRosterId ? [t.redraftRosterId] : []))
-  const linked = linkedIds.length
-    ? await tx.redraftRoster.findMany({ where: { id: { in: linkedIds } }, select: { id: true, ownerId: true } })
-    : []
-  const ownerOf = new Map(linked.map((r) => [r.id, r.ownerId]))
-  const incomingByOwner = new Map(incoming.map((r) => [r.ownerId, r.id]))
-  // `redraftRosterId` is unique, so a new-season roster some team already holds is not offered to another.
-  const taken = new Set(incoming.filter((r) => linkedIds.includes(r.id)).map((r) => r.id))
-  for (const team of teams) {
-    const ownerId = team.redraftRosterId ? ownerOf.get(team.redraftRosterId) : team.platformUserId
-    const target = ownerId ? incomingByOwner.get(ownerId) : undefined
-    if (!target || target === team.redraftRosterId || taken.has(target)) continue
-    await tx.roster.update({ where: { id: team.id }, data: { redraftRosterId: target } })
-    taken.add(target)
-  }
 }
 
 /** The board a league with no draft on file is renewed with, in the shape of the last draft a renewal copies. */

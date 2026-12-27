@@ -2,6 +2,9 @@ import 'server-only'
 
 import { prisma } from '@/lib/prisma'
 import { dispatchNotification } from '@/lib/notifications/NotificationDispatcher'
+import { readerLanguages } from '@/lib/notifications/readerLanguages'
+import { messagesFor } from '@/lib/i18n/messages'
+import { careerAlertMessages } from './messages/careerAlerts'
 
 /**
  * The Tuesday "your weekly story is ready" push. Category `matchup_results` (user decision
@@ -20,6 +23,8 @@ import { dispatchNotification } from '@/lib/notifications/NotificationDispatcher
  * ⚠ ONCE PER USER PER WEEK, CHECKED BEFORE DISPATCH. `PlatformNotification.sourceKey` dedupes the
  * in-app row, but the dispatcher still pushes on a duplicate (see `careerMilestoneNotify.ts`), so
  * existing keys are read first, in one query, and a failed read sends nothing.
+ *
+ * One batch holds one language, because a dispatch carries one title for everyone in it.
  *
  * Never throws: it runs at the tail of another job.
  */
@@ -67,19 +72,30 @@ export async function notifyWeeklyStories(
 
     const pushNow = todo.filter((u) => !pushedAlready.has(u))
     const inAppOnly = todo.filter((u) => pushedAlready.has(u))
-    const batches: Array<{ userIds: string[]; push: boolean }> = []
-    for (let i = 0; i < pushNow.length; i += CHUNK) batches.push({ userIds: pushNow.slice(i, i + CHUNK), push: true })
-    for (let i = 0; i < inAppOnly.length; i += CHUNK) batches.push({ userIds: inAppOnly.slice(i, i + CHUNK), push: false })
+    const languages = await readerLanguages(todo)
+    const batches: Array<{ userIds: string[]; push: boolean; language: string }> = []
+    const queue = (people: string[], push: boolean) => {
+      const byLanguage = new Map<string, string[]>()
+      for (const u of people) {
+        const language = languages.get(u) ?? 'en'
+        byLanguage.set(language, [...(byLanguage.get(language) ?? []), u])
+      }
+      for (const [language, group] of byLanguage)
+        for (let i = 0; i < group.length; i += CHUNK) batches.push({ userIds: group.slice(i, i + CHUNK), push, language })
+    }
+    queue(pushNow, true)
+    queue(inAppOnly, false)
 
     for (const batch of batches) {
+      const m = messagesFor(careerAlertMessages, batch.language)
       await dispatchNotification({
         userIds: batch.userIds,
         category: 'matchup_results',
         type: 'weekly_story',
-        title: 'Your weekly story is ready',
-        body: 'Every league, last week — one card at a time. Chimmy has a line for you.',
+        title: m.storyTitle,
+        body: m.storyBody,
         actionHref: '/core/career',
-        actionLabel: 'Open your story',
+        actionLabel: m.storyOpen,
         severity: 'low',
         dedupePrefix: prefix,
         // A push and an in-app row, never a weekly email or text (user decision: the push).

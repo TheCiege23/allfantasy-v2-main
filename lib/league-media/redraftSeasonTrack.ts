@@ -85,6 +85,7 @@ export function buildRedraftSeasonTrack(facts: RedraftSeasonFacts): SeasonTrack 
   return {
     weekLabel: current == null ? null : total == null ? `Week ${current}` : `Week ${current} of ${total}`,
     progress: current == null || total == null ? null : round3(Math.min(1, current / total)),
-    markers,
+    // In week order, so a deadline or playoffs already behind us is listed before "now".
+    markers: markers.sort((a, b) => (a.week ?? 0) - (b.week ?? 0)),
   }
 }

@@ -170,7 +170,7 @@ export async function processNotificationQueue(leagueId: string): Promise<{ sent
 
 const STALE_NOTIFICATION_MS = 24 * 60 * 60 * 1000
 const COMMISSIONER_TYPES = new Set(['draft_cast_incomplete', 'tribe_shuffle_recommendation'])
-const VOTE_REMINDER_TYPES = new Set(['votes_close_soon', 'vote_reminder'])
+const VOTE_REMINDER_TYPES = new Set(['votes_close_soon', 'vote_reminder', 'council_moved_up'])
 
 /**
  * Who a vote reminder reaches: active managers in the tribe at the open council (everyone active

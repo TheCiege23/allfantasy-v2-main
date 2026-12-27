@@ -8,6 +8,7 @@ import { readLeagueWeekMetadata } from './leagueWeekMetadata'
 import { leagueWeekFromSettings } from './seasonTimeline'
 import { finishedWeekKey, loadFinishedNflWeeks } from './finishedNflWeeks'
 import { isNativePlatform } from './careerWireModel'
+import { rosterIdMapKeys } from './rosterIdMatch'
 
 /**
  * Your week, across every league — read from WeeklyMatchup.
@@ -142,7 +143,7 @@ export async function getWeekAll(
     for (const team of myTeams) {
       const platformLeagueId = team.league?.platformLeagueId
       if (!platformLeagueId || !team.externalId) continue
-      mine.set(`${platformLeagueId}:${team.externalId}`, {
+      for (const key of rosterIdMapKeys(team.externalId)) mine.set(`${platformLeagueId}:${key}`, {
         leagueId: team.league!.id,
         name: team.league?.name?.trim() || 'League',
         platform: team.league?.platform ?? null,

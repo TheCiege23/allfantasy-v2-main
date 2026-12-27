@@ -1,5 +1,6 @@
 'use client'
 
+import { getIntlLocale } from '@/lib/i18n/constants'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import type { LandingPlayerCheckCopy } from '@/lib/i18n/landing-copy'
@@ -254,7 +255,7 @@ export function LandingPlayerCheck({
     status?.reportedAt != null
       ? copy.reported.replace(
           '{time}',
-          new Intl.DateTimeFormat(lang, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(status.reportedAt)),
+          new Intl.DateTimeFormat(getIntlLocale(lang), { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(status.reportedAt)),
         )
       : null
 

@@ -46,7 +46,7 @@ export const warRoomTradesMessages = defineMessages({
     partnerFact: (pct) => `Están en ${pct}% de probabilidad de playoffs.`,
     build: 'Arma el intercambio en el centro de intercambios',
     noneFound: (n) =>
-      `Ningún intercambio 1 por 1 sube tus probabilidades sin debilitar la alineación del otro equipo — ${n.toLocaleString('es')} revisados.`,
+      `Ningún intercambio 1 por 1 sube tus probabilidades sin debilitar la alineación del otro equipo — ${n.toLocaleString('es-US')} revisados.`,
     sellLead: 'Tus veteranos que pasaron la edad en que su posición suele decaer, y los equipos a los que más ayudarían. Pide jugadores jóvenes y selecciones — el centro de intercambios valora lo que recibes.',
     sellPlayer: (name, pos, age, from) =>
       `${name}${pos ? `, ${pos}` : ''}${age != null ? `, ${age} años` : ''} (${pos ?? 'esta posición'} suele decaer desde los ${from})`,

@@ -1,5 +1,6 @@
 'use client'
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import { useCallback, useEffect, useState } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import {
@@ -180,7 +181,7 @@ export function DisputeDesk({ leagueId }: DisputeDeskProps) {
                       <p className="mt-2">
                         <span className="font-semibold">{t(...OUTCOME_LABEL[d.ruling.outcome])}:</span> {d.ruling.text}
                         <span className="block text-xs text-white/50">
-                          {d.ruling.ruledByName ?? t('Commissioner', 'Comisionado')} · {new Date(d.ruling.ruledAt).toLocaleDateString()}
+                          {d.ruling.ruledByName ?? t('Commissioner', 'Comisionado')} · {new Date(d.ruling.ruledAt).toLocaleDateString(readerLocale())}
                           {d.ruling.postedToChat ? t(' · posted to chat', ' · publicada en el chat') : ''}
                         </span>
                       </p>
@@ -201,7 +202,7 @@ function DisputeSummary({ d, t }: { d: LeagueDispute; t: Copy }) {
     <div>
       <p className="font-medium">{d.subject}</p>
       <p className="text-xs text-white/50">
-        {t(...CATEGORY_LABEL[d.category])} · {d.filedByName ?? t('A manager', 'Un mánager')} · {new Date(d.createdAt).toLocaleDateString()}
+        {t(...CATEGORY_LABEL[d.category])} · {d.filedByName ?? t('A manager', 'Un mánager')} · {new Date(d.createdAt).toLocaleDateString(readerLocale())}
       </p>
       {d.details && <p className="mt-1 whitespace-pre-wrap text-white/80">{d.details}</p>}
     </div>

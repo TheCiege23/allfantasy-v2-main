@@ -24,7 +24,6 @@ vi.mock('@/lib/prisma', () => ({
 vi.mock('@/lib/adp/fantraxNbaAdp', () => ({ loadFantraxAdp: h.loadFantraxAdp }))
 vi.mock('@/lib/ai-adp-engine/aiAdpConsumerFlag', () => ({ isAiAdpConsumerEnabled: () => false }))
 vi.mock('@/lib/adp-data', () => ({ fetchAllFFCFormats: vi.fn() }))
-vi.mock('@/lib/multi-platform-adp', () => ({ loadMultiPlatformADP: vi.fn() }))
 
 import { runAdpImporter } from '@/lib/workers/adp-importer'
 

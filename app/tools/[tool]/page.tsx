@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { cookies } from 'next/headers'
 import { notFound } from 'next/navigation'
 import {
   TOOL_SLUGS,
@@ -10,6 +11,8 @@ import { ToolPageJsonLd } from '@/components/seo/JsonLd'
 import ToolLandingClient from './ToolLandingClient'
 import { buildMetadata } from '@/lib/seo'
 import { getPublicSiteOrigin } from '@/lib/site-public-origin'
+import { LANG_COOKIE_KEY } from '@/lib/i18n/constants'
+import { toolLandingText } from '@/lib/seo-landing/toolLandingCopy'
 
 export async function generateStaticParams() {
   return TOOL_SLUGS.map((tool) => ({ tool }))
@@ -30,10 +33,13 @@ export async function generateMetadata({
     })
   }
 
+  // A crawler sends no language cookie, so search results keep the English title.
+  const language = (await cookies()).get(LANG_COOKIE_KEY)?.value
+  const text = toolLandingText(config, language)
   const canonical = getToolCanonical(config.slug)
   return buildMetadata({
-    title: config.title,
-    description: config.description,
+    title: text.title,
+    description: text.description,
     keywords: config.keywords,
     canonical,
   })

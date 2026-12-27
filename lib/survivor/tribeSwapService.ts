@@ -28,6 +28,7 @@ import { isNewTribeKey, planTribeSwap } from './survivorSwapPlanner'
 import { swapAnnouncementCopy } from './survivorGovernanceCopy'
 import type { SurvivorScheduledSwap } from './survivorGovernanceSettings'
 import { readSurvivorGovernanceSettings } from './survivorGovernanceSettings'
+import { readSwapHold } from './survivorSwapHold'
 import { castawayNameWithTribeEmoji, tribeEmojiFor } from './survivorTribeEmoji'
 
 const HOST = { senderUserId: 'survivor-host-chimmy', senderName: 'Chimmy', senderIsHost: true, isSystemMessage: true, contentType: 'host_announcement' } as const
@@ -164,17 +165,32 @@ async function swapAnnouncement(leagueId: string, stage: 'sealed' | 'revealed', 
 }
 
 /**
- * Apply and reveal a sealed swap once its reveal time has passed (or now, when `force`). Moves
+ * Apply and reveal a sealed swap once its reveal time has passed (or now, when `force`, or when it was
+ * drawn before `drawnBeforeWeek`: a season catching up cannot wait for the next real lock). Moves
  * tribe memberships, switches tribe chats over, and stamps revealedAt. Idols and Exile tokens are
  * bound to the manager, so nothing about them changes.
+ *
+ * Never opens under a vote, not even for the commissioner (survivorSwapHold): the caller gets
+ * `waitsForVote`, and the swap, already past its time, opens on the first check after the vote. A swap
+ * left over in a merged league is dropped.
  */
-export async function revealDueTribeSwap(leagueId: string, opts: { now?: Date; force?: boolean; actorUserId?: string } = {}): Promise<{ revealed: boolean; swapId?: string }> {
+export async function revealDueTribeSwap(leagueId: string, opts: { now?: Date; force?: boolean; drawnBeforeWeek?: number; actorUserId?: string } = {}): Promise<{ revealed: boolean; swapId?: string; waitsForVote?: true }> {
   const now = opts.now ?? new Date()
   const pending = await prisma.survivorTribeSwap.findFirst({ where: { leagueId, revealAt: { not: null }, revealedAt: null }, orderBy: { executedAt: 'desc' } })
-  if (!pending || (!opts.force && !isSwapDue(pending, now))) return { revealed: false }
+  const overdue = pending != null && opts.drawnBeforeWeek != null && pending.week < opts.drawnBeforeWeek
+  if (!pending || (!opts.force && !overdue && !isSwapDue(pending, now))) return { revealed: false }
+  const hold = await readSwapHold(leagueId)
+  if (hold === 'merged') {
+    await dropSealedTribeSwaps(leagueId)
+    return { revealed: false }
+  }
+  if (hold === 'vote') return { revealed: false, waitsForVote: true }
   return withSurvivorSetupTransaction(leagueId, async (db) => {
     const swap = await db.survivorTribeSwap.findUnique({ where: { id: pending.id } })
     if (!swap || swap.revealedAt) return { revealed: false }
+    // Asked again under the lock: a council or the merge may have started since the check above.
+    const late = await readSwapHold(leagueId, db)
+    if (late) return late === 'vote' ? { revealed: false, waitsForVote: true as const } : { revealed: false }
     const drawn = readTribeSnapshot(swap.afterSnapshot)
     const shape = readSwapShape(swap.newTribes)
     // A swap that adds tribes names them `new:<n>`; they are created now, at the reveal.
@@ -239,6 +255,21 @@ export async function revealDueTribeSwap(leagueId: string, opts: { now?: Date; f
     }
     return { revealed: true, swapId: swap.id }
   })
+}
+
+/**
+ * The merge ends tribe swaps, so a draw still sealed is dropped: it was never applied, and opening it
+ * later would pull the cast back into the old tribes. Its "a swap is coming" notice goes with it.
+ */
+export async function dropSealedTribeSwaps(leagueId: string): Promise<void> {
+  const sealed = await prisma.survivorTribeSwap.findMany({ where: { leagueId, revealAt: { not: null }, revealedAt: null }, select: { id: true, week: true, swapType: true } })
+  if (!sealed.length) return
+  const { count } = await prisma.survivorTribeSwap.deleteMany({ where: { id: { in: sealed.map((s) => s.id) }, revealedAt: null } })
+  if (!count) return
+  await prisma.survivorNotification.updateMany({ where: { leagueId, type: 'tribe_swap', status: 'pending' }, data: { status: 'expired' } })
+  for (const s of sealed) {
+    await prisma.survivorAuditEntry.create({ data: { leagueId, week: s.week, category: 'tribe', action: 'tribe_swap_cancelled', data: { swapId: s.id, swapType: s.swapType, reason: 'merged' }, isVisibleToCommissioner: true, isVisibleToPublic: true } })
+  }
 }
 
 // ---------------------------------------------------------------- merge naming
@@ -312,8 +343,9 @@ export interface ShuffleTribeMeta {
 }
 
 export async function getTribeShuffleView(leagueId: string, viewerUserId: string, now = new Date()) {
-  await revealDueTribeSwap(leagueId, { now }).catch((error) => {
+  const due = await revealDueTribeSwap(leagueId, { now }).catch((error) => {
     console.error('[survivor-swap] reveal failed', { leagueId, error: error instanceof Error ? error.message : String(error) })
+    return null
   })
   const [league, swap, tribes, players, rosters, ctx] = await Promise.all([
     prisma.league.findUnique({ where: { id: leagueId }, select: { userId: true, sport: true, survivorSwapWeek: true, survivorMergeWeek: true, settings: true, language: true } }),
@@ -358,6 +390,8 @@ export async function getTribeShuffleView(leagueId: string, viewerUserId: string
     names,
     tribes: tribes.filter((t) => !t.isMerged).map(meta),
     swap: swapView,
+    /** The reveal time has passed, but this week's vote is not over: the new tribes open after it. */
+    swapWaitsForVote: Boolean(due?.waitsForVote),
     merge: ctx.merged
       ? {
           tribeId: ctx.merged.id,

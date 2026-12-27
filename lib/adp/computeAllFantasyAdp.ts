@@ -26,6 +26,7 @@ import { createHash } from 'node:crypto'
 
 import { normalizeAdpName } from '@/lib/adp/resolveAdp'
 import { isDraftPickRowEmpty } from '@/lib/live-draft-engine/draftPickEmpty'
+import { tidyPlayerName } from '@/lib/player-match/displayNameCasing'
 
 export interface DraftContext {
   sport: string
@@ -272,7 +273,9 @@ export function aggregateAdp(picks: readonly AggregatablePick[], options: Aggreg
     }
     out.push({
       playerKey: buildPlayerKey(first.playerName, first.position),
-      playerName: first.playerName.trim(),
+      // Imported drafts take the name from the player registry, which keeps one vendor's casing ("James Cook Iii").
+      // Shown to managers, never matched on: the key above drops case.
+      playerName: tidyPlayerName(first.playerName.trim(), first.context.sport),
       context: first.context,
       draftMode: first.draftMode,
       contextHash: buildContextHash(first.context),

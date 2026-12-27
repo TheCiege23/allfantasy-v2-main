@@ -328,7 +328,7 @@ function CommissionerOsBody({
       {copyReady.length > 0 ? <CopyReadyPanel recommendations={copyReady} language={language} onDismiss={onDismiss} /> : null}
 
       <p className="af-ch-os-stamp">
-        {es ? 'Actualizado' : 'Updated'} {new Date(data.generatedAt).toLocaleTimeString(es ? 'es' : undefined)}
+        {es ? 'Actualizado' : 'Updated'} {new Date(data.generatedAt).toLocaleTimeString(es ? 'es-US' : undefined)}
       </p>
     </div>
   )

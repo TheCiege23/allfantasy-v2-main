@@ -259,11 +259,11 @@ export const LEAGUE_TYPE_MEDIA: Record<string, MediaAsset> = {
     poster: '/specialty/koth/banner.svg',
     fallback: '/media/league-intros/king-of-the-hill.mp4',
   },
-  // No dedicated clip yet: Survivor Guilly shares Guilly's chop footage.
+  // The tile previews a wordless loop here too. Both are made by scripts/media/league-intros.
   survivor_guillotine: {
-    video: '/media/create-league/concept/videos/Guillotine.mp4',
-    poster: '/media/create-league/concept/thumbnails/Guillotine.png',
-    fallback: '/league-type-guillotine-intro.mp4',
+    video: '/media/create-league/concept/videos/Survivor%20Guilly.mp4',
+    poster: '/media/create-league/concept/thumbnails/Survivor%20Guilly.jpg',
+    fallback: '/league-type-survivor-guilly-intro.mp4',
   },
   zombie: {
     video: '/media/create-league/concept/videos/Zombie.mp4',

@@ -149,7 +149,7 @@ export const homeGlanceMessages = defineMessages({
     waiverIn: (name) => `Revisar reclamos en ${name}`,
     waiverGap: (positions) => `Best ball · Falta cobertura en ${positions}`,
     firstUp: 'Primero',
-    clockLocale: 'es',
+    clockLocale: 'es-US',
     lineupImpact: (n) => n === 1 ? 'Revisa un puesto titular.' : `Revisa ${n} puestos titulares.`,
     nextGame: (time) => `Primer partido afectado · ${time}. Verifica los bloqueos de la liga.`,
     noGame: 'Revisa los horarios y bloqueos de la liga.',

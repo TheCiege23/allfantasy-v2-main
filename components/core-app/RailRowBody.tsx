@@ -74,6 +74,7 @@ export function mergeRailMatchup(
     ...live,
     freshAt: live.updatedAt,
     source: 'live_cache' as const,
+    byCategory: saved?.byCategory,
     unpaired: fieldRace || live.unpaired,
     yourProjection: sameWeek ? saved?.yourProjection : null,
     opponentProjection: sameWeek && saved?.opponentTeam === live.opponentTeam ? saved?.opponentProjection : null,
@@ -121,6 +122,7 @@ function RailSide({
   projection,
   them,
   leading,
+  byCategory,
 }: {
   name: string
   avatarUrl: string | null
@@ -130,6 +132,8 @@ function RailSide({
   them?: boolean
   /** Ahead on the scoreboard right now — the score is drawn in the winning colour. */
   leading?: boolean
+  /** Won on categories: say so once, on your side, instead of drawing a dash for points nobody plays for. */
+  byCategory?: boolean
 }) {
   const msg = useMessages(railRowMessages)
   // The first letter or digit, so "(F) SF TEXANS" reads F rather than "(".
@@ -158,10 +162,12 @@ function RailSide({
         <span className="af-rail-row-team">{name}</span>
         <span className="af-rail-row-pts">
           {score != null ? <span className="af-rail-row-score">{score.toFixed(1)}</span> : null}
-          <span className="af-rail-row-projected">
-            <span className="af-rail-row-proj-label">{msg.projShort}</span>
-            {shown == null ? '—' : shown.points.toFixed(1)}
-          </span>
+          {shown == null && byCategory ? (them ? null : <span className="af-rail-row-projected">{msg.byCategory}</span>) : (
+            <span className="af-rail-row-projected">
+              <span className="af-rail-row-proj-label">{msg.projShort}</span>
+              {shown == null ? '—' : shown.points.toFixed(1)}
+            </span>
+          )}
         </span>
       </span>
     </span>
@@ -480,7 +486,10 @@ export function RailRowBody({
     ? { format: 'guillotine', label: msg.chopped, state: 'out' as const, detail: m.guillotine.choppedWeek ? 'Week ' + m.guillotine.choppedWeek : undefined }
     : knockedOutWeek != null ? saved ?? { format: 'elimination', label: msg.eliminated, state: 'out' as const, detail: 'Week ' + knockedOutWeek }
     : saved
-  const headToHead = knockedOutWeek == null && Boolean(m && !m.guillotine && !m.unpaired)
+  /* No game on file, only your projected lineup (railLineups.ts). An Exile Island's own line says more, so it stays. */
+  const lineupOnly = m?.noGame === true
+  const noMatchup = String(platform).toLowerCase() === 'espn' ? msg.espnUnavailable : msg.matchupNotAvailable
+  const headToHead = knockedOutWeek == null && Boolean(m && !m.guillotine && !m.unpaired && !lineupOnly)
   /*
    * A result does not always end the week. A team that lost on the way to the title can still be playing for 3rd,
    * and a team on a bye still has a lineup to set, so a row with a projection keeps it: the game when there is one,
@@ -567,10 +576,11 @@ export function RailRowBody({
             <span className="af-rail-row-rank-pos">{msg.knockedOutWeek(knockedOutWeek)}</span>
           </span>
         </span>
-      ) : m ? (
+      ) : m && !(lineupOnly && exileStatus) ? (
         <span
           className="af-rail-row-line"
           data-vs={headToHead ? 'true' : undefined}
+          data-no-game={lineupOnly && !alone ? 'true' : undefined}
           data-priced={shownProjection(m.yourProjection) != null || m.scored ? 'true' : undefined}
           data-matchup-href={headToHead && matchupHref ? matchupHref : undefined}
           title={headToHead && matchupHref ? msg.openMatchup : undefined}
@@ -585,6 +595,7 @@ export function RailRowBody({
             score={m.guillotine ? (m.guillotine.state === 'eliminated' ? null : m.guillotine.points) : m.scored ? m.yourScore : null}
             projection={m.yourProjection ?? null}
             leading={lead > 0}
+            byCategory={m.byCategory}
           />
 
           {/*
@@ -592,7 +603,11 @@ export function RailRowBody({
             matchupId — so "v opponent not named" was an honest answer to a question the league
             does not ask. What its manager wants is the distance between them and the cut.
           */}
-          {alone ? null : m.guillotine ? (
+          {alone ? null : lineupOnly ? (
+            <span className="af-rail-row-side" data-side="them" data-testid="rail-no-game">
+              <span className="af-rail-row-team">{noMatchup}</span>
+            </span>
+          ) : m.guillotine ? (
             <RailGuillotine line={m.guillotine} />
           ) : m.unpaired ? (
             <RailStanding standing={m.standing ?? null} />
@@ -616,6 +631,7 @@ export function RailRowBody({
                 score={m.scored ? m.opponentScore : null}
                 projection={m.opponentProjection ?? null}
                 leading={lead < 0}
+                byCategory={m.byCategory}
               />
               {/*
                 Your chance this week, from the same model the Matchup screen prints (rail-odds route).
@@ -638,7 +654,7 @@ export function RailRowBody({
               ? <span data-testid="rail-exile-status">{exileStatus.kind === 'island'
                   ? msg.exileTokens(exileStatus.tokens, exileStatus.tokensToReturn, exileStatus.returnWeek)
                   : msg.exileOnIsland(exileStatus.onIsland)}</span>
-              : loading ? msg.loadingWeek : String(platform).toLowerCase() === 'espn' ? msg.espnUnavailable : msg.matchupNotAvailable}
+              : loading ? msg.loadingWeek : noMatchup}
           </span>
         </span>
       )}

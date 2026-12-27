@@ -12,6 +12,7 @@
  * server, which re-applies them on save.
  */
 
+import { getIntlLocale } from '@/lib/i18n/constants'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { Calendar, Clock, ListOrdered, Shuffle, Sparkles, Info, ChevronDown, Trophy, TrendingDown, X } from 'lucide-react'
@@ -1153,7 +1154,7 @@ function DateField({ label, value, onChange, disabled, language, t }: {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
     if (!m) return ''
     try {
-      return new Date(+m[1]!, +m[2]! - 1, +m[3]!).toLocaleDateString(language || undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+      return new Date(+m[1]!, +m[2]! - 1, +m[3]!).toLocaleDateString(getIntlLocale(language), { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
     } catch { return '' }
   }, [value, language])
   const commit = (raw: string) => {
@@ -1217,7 +1218,7 @@ function TimeField({ label, placeholder, value, onChange, disabled, language }: 
     try {
       const [h, mi] = value.split(':').map(Number)
       const dt = new Date(); dt.setHours(h ?? 0, mi ?? 0, 0, 0)
-      return dt.toLocaleTimeString(language || undefined, { hour: 'numeric', minute: '2-digit' })
+      return dt.toLocaleTimeString(getIntlLocale(language), { hour: 'numeric', minute: '2-digit' })
     } catch { return value }
   }, [value, language])
   return (

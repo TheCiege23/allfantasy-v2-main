@@ -12,20 +12,10 @@
  * though it were from this week. Past six days it falls back to a real date.
  */
 
-import { getAppIntlLocale } from '@/lib/i18n/appLocale'
-import { DEFAULT_LANG, getIntlLocale } from '@/lib/i18n/constants'
+import { readerLocale } from '@/lib/i18n/appLocale'
 
 /** Beyond this, a weekday name stops identifying a unique day. */
 const WEEKDAY_WINDOW_MS = 6 * 24 * 60 * 60 * 1000
-
-/**
- * English keeps the device's own locale, as it always has. Any other app language names its own days
- * and months, so a Spanish reader on an English phone does not get "Mon".
- */
-export function readerLocale(): string | undefined {
-  const locale = getAppIntlLocale()
-  return locale === getIntlLocale(DEFAULT_LANG) ? undefined : locale
-}
 
 function toDate(value: number | string | Date): Date | null {
   const d = value instanceof Date ? value : new Date(value)
@@ -38,7 +28,7 @@ function timeOf(d: Date): string {
 
 /**
  * The time alone, for a card that is always from today. English keeps the device's own clock, as
- * these cards always have; any other language matches the "12:26 a. m." on the messages around it.
+ * these cards always have; any other language matches the "12:26 a.m." on the messages around it.
  */
 export function formatChatClock(value: number | string | Date): string {
   const d = toDate(value)

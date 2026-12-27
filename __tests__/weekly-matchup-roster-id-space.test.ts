@@ -106,11 +106,17 @@ describe('rosterIdMatch.ts actually resolves a zero-padded id, not just in theor
     expect(teamBy.get('0001')?.name).toBe('Franchise One')
   })
 
-  it('is a no-op for a non-numeric externalId, e.g. a Yahoo team key', () => {
+  // Until 2026-12-26 this expected a no-op, so no Yahoo league ever found its own weekly rows ("3").
+  it('finds a Yahoo team by its key and by the number its weekly rows carry', () => {
     const teams = [{ externalId: '449.l.12345.t.3', name: 'Yahoo Team' }]
     const teamBy = buildRosterIdMap(teams, (t) => t.externalId)
-    expect(teamBy.size).toBe(1)
     expect(teamBy.get('449.l.12345.t.3')?.name).toBe('Yahoo Team')
+    expect(teamBy.get('3')?.name).toBe('Yahoo Team')
+    expect(teamBy.get('12345')).toBeUndefined()
+  })
+
+  it('is a no-op for any other non-numeric externalId', () => {
+    expect([...buildRosterIdMap([{ externalId: 'k3f9x' }], (t) => t.externalId).keys()]).toEqual(['k3f9x'])
   })
 
   it('rosterIdsMatch agrees, for the direct-comparison call sites', () => {

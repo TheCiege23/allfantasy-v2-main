@@ -2,7 +2,7 @@ import type { UserLeague } from '@/app/dashboard/types'
 import type { LeagueStageInput } from '@/lib/league-stage/leagueStage'
 import { resolveLeagueHomeHrefFromListRow } from '@/lib/dashboard/league-list-destination'
 import { leagueSwitchHref } from '@/lib/league/leagueSwitchHref'
-import { isOfficialOnAllFantasy } from '@/lib/league/switching/switchingLeague'
+import { isOfficialOnAllFantasy, runsOnAllFantasy } from '@/lib/league/switching/switchingLeague'
 
 export type WorkspaceTab = { id: string; label: string }
 type WorkspaceNavItem = WorkspaceTab & { icon: string }
@@ -20,6 +20,43 @@ const record = (value: unknown): Record<string, unknown> =>
 const fantraxTime = (value: unknown): number =>
   typeof value === 'string' ? Date.parse(value.replace(/\.\d+(?=[+-])/, '').replace(/([+-]\d{2})(\d{2})$/, '$1:$2')) : Number.NaN
 
+/** The week (Fantrax: scoring period) the host's own settings say the playoffs start, or null. See `reachedHostPlayoffs`. */
+function hostPlayoffWeek(platform: string, settings: Record<string, unknown>): number | null {
+  const regularSeason = Number(settings.regular_season_length)
+  const start = platform === 'fantrax' ? Number(record(settings.fantrax_settings).firstPlayoffPeriod)
+    : platform !== 'espn' ? Number(settings.playoff_start_week)
+      : Number(settings.playoff_team_count) > 0 && regularSeason > 0 ? regularSeason + 1 : 0
+  return start > 0 ? start : null
+}
+
+/**
+ * The playoff week to print for an imported ESPN or Fantrax league: the host's own, or null when it has no playoffs or
+ * never said. `undefined` for every other league, whose `playoffStartWeek` column is real.
+ */
+export function importedPlayoffStartWeek(league: { platform?: string | null; settings?: unknown }): number | null | undefined {
+  const platform = String(league.platform ?? '').trim().toLowerCase()
+  if ((platform !== 'espn' && platform !== 'fantrax') || isOfficialOnAllFantasy(league.settings)) return undefined
+  return hostPlayoffWeek(platform, record(league.settings))
+}
+
+/**
+ * The two numbers behind the header's "Week 9 of 17" and its playoff marker.
+ *
+ * A league AllFantasy runs has a real season row. An import's row is not one: `totalWeeks` there is the length of the
+ * REGULAR season (often a default 13, or 1 with no playoffs) and its playoff week can be a default 14. Read as facts,
+ * they printed "Week 16 of 13" and dropped the marker (2026-12-27). So an import takes the playoff week its host sent and
+ * has no total: nothing stores the week its playoffs end.
+ */
+export function seasonRaceWeeks(
+  league: { platform?: string | null; settings?: unknown },
+  season: { totalWeeks?: number | null; playoffStartWeek?: number | null } | null | undefined,
+  chosenPlayoffWeek: number | null,
+): { totalWeeks: number | null; playoffStartWeek: number | null } {
+  if (runsOnAllFantasy(league)) return { totalWeeks: season?.totalWeeks ?? null, playoffStartWeek: season?.playoffStartWeek ?? chosenPlayoffWeek }
+  const own = importedPlayoffStartWeek(league)
+  return { totalWeeks: null, playoffStartWeek: own !== undefined ? own : chosenPlayoffWeek }
+}
+
 /**
  * True when an imported league has reached its playoffs. Yahoo, ESPN and Fantrax all report `in_season` until the
  * season ends, so this reads what each one does send, from the settings the import copies:
@@ -34,21 +71,15 @@ const fantraxTime = (value: unknown): number =>
  */
 function reachedHostPlayoffs(platform: string, rawSettings: unknown, now: number): boolean {
   const settings = record(rawSettings)
-  const week = Number(settings.current_week)
+  const start = hostPlayoffWeek(platform, settings)
+  if (start == null) return false
   if (platform === 'fantrax') {
-    const { firstPlayoffPeriod, scoringPeriods } = record(settings.fantrax_settings)
-    const first = Number(firstPlayoffPeriod)
-    if (!(first > 0)) return false
-    const period = Array.isArray(scoringPeriods) ? scoringPeriods.map(record).find((row) => Number(row.number) === first) : undefined
+    const { scoringPeriods } = record(settings.fantrax_settings)
+    const period = Array.isArray(scoringPeriods) ? scoringPeriods.map(record).find((row) => Number(row.number) === start) : undefined
     const opens = fantraxTime(period?.startDate)
-    return Number.isFinite(opens) ? now >= opens : week >= first
+    if (Number.isFinite(opens)) return now >= opens
   }
-  if (platform === 'espn') {
-    const regularSeason = Number(settings.regular_season_length)
-    return Number(settings.playoff_team_count) > 0 && regularSeason > 0 && week > regularSeason
-  }
-  const start = Number(settings.playoff_start_week)
-  return start > 0 && week >= start
+  return Number(settings.current_week) >= start
 }
 
 export function nativeLeaguePhase(league: LeagueStageInput & { platform?: string | null; settings?: unknown }, now: number = Date.now()) {
@@ -194,6 +225,8 @@ export type NativeNavOptions = {
    * there is no Matchup yet. Imported leagues (the host makes the schedule) and callers that omit it keep Matchup.
    */
   scheduleMade?: boolean
+  /** The season has no playoffs (lib/redraft/seasonWithoutPlayoffs.ts), so the standings page does not name them. */
+  noPlayoffs?: boolean
 }
 
 /**
@@ -290,7 +323,7 @@ export function buildNativeLeagueNavigation(tabs: WorkspaceTab[], commissioner: 
    */
   if (options.draftDone) used.add('draft')
   // Survivor and guillotine seasons end with the last team standing: neither has playoffs to name here.
-  const standingsItem = isSurvivor || guilly ? item('league.nav.standings', 'Standings', 'standings', 'standings', 'table') : item('league.nav.standingsPlayoffs', 'Standings & playoffs', 'standings', 'standings', 'table')
+  const standingsItem = isSurvivor || guilly || options.noPlayoffs ? item('league.nav.standings', 'Standings', 'standings', 'standings', 'table') : item('league.nav.standingsPlayoffs', 'Standings & playoffs', 'standings', 'standings', 'table')
   /*
    * A league hosted here: League is ONE page (owner, 2026-11-27: "those 3 things are the only things on the
    * league page") — this week's matchups, the standings and the activity, as Sleeper's League tab. History

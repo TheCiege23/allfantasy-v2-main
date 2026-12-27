@@ -172,6 +172,12 @@ export async function GET(request: Request) {
           .filter((o) => o.plan.action === 'hold' && o.plan.reason === 'FORMAT_NOT_SUPPORTED')
           .slice(0, 10)
           .map((o) => ({ leagueId: o.leagueId, sport: o.sport, detail: o.plan.action === 'hold' ? o.plan.detail ?? null : null })),
+        // College weeks waiting on corrected boxes, and when each wait ends. Past that it is an error above.
+        weeksSettling: r.outcomes.flatMap((o) =>
+          o.plan.action === 'hold' && o.plan.reason === 'WEEK_SETTLING'
+            ? [{ leagueId: o.leagueId, week: o.currentWeek, until: o.plan.detail ?? null }]
+            : [],
+        ).slice(0, 10),
         holdReasons: r.outcomes.reduce<Record<string, number>>((acc, o) => {
           if (o.plan.action === 'hold') acc[o.plan.reason] = (acc[o.plan.reason] ?? 0) + 1
           return acc

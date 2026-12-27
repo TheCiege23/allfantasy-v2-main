@@ -84,7 +84,7 @@ describe('Commissioner scoring preview', () => {
     const preview = await load('es')
     render(<LeagueSettingsScreen league={league} userId="user" language="es" scoringPreview={preview} />)
     fireEvent.click(screen.getByText('Comparar reglas de puntuación'))
-    expect(screen.getByText('0,5')).toBeTruthy()
+    expect(screen.getByText('0.5')).toBeTruthy()
     expect(screen.getByLabelText('Cantidad de ejemplo para intercepción lanzada')).toBeTruthy()
     expect(screen.getByText(/No hay próximas semanas/)).toBeTruthy()
   })

@@ -68,17 +68,23 @@ export type LeagueStanding = {
 }
 
 /**
- * Which sports have started their playoffs. Only the newest season of each sport is asked, so a league from
- * a past season that was never renewed does not start this one early. A finished league counts only once no
- * league of that sport is still in its regular season.
+ * Which sports have started their playoffs. The season asked is the newest one that has begun: a league from a
+ * past season that was never renewed does not start this one early, and a league already made for next season
+ * does not end it. (Two test leagues for 2027 and 2028 hid the playoffs of 60 others, 2026-12-25.)
+ *
+ * A finished league counts only once no league of that sport is still in its regular season, and only until as
+ * many of the sport's leagues have moved on to a later one: by then the list is about the new season.
  */
 export function startedSports(rows: readonly LeagueStanding[]): string[] {
-  const newest = new Map<string, number>()
-  for (const r of rows) if (r.sport && r.season != null) newest.set(r.sport, Math.max(newest.get(r.sport) ?? 0, r.season))
+  const begun = rows.filter((r) => r.stage === 'season' || r.stage === 'playoffs' || r.stage === 'over')
   const out: string[] = []
-  for (const [sport, season] of newest) {
-    const now = rows.filter((r) => r.bracketed && r.sport === sport && r.season === season)
-    if (now.some((r) => r.stage === 'playoffs') || (now.some((r) => r.stage === 'over') && !now.some((r) => r.stage === 'season'))) out.push(sport)
+  for (const sport of new Set(begun.flatMap((r) => r.sport ?? []))) {
+    const season = Math.max(...begun.flatMap((r) => (r.sport === sport && r.season != null ? [r.season] : [])))
+    const now = begun.filter((r) => r.sport === sport && r.season === season)
+    const bracketed = now.filter((r) => r.bracketed)
+    if (bracketed.some((r) => r.stage === 'playoffs')) { out.push(sport); continue }
+    const movedOn = rows.filter((r) => r.sport === sport && r.season != null && r.season > season).length
+    if (bracketed.some((r) => r.stage === 'over') && !bracketed.some((r) => r.stage === 'season') && movedOn < now.length) out.push(sport)
   }
   return out.sort()
 }

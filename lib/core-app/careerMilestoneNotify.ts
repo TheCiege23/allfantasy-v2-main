@@ -2,8 +2,11 @@ import 'server-only'
 
 import { prisma } from '@/lib/prisma'
 import { dispatchNotification } from '@/lib/notifications/NotificationDispatcher'
+import { readerLanguages } from '@/lib/notifications/readerLanguages'
+import { messagesFor } from '@/lib/i18n/messages'
 import { detectCareerMilestones } from './careerMilestoneEvents'
 import type { StoredCareerProfile } from './careerProfile'
+import { careerAlertMessages } from './messages/careerAlerts'
 
 /**
  * Sends the milestone alerts a career profile rebuild earned. Category `career_milestones`.
@@ -32,7 +35,11 @@ export async function notifyCareerMilestones(
   if (!prev) return 0
   let sent = 0
   try {
-    const events = detectCareerMilestones(prev, next).slice(0, MAX_PER_REBUILD)
+    // Most rebuilds earn nothing; the reader's language is only looked up when one did.
+    if (detectCareerMilestones(prev, next).length === 0) return 0
+    const language = (await readerLanguages([userId])).get(userId)
+    const m = messagesFor(careerAlertMessages, language)
+    const events = detectCareerMilestones(prev, next, language).slice(0, MAX_PER_REBUILD)
     for (const e of events) {
       const prefix = `career-milestone:${e.key}`
       const sourceKey = `${prefix}:${userId}`
@@ -51,7 +58,7 @@ export async function notifyCareerMilestones(
           title: e.title,
           body: e.body,
           actionHref: e.kind === 'award' ? '/core/career?view=awards' : '/core/career',
-          actionLabel: e.kind === 'award' ? 'See your awards' : 'See your career',
+          actionLabel: e.kind === 'award' ? m.openAwards : m.openCareer,
           severity: 'low',
           dedupePrefix: prefix,
           /*

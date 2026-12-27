@@ -101,7 +101,7 @@ describe('every other reachable placeholder carries the marker', () => {
     ['app/waiver-wire/WaiverWireClient.tsx', /data-hide-in-ios-app=\{tab\.id === "recommendations" \? "" : undefined\}/],
     ['app/af-legacy/page.tsx', /data-hide-in-ios-app=""[\s\S]{0,400}Save to Notes/],
     ['components/PlayoffBracketPreview.tsx', /data-hide-in-ios-app="">Live bracket updates coming soon/],
-    ['components/rankings/AfRankingsPageSections.tsx', /data-hide-in-ios-app="">\s*<div[^>]*>\s*<div>\s*<p[^>]*>Leaderboard/],
+    ['components/rankings/AfRankingsPageSections.tsx', /data-hide-in-ios-app="">\s*<div[^>]*>\s*<div>\s*<p[^>]*>\{m\.leaderboard\}/],
     ['app/league/[leagueId]/tabs/LeagueTabPlaceholder.tsx', /data-hide-in-ios-app="">\s*\{league\.sport\} \{tabLabel\.toLowerCase\(\)\} coming soon/],
     ['app/dashboard/components/LeftChatPanel.tsx', /data-hide-in-ios-app=""\s+title="Mute — coming soon"/],
     ['components/core-app/draft-music/DraftMusicWidget.tsx', /<div className="af-dm-connect" data-hide-in-ios-app="">/],

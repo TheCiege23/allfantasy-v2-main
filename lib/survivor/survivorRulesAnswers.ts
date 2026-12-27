@@ -59,7 +59,7 @@ function juryAnswerEs(ctx: SurvivorRulesContext): string {
   const s = ctx.settings
   const f = ctx.finale ?? SURVIVOR_FINALE_DEFAULTS
   const w = ctx.finaleWindows ?? null
-  const when = (iso: string | null | undefined) => windowWhen(iso, 'es-ES')
+  const when = (iso: string | null | undefined) => windowWhen(iso, 'es-US')
   const qClose = when(w?.questionsDeadline)
   const qOpen = when(w?.questionsOpenAt)
   const aClose = when(w?.answersDeadline)
@@ -202,6 +202,7 @@ function scheduleLine(ctx: SurvivorRulesContext): string {
     `The season runs weeks ${plan.startWeek}–${plan.endWeek}, with the finale in week ${plan.finaleWeek}.`,
     plan.noEliminationWeeks.length ? `Nobody goes home in week${plan.noEliminationWeeks.length > 1 ? 's' : ''} ${plan.noEliminationWeeks.join(', ')}.` : '',
     doubles.length ? `Week${doubles.length > 1 ? 's' : ''} ${doubles.join(', ')} send${doubles.length > 1 ? '' : 's'} two managers home.` : '',
+    'If the votes fall behind the games, Tribal Council meets once a day at its usual time until it catches up.',
   ].filter(Boolean).join(' ')
 }
 

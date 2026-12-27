@@ -610,8 +610,8 @@ describe('Waivers Competitive Edge — Spanish', () => {
     expect(line('4')).toBe('$12 restantes · ningún reclamo ganado')
     expect(out).not.toContain('le quedan')
     expect(out).toContain('Esta liga lleva 6 reclamos ganados esta temporada.')
-    expect(container.querySelector('[data-testid="waiver-competitive-edge-basis"]')?.textContent).toBe(
-      'Datos de los reclamos ganados en el historial de Sleeper de esta liga en la temporada 2026, a 25 sept, 8:44 ET (puede estar desactualizado). Sleeper no publica las ofertas perdidas, así que solo cuenta las ganadas. Muestra lo que hicieron, no lo que ofertarán.',
+    expect(container.querySelector('[data-testid="waiver-competitive-edge-basis"]')?.textContent?.replace(/[\u00a0\u202f]/g, ' ')).toBe(
+      'Datos de los reclamos ganados en el historial de Sleeper de esta liga en la temporada 2026, a 25 sept, 8:44 a.m. ET (puede estar desactualizado). Sleeper no publica las ofertas perdidas, así que solo cuenta las ganadas. Muestra lo que hicieron, no lo que ofertarán.',
     )
   })
 

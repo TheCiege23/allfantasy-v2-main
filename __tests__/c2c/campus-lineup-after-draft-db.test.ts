@@ -192,6 +192,19 @@ describe.runIf(enabled)('college players drafted on AllFantasy start on campus a
     expect(await look(partner.id)).toEqual({ ...before.theirs, college: [...before.theirs.college, playerId] })
   }
 
+  /** The league's next season: the team keeps its campus starters, and they count for it there. */
+  async function startNextSeason(leagueId: string, seasonId: string, starters: string[]) {
+    const { startDynastyNewSeason } = await import('@/lib/redraft/offseason/startDynastyNewSeason')
+    const { campusPointsForMatchup } = await import('@/lib/c2c/campusScoring')
+    await prisma.redraftSeason.update({ where: { id: seasonId }, data: { status: 'complete' } })
+    const started = await startDynastyNewSeason(leagueId, session.user!.id, { skipRookieDraft: true })
+    expect(started, JSON.stringify(started)).toMatchObject({ ok: true, season: SEASON + 1 })
+    const teams = await prisma.redraftRoster.findMany({ where: { leagueId, season: { season: SEASON + 1 } } })
+    const mine = teams.find((t) => t.ownerId === session.user!.id)!
+    const points = await campusPointsForMatchup(prisma, { season: SEASON + 1, nflWeek: 1, homeRosterId: mine.id, awayRosterId: teams.find((t) => t.id !== mine.id)!.id })
+    expect(points?.home.players.map((p) => p.playerId).sort(), 'college scoring finds the campus lineup in the second season').toEqual([...starters].sort())
+  }
+
   const forgetStoredPlayerLists = () => prisma.sportsDataCache.deleteMany({ where: { cacheKey: { startsWith: 'api:' } } })
 
   // ── Football ──────────────────────────────────────────────────────────────────────────────────────────
@@ -270,6 +283,7 @@ describe.runIf(enabled)('college players drafted on AllFantasy start on campus a
         await updateMatchupScores(game.id)
         const scored = await prisma.redraftMatchup.findUniqueOrThrow({ where: { id: game.id } })
         expect(game.homeRosterId === team.redraftRosterId ? scored.homeScore : scored.awayScore, 'the combined matchup counts them too').toBe(starters.length * FOOTBALL_LINE)
+        await startNextSeason(leagueId, team.seasonId, starters)
       }
       await tradeAway(leagueId, team.rosterId, starters[0]!)
     }, 1_800_000)

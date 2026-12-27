@@ -59,7 +59,7 @@ describe('formatDecisionOsUpdated', () => {
   })
 
   it('pins the Spanish stamp to US Eastern too, with the zone named', () => {
-    expect(formatDecisionOsUpdated(CROSSES_MIDNIGHT, true, 'es')).toMatch(/^Actualizado 27 sep a las 21:00 (GMT-4|EDT)$/)
+    expect(formatDecisionOsUpdated(CROSSES_MIDNIGHT, true, 'es').replace(/[\u00a0\u202f]/g, ' ')).toMatch(/^Actualizado 27 sep a las 9:00 p\. ?m\. (GMT-4|EDT)$/)
     expect(formatDecisionOsUpdated(CROSSES_MIDNIGHT, false, 'es')).toBe('Actualizado 27 sep')
   })
 

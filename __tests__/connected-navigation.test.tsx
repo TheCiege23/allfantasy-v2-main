@@ -26,6 +26,12 @@ describe('connected franchise navigation', () => {
     expect(screen.getByRole('link', { name: /Cream Bowl/ }).getAttribute('aria-current')).toBe('true')
     expect(screen.getByRole('link', { name: /Peach Bowl/ })).toBeTruthy()
   })
+  it('shows projected points for each league of the pair that has them', () => {
+    const side = (afEngine: number) => ({ projected: null, afProjected: null, afEngine, afEngineFrom: 9, pricedFrom: 9, starterCount: 9 })
+    const week = { yourProjection: side(151.24), opponentProjection: side(140), unpaired: false } as never
+    render(<ConnectedLeagueRailGroup hub={hub} expanded onNavigate={() => {}} matchupOf={(id) => (id === 'peach' ? week : null)} />)
+    expect(screen.getAllByTestId('hub-projection').map((n) => n.textContent)).toEqual(['Peach Bowl · proj 151.2 – 140.0'])
+  })
   it('drops stale tool parameters and sends unsupported screens to overview', () => {
     expect(connectedLeagueHref('/core/draft', 'a b')).toBe('/core?league=a%20b')
   })

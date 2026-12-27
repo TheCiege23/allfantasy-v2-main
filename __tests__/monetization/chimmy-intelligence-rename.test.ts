@@ -67,7 +67,7 @@ describe('the display name is Chimmy Intelligence', () => {
     says('app/ai/tools/page.tsx', "title: 'Chimmy Intelligence Hub |")
     says('app/ai/tools/AIToolsPageClient.tsx', 'Chimmy Intelligence Hub')
     says('app/ai-transparency/page.tsx', 'Chimmy Intelligence Hub')
-    says('components/landing/SeoLandingFooter.tsx', "label: 'Chimmy Intelligence Hub'")
+    says('lib/seo-landing/landingFooterCopy.ts', "chimmyHub: 'Chimmy Intelligence Hub'")
     says('app/admin/growth/page.tsx', 'title="Chimmy Intelligence locks"')
     says('lib/admin-dashboard/growthRevenue.ts', "'All Chimmy Intelligence locks'")
     says('app/c2c/components/C2CPlayerModal.tsx', 'Chimmy Analysis (Chimmy Intelligence)')

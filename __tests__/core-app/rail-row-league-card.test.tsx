@@ -52,6 +52,20 @@ describe('RailRowBody — the league card', () => {
     expect(el.textContent).not.toMatch(/167\.6|176\.8|150\.2|170\.1|SLPR|SCORE/)
   })
 
+  it('a week with no game on file still shows what your lineup is projected to score', () => {
+    const el = draw('yahoo', h2h({ noGame: true, opponentTeam: null, opponentProjection: null }))
+    expect(el.querySelector('.af-rail-row-projected')?.textContent).toBe('proj171.9')
+    expect(el.querySelector('[data-testid="rail-no-game"]')?.textContent).toBe('Matchup not available yet')
+    expect(el.querySelector('.af-rail-row-vs, .af-rail-row-odds, [data-vs]')).toBeNull()
+    expect(el.querySelectorAll('.af-rail-row-projected')).toHaveLength(1)
+  })
+
+  it('a category league says how it is scored instead of drawing a dash', () => {
+    const el = draw('fantrax', h2h({ byCategory: true, yourProjection: null, opponentProjection: null }))
+    expect([...el.querySelectorAll('.af-rail-row-projected')].map((n) => n.textContent)).toEqual(['Categories'])
+    expect(el.textContent).not.toContain('—')
+  })
+
   it('an unplayed week draws no score, never 0.0', () => {
     const el = draw('sleeper')
     expect(el.querySelector('.af-rail-row-score')).toBeNull()

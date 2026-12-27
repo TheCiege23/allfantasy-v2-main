@@ -18,6 +18,7 @@ import type { EliminationSettle } from './eliminationSettle'
 import { loadEliminationSettle } from './eliminationSettleLoader'
 import { readMatchupFacts, readWeeklyResults, type MatchupFactRow } from './weeklyResultRows'
 import { rowsForThisWeek, type WeekMarker } from './thisWeekRows'
+import { storedTeamIds } from './rosterIdMatch'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { readExtraMatchupView } from '@/lib/redraft/oddTeamExtraMatchup'
 import type { ExtraMatchupView } from '@/lib/redraft/oddTeamExtraMatchupRules'
@@ -452,7 +453,7 @@ export async function readWeeklyHistory(
   }
 
   let historyIncomplete = [...scopesByPid.values()].some(s => s.size > 1)
-  const [rawRows, teams, mine, priorFacts, periodMetadata] = await Promise.all([
+  const [storedRows, teams, mine, priorFacts, periodMetadata] = await Promise.all([
     // Packed: this is every week of every season, tens of thousands of rows on a big account.
     readWeeklyResults(platformIds),
     /*
@@ -503,6 +504,18 @@ export async function readWeeklyHistory(
     }),
     readLeagueWeekMetadata(leagues.map((l) => l.id), 'internal', () => { historyIncomplete = true }),
   ])
+
+  /* Every row under the id its team is stored with: Yahoo's rows carry only the team's number (rosterIdMatch.ts). */
+  const externalIds = new Map<string, string[]>()
+  for (const t of teams) {
+    const id = t.league?.platformLeagueId
+    if (id && t.externalId) externalIds.set(id, [...(externalIds.get(id) ?? []), t.externalId])
+  }
+  const teamIds = new Map([...externalIds].flatMap(([id, list]) => { const ids = storedTeamIds(list); return ids.size ? [[id, ids] as const] : [] }))
+  const rawRows = teamIds.size === 0 ? storedRows : storedRows.map((r) => {
+    const id = teamIds.get(r.leagueId)?.get(r.rosterId)
+    return id ? { ...r, rosterId: id } : r
+  })
 
   // Keep the metadata and partial-read status even when no matchup rows exist.
 

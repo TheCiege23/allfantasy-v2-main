@@ -34,7 +34,7 @@ vi.mock('@/lib/adp-data', () => ({
   fetchAllFFCFormats: vi.fn(async () => ({})),
 }))
 vi.mock('@/lib/injuries/injuryReadPort', () => ({ injuryCoverageFor: () => ({ covered: false }), resolveInjuryFacts: vi.fn() }))
-vi.mock('@/lib/multi-platform-adp', () => ({ findMultiADP: () => null }))
+vi.mock('@/lib/multi-platform-adp', () => ({ primeMultiPlatformADP: async () => {}, findMultiADP: () => null }))
 vi.mock('@/lib/mock-draft/sport-player-pool', () => ({ loadSportAwareDraftPlayerPool: vi.fn(async () => h.sportPool) }))
 vi.mock('@/lib/prisma', () => ({
   prisma: {

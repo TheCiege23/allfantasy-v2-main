@@ -26,7 +26,7 @@ export const productivityMessages = defineMessages({
     mean: 'Average manual / review',
   },
   es: {
-    locale: 'es', current: 'Esta semana', previous: 'Semana pasada', refresh: 'Actualizar',
+    locale: 'es-US', current: 'Esta semana', previous: 'Semana pasada', refresh: 'Actualizar',
     loading: 'Consultando la actividad…', error: 'No se pudo cargar la actividad.', retry: 'Reintentar',
     period: 'Semana del informe', automated: 'Acciones automáticas', done: 'Completadas', pending: 'Pendientes ahora',
     saved: 'Ahorro estimado', extra: 'Tiempo extra estimado', missing: 'Sin medir',

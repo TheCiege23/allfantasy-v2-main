@@ -117,7 +117,13 @@ export function MatchupPulseRefresh({ inPlay, nextKickoffAt = null, label }: Mat
     wasPending.current = pending
   }, [pending])
 
+  /*
+   * Marked as started HERE, not on the next render. Coming back to a tab fires `visibilitychange` and any timer that
+   * fell due while it was hidden, together. Both wait on the same deploy check, so both arrive before React has
+   * rendered `pending`, and each built the whole page (AdminLiveRefresh had the same bug).
+   */
   const refresh = useCallback(() => {
+    pendingRef.current = true
     startTransition(() => router.refresh())
   }, [router])
 

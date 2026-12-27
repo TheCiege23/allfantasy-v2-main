@@ -151,6 +151,18 @@ describe('awardTribeImmunity', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
+  it('takes last week\u2019s necklace off when this week\u2019s is awarded before the lineup lock', async () => {
+    const now = new Date('2026-10-29T15:00:00Z')
+    m.db.survivorTribeImmunity.findMany.mockImplementation(async (args: { where: { week: unknown } }) =>
+      typeof args.where.week === 'object' ? [{ id: 'n5', week: 5, tribeId: 'kora', immunityWinnerUserId: 'b1' }] : [])
+    await awardTribeImmunity('L1', 6, { now })
+    expect(m.db.survivorTribeImmunity.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['n5'] } }, data: { clearedAt: now } })
+    const badges = m.db.survivorPlayer.updateMany.mock.calls.map(([args]) => args)
+    expect(badges[0]).toEqual({ where: { leagueId: 'L1', userId: { in: ['b1'] }, immunitySource: 'tribe_top_score' }, data: { hasImmunityThisWeek: false, immunitySource: null } })
+    // Cleared before this week's winners are marked, so a manager who wins twice keeps the badge.
+    expect(badges.at(-1)).toMatchObject({ where: { userId: { in: ['c1', 'a2'] } }, data: { hasImmunityThisWeek: true } })
+  })
+
   it('is a no-op when the table has not been migrated', async () => {
     const saved = m.db.survivorTribeImmunity
     ;(m.db as Record<string, unknown>).survivorTribeImmunity = undefined

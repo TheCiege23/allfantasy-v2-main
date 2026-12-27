@@ -35,7 +35,7 @@ export function staleImport(
   // One fixed time zone, so the server and the browser print the same day.
   const timeZone = 'America/New_York'
   const yearOf = (date: Date) => new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric' }).format(date)
-  const day = new Intl.DateTimeFormat(language === 'es' ? 'es' : 'en-US', {
+  const day = new Intl.DateTimeFormat(language === 'es' ? 'es-US' : 'en-US', {
     timeZone,
     month: 'short',
     day: 'numeric',

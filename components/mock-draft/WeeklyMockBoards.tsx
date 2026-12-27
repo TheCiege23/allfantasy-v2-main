@@ -33,7 +33,7 @@ export function WeeklyMockBoards({ leagueId, initiallyOpen = false }: { leagueId
   const accuracy = board ? archive?.resultsBySavedDate?.[board.savedAt] : undefined
   const oldPicks = new Map(previous?.picks.map((pick) => [pick.overall, pick]))
   const labels = new Map(board?.seats.map((seat) => [seat.slot, seat.label]))
-  const date = (value: string) => new Intl.DateTimeFormat(language === 'es' ? 'es' : 'en', { dateStyle: 'medium' }).format(new Date(value))
+  const date = (value: string) => new Intl.DateTimeFormat(language === 'es' ? 'es-US' : 'en', { dateStyle: 'medium' }).format(new Date(value))
 
   return (
     <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="mt-3 rounded-xl border border-white/10 px-3 text-sm">

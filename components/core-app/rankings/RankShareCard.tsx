@@ -1,4 +1,7 @@
 import type { RankCardData } from '@/lib/core-app/rankings'
+import { rankShareCardMessages } from '@/lib/core-app/messages/rankShareCard'
+import { getIntlLocale } from '@/lib/i18n/constants'
+import { messagesFor } from '@/lib/i18n/messages'
 
 /**
  * The rank share card — 1200×630, rendered by `next/og` (satori).
@@ -25,12 +28,14 @@ const C = {
   good: '#3ddc97',
 }
 
-function fmt(iso: string | null): string {
-  if (!iso) return 'unknown'
-  return new Date(iso).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' })
+function fmt(iso: string | null, language: string): string {
+  if (!iso) return messagesFor(rankShareCardMessages, language).unknownDate
+  return new Date(iso).toLocaleDateString(getIntlLocale(language), { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-export function RankShareCard({ data }: { data: RankCardData }) {
+/** `data` already arrives in `language` (getRankCardData); this is the frame around it. */
+export function RankShareCard({ data, language = 'en' }: { data: RankCardData; language?: string }) {
+  const m = messagesFor(rankShareCardMessages, language)
   const shown = data.components.filter((c) => c.available)
   return (
     <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', background: C.bg, fontFamily: 'Archivo, sans-serif' }}>
@@ -39,11 +44,11 @@ export function RankShareCard({ data }: { data: RankCardData }) {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             <div style={{ display: 'flex', fontSize: 24, fontFamily: 'Sedgwick Ave Display', fontWeight: 400, color: C.warm }}>
-              {`ALLFANTASY RANKING · ${data.scopeLabel.toUpperCase()}`}
+              {m.eyebrow(data.scopeLabel)}
             </div>
             <div style={{ display: 'flex', fontSize: 46, fontFamily: 'Anton', fontWeight: 400, color: C.text, marginTop: 4 }}>{`@${data.handle}`}</div>
             <div style={{ display: 'flex', fontSize: 18, color: C.sub, marginTop: 2 }}>
-              {`Level ${data.level} ${data.levelName} · ${data.tier} tier`}
+              {m.level(data.level, data.levelName, data.tier)}
             </div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
@@ -51,21 +56,21 @@ export function RankShareCard({ data }: { data: RankCardData }) {
               {data.rank ? `#${data.rank.rank}` : data.metric}
             </div>
             <div style={{ display: 'flex', fontSize: 18, color: C.sub }}>
-              {data.rank ? `of ${data.rank.of} ranked managers · ${data.boardLabel}` : data.metricLabel}
+              {data.rank ? m.rankOf(data.rank.of, data.boardLabel) : data.metricLabel}
             </div>
           </div>
         </div>
 
         <div style={{ display: 'flex', gap: 18, marginTop: 30, flex: 1 }}>
           <div style={{ display: 'flex', flexDirection: 'column', width: 280, background: C.panel, border: `1px solid ${C.line}`, borderRadius: 18, padding: '22px 26px' }}>
-            <div style={{ display: 'flex', fontSize: 14, fontWeight: 700, color: C.faint, letterSpacing: 1 }}>{data.rank ? data.boardLabel.toUpperCase() : 'AF MANAGER SCORE'}</div>
+            <div style={{ display: 'flex', fontSize: 14, fontWeight: 700, color: C.faint, letterSpacing: 1 }}>{(data.rank ? data.boardLabel : m.managerScore).toUpperCase()}</div>
             <div style={{ display: 'flex', fontSize: 64, fontFamily: 'JetBrains Mono', fontWeight: 700, color: C.accent, marginTop: 10 }}>{data.metric}</div>
-            <div style={{ display: 'flex', fontSize: 16, color: C.sub, marginTop: 6 }}>{data.score == null ? 'Score not measured' : `AF manager score ${data.score.toFixed(1)} / 100`}</div>
-            <div style={{ display: 'flex', fontSize: 15, color: C.faint, marginTop: 'auto' }}>{`${data.sample}`}</div>
-            <div style={{ display: 'flex', fontSize: 15, color: C.faint, marginTop: 4 }}>{`${data.confidence} confidence · ${data.filtersLabel}`}</div>
+            <div style={{ display: 'flex', fontSize: 16, color: C.sub, marginTop: 6 }}>{data.score == null ? m.notMeasured : m.scoreLine(data.score.toFixed(1))}</div>
+            <div style={{ display: 'flex', fontSize: 15, color: C.faint, marginTop: 'auto' }}>{data.sample}</div>
+            <div style={{ display: 'flex', fontSize: 15, color: C.faint, marginTop: 4 }}>{m.confidence(data.confidence, data.filtersLabel)}</div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', flex: 1, background: C.panel, border: `1px solid ${C.line}`, borderRadius: 18, padding: '20px 26px' }}>
-            <div style={{ display: 'flex', fontSize: 14, fontWeight: 700, color: C.faint, letterSpacing: 1 }}>WHERE THE SCORE COMES FROM</div>
+            <div style={{ display: 'flex', fontSize: 14, fontWeight: 700, color: C.faint, letterSpacing: 1 }}>{m.source}</div>
             {shown.map((c) => (
               <div key={c.label} style={{ display: 'flex', flexDirection: 'column', marginTop: 16 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
@@ -82,13 +87,13 @@ export function RankShareCard({ data }: { data: RankCardData }) {
 
         <div style={{ display: 'flex', flexDirection: 'column', marginTop: 18 }}>
           <div style={{ display: 'flex', fontSize: 15, color: C.sub }}>
-            {`Newest import ${fmt(data.newestImport)} · calculated ${fmt(data.computedAt)} · titles and berths judged against each league’s field size and playoff cut`}
+            {m.dates(fmt(data.newestImport, language), fmt(data.computedAt, language))}
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
             <div style={{ display: 'flex', fontSize: 14, color: C.faint }}>
-              Win rate per game · scoring against same-format teams · method in Rankings → How ranking works
+              {m.method}
             </div>
-            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: C.good }}>AllFantasy.ai · a Brown Pig LLC product</div>
+            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: C.good }}>{m.maker}</div>
           </div>
         </div>
       </div>

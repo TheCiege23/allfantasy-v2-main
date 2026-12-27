@@ -1,5 +1,5 @@
 import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
-import { betterCasedName, repairHyphenCasing } from '@/lib/player-match/displayNameCasing'
+import { betterCasedName, repairHyphenCasing, tidyPlayerName } from '@/lib/player-match/displayNameCasing'
 import { selectAuthoritativePlayerRow } from '@/lib/player-match/authoritativePlayerRow'
 
 /**
@@ -136,10 +136,10 @@ function isUsableClub(value: string | null): boolean {
   return value != null && value.length <= 4
 }
 
-/** Trimmed, with a lowercase letter after a hyphen repaired. Display only; matching lower-cases anyway. */
+/** Trimmed, with the vendor's word-by-word casing repaired. Display only; matching lower-cases anyway. */
 function displayName(raw: string | null | undefined): string | null {
   const v = raw?.trim()
-  return v ? repairHyphenCasing(v) : null
+  return v ? repairHyphenCasing(tidyPlayerName(v)) : null
 }
 
 /**

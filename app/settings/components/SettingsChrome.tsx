@@ -1,5 +1,6 @@
 'use client'
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import type { ComponentType, ReactNode } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -337,7 +338,7 @@ function SettingsHub({
   }, [query, t])
 
   /** One line of real state per card, or null. `warn` marks a state the person probably did not intend. */
-  const periodEnd = snap?.currentPeriodEnd ? new Date(snap.currentPeriodEnd).toLocaleDateString() : null
+  const periodEnd = snap?.currentPeriodEnd ? new Date(snap.currentPeriodEnd).toLocaleDateString(readerLocale()) : null
   function stateOf(id: SettingsTabId): { text: string; warn?: boolean; todo?: boolean } | null {
     switch (id) {
       case 'profile': {

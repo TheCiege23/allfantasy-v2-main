@@ -1,5 +1,6 @@
 'use client'
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import { CoreDepthLockCta } from '@/components/core-app/CoreDepthLockCta'
 import { supportsSeparateStartupDrafts } from '@/lib/draft-defaults/startupCollegeDraft'
 import { upgradePathForPlan } from '@/lib/monetization/upgradeDestination'
@@ -151,7 +152,7 @@ function formatSavedAgo(ts: number, now: number): string {
   if (mins < 60) return `${mins} min ago`
   const hours = Math.round(mins / 60)
   if (hours < 24) return `${hours} hr ago`
-  return new Date(ts).toLocaleDateString()
+  return new Date(ts).toLocaleDateString(readerLocale())
 }
 
 /*

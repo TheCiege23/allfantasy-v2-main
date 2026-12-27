@@ -8,13 +8,20 @@
  * this file is the one place the comparison is done correctly, so it cannot
  * drift between the several call sites that each need it.
  *
- * Every function here is purely additive/no-op for a non-numeric `externalId`
- * (e.g. Yahoo's "449.l.12345.t.3") — nothing here changes behaviour for a
- * provider whose ids were never zero-padded integers to begin with.
+ * Yahoo has the same gap in another shape: the team is stored under its whole key
+ * ("449.l.12345.t.3") and its weekly rows under the number at the end of it ("3"),
+ * so no Yahoo league ever found its own games (2026-12-25).
+ *
+ * Every function here is purely additive/no-op for any other id.
  */
 
 function isPlainDigits(value: string): boolean {
   return /^\d+$/.test(value)
+}
+
+/** The team number at the end of a Yahoo team key, or null for any other id. */
+function yahooTeamNumber(value: string): string | null {
+  return /\.l\.[^.]+\.t\.(\d+)$/.exec(value)?.[1] ?? null
 }
 
 /**
@@ -34,15 +41,18 @@ export function rosterIdsMatch(
   if (externalId == null) return false
   const rid = String(rosterId)
   if (externalId === rid) return true
-  return isPlainDigits(externalId) && isPlainDigits(rid) && Number(externalId) === Number(rid)
+  const team = yahooTeamNumber(externalId) ?? externalId
+  return isPlainDigits(team) && isPlainDigits(rid) && Number(team) === Number(rid)
 }
 
 /**
  * The key(s) `externalId` should be registered under in a `{rosterId string ->
  * X}` lookup map, so a lookup by `String(rosterId)` still finds it even when
- * `externalId` carries leading zeros `String(rosterId)` can never reproduce.
+ * `externalId` carries leading zeros (or a Yahoo league key) `String(rosterId)` can never reproduce.
  */
 export function rosterIdMapKeys(externalId: string): string[] {
+  const yahoo = yahooTeamNumber(externalId)
+  if (yahoo) return [externalId, String(Number(yahoo))]
   if (!isPlainDigits(externalId)) return [externalId]
   const normalized = String(Number(externalId))
   return normalized === externalId ? [externalId] : [externalId, normalized]
@@ -60,4 +70,25 @@ export function buildRosterIdMap<T, V = T>(
     for (const key of rosterIdMapKeys(getExternalId(item))) map.set(key, value)
   }
   return map
+}
+
+/** Row roster id → the `externalId` its team is stored under, for one league's teams whose two ids differ. */
+export function storedTeamIds(externalIds: Iterable<string | null | undefined>): Map<string, string> {
+  const own = new Set([...externalIds].filter((id): id is string => Boolean(id)))
+  return new Map([...own].flatMap((id) => rosterIdMapKeys(id).filter((key) => !own.has(key)).map((key) => [key, id] as const)))
+}
+
+/**
+ * One league's weekly rows with each roster id replaced by the `externalId` its team is stored under, so
+ * everything that joins them to teams by that id finds them. Rows that already match come back untouched.
+ */
+export function rowsUnderTeamIds<R extends { rosterId: string }>(
+  rows: readonly R[],
+  externalIds: Iterable<string | null | undefined>,
+): R[] {
+  const stored = storedTeamIds(externalIds)
+  return rows.map((row) => {
+    const id = stored.get(row.rosterId)
+    return id ? { ...row, rosterId: id } : row
+  })
 }

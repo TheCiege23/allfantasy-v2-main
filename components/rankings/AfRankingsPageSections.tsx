@@ -13,6 +13,10 @@ import {
 } from 'lucide-react'
 import { RANK_LEVELS, getLevelFromXp, getLevelIcon } from '@/lib/rank/levels'
 import { getTierTheme } from '@/lib/rank/tier-theme'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
+import { careerRankTabMessages } from '@/lib/core-app/messages/careerRankTab'
+import { translateKnown } from '@/lib/i18n/messages'
 import type { RankLevelApiPayload } from '@/lib/rank/rank-level-payload'
 import {
   AIGradeRing,
@@ -40,16 +44,17 @@ type PlayerRankLite = {
 }
 
 const TIER_STEPS = [
-  { group: 1, label: 'Rookie', range: 'Lv 1–4' },
-  { group: 2, label: 'Starter', range: 'Lv 5–8' },
-  { group: 3, label: 'Veteran', range: 'Lv 9–12' },
-  { group: 4, label: 'All-Pro', range: 'Lv 13–17' },
-  { group: 5, label: 'Playoff', range: 'Lv 18–21' },
-  { group: 6, label: 'Champion', range: 'Lv 22–24' },
-  { group: 7, label: 'Dynasty', range: 'Lv 25' },
+  { group: 1, label: 'Rookie', first: 1, last: 4 },
+  { group: 2, label: 'Starter', first: 5, last: 8 },
+  { group: 3, label: 'Veteran', first: 9, last: 12 },
+  { group: 4, label: 'All-Pro', first: 13, last: 17 },
+  { group: 5, label: 'Playoff', first: 18, last: 21 },
+  { group: 6, label: 'Champion', first: 22, last: 24 },
+  { group: 7, label: 'Dynasty', first: 25, last: 25 },
 ]
 
 export function AfRankingsTierLadder({ currentLevel }: { currentLevel: number }) {
+  const m = useMessages(careerRankTabMessages)
   const lv = Math.min(25, Math.max(1, Math.round(currentLevel)))
   const row = RANK_LEVELS.find((r) => r.level === lv) ?? RANK_LEVELS[0]
   const activeG = row.tierGroup
@@ -58,13 +63,13 @@ export function AfRankingsTierLadder({ currentLevel }: { currentLevel: number })
     <section className="rounded-3xl border border-white/[0.08] bg-gradient-to-b from-[#0c1224]/90 to-[#070a14] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] sm:p-6">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-cyan-400/80">Tier track</p>
-          <h2 className="mt-1 text-lg font-black text-white sm:text-xl">Where you sit on the ladder</h2>
+          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-cyan-400/80">{m.track}</p>
+          <h2 className="mt-1 text-lg font-black text-white sm:text-xl">{m.trackTitle}</h2>
         </div>
         <p className="text-[11px] text-white/45">
-          Next up:{' '}
+          {m.nextUp}{' '}
           <span className="font-semibold text-white/75">
-            {RANK_LEVELS.find((r) => r.level === lv + 1)?.name ?? 'Max level'}
+            {RANK_LEVELS.find((r) => r.level === lv + 1)?.name ?? m.maxLevel}
           </span>
         </p>
       </div>
@@ -92,14 +97,14 @@ export function AfRankingsTierLadder({ currentLevel }: { currentLevel: number })
             >
               {active ? (
                 <span className="absolute -top-2 left-3 rounded-full border border-cyan-400/40 bg-cyan-500/20 px-2 py-0.5 text-[11px] font-black uppercase tracking-wide text-cyan-100">
-                  You
+                  {m.you}
                 </span>
               ) : null}
               <div className="mb-1 text-lg" aria-hidden>
                 {getLevelIcon(step.group)}
               </div>
               <p className="text-[11px] font-bold text-white/90">{step.label}</p>
-              <p className="text-[11px] text-white/40">{step.range}</p>
+              <p className="text-[11px] text-white/40">{m.range(step.first, step.last)}</p>
             </div>
           )
         })}
@@ -109,20 +114,20 @@ export function AfRankingsTierLadder({ currentLevel }: { currentLevel: number })
 }
 
 export function AfRankingsXpBreakdown({ id }: { id?: string }) {
+  const m = useMessages(careerRankTabMessages)
   const rows = [
-    { icon: <Trophy className="h-4 w-4 text-amber-300/90" />, t: 'Wins & results', d: 'Matchups and seasons that finish in the win column.' },
-    { icon: <Crown className="h-4 w-4 text-violet-300/90" />, t: 'Titles & finals', d: 'Championships and deep playoff runs weighted heavily.' },
-    { icon: <Brackets className="h-4 w-4 text-cyan-300/90" />, t: 'Playoff appearances', d: 'Consistent contention across imported leagues.' },
-    { icon: <CalendarDays className="h-4 w-4 text-emerald-300/90" />, t: 'Seasons & activity', d: 'Longevity and participation across years.' },
-    { icon: <Zap className="h-4 w-4 text-amber-200/90" />, t: 'Imports & sync', d: 'Connected history from Sleeper and other providers.' },
+    { icon: <Trophy className="h-4 w-4 text-amber-300/90" />, t: m.fuelWins, d: m.fuelWinsBody },
+    { icon: <Crown className="h-4 w-4 text-violet-300/90" />, t: m.fuelTitles, d: m.fuelTitlesBody },
+    { icon: <Brackets className="h-4 w-4 text-cyan-300/90" />, t: m.fuelPlayoffs, d: m.fuelPlayoffsBody },
+    { icon: <CalendarDays className="h-4 w-4 text-emerald-300/90" />, t: m.fuelSeasons, d: m.fuelSeasonsBody },
+    { icon: <Zap className="h-4 w-4 text-amber-200/90" />, t: m.fuelImports, d: m.fuelImportsBody },
   ]
   return (
     <section id={id} className="rounded-3xl border border-white/[0.08] bg-[#0a0f1c] p-5 sm:p-6">
-      <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/40">XP breakdown</p>
-      <h2 className="mt-1 text-lg font-black text-white sm:text-xl">What fuels your rank</h2>
+      <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/40">{m.fuel}</p>
+      <h2 className="mt-1 text-lg font-black text-white sm:text-xl">{m.fuelTitle}</h2>
       <p className="mt-2 max-w-2xl text-sm text-white/50">
-        Earn XP through wins, titles, playoff appearances, activity, and league success. Imports pull in historical seasons so
-        your profile reflects real fantasy work—not guesses.
+        {m.fuelBody}
       </p>
       <ul className="mt-5 space-y-3">
         {rows.map((r) => (
@@ -143,39 +148,41 @@ export function AfRankingsXpBreakdown({ id }: { id?: string }) {
 }
 
 export function AfRankingsAiPanel({ rank }: { rank: PlayerRankLite }) {
+  const m = useMessages(careerRankTabMessages)
+  const { language } = useOptionalLanguage()
   const strengths: string[] = []
   const gaps: string[] = []
   // A null rate means no games on record, which is NOT a low rate. Reading it as
   // a number would both crash on .toFixed and, once defaulted, describe someone
   // who has never played as a poor performer.
   if (rank.winRate != null && rank.winRate >= 52)
-    strengths.push(`Strong ${rank.winRate.toFixed(0)}% career win rate`)
+    strengths.push(m.strongWin(rank.winRate.toFixed(0)))
   else if (
     rank.winRate != null &&
     rank.totalWins != null &&
     rank.totalLosses != null &&
     rank.totalWins + rank.totalLosses > 0
   )
-    gaps.push('Push win rate with smarter starts and trades')
+    gaps.push(m.focusWin)
 
   if (rank.playoffRate != null && rank.playoffRate >= 45)
-    strengths.push(`Playoff rate ${rank.playoffRate.toFixed(0)}% — consistent contention`)
+    strengths.push(m.strongPlayoffs(rank.playoffRate.toFixed(0)))
   else if (rank.playoffRate != null && rank.seasonsPlayed > 0)
-    gaps.push('More playoff seasons will accelerate XP')
+    gaps.push(m.focusPlayoffs)
 
-  if (rank.championshipCount > 0) strengths.push(`${rank.championshipCount} title(s) on record`)
-  else if (rank.seasonsPlayed > 2) gaps.push('Titles and deep runs are the fastest way to jump tiers')
+  if (rank.championshipCount > 0) strengths.push(m.strongTitles(rank.championshipCount))
+  else if (rank.seasonsPlayed > 2) gaps.push(m.focusTitles)
 
   return (
     <section className="rounded-3xl border border-violet-500/20 bg-gradient-to-br from-violet-950/40 to-[#0a0f1c] p-5 sm:p-6">
       <div className="flex items-center gap-2">
         <Sparkles className="h-5 w-5 text-violet-300" aria-hidden />
-        <h2 className="text-lg font-black text-white sm:text-xl">Chimmy insights</h2>
+        <h2 className="text-lg font-black text-white sm:text-xl">{m.insights}</h2>
       </div>
-      <p className="mt-3 text-sm leading-relaxed text-white/70">{rank.aiInsight}</p>
+      <p className="mt-3 text-sm leading-relaxed text-white/70">{translateKnown(careerRankTabMessages, rank.aiInsight, language)}</p>
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 px-4 py-3">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300/90">Strengths</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300/90">{m.strengths}</p>
           <ul className="mt-2 space-y-1.5 text-[13px] text-white/75">
             {strengths.length ? (
               strengths.map((s) => (
@@ -185,12 +192,12 @@ export function AfRankingsAiPanel({ rank }: { rank: PlayerRankLite }) {
                 </li>
               ))
             ) : (
-              <li className="text-white/45">Keep playing — strengths emerge as your sample grows.</li>
+              <li className="text-white/45">{m.strengthsNone}</li>
             )}
           </ul>
         </div>
         <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 px-4 py-3">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-amber-200/90">Focus next</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-amber-200/90">{m.focus}</p>
           <ul className="mt-2 space-y-1.5 text-[13px] text-white/75">
             {gaps.length ? (
               gaps.map((s) => (
@@ -200,7 +207,7 @@ export function AfRankingsAiPanel({ rank }: { rank: PlayerRankLite }) {
                 </li>
               ))
             ) : (
-              <li className="text-white/45">You’re balanced — chase titles and playoff depth for the next tier.</li>
+              <li className="text-white/45">{m.focusNone}</li>
             )}
           </ul>
         </div>
@@ -210,6 +217,7 @@ export function AfRankingsAiPanel({ rank }: { rank: PlayerRankLite }) {
 }
 
 export function AfRankingsPerformanceSummary({ rank }: { rank: PlayerRankLite }) {
+  const m = useMessages(careerRankTabMessages)
   const wins = rank.totalWins ?? 0
   const losses = rank.totalLosses ?? 0
   const ties = rank.totalTies ?? 0
@@ -218,32 +226,32 @@ export function AfRankingsPerformanceSummary({ rank }: { rank: PlayerRankLite })
 
   return (
     <section className="rounded-3xl border border-white/[0.08] bg-[#0a0f1c] p-5 sm:p-6">
-      <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/40">Performance</p>
-      <h2 className="mt-1 text-lg font-black text-white sm:text-xl">Career snapshot</h2>
+      <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/40">{m.performance}</p>
+      <h2 className="mt-1 text-lg font-black text-white sm:text-xl">{m.snapshot}</h2>
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
           {
             icon: <BarChart3 className="h-4 w-4" />,
-            label: 'Record',
-            value: games > 0 ? `${wins}-${losses}${ties ? `-${ties}` : ''}` : 'No games yet',
+            label: m.record,
+            value: games > 0 ? `${wins}-${losses}${ties ? `-${ties}` : ''}` : m.noGames,
           },
           {
             icon: <Trophy className="h-4 w-4" />,
-            label: 'Championships',
-            value: rank.championshipCount > 0 ? String(rank.championshipCount) : 'No titles yet',
+            label: m.championships,
+            value: rank.championshipCount > 0 ? String(rank.championshipCount) : m.noTitles,
           },
           {
             icon: <Brackets className="h-4 w-4" />,
-            label: 'Playoff apps',
+            label: m.playoffApps,
             value:
               rank.playoffAppearances != null && rank.playoffAppearances > 0
                 ? String(rank.playoffAppearances)
-                : 'No playoff runs yet',
+                : m.noPlayoffs,
           },
           {
             icon: <CalendarDays className="h-4 w-4" />,
-            label: 'Seasons',
-            value: rank.seasonsPlayed > 0 ? String(rank.seasonsPlayed) : 'First season',
+            label: m.seasons,
+            value: rank.seasonsPlayed > 0 ? String(rank.seasonsPlayed) : m.firstSeason,
           },
         ].map((c) => (
           <div
@@ -260,7 +268,7 @@ export function AfRankingsPerformanceSummary({ rank }: { rank: PlayerRankLite })
       </div>
       {winPct != null ? (
         <p className="mt-4 text-[13px] text-white/50">
-          Career win %: <span className="font-bold text-cyan-200/90">{winPct.toFixed(1)}%</span>
+          {m.careerWin} <span className="font-bold text-cyan-200/90">{winPct.toFixed(1)}%</span>
         </p>
       ) : null}
     </section>
@@ -268,22 +276,23 @@ export function AfRankingsPerformanceSummary({ rank }: { rank: PlayerRankLite })
 }
 
 export function AfRankingsHistoryPlaceholder() {
+  const m = useMessages(careerRankTabMessages)
   return (
     <section className="rounded-3xl border border-white/[0.08] bg-[#0a0f1c] p-5 sm:p-6">
       <div className="flex items-center justify-between gap-3 mb-4">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/35">Momentum & history</p>
-          <h2 className="mt-1 text-lg font-black text-white">Rank trend</h2>
+          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/35">{m.history}</p>
+          <h2 className="mt-1 text-lg font-black text-white">{m.historyTitle}</h2>
         </div>
         <span className="shrink-0 rounded-full border border-cyan-500/25 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-300">
-          Unlocks with history
+          {m.historyChip}
         </span>
       </div>
       <div className="space-y-2">
         {[
-          { label: 'Season win streak', color: 'text-amber-300/70' },
-          { label: 'Win rate trend', color: 'text-emerald-300/70' },
-          { label: 'XP earned this season', color: 'text-cyan-300/70' },
+          { label: m.historyStreak, color: 'text-amber-300/70' },
+          { label: m.historyWin, color: 'text-emerald-300/70' },
+          { label: m.historyXp, color: 'text-cyan-300/70' },
         ].map((row) => (
           <div key={row.label} className="flex items-center justify-between rounded-xl border border-white/5 bg-white/[0.03] px-3 py-2.5">
             <span className="text-xs text-white/40">{row.label}</span>
@@ -292,13 +301,14 @@ export function AfRankingsHistoryPlaceholder() {
         ))}
       </div>
       <p className="mt-4 text-[11px] text-white/30">
-        Season-over-season rank charts appear as you accumulate more imported history and active seasons.
+        {m.historyBody}
       </p>
     </section>
   )
 }
 
 export function AfRankingsLeaderboardPlaceholder() {
+  const m = useMessages(careerRankTabMessages)
   const previewRows = [
     { pos: 1, level: 25, glow: '#f59e0b' },
     { pos: 2, level: 20, glow: '#8b5cf6' },
@@ -309,11 +319,11 @@ export function AfRankingsLeaderboardPlaceholder() {
     <section className="rounded-3xl border border-white/[0.08] bg-[#0a0f1c] p-5 sm:p-6" data-hide-in-ios-app="">
       <div className="flex items-center justify-between gap-3 mb-4">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/40">Leaderboard</p>
-          <h2 className="mt-1 text-lg font-black text-white sm:text-xl">Global ranks</h2>
+          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/40">{m.leaderboard}</p>
+          <h2 className="mt-1 text-lg font-black text-white sm:text-xl">{m.leaderboardTitle}</h2>
         </div>
         <span className="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-white/35">
-          Coming soon
+          {m.soon}
         </span>
       </div>
       <div className="space-y-2 opacity-40 blur-[1px] pointer-events-none select-none">
@@ -321,19 +331,20 @@ export function AfRankingsLeaderboardPlaceholder() {
           <div key={row.pos} className="flex items-center gap-3 rounded-xl border border-white/5 bg-white/[0.03] px-3 py-2.5">
             <span className="w-5 shrink-0 text-center text-xs font-bold text-white/40">#{row.pos}</span>
             <div className="h-6 w-6 rounded-full shrink-0" style={{ background: `${row.glow}44`, border: `1px solid ${row.glow}40` }} />
-            <span className="flex-1 text-xs text-white/50">Fantasy Manager</span>
-            <span className="text-xs font-bold" style={{ color: row.glow }}>Lv {row.level}</span>
+            <span className="flex-1 text-xs text-white/50">{m.sampleManager}</span>
+            <span className="text-xs font-bold" style={{ color: row.glow }}>{m.lv(row.level)}</span>
           </div>
         ))}
       </div>
       <p className="mt-4 text-sm text-white/50">
-        A public AF leaderboard is on the roadmap. Your tier and XP are tracked against the full 25-level ladder on this page.
+        {m.leaderboardBody}
       </p>
     </section>
   )
 }
 
 export function RankSnapshotCardPremium({ payload }: { payload: RankLevelApiPayload }) {
+  const m = useMessages(careerRankTabMessages)
   const lv = getLevelFromXp(payload.xpTotal)
   const theme = getTierTheme(payload.tierGroup)
   const nextRow = RANK_LEVELS.find((r) => r.level === payload.level + 1)
@@ -360,7 +371,7 @@ export function RankSnapshotCardPremium({ payload }: { payload: RankLevelApiPayl
           </p>
           <p className="mt-1 text-4xl font-black tabular-nums text-white sm:text-5xl">{payload.level}</p>
           <p className="mt-1 text-xl font-bold text-white/90">{payload.levelName}</p>
-          <p className="mt-2 text-sm text-white/50">Career XP: {payload.xpTotal.toLocaleString()}</p>
+          <p className="mt-2 text-sm text-white/50">{m.careerXp(payload.xpTotal)}</p>
         </div>
       </div>
 
@@ -373,7 +384,7 @@ export function RankSnapshotCardPremium({ payload }: { payload: RankLevelApiPayl
           nextLevelName={payload.nextLevelName ?? nextRow?.name ?? null}
           xpToNext={xpToNext}
           theme={theme}
-          helperText="Earn XP through wins, titles, playoff appearances, activity, and league success."
+          helperText={m.xpHelp}
         />
       </div>
     </div>
@@ -381,6 +392,8 @@ export function RankSnapshotCardPremium({ payload }: { payload: RankLevelApiPayl
 }
 
 export function AfRankingsHeroPremium({ rank, username }: { rank: PlayerRankLite; username: string }) {
+  const m = useMessages(careerRankTabMessages)
+  const { language } = useOptionalLanguage()
   const xp = Number(rank.careerXp) || 0
   const lv = getLevelFromXp(xp)
   const theme = getTierTheme(rank.careerTier || lv.tierGroup)
@@ -399,17 +412,17 @@ export function AfRankingsHeroPremium({ rank, username }: { rank: PlayerRankLite
           <div className="flex flex-1 flex-col items-center gap-6 sm:flex-row sm:items-start">
             <RankPrestigeEmblem theme={theme} level={rank.careerLevel} emoji={emoji} />
             <div className="max-w-xl text-center sm:text-left">
-              <p className="text-[11px] font-bold uppercase tracking-[0.28em] text-white/45">Your AllFantasy rank</p>
+              <p className="text-[11px] font-bold uppercase tracking-[0.28em] text-white/45">{m.yourRank}</p>
               <h1 className="mt-2 text-3xl font-black leading-tight text-white sm:text-4xl">
                 {rank.careerTierName}
                 <span className="ml-2 text-lg font-bold text-white/40 sm:text-xl">@{username}</span>
               </h1>
               <p className="mt-2 text-sm font-semibold" style={{ color: theme.accent }}>
-                {lv.tier} tier · Level {rank.careerLevel}
+                {m.tierLevel(lv.tier, rank.careerLevel)}
               </p>
-              <p className="mt-1 text-xs text-white/40">Career XP: {xp.toLocaleString()}</p>
+              <p className="mt-1 text-xs text-white/40">{m.careerXp(xp)}</p>
               <div className="mt-4">
-                <RankInsightBanner text={rank.aiInsight} />
+                <RankInsightBanner text={translateKnown(careerRankTabMessages, rank.aiInsight, language)} />
               </div>
             </div>
           </div>

@@ -22,8 +22,8 @@ export const coreLocaleMessages = defineMessages({
   es: {
     code: 'es',
     usLocale: 'es-US',
-    intlLocale: 'es',
-    browserLocale: 'es',
+    intlLocale: 'es-US',
+    browserLocale: 'es-US',
   },
 })
 

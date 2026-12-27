@@ -85,6 +85,8 @@ export function landedOnStaleScreen(from: string, pathname: string, search: stri
 export const SCREEN_WAIT_LIMIT_MS = 60_000
 
 let loading = 0
+/** When the newest of them was asked for. */
+let loadAskedAt = 0
 const waiting = new Set<() => void>()
 
 /**
@@ -96,6 +98,7 @@ export function trackScreen(request: ScreenRequest | null): (response: Response 
   if (request.whole) markCurrent()
   askedAt.set(request.key, writes)
   loading += 1
+  loadAskedAt = Date.now()
   let open = true
   const done = () => {
     if (!open) return
@@ -119,6 +122,14 @@ export function trackScreen(request: ScreenRequest | null): (response: Response 
   }
 }
 
+/**
+ * True while a screen is on its way from the server. A refresh on a timer, or on coming back to the tab, has nothing to
+ * add to one: the server would build the same page twice, side by side. One that never finishes stops counting.
+ */
+export function screenIsLoading(): boolean {
+  return loading > 0 && Date.now() - loadAskedAt < SCREEN_WAIT_LIMIT_MS
+}
+
 /** Run once no screen is streaming in: at once when none is. Returns a cancel. */
 export function whenScreensLoaded(run: () => void): () => void {
   if (loading === 0) {
@@ -140,7 +151,7 @@ export function whenScreensLoaded(run: () => void): () => void {
 
 /** Test seam. */
 export function resetScreenLoads(): void {
-  writes = cleanAt = frameAt = loading = 0
+  writes = cleanAt = frameAt = loading = loadAskedAt = 0
   askedAt.clear()
   waiting.clear()
 }

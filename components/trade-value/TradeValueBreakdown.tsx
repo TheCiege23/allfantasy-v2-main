@@ -26,6 +26,7 @@
  * in here has to say which of the two it is.
  */
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import type { AssetValueSnapshot, TradeValueSnapshot } from '@/lib/trade-value/types'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { formatLabelText, formatReasonText } from '@/lib/i18n/trade-center-server-text'
@@ -77,7 +78,7 @@ function AssetRow({ a }: { a: AssetValueSnapshot }) {
           className={`text-[14px] font-bold tabular-nums ${unpriced ? 'text-white/30' : 'text-white'}`}
           data-testid="tv-asset-base"
         >
-          {a.internalValue.toLocaleString()}
+          {a.internalValue.toLocaleString(readerLocale())}
         </span>
       </div>
 
@@ -147,7 +148,7 @@ export function TradeValueBreakdown({
                 {tInterpolate('tradeCenter.value.sends', { name: sideNames?.[side.rosterId] ?? side.rosterId })}
               </p>
               <span className="text-[12px] font-bold tabular-nums text-white/80">
-                {side.total.toLocaleString()}
+                {side.total.toLocaleString(readerLocale())}
               </span>
             </div>
             {side.assets.length === 0 ? (

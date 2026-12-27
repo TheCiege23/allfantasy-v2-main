@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { messagesFor } from '@/lib/i18n/messages'
+import { rankTableMessages } from '@/lib/core-app/messages/rankTable'
 
 /**
  * Phone only (≤720px, CSS): a board's controls folded behind one summary row.
@@ -15,12 +17,22 @@ import type { ReactNode } from 'react'
  * and keeps the controls in the DOM exactly once — no duplicate links for screen readers or
  * tests. It is visually hidden but focusable; the label is the tap target.
  */
-export function PhoneFold({ id, summary, children }: { id: string; summary: ReactNode; children: ReactNode }) {
+export function PhoneFold({
+  id,
+  summary,
+  language = 'en',
+  children,
+}: {
+  id: string
+  summary: ReactNode
+  language?: string
+  children: ReactNode
+}) {
   return (
     <div className="af-rk-fold">
       <input type="checkbox" id={id} className="af-rk-fold-toggle" />
       <label htmlFor={id} className="af-rk-fold-summary">
-        <span className="af-rk-sr">Board options: </span>
+        <span className="af-rk-sr">{messagesFor(rankTableMessages, language).foldAria}</span>
         <span className="af-rk-fold-summary-text">{summary}</span>
         <span className="af-rk-fold-chev" aria-hidden="true" />
       </label>
