@@ -55,6 +55,7 @@ import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { positionLimitText } from '@/lib/core-app/messages/positionLimits'
 import { leaguePositionLimits } from '@/lib/league/positionLimits'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
+import { scoringFormatText } from '@/lib/league-settings-hub/scoringFormatText'
 import { pastSeasonsFor, weeklyHighScores, type CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
 import { MyDraftMusicPanel, MyLineupHelpPanel } from './MyLeaguePreferences'
 import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
@@ -600,7 +601,7 @@ export function LeagueSettingsHub({
       // The commissioner's cap on each position; an imported league's belong to its own site.
       positionLimits: native && p ? leaguePositionLimits({ sport, platform: 'manual', settings: snap }) : null,
       roster: roster === undefined ? undefined : roster ? buildRosterItems(roster.unifiedConfig as Parameters<typeof buildRosterItems>[0], roster.slotDefs, sport) : null,
-      scoring: p === undefined ? undefined : p?.scoringConfig?.rules?.length ? { preset: preset ? String(preset).replace(/_/g, ' ') : null, categories: groupScoringRules(p.scoringConfig.rules, sport) } : null,
+      scoring: p === undefined ? undefined : p?.scoringConfig?.rules?.length ? { preset: scoringFormatText(preset), categories: groupScoringRules(p.scoringConfig.rules, sport) } : null,
       // A draft past setup keeps its format: the draft pickers stand down (buildDraftGroups).
       draft: p ? buildDraftGroups(p, { draftStarted: orderStatus != null && !DRAFT_NOT_STARTED.has(orderStatus) }) : p === null ? [] : undefined,
       draftOrder: order,
