@@ -100,6 +100,19 @@ export function planWeekForInstant(sport: SurvivorPlanSport, season: number, ins
   return Math.floor((t - start) / WEEK_MS) + 1
 }
 
+/**
+ * When `week`'s games are over: the moment after which a vote about an earlier week is late. The daily
+ * sports' windows are UTC date keys, so the last night's games run past them (an NBA week ends on Monday
+ * night, and its window at 7 PM Eastern that day); an NCAAF window runs to Tuesday although its slate
+ * ends on Saturday night. Null when the calendar cannot tell.
+ */
+export function planWeekGamesOver(sport: SurvivorPlanSport, season: number, week: number): Date | null {
+  const window = planWeekWindow(sport, season, week)
+  if (!window) return null
+  const offsetHours = sport === 'NFL' ? 0 : sport === 'NCAAF' ? -48 : 6
+  return new Date(window.end.getTime() + offsetHours * 3_600_000)
+}
+
 /** The `[start, end)` window of `week`, or null when the calendar cannot tell. */
 export function planWeekWindow(sport: SurvivorPlanSport, season: number, week: number): { start: Date; end: Date } | null {
   if (sport !== 'NFL' && sport !== 'NCAAF') return resolveDailySportWeekWindow(sport, season, week)

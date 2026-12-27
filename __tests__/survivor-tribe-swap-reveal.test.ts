@@ -106,4 +106,13 @@ describe('sealing and revealing the swap', () => {
     expect(db.survivorChatChannel.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ['old-vela-chat'] } } }))
     expect(db.survivorTribeSwap.update).toHaveBeenCalledWith({ where: { id: 'swap-1' }, data: { revealedAt: new Date('2026-11-02T23:00:00Z') } })
   })
+  it('a season catching up opens a swap drawn in an earlier week without waiting for the next lock', async () => {
+    const pending = { id: 'swap-1', week: 5, revealAt: new Date('2026-11-02T23:00:00Z'), revealedAt: null, beforeSnapshot: before, afterSnapshot: after }
+    db.survivorTribeSwap.findFirst.mockResolvedValue(pending)
+    db.survivorTribeSwap.findUnique.mockResolvedValue(pending)
+    const now = new Date('2026-10-29T12:00:00Z')
+    // Still the week it was drawn in: this week's vote belongs to the old tribes.
+    expect(await revealDueTribeSwap('L', { now, drawnBeforeWeek: 5 })).toEqual({ revealed: false })
+    expect(await revealDueTribeSwap('L', { now, drawnBeforeWeek: 6 })).toEqual({ revealed: true, swapId: 'swap-1' })
+  })
 })
