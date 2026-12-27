@@ -128,6 +128,8 @@ const rankingMessages = defineMessages({
     score: 'Score, XP & trends',
     legacy: 'Career & legacy import',
     how: 'How ranking works',
+    shareCard: 'Share rank card',
+    shareTitle: 'My AllFantasy rank',
     leagueView: 'League view',
     portfolioView: 'Portfolio view',
     globalLabel: 'Community',
@@ -146,6 +148,8 @@ const rankingMessages = defineMessages({
     score: 'Puntaje, XP y tendencias',
     legacy: 'Carrera e historial',
     how: 'Cómo se calcula',
+    shareCard: 'Compartir mi puesto',
+    shareTitle: 'Mi puesto en AllFantasy',
     leagueView: 'Vista de liga',
     portfolioView: 'Vista de trayectoria',
     globalLabel: 'Comunidad',
@@ -1470,7 +1474,7 @@ export function Rankings({ data, leagueId = null, language = 'en' }: { data: Ran
     <>
       {data.shareUrl ? (
         <span className="af-rk-share">
-          <ShareMomentButton url={data.shareUrl} filename="allfantasy-rank.png" title="My AllFantasy rank" label="Share rank card" />
+          <ShareMomentButton url={data.shareUrl} filename="allfantasy-rank.png" title={copy.shareTitle} label={copy.shareCard} />
         </span>
       ) : null}
       <Link className="af-rk-btn" href="/core/rankings?view=faq">

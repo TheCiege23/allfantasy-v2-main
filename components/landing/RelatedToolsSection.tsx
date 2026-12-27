@@ -8,9 +8,11 @@ import { TOOL_CONFIG } from '@/lib/seo-landing/config'
 interface RelatedToolsSectionProps {
   slugs: ToolSlug[]
   title?: string
+  /** Names to show instead of the tools' English headlines. */
+  names?: Partial<Record<ToolSlug, string>>
 }
 
-export function RelatedToolsSection({ slugs, title = 'Related tools' }: RelatedToolsSectionProps) {
+export function RelatedToolsSection({ slugs, title = 'Related tools', names }: RelatedToolsSectionProps) {
   const tools = slugs
     .slice(0, 6)
     .map((slug) => TOOL_CONFIG[slug])
@@ -40,7 +42,7 @@ export function RelatedToolsSection({ slugs, title = 'Related tools' }: RelatedT
               }}
               data-testid={`tool-landing-related-link-${tool.slug}`}
             >
-              <span className="font-medium">{tool.headline}</span>
+              <span className="font-medium">{names?.[tool.slug] ?? tool.headline}</span>
               <ArrowRight className="h-4 w-4 shrink-0" style={{ color: 'var(--muted)' }} />
             </Link>
           </li>

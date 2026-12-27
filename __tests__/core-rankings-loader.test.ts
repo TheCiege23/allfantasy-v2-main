@@ -267,6 +267,36 @@ describe('getRankingsData — portfolio scope', () => {
   })
 })
 
+describe('getRankCardData — the share image', () => {
+  const figures = (c: { components: Array<{ points: number; credit: number | null; value: string }> } & Record<string, unknown>) => ({
+    ...Object.fromEntries(['rank', 'metric', 'score', 'level', 'levelName', 'tier', 'confidence', 'handle'].map((k) => [k, c[k]])),
+    components: c.components.map((x) => [x.points, x.credit, x.value.match(/[\d.]+/g)]),
+  })
+
+  it('words the community card in the reader’s language, with the same figures', async () => {
+    const { getRankCardData } = await import('@/lib/core-app/rankings')
+    const en = (await getRankCardData('u1', { board: 'titles' }))!
+    const es = (await getRankCardData('u1', { board: 'titles' }, 'es'))!
+    expect(en).toMatchObject({ scopeLabel: 'AllFantasy community', boardLabel: 'Titles', filtersLabel: 'All leagues', rank: { rank: 1, of: 2 } })
+    expect(es).toMatchObject({ scopeLabel: 'Comunidad de AllFantasy', boardLabel: 'Títulos', filtersLabel: 'Todas las ligas' })
+    expect(en.sample).toMatch(/^\d+ league-seasons · [\d,]+ games$/)
+    expect(es.sample).toMatch(/^\d+ temporadas de liga · \d+\u00a0partidos$/)
+    expect(figures(es)).toEqual(figures(en))
+  })
+
+  it('does the same for the portfolio card, and carries the filters', async () => {
+    const { getRankCardData } = await import('@/lib/core-app/rankings')
+    const params = { scope: 'portfolio', type: 'redraft', format: 'half' }
+    const en = await getRankCardData('u1', { scope: 'portfolio' })
+    const es = await getRankCardData('u1', { scope: 'portfolio' }, 'es')
+    expect(en).toMatchObject({ scopeLabel: 'Across my imported leagues', boardLabel: 'AF manager score', rank: { rank: 1, of: 2 } })
+    expect(es).toMatchObject({ scopeLabel: 'En todas mis ligas importadas', boardLabel: 'Puntuación AF' })
+    expect(figures(es!)).toEqual(figures(en!))
+    // Nothing in the double is half PPR, so there is no score to put on a card.
+    expect(await getRankCardData('u1', params, 'es')).toBeNull()
+  })
+})
+
 describe('runRankingsDailySnapshot', () => {
   it('writes today’s Overall board once, keyed on the Eastern date', async () => {
     const { runRankingsDailySnapshot } = await import('@/lib/core-app/rankingsCommunity')
