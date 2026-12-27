@@ -1,6 +1,11 @@
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getDailySportNormalizer } from '@/lib/scoring-runtime/dailySportStatNormalization'
+import { extractSeasonAggregate } from './core'
+import { sharedRead } from './sharedReadCache'
+
+/** How long one season's college basketball reads serve every league that asks. A new final shows up to this late. */
+const SEASON_READ_TTL_MS = 15 * 60_000
 
 /** Full regular-season appearances. The provider's season totals can cover fewer schools than its boxes. */
 async function readGameRates(season: number, now: Date) {
@@ -42,8 +47,19 @@ export function loadNcaabGameRates(season: number, now: Date) {
     if (cached?.read === read) cached = undefined
     throw error
   })
-  cached = { season, day, expires: Date.now() + 60_000, read }
+  cached = { season, day, expires: Date.now() + SEASON_READ_TTL_MS, read }
   return read
+}
+
+/** The players with a line in the provider's season totals. Shared between leagues, so copy it before adding to it. */
+export function loadNcaabSeasonPlayers(season: number): Promise<ReadonlySet<string>> {
+  return sharedRead('ncaab-season-players', String(season), SEASON_READ_TTL_MS, async () => {
+    const rows = await prisma.fantasyStatLine.findMany({
+      where: { sport: 'NCAAB', season: String(season), week: 0, source: 'rolling_insights' },
+      select: { playerId: true, stats: true },
+    })
+    return new Set(rows.filter((row) => extractSeasonAggregate(row.stats)).map((row) => row.playerId))
+  })
 }
 
 const basketballStats = ['points', 'assists', 'blocks', 'steals', 'fouls', 'turnovers', 'minutes',
