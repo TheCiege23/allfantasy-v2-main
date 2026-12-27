@@ -18,6 +18,14 @@
  * title to win. Nothing about weeks, matchups, lineups or playoffs, which some leagues do not have.
  */
 const INKED = { ink: 'green' }
+/*
+ * bracket-path is this film for the World Cup pools, which open with it. A pool drafts nobody: you pick who comes through
+ * the groups and who wins each match after them, and every right pick scores.
+ */
+const PATH = new URLSearchParams(location.search).get('film') === 'bracket-path'
+/** Eight teams down to one, on the six beats the picks land on. */
+const lands = (cut) => (r, m) => cut.card + [m, 4 + m * 0.5, 5.6][r] * cut.each
+const road = (t, cut) => bracketArm(t, { x: 1092, step: 232, top: 70, tall: 900, h: 92, picks: [[1, 2, 5, 6], [2, 5], [5]], lands: lands(cut) })
 sportFilm({
   cut: { welcome: 0, draft: 3.0, play: 6.3, title: 9.5, end: 12.6, lights: [0.12, 0.26, 0.4, 0.54], wake: 0.72, card: 0.55, each: 0.26, shot: 0.45, hit: 1.35 },
   look: {
@@ -36,7 +44,13 @@ sportFilm({
       },
     })
   },
-  say: {
+  draft: PATH ? road : draftBoard,
+  say: PATH ? {
+    welcome(t) { line('Welcome to your', X, 520, t, { at: 0.85 }); headline('WORLD CUP', X, 742, 206, t, { at: 1.0, ...INKED }); headline('BRACKET', X, 966, 206, t, { at: 1.24, ...INKED }) },
+    draft(t) { headline('PICK', X, 620, 200, t, { at: 0.1, ...INKED }); headline('EVERY ROUND', X, 836, 178, t, { at: 0.36, ...INKED }); line('From the groups to the final', X, 960, t, { at: 0.85, size: 62 }) },
+    play(t) { headline('THEY SCORE', X, 620, 190, t, { at: 0.1, ...INKED }); headline('YOU SCORE', X, 836, 190, t, { at: 1.35, ...INKED }); line('Points for every right pick', X, 960, t, { at: 1.75, size: 64 }) },
+    title(t) { headline('WIN', X, 606, 214, t, { at: 0.12, ...INKED }); headline('YOUR POOL', X, 838, 206, t, { at: 0.36, ...INKED }) },
+  } : {
     welcome(t) { line('Welcome to your', X, 520, t, { at: 0.85 }); headline('SOCCER', X, 742, 206, t, { at: 1.0, ...INKED }); headline('LEAGUE', X, 966, 206, t, { at: 1.24, ...INKED }) },
     draft(t) { headline('DRAFT', X, 620, 200, t, { at: 0.1, ...INKED }); headline('YOUR TEAM', X, 836, 194, t, { at: 0.36, ...INKED }); line('Real players, your roster', X, 960, t, { at: 0.85, size: 68 }) },
     play(t) { headline('THEY SCORE', X, 620, 190, t, { at: 0.1, ...INKED }); headline('YOU SCORE', X, 836, 190, t, { at: 1.35, ...INKED }); line('Real games decide', X, 948, t, { at: 1.75 }); line('your season', X, 1026, t, { at: 1.75 }) },

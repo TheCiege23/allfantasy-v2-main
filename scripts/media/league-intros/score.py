@@ -172,7 +172,7 @@ SPORTS = {
     },
 }
 
-sport = film.removesuffix("-tile")  # a tile plays its film without the words, to the same sound
+sport = "soccer" if film == "bracket-path" else film.removesuffix("-tile")  # a tile plays its film without the words, to the same sound
 if sport in SPORTS:
     song = SPORTS[sport]
     beds([(scene, chord, bright) for scene, chord, bright in zip(("welcome", "draft", "play", "title"), song["chords"], (1000, 1100, 1200, 1700))], 0.34)

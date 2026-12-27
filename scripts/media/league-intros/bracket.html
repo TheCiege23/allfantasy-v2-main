@@ -1,0 +1,99 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Bracket challenge clips</title>
+<style>
+  @font-face { font-family: Anton; src: url(/fonts/landing/anton-latin-400-normal.woff2); }
+  @font-face { font-family: Archivo; font-weight: 700; src: url(/fonts/landing/archivo-latin-700-normal.woff2); }
+  body { margin: 0; background: #000; }
+</style>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script src="/kit.js"></script>
+<script src="/sports.js"></script>
+<script>
+/*
+ * The loops behind the bracket challenges (bracket-basketball, bracket-hockey and bracket-soccer), the clip that opens
+ * the World Cup pools (bracket-cup), and the pools' mark (bracket-logo). The arena, the robots, the bracket and the cup
+ * are in sports.js. The film with words, bracket-path, is soccer.html.
+ *
+ * The clips these replaced carried the leagues' shields and the real trophies. A trophy is protected as much as a
+ * shield is, so the only cup here is our own.
+ *
+ * NO WORDS IN THE LOOPS. The page they sit on names the challenge. They play muted and have no controls, so they carry
+ * no sound either.
+ *
+ * KEEP THE CUP IN THE MIDDLE OF bracket-cup. It fills the whole screen, and a phone held upright shows only the middle
+ * 420 of its 1920, so the cup and the name have to fit in there. The brackets at the sides are for wider screens.
+ */
+const KIND = new URLSearchParams(location.search).get('film').split('-')[1]
+const CUP = KIND === 'cup' || KIND === 'logo'
+const CUT = CUP
+  ? { loop: 0, rounds: [0.75, 1.3, 1.8], each: 0.05, crown: 2.45, end: 6 }
+  : { loop: 0, rounds: [1.0, 1.85, 2.6], each: 0.08, crown: 3.4, end: 6.6 }
+const SPORT = {
+  basketball: { robot: '/art/basketball.webp', eyes: [[189.7, 77.5], [224.7, 75]], lean: -8, accent: '#ff9a3d', spark: '#ffd9a8', beam: '255,232,204', glow: 'fire', floor: 'wood', shirt: 'tank' },
+  hockey: { robot: '/art/hockey.webp', eyes: [[141.5, 80], [177, 77.5]], lean: 22, accent: '#6cc4f5', spark: '#d6f1ff', beam: '196,228,255', glow: 'cool', floor: 'ice', shirt: 'long' },
+  soccer: { robot: '/art/soccer.webp', eyes: [[189.7, 141], [224.7, 139.7]], lean: -24, accent: '#8fe35a', spark: '#dcffc2', beam: '226,255,214', glow: 'green', floor: 'grass', shirt: 'short' },
+}[CUP ? 'soccer' : KIND]
+const MID = W / 2
+
+/** Both halves of the bracket, meeting in the middle. */
+function bracket(t) {
+  const lands = (side) => (r, m) => CUT.rounds[r] + (m * 2 + side) * CUT.each, arm = { top: 48, tall: 984, h: 86 }
+  bracketArm(t, { ...arm, x: 86, step: 162, picks: [[1, 2, 5, 6], [2, 5], [5]], lands: lands(0) })
+  bracketArm(t, { ...arm, x: W - 86, step: -162, first: 8, picks: [[0, 3, 4, 7], [3, 4], [3]], lands: lands(1) })
+}
+/** The last two teams' lines run in to the cup, k of the way. */
+function final(k, reach) {
+  if (k <= 0) return
+  g.save(); g.strokeStyle = GOLD; g.lineWidth = 7; g.shadowColor = GOLD; g.shadowBlur = 18
+  for (const side of [-1, 1]) { const from = MID + side * 330; g.beginPath(); g.moveTo(from, 540); g.lineTo(lerp(from, MID + side * reach, k), 540); g.stroke() }
+  g.restore()
+}
+/** Our cup with a ball in it, h tall without the ball, its foot at (x, y). */
+function cupAndBall(x, y, h, t) {
+  cup(x, y, h, t)
+  g.save(); g.beginPath(); g.rect(x - h, y - h * 2, h * 2, h); g.ellipse(x, y - h, h * 0.262, h * 0.034, 0, 0, Math.PI); g.clip() // the rim hides the bottom of it
+  ball('soccer', x, y - h * 1.1, h * 0.215, -0.5, t * 0.7); g.restore()
+}
+/** How bright the win still is. It swells and fades; it never flashes. */
+const won = (t) => (t < CUT.crown ? 0 : Math.min(1, (t - CUT.crown) / 0.14) * Math.exp(-(t - CUT.crown) * 0.9))
+
+function challenge(t) {
+  const since = t - CUT.crown, bright = won(t)
+  shaken(t, since, 9, () => {
+    place(t, { dark: 0.6 - 0.2 * bright, z: 1.04 }); glow(MID, 470, 900, 0.18 + 0.35 * bright, 'gold')
+    final(span(t, CUT.crown - 0.4, CUT.crown), 170)
+    robot(t, { x: MID + SPORT.lean, y: 84, h: 1010, eyes: 1 + 0.7 * bright })
+    bracket(t)
+    cup(MID, 1052, lerp(400, 430, outBack(span(t, CUT.crown - 0.1, CUT.crown + 0.35))), t)
+  })
+  glow(MID, 860, 520, 0.12 + 0.6 * bright, 'gold'); burst(MID, 760, since, 120, 1000, 91, GOLD); burst(MID, 760, since, 50, 620, 23, SPORT.spark)
+  embers(t, 0.35, SPORT.spark); confetti(since + 0.7, span(t, CUT.crown, CUT.crown + 0.4))
+}
+function opening(t) {
+  const since = t - CUT.crown, bright = won(t), up = outBack(span(t, 0.15, 0.7)), foot = lerp(1500, 800, clamp(up, 0, 1.04)), name = span(t, 0.75, 1.1)
+  shaken(t, since, 9, () => {
+    place(t, { dark: 0.52 - 0.18 * bright, z: 1.04 }); glow(MID, 470, 820, 0.3 + 0.4 * bright, 'gold')
+    bracket(t); final(span(t, CUT.crown - 0.4, CUT.crown), 215); cupAndBall(MID, foot, 480, t)
+  })
+  glow(MID, 330, 460, 0.55 * bright, 'gold'); burst(MID, 400, since, 130, 1050, 91, GOLD); burst(MID, 400, since, 50, 620, 23, SPORT.spark)
+  embers(t, 0.5, SPORT.spark); confetti(since + 0.7, span(t, CUT.crown, CUT.crown + 0.4))
+  g.save(); g.globalAlpha = name; g.font = '86px Anton'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round'; g.strokeStyle = 'rgba(6,8,16,.92)'; g.lineWidth = 14; g.strokeText('ALLFANTASY', MID, 926); g.fillStyle = '#fff'; g.fillText('ALLFANTASY', MID, 926); g.restore()
+}
+
+film({
+  cut: CUT,
+  scenes: [['loop', CUP ? opening : challenge]],
+  async art() {
+    LOOK = SPORT
+    const [figure, crest] = await Promise.all([load(SPORT.robot), load('/af-crest-transparent.png')])
+    ART = { robot: figure, crest, far: arena(5), beams: LAMPS.map(beam) }
+    ART.shape = sprite(figure.width, figure.height, (x) => { x.drawImage(figure, 0, 0); x.globalCompositeOperation = 'source-atop'; x.fillStyle = 'rgba(3,6,14,.93)'; x.fillRect(0, 0, W, H) })
+  },
+})
+/** The mark: the cup and the ball on nothing, cut close, because the pages show it no bigger than a stamp. */
+window.picture = () => {
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, W, H); cupAndBall(MID, 700, 500, 0)
+  return sprite(480, 700, (x) => x.drawImage(canvas, MID - 240, 28, 480, 700, 0, 0, 480, 700)).toDataURL('image/png').split(',')[1]
+}
+</script>

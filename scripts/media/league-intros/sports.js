@@ -1,5 +1,6 @@
 /*
- * What the sport intro films share (hockey, soccer, basketball, football and baseball.html): the arena, the robot, the
+ * What the sport intro films and the bracket clips share (hockey, soccer, basketball, football, baseball and
+ * bracket.html): the arena, the robot, the
  * draft board, the shot and the cup. Each page brings its colours, its shot and its words, and calls sportFilm().
  *
  * EVERYTHING IN THE PICTURE IS OURS. The films these replaced carried league shields, sponsor boards and real
@@ -193,6 +194,51 @@ function draftBoard(t, { card: first, each }) {
   if (full > 0) glow(HERO, 524, 900, 0.5 * Math.exp(-full * 2.4), 'gold')
 }
 
+// ── The bracket ──
+/** Sixteen teams, as shirts: nobody's name, and no real team's or country's. */
+const TEAMS = [...KITS, ['#e8ecf4', '#1d3a8a'], ['#f0b429', '#0d2b5c'], ['#9b1c4d', '#ffd9e6'], ['#14532d', '#ffe27a'], ['#0f172a', '#7dd3fc'], ['#d9481c', '#fff1e6'], ['#3b5bdb', '#ffffff'], ['#6b4226', '#ffe8c7'], ['#087f8c', '#ffd166'], ['#7c3aed', '#fef08a']]
+/**
+ * Eight teams playing down to one. x is the middle of the first column and step the way to the next one (minus runs
+ * right to left); first is where in TEAMS the eight start. picks[r][m] is who wins match m of round r, 0 to 7, and
+ * lands(r, m) is when he gets there.
+ */
+function bracketArm(t, { x, step, top, tall, h = 84, first = 0, picks, lands }) {
+  const w = h * 1.36, way = Math.sign(step), spot = (r, i) => [x + step * r, top + (tall / 8) * 2 ** r * (i + 0.5)]
+  const who = (r, i) => (r ? picks[r - 1][i] : i), wins = (r, i) => picks[r]?.[i >> 1] === who(r, i)
+  /** The line from slot i of round r to the slot his winner takes, trim short of the middle of both, and the point k of the way along it. */
+  const path = (r, i, trim = 0) => { const [ax, ay] = spot(r, i), [bx, by] = spot(r + 1, i >> 1), mid = (ax + bx) / 2; return [[ax + trim * way, ay], [mid, ay], [mid, by], [bx - trim * way, by]] }
+  const along = (p, k) => {
+    const long = p.slice(1).map(([a, b], i) => Math.hypot(a - p[i][0], b - p[i][1])); let left = k * long.reduce((a, b) => a + b)
+    for (let i = 0; ; i++) { if (left <= long[i] || i === 2) { const q = clamp(left / long[i]); return [lerp(p[i][0], p[i + 1][0], q), lerp(p[i][1], p[i + 1][1], q)] } left -= long[i] }
+  }
+  const wire = (r, i, ink, wide) => { g.strokeStyle = ink; g.lineWidth = wide; g.beginPath(); path(r, i, w / 2).forEach(([a, b], j) => (j ? g.lineTo(a, b) : g.moveTo(a, b))); g.stroke() }
+  const chip = (cx, cy, team, a, gold) => {
+    if (a <= 0) return
+    g.save(); g.globalAlpha *= clamp(a); g.translate(cx, cy); g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 18; g.shadowOffsetY = 7
+    const f = g.createLinearGradient(0, -h / 2, 0, h / 2); f.addColorStop(0, '#1b2a4d'); f.addColorStop(1, '#0a1328'); g.fillStyle = f; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, h * 0.17); g.fill(); g.shadowColor = 'transparent'
+    g.lineWidth = gold ? 5 : 3; g.strokeStyle = gold ? GOLD : LOOK.accent; g.stroke(); shirt(h * (LOOK.shirt === 'long' ? 0.94 : 1), TEAMS[first + team]); g.restore()
+  }
+  const inn = (r, i) => { const at = 0.1 + r * 0.06 + (i / 2 ** (3 - r)) * 0.2; return span(t, at, at + 0.3) }
+  const each = (paint) => { for (let r = 0; r < 4; r++) for (let i = 0; i < 2 ** (3 - r); i++) paint(r, i) }
+  g.save(); g.lineJoin = 'round'
+  each((r, i) => { if (r < 3) { g.globalAlpha = 0.45 * inn(r, i); wire(r, i, LOOK.accent, 4) } })
+  each((r, i) => { // the empty slots
+    if (!r) return
+    const [cx, cy] = spot(r, i); g.globalAlpha = 0.8 * inn(r, i); g.fillStyle = 'rgba(8,15,34,.92)'; g.strokeStyle = LOOK.accent; g.lineWidth = 3; g.setLineDash([11, 9]); g.beginPath(); g.roundRect(cx - w / 2, cy - h / 2, w, h, h * 0.17); g.fill(); g.stroke(); g.setLineDash([])
+  })
+  g.globalAlpha = 1; each((r, i) => { if (r < 3 && wins(r, i) && t > lands(r, i >> 1)) wire(r, i, GOLD, 7) })
+  each((r, i) => {
+    const [cx, cy] = spot(r, i), out = r < 3 ? span(t, lands(r, i >> 1) - 0.1, lands(r, i >> 1) + 0.25) : 0
+    if (!r || t >= lands(r - 1, i)) chip(cx, cy, who(r, i), (r ? 1 : inn(0, i)) * (wins(r, i) ? 1 : 1 - 0.68 * out), r > 0 || (wins(r, i) && out > 0))
+  })
+  for (let r = 0; r < 3; r++) for (let m = 0; m < 2 ** (2 - r); m++) { // whoever is on his way, over everything else
+    const at = lands(r, m), k = span(t, at - 0.32, at), i = [2 * m, 2 * m + 1].find((n) => wins(r, n)), [bx, by] = spot(r + 1, m)
+    if (k > 0 && t < at) chip(...along(path(r, i), inOut(k)), who(r, i), 1, true)
+    burst(bx - way * w * 0.3, by, t - at, 12 + r * 8, 260 + r * 90, 131 + r * 17 + m, GOLD); glow(bx, by, 150 + r * 40, t > at ? 0.55 * Math.exp(-(t - at) * 3) : 0, 'gold')
+  }
+  g.restore()
+}
+
 // ── Balls. Lit point by point, so the seams turn with the ball. ──
 const PHI = (1 + Math.sqrt(5)) / 2, unit = (v) => { const n = Math.hypot(...v); return v.map((c) => c / n) }
 const PANELS = (() => {
@@ -341,9 +387,10 @@ function confetti(t, k) {
 /**
  * The film itself. look: the sport's colours and pieces. say: the words of each scene, as (t) => { ... }. shoot(t, cut)
  * paints the shot. cut.card and cut.each time the picks, cut.shot and cut.hit the shot, all from their scene's start.
+ * draft(t, cut) paints the second scene, when it is not the draft board.
  * A film named -tile leaves the words and the signature out: the create page's tile puts words of its own on top.
  */
-function sportFilm({ cut, look, say, shoot }) {
+function sportFilm({ cut, look, say, shoot, draft = draftBoard }) {
   LOOK = look
   const wordless = new URLSearchParams(location.search).get('film')?.endsWith('-tile'), sign = wordless ? () => {} : signature
   if (wordless) say = { welcome() {}, draft() {}, play() {}, title() {} }
@@ -359,7 +406,7 @@ function sportFilm({ cut, look, say, shoot }) {
         })
         embers(t, 0.5, look.spark); shade(0.84, 0.62); say.welcome(t)
       }],
-      ['draft', (t) => { place(t, { dark: 0.62, z: 1.12 }); shade(0.84, 0.4); draftBoard(t, cut); say.draft(t) }],
+      ['draft', (t) => { place(t, { dark: 0.62, z: 1.12 }); shade(0.84, 0.4); draft(t, cut); say.draft(t) }],
       ['play', (t) => { place(t, { img: ART.near, dark: 0.2, z: 1 }); shoot(t, cut); shade(0.86, 0.5); say.play(t) }],
       ['title', (t) => {
         const up = outBack(span(t, 0.08, 0.5))

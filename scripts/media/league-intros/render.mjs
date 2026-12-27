@@ -16,6 +16,11 @@
  *   survivor-guilly   public/league-type-survivor-guilly-intro.mp4
  *   survivor-guilly-tile   the wordless loop behind its card on the create page
  *   draft-snake, draft-linear, draft-auto, draft-offline   public/media/create-league/drafts/videos/<name>.mp4
+ *   bracket-basketball, bracket-hockey, bracket-soccer   the silent loops at the top of the bracket challenges,
+ *              public/videos/brackets/<challenge>/, with their stills in public/images/brackets/<challenge>/
+ *   bracket-cup    the clip that opens the World Cup pools, and the still a shared link to them shows
+ *   bracket-path   the film with words that plays when you open a World Cup bracket, from soccer.html
+ *   bracket-logo   the pools' mark, a picture and not a film
  *
  * and each one's still, which is all a viewer with reduced motion sees: public/media/league-intros/<film>-poster.jpg,
  * or for a draft the picture beside its film. Those stills are JPEGs named .png, as they always were.
@@ -42,6 +47,9 @@ const tile = (sport) => ({ page: sport.toLowerCase(), out: [`media/create-league
 const loop = (label) => ({
   page: 'concept', size: [640, 960], poster: false,
   out: [`media/create-league/concept/videos/${label}.mp4`, `league-type-${label.toLowerCase()}.mp4`],
+})
+const challenge = (where, file) => ({
+  page: 'bracket', silent: true, out: [`videos/brackets/${where}/${file}.mp4`], poster: `images/brackets/${where}/${file}-poster.png`, posterAt: 4.3,
 })
 const FILMS = {
   // The sport films use no clip: sports.js draws them, round the robots in art/.
@@ -70,6 +78,15 @@ const FILMS = {
   'draft-linear': draft('Linear Draft'),
   'draft-auto': draft('Auto Draft'),
   'draft-offline': draft('Offline Draft'),
+  'bracket-basketball': challenge('nba-playoffs', 'af-nba-playoffs-hero'),
+  'bracket-hockey': challenge('nhl-playoffs', 'af-nhl-playoffs-hero'),
+  'bracket-soccer': challenge('world-cup', 'af-world-cup-challenge-hero'),
+  'bracket-cup': {
+    page: 'bracket', silent: true, size: [1920, 1080], out: ['videos/brackets/world-cup/af-world-cup-hero.mp4'],
+    poster: 'images/brackets/world-cup/af-world-cup-hero-poster.jpg', posterAt: 3.6,
+  },
+  'bracket-path': { page: 'soccer', out: ['videos/world-cup/allfantasy-world-cup-path-to-greatness.mp4'], poster: false },
+  'bracket-logo': { page: 'bracket', picture: 'images/brackets/world-cup/af-world-cup-logo.png' },
 }
 const [name, ...rest] = process.argv.slice(2), film = FILMS[name]
 if (!film) { console.error(`Which film? ${Object.keys(FILMS).join(' or ')}`); process.exit(2) }
@@ -107,7 +124,10 @@ try {
   }
   const shot = async (page, file, t) => writeFileSync(file, Buffer.from(await page.evaluate((s) => window.frame(s), t), 'base64'))
 
-  if (rest[0] === '--stills') {
+  if (film.picture) {
+    const { page } = await open()
+    writeFileSync(path.join(PUBLIC, film.picture), Buffer.from(await page.evaluate(() => window.picture()), 'base64'))
+  } else if (rest[0] === '--stills') {
     const [, dir, ...times] = rest
     mkdirSync(dir, { recursive: true })
     const { page } = await open()
@@ -119,9 +139,9 @@ try {
     await Promise.all(pages.map(async ({ page }, w) => {
       for (let i = w; i < Math.round(cuts.end * FPS); i += WORKERS) await shot(page, path.join(work, 'intro', `${String(i).padStart(4, '0')}.jpg`), i / FPS)
     }))
-    execFileSync(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), [path.join(HERE, 'score.py'), name, work, JSON.stringify(cuts)], { stdio: 'inherit' })
+    if (!film.silent) execFileSync(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), [path.join(HERE, 'score.py'), name, work, JSON.stringify(cuts)], { stdio: 'inherit' })
     const [first, ...copies] = film.out.map((file) => path.join(PUBLIC, file))
-    ffmpeg('-framerate', `${FPS}`, '-i', path.join(work, 'intro/%04d.jpg'), '-i', path.join(work, 'intro.wav'), '-vf', `scale=${WIDE}:${TALL}:flags=lanczos:out_range=tv`,
+    ffmpeg('-framerate', `${FPS}`, '-i', path.join(work, 'intro/%04d.jpg'), ...(film.silent ? [] : ['-i', path.join(work, 'intro.wav')]), '-vf', `scale=${WIDE}:${TALL}:flags=lanczos:out_range=tv`,
       '-c:v', 'libx264', '-preset', 'slow', '-crf', '22', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-movflags', '+faststart', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-map_metadata', '-1', first)
     for (const copy of copies) copyFileSync(first, copy)
     if (film.poster !== false) {
