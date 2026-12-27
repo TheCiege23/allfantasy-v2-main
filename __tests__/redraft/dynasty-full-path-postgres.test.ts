@@ -52,6 +52,7 @@ describe.runIf(enabled)('native NFL dynasty from an invite through year-two scor
     const { scoreActivePlayoffRound } = await import('@/lib/playoff-runtime/playoffRoundScoring')
     const { finalizeSeasonAndEnterOffseason } = await import('@/lib/redraft/offseason/finalizeSeasonAndEnterOffseason')
     const { createNextLeagueDraft } = await import('@/lib/live-draft-engine/createNextLeagueDraft')
+    const { NFL_CLASS_KEY } = await import('@/lib/draft-room/nflDraftClass')
     const { getLeagueDraftTemplatePayload, getDraftEligiblePositionsFromPayload } = await import('@/lib/league/league-draft-template-payload')
 
     vi.setSystemTime(new Date('2026-08-28T12:00:00Z'))
@@ -317,6 +318,10 @@ describe.runIf(enabled)('native NFL dynasty from an invite through year-two scor
     // The rookie order is worked out from the finished season's teams, so the link waits for the new season to start.
     expect(await linkedSeasons()).toEqual([yearOne.season])
 
+    // The year's rookies, as the Sleeper import stores them. A rookie draft takes nobody else.
+    const rookieClass = pool.filter((p) => p.rookie).map((p) => ({ id: p.id, name: p.name, year: yearTwo.season }))
+    const stored = { data: rookieClass, expiresAt: new Date('2030-01-01') }
+    await prisma.sportsDataCache.upsert({ where: { cacheKey: NFL_CLASS_KEY }, create: { cacheKey: NFL_CLASS_KEY, ...stored }, update: stored })
     const rookie = await createNextLeagueDraft(leagueId, commissioner.id)
     expect(rookie.ok, JSON.stringify(rookie)).toBe(true)
     await draft(true)
