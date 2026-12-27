@@ -39,7 +39,7 @@ import PlayerCardProvider from '@/components/core-app/player-card/PlayerCardProv
 import { COMMS_OPEN_EVENT, SUPPORT_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
 import { isCoreSurfaceKey } from '@/lib/core-app/coreSurface'
 import { coreRefreshIntervalMs, decideCoreRefresh, shellRouteRefreshMs } from '@/lib/core-app/coreRefreshPolicy'
-import { canRefreshInBackground, primeDeployBaseline } from '@/lib/core-app/deployGuard'
+import { primeDeployBaseline, refreshInBackground } from '@/lib/core-app/deployGuard'
 import MiniPlayerImg from '@/components/MiniPlayerImg'
 import { useLiveRailScores } from './useLiveRailScores'
 import type { RailGuillotineLine } from '@/lib/core-app/railGuillotineLine'
@@ -1786,9 +1786,10 @@ function AfCoreShell(incoming: AfCoreShellProps) {
     const rebuild=(askedAt:number)=>{
       lastRefreshAt=Date.now()
       // 🛑 After a deploy this refresh would be a FULL PAGE RELOAD under the reader — see
-      // lib/core-app/deployGuard. The guard skips it; NewVersionReload picks the build up unseen.
-      void canRefreshInBackground().then((ok)=>{
-        if (!ok || !alive || navPendingRef.current || shellRefreshPendingRef.current) return
+      // lib/core-app/deployGuard. The guard skips it; NewVersionReload picks the build up unseen. The guard
+      // also waits while that reload is being decided, or coming back after a deploy builds the page twice.
+      void refreshInBackground(()=>{
+        if (!alive || navPendingRef.current || shellRefreshPendingRef.current) return
         // Another check on this page noticed the same change first (routeRefreshClaim.ts).
         if (routeRebuiltSince(askedAt)) return
         noteRouteRebuild()

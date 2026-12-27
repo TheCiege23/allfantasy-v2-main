@@ -6,8 +6,6 @@
  * twice in a week.
  */
 import React from 'react'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UserLeague } from '@/app/dashboard/types'
@@ -217,7 +215,8 @@ describe('NativeMatchupScreen on the league’s own season', () => {
 /*
  * 🛑 During a live game this screen polls its own scores every 30s, and the league page re-rendered the
  * whole page on the server on the same beat (measured 2026-11-23, MNF). While the screen polls it claims
- * the route, and LeagueShell's timer stands down; it releases the claim the moment it stops.
+ * the route, and the league page's timer stands down (tested in core-app/tab-return-one-build); it releases the
+ * claim the moment it stops.
  */
 describe('NativeMatchupScreen owns the refresh while it polls', () => {
   it('claims the route while its own score polling runs, and releases it on unmount', async () => {
@@ -242,13 +241,6 @@ describe('NativeMatchupScreen owns the refresh while it polls', () => {
     await showsThisWeek(7)
     expect(routeRefreshClaimed()).toBe(false)
     view.unmount()
-  })
-
-  it('the league page timer checks the claim before re-rendering', () => {
-    const shell = readFileSync(join(process.cwd(), 'app/league/[leagueId]/LeagueShell.tsx'), 'utf8')
-    const timer = shell.slice(shell.indexOf('const interval = setInterval(() => {'), shell.indexOf('}, 30000)'))
-    expect(timer).toMatch(/^\s*if \(routeRefreshClaimed\(\)\) return$/m)
-    expect(timer.indexOf('routeRefreshClaimed()')).toBeLessThan(timer.indexOf('refresh()', timer.indexOf('routeRefreshClaimed()') + 25))
   })
 })
 
