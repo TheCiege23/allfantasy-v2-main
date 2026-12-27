@@ -47,7 +47,7 @@ describe('auction completion', () => {
     m.session.mockResolvedValue({ id: 'draft', leagueId: 'league', sessionKind: 'live', draftType: 'auction', status: 'in_progress', teamCount: 1, rounds: 1, timerSeconds: 30, timerEndAt: new Date('2026-01-01'), playerPool: 'all', slotOrder: [{ slot: 1, rosterId: 'a', displayName: 'A' }], auctionBudgetPerTeam: 200, auctionBudgets: { a: 200 }, auctionState: { nominationOrderIndex: 0, currentNomination: { playerName: 'Player', position: 'QB', playerId: 'p', team: null }, currentBid: 5, currentBidderRosterId: 'a' }, picks: [] })
     const result = await resolveAuctionWin('league', { force: true })
     expect(result).toMatchObject({ success: true, sold: true, winnerRosterId: 'a' })
-    expect(tx.draftFinalization.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: { leagueId: 'league', sessionId: 'draft' } }))
+    expect(tx.draftFinalization.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: { leagueId: 'league', sessionId: 'draft', nextAttempt: expect.any(Date) } }))
     expect(m.lifecycle).not.toHaveBeenCalled()
     expect(m.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'completed' }) }))
     expect(m.finalize).toHaveBeenCalledWith('league', 'draft')
