@@ -18,6 +18,7 @@ import { buildBestBallSlots, buildLeagueStatScorer, leagueIsBestBall } from '@/l
 import { isDailyLineupScoringEnabled } from '@/lib/redraft/dailyLineups'
 import { gamesCountActive } from '@/lib/redraft/gamesCount'
 import { leagueUsesDevyEngine } from '@/lib/devy/scoringEligibilityEngine'
+import { finishedSeasonRosters } from '@/lib/redraft/finishedSeasonRosters'
 import { nativeSeasonMaxPf, type NativeMaxPfResult, type NativeMaxPfTeam } from './nativeMaxPf'
 
 export type NativeMaxPfLoad =
@@ -67,6 +68,11 @@ export async function loadNativeMaxPf(args: {
     }),
   ])
   const teamByAfRoster = new Map(links.filter((l) => l.redraftRosterId).map((l) => [l.id, l.redraftRosterId as string]))
+  // In the offseason the teams are linked to next season already: this season's saved weeks are found by owner.
+  const linkedTeams = new Set(teamByAfRoster.values())
+  for (const m of await finishedSeasonRosters(prisma, args.teamIds.filter((id) => !linkedTeams.has(id)))) {
+    teamByAfRoster.set(m.rosterId, m.redraftRosterId)
+  }
   const assignments = teamByAfRoster.size
     ? await prisma.afRosterLineupAssignment.findMany({
         where: { rosterId: { in: [...teamByAfRoster.keys()] }, season: args.season, week: { lte: weeks.at(-1)! }, section: { in: LINEUP_SECTIONS } },

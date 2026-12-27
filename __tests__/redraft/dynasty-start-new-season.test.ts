@@ -32,6 +32,7 @@ const db = vi.hoisted(() => ({
 const m = vi.hoisted(() => ({
   ensureShell: vi.fn(),
   carry: vi.fn(),
+  moveLinks: vi.fn(async (_db: unknown, _leagueId: string, _seasonId: string) => 0),
   after: vi.fn(),
   ensureSchedule: vi.fn(),
   syncDraft: vi.fn(),
@@ -92,6 +93,7 @@ vi.mock('@/lib/redraft/offseason/carryDynastyRosters', async (orig) => ({
   ...(await orig<typeof import('@/lib/redraft/offseason/carryDynastyRosters')>()),
   carryDynastyRostersForward: m.carry,
 }))
+vi.mock('@/lib/redraft/offseason/moveSeasonLinks', () => ({ moveSeasonLinks: m.moveLinks }))
 vi.mock('@/lib/redraft/offseason/dynastyRolloverHousekeeping', () => ({
   afterDynastyNewSeasonActivated: m.after,
   DYNASTY_ROLLOVER_METADATA_KEY: 'dynastyRollover',
@@ -332,6 +334,8 @@ describe('activateDynastyNewSeasonsAtKickoff (week roller)', () => {
       expect((scope.status as { in: string[] }).in).toContain(y2().status)
       expect(scope.sport).toBeUndefined()
       expect(m.after).toHaveBeenCalledWith('L', 'y2', expect.any(Date))
+      // A season opened before the carry moved the teams' links is put right before its first game.
+      expect(m.moveLinks).toHaveBeenCalledWith(expect.anything(), 'L', 'y2')
     },
   )
 

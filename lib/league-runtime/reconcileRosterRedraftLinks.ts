@@ -93,6 +93,8 @@ export async function reconcileRosterRedraftLinks(leagueId: string): Promise<Rec
     ? await prisma.redraftRoster.findMany({
         where: { leagueId, ownerId: { in: needing.map((r) => r.platformUserId) } },
         select: { id: true, ownerId: true },
+        // One row per season for the same owner: the newest is written last, so it is the one kept below.
+        orderBy: { season: { season: 'asc' } },
       })
     : []
   const byOwner = new Map(candidates.map((c) => [c.ownerId, c.id]))

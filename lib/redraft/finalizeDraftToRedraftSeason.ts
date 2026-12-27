@@ -34,6 +34,7 @@ import { resolveSeasonStartWeek } from '@/lib/redraft/seasonStartWeek'
 import { STANDARD_WEEKLY_SEASON_FORMATS } from '@/lib/season-week/standardSeasonScope'
 import { afterDynastyNewSeasonActivated } from '@/lib/redraft/offseason/dynastyRolloverHousekeeping'
 import { reconcileRosterRedraftLinks } from '@/lib/league-runtime/reconcileRosterRedraftLinks'
+import { moveSeasonLinks } from '@/lib/redraft/offseason/moveSeasonLinks'
 import { isExtraTeamOwnerKey } from '@/lib/league/rosterManager'
 import { matchStarterSlots } from '@/lib/redraft/nativeDraftRosterTemplate'
 import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
@@ -661,6 +662,17 @@ export async function syncCompletedDraftToRedraftSeason(
       picks.forEach((pick, index) => survivorSlotsByPick.set(pick.id, matching[index] == null ? 'bench' : slots[matching[index]!].slotName))
     }
   }
+
+  /*
+   * 🛑 A SECOND SEASON'S DRAFT COULD NOT FINISH (2026-12-27). Every team was still linked to the season before, and
+   * the mapping check just below refuses a team linked to another season. The draft's teams belong to this season.
+   */
+  await moveSeasonLinks(prisma, leagueId, season.id).catch((err) => {
+    if (job) throw err
+    console.warn('[syncCompletedDraftToRedraftSeason] teams not moved to the new season', {
+      leagueId, seasonId: season.id, error: err instanceof Error ? err.message : String(err),
+    })
+  })
 
   if (job) {
     for (const id of job.seats) {

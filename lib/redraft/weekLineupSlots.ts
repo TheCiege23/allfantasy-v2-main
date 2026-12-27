@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client'
 
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { slotCategory } from '@/lib/league-runtime/redraftSlotType'
+import { finishedSeasonRosters } from './finishedSeasonRosters'
 
 /**
  * WHO WAS IN THE LINEUP FOR *THAT* WEEK — not who is in it now.
@@ -30,7 +31,7 @@ import { slotCategory } from '@/lib/league-runtime/redraftSlotType'
 export type WeekLineups = Map<string, Map<string, string>>
 
 export async function loadWeekLineups(
-  db: Pick<PrismaClient, 'roster' | 'afRosterLineupAssignment'>,
+  db: Pick<PrismaClient, 'roster' | 'afRosterLineupAssignment'> & Partial<Pick<PrismaClient, 'redraftRoster'>>,
   args: { redraftRosterIds: readonly string[]; season: number; week: number },
 ): Promise<WeekLineups> {
   const out: WeekLineups = new Map()
@@ -45,6 +46,12 @@ export async function loadWeekLineups(
     if (!l.redraftRosterId) continue
     if (resolveWriteAuthority({ platform: l.league?.platform, settings: l.league?.settings ?? null }) !== 'NATIVE') continue
     redraftByAf.set(l.id, l.redraftRosterId)
+  }
+  // A finished season's teams are linked to the season after it, so their saved weeks are found by owner.
+  const linkedIds = new Set(links.map((l) => l.redraftRosterId))
+  for (const m of await finishedSeasonRosters(db, args.redraftRosterIds.filter((id) => !linkedIds.has(id)))) {
+    if (resolveWriteAuthority({ platform: m.league?.platform, settings: m.league?.settings ?? null }) !== 'NATIVE') continue
+    redraftByAf.set(m.rosterId, m.redraftRosterId)
   }
   if (redraftByAf.size === 0) return out
 

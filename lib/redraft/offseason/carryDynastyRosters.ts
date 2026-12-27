@@ -24,6 +24,7 @@
 import { prisma } from '@/lib/prisma'
 
 import { isDynastyFamilyLeague } from './dynastyFamily'
+import { moveSeasonLinks } from './moveSeasonLinks'
 
 export { isDynastyFamilyLeague }
 
@@ -57,7 +58,7 @@ export async function carryDynastyRostersForward(
   )
 }
 
-type CarryDb = Pick<typeof prisma, 'redraftRoster' | 'redraftRosterPlayer'>
+type CarryDb = Pick<typeof prisma, 'roster' | 'redraftRoster' | 'redraftRosterPlayer'>
 
 async function carryInTransaction(
   db: CarryDb,
@@ -135,5 +136,7 @@ async function carryInTransaction(
     }
   }
 
+  // Each team is in the new season from here on: its lineups, moves and draft picks belong to the roster just filled.
+  await moveSeasonLinks(db, leagueId, incomingSeasonId)
   return result
 }

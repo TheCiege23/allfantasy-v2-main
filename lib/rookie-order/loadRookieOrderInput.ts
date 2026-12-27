@@ -31,6 +31,7 @@ import { storedBracketGames } from '@/lib/league-import/sleeper/bracketPlacement
 import { buildRosterIdResolver } from '@/lib/league/league-settings-draft-sync'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { REDRAFT_SEASON_STATUS } from '@/lib/redraft/seasonStatus'
+import { finishedSeasonRosters } from '@/lib/redraft/finishedSeasonRosters'
 import type { RookieOrderInput, RookieOrderTeam } from './rookieOrderEngine'
 import { playoffGamesFromRedraftMatchups, playoffGamesFromSleeperBracket } from './playoffGameAdapters'
 import {
@@ -191,6 +192,10 @@ async function loadNative(
     select: { id: true, redraftRosterId: true },
   })
   const rosterByRedraft = new Map(linked.map((r) => [r.redraftRosterId as string, r.id]))
+  // In the offseason every team is linked to next season already, and this order is what seats its rookie draft.
+  for (const m of await finishedSeasonRosters(prisma, rosters.map((r) => r.id).filter((id) => !rosterByRedraft.has(id)))) {
+    rosterByRedraft.set(m.redraftRosterId, m.rosterId)
+  }
 
   return {
     source: 'native',

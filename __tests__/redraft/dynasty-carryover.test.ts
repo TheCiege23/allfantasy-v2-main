@@ -21,6 +21,8 @@ const m = vi.hoisted(() => ({
 
 vi.mock('@/lib/prisma', () => {
   const delegates = {
+    // No league rosters: moving the teams' links is proven on a database (dynasty-next-season-db.test.ts).
+    roster: { findMany: async () => [] },
     redraftRoster: { findMany: m.rosterFindMany },
     redraftRosterPlayer: { create: m.playerCreate },
   }

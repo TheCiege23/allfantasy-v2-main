@@ -36,6 +36,7 @@ import { ensureNextRedraftSeasonShell } from './ensureNextRedraftSeasonShell'
 import { createRookieDraftForTradedPicksAtKickoff } from './kickoffRookieDraftGuard'
 import { finishOpenRookieDraftAtKickoff, warnOpenRookieDraftBeforeKickoff } from './finishRookieDraftAtKickoff'
 import { carryDynastyRostersForward, isDynastyFamilyLeague } from './carryDynastyRosters'
+import { moveSeasonLinks } from './moveSeasonLinks'
 import {
   afterDynastyNewSeasonActivated,
   DYNASTY_ROLLOVER_METADATA_KEY,
@@ -104,6 +105,8 @@ export async function activateDynastySeasonWithoutDraft(input: {
   now: Date
 }): Promise<{ activated: boolean; housekeeping: RolloverHousekeepingResult | null }> {
   const { leagueId, season, now } = input
+  // The carry does this when the offseason opens. A season opened before it did is put right here, before its first game.
+  await moveSeasonLinks(prisma, leagueId, season.id)
   const activated = await prisma.redraftSeason.updateMany({
     where: { id: season.id, status: 'setup' },
     data: { status: 'active', currentWeek: Math.max(1, season.currentWeek ?? 0) },
