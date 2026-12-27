@@ -31,7 +31,7 @@ export type RedraftSeasonClient = {
   playoffStartWeek?: number
   status: string
   rosters: RedraftRosterRow[]
-  /** The signed-in manager's roster. Sent only for a league from another platform, when asked with `viewer`. */
+  /** The signed-in manager's roster, or null when they have none. Sent only when asked with `viewer`. */
   viewerRosterId?: string | null
 }
 
