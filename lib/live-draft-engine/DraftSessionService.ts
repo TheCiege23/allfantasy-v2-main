@@ -568,14 +568,13 @@ export async function buildSessionSnapshot(
   // A drafted college prospect's school crest rides on his pick, so the board tile, the "picked"
   // banner and the roster lists show it (draftPickSchoolCrests.ts). Reads nothing unless this draft
   // holds a college pick, is cached per sport, and never fails the snapshot.
-  const collegeRounds = collegeRoundsOfSession(session)
   const schoolCrest = await loadSchoolCrestForPicks({
     sport: (session as { sportType?: string | null }).sportType ?? null,
     picks: session.picks,
-    collegeRounds,
+    collegeRounds: collegeRoundsOfSession(session),
   })
   // A pick's side goes out where its round does not say it: the annual C2C draft, and a Devy or C2C auction.
-  const picksCarrySide = session.draftModeLabel === ANNUAL_C2C_DRAFT || (session.draftType === 'auction' && collegeRounds.rounds.size > 0)
+  const picksCarrySide = session.draftModeLabel === ANNUAL_C2C_DRAFT || (session.draftType === 'auction' && collegeRoundsOfSession(session).rounds.size > 0)
 
   const picks: DraftPickSnapshot[] = session.picks.map((p) => {
     // Emit traded-pick metadata according to commissioner UI settings.
