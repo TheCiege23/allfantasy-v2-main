@@ -2316,6 +2316,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
     />
   const selectedResult = useLeagueProgress(props.selectedLeagueId ?? undefined)
   const selectedBracket = props.selectedLeagueId ? props.playoffBrackets?.[props.selectedLeagueId] : undefined
+  /* A chop league's own pill ("Safe", teams left) says more than "Still competing". */
+  const selectedInRace = props.selectedLeagueId != null && props.leagueRanks?.byLeague[props.selectedLeagueId]?.fact?.kind === 'alive'
   const selectedLeagueName = selectedLeague ? (railLabels.get(selectedLeague.id) ?? selectedLeague.name) : null
   const chatBar = props.leagueFirst && props.selectedLeagueId ? (
     <LeagueChatBar leagueId={props.selectedLeagueId} leagueName={selectedLeagueName} preview={props.leagueChatPreview ?? null} />
@@ -3329,7 +3331,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
         </header>
 
         <main className="af-content" id="af-content" tabIndex={-1}>
-          {selectedResult && (!selectedBracket || selectedResult.state !== 'active') ? <ProgressPill value={selectedResult} /> : selectedBracket ? <div className="af-league-bracket-status"><PlayoffBracketLabel status={selectedBracket} /></div> : null}
+          {selectedResult && (!selectedBracket || selectedResult.state !== 'active' || selectedInRace) ? <ProgressPill value={selectedResult} /> : selectedBracket ? <div className="af-league-bracket-status"><PlayoffBracketLabel status={selectedBracket} /></div> : null}
           {/*
             ⚠ COMPLIANCE, NOT CHROME — AND IT SITS IN THE SHELL SO NO SCREEN CAN
             FORGET IT. /dashboard carried this and /core did not, which made it a

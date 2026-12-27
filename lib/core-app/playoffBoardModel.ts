@@ -126,17 +126,42 @@ export function assembleBracket(args: {
    * losers might be the ones who advance (a toilet bowl): the score is still shown, the next slot waits.
    */
   advanceFromScores: boolean
+  /** Games known to lead to the title when the platform left the links between rounds out. */
+  titleGames?: ReadonlySet<string>
+  /** Who a team plays in those weeks. Fills a side the platform has not named and gives no link for. */
+  opponentOf?: (teamId: string, weeks: readonly number[]) => string | null
 }): Bracket | null {
   const inputs = [...args.games].sort((x, y) => x.round - y.round || x.key.localeCompare(y.key, 'en', { numeric: true }))
   if (inputs.length === 0) return null
   const decided = new Map<string, { winner: string | null; loser: string | null }>()
   const built = new Map<string, BoardGame>()
+  /** Each team's last decided game: how a side with no link got here. */
+  const lastGame = new Map<string, { key: string; won: boolean }>()
+  const lostEarlier = new Set<string>()
+  const cameFrom = new Map<string, Array<{ key: string; won: boolean }>>()
 
   for (const g of inputs) {
     const fill = (id: string | null, from: BoardGameInput['fromA']) =>
       id ?? (from ? (from.kind === 'winner' ? decided.get(from.game)?.winner : decided.get(from.game)?.loser) ?? null : null)
-    const a = fill(g.a, g.fromA)
-    const b = fill(g.b, g.fromB)
+    let a = fill(g.a, g.fromA)
+    let b = fill(g.b, g.fromB)
+    if (args.opponentOf && !g.fromA && !g.fromB) {
+      // Neither side named: a title game is between two teams still unbeaten who meet that week.
+      if (!a && !b && args.titleGames?.has(g.key)) {
+        const taken = new Set([...built.values()].filter((o) => o.round === g.round).flatMap((o) => [o.a.team?.id, o.b.team?.id]))
+        a = [...lastGame.keys()].find((id) => {
+          const other = args.opponentOf!(id, g.weeks)
+          return other != null && !taken.has(id) && !lostEarlier.has(id) && !lostEarlier.has(other)
+        }) ?? null
+      }
+      if (a && !b) b = args.opponentOf(a, g.weeks)
+      else if (b && !a) a = args.opponentOf(b, g.weeks)
+    }
+    cameFrom.set(g.key, ([[a, g.fromA], [b, g.fromB]] as const).flatMap(([id, from]) => {
+      if (from) return [{ key: from.game, won: from.kind === 'winner' }]
+      const last = args.titleGames && id ? lastGame.get(id) : null
+      return last ? [last] : []
+    }))
     const states = g.weeks.map(args.weekState)
     const state: WeekState = states.length && states.every((s) => s === 'final') ? 'final' : states.some((s) => s !== 'upcoming') ? 'live' : 'upcoming'
     // Before kickoff a stored 0 is a scheduled game, not a score.
@@ -154,7 +179,14 @@ export function assembleBracket(args: {
       winner = sa > sb ? a : sb > sa ? b : seedA != null && seedB != null ? (seedA < seedB ? a : b) : null
     }
     const loser = winner ? (winner === a ? b : a) : null
-    if (stored || args.advanceFromScores) decided.set(g.key, { winner, loser })
+    if (stored || args.advanceFromScores) {
+      decided.set(g.key, { winner, loser })
+      if (winner) lastGame.set(winner, { key: g.key, won: true })
+      if (loser) {
+        lastGame.set(loser, { key: g.key, won: false })
+        lostEarlier.add(loser)
+      }
+    }
     const slot = (id: string | null, points: number | null, from: BoardGameInput['fromA']): BoardSlot => ({
       team: id ? args.teams.get(id) ?? { id, name: id, avatarUrl: null, record: null, seed: null, isYou: false } : null,
       score: points,
@@ -172,7 +204,7 @@ export function assembleBracket(args: {
       place: g.place ?? null,
       state: winner && state !== 'final' ? 'final' : state,
       isYours: Boolean(slotA.team?.isYou || slotB.team?.isYou),
-      sources: [g.fromA, g.fromB].flatMap((from) => (from ? [from.game] : [])),
+      sources: cameFrom.get(g.key)!.map((from) => from.key),
     })
   }
 
@@ -183,11 +215,15 @@ export function assembleBracket(args: {
   const visit = (key: string) => {
     if (main.includes(key)) return
     const g = byKey.get(key)
-    if (!g || (g.place != null && g.place !== 1)) return
-    for (const from of [g.fromA, g.fromB]) if (from?.kind === 'winner') visit(from.game)
+    if (!g || g.offPath || (g.place != null && g.place !== 1)) return
+    for (const from of cameFrom.get(key)!) if (from.won) visit(from.key)
     main.push(key)
   }
-  if (titles.length === 1) visit(titles[0]!.key)
+  if (titles.length === 1) {
+    visit(titles[0]!.key)
+    // Played for the title, with the seat it fills still empty.
+    for (const g of inputs) if (args.titleGames?.has(g.key)) visit(g.key)
+  }
   // No single title game on file: every ordinary game is drawn by round rather than a final being guessed.
   const path = main.length > 0 ? main : inputs.filter((g) => !g.offPath && (g.place == null || g.place === 1)).map((g) => g.key)
   const onPath = new Set(path)
@@ -256,7 +292,14 @@ export function yourPathIn(args: { championship: Bracket; consolation: Bracket |
     ? { name: lostSlot.team.name, week: lost.weeks[lost.weeks.length - 1] ?? 0, you: mine?.score ?? null, them: lostSlot.score }
     : null
   if (bracket.winner?.id === you.id) return { in: which, status: 'won', seed: you.seed, next: null, winsToTitle: 0, lostTo: null, afterNext: null }
-  if (!next) return { in: which, status: 'out', seed: you.seed, next: null, winsToTitle: null, lostTo, afterNext: null }
+  if (!next) {
+    // Through to a round the platform has not filled in yet: still in it, with the opponent to come.
+    const wonAt = Math.max(-1, ...bracket.rounds.map((r, i) => (r.games.some((g) => g.winnerId === you.id) ? i : -1)))
+    if (!lost && !bracket.winner && wonAt >= 0 && wonAt < bracket.rounds.length - 1) {
+      return { in: which, status: 'waiting', seed: you.seed, next: null, winsToTitle: bracket.rounds.length - 1 - wonAt, lostTo: null, afterNext: null }
+    }
+    return { in: which, status: 'out', seed: you.seed, next: null, winsToTitle: null, lostTo, afterNext: null }
+  }
   if (lost || !mainGames.includes(next)) return { in: which, status: 'placement', seed: you.seed, next, winsToTitle: null, lostTo, afterNext: null }
 
   const at = bracket.rounds.findIndex((r) => r.games.includes(next))

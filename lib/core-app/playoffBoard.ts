@@ -6,6 +6,7 @@ import { isOfficialOnAllFantasy } from '@/lib/league/switching/switchingLeague'
 import { isPointsOnlySeeding } from '@/lib/playoff-defaults/seedingRule'
 import { loadFinishedNflWeeks, type FinishedNflWeeks } from './finishedNflWeeks'
 import { leagueContextFor, type LeagueContext } from './leagueContext'
+import { inferredFeeders, sleeperTitlePath } from './playoffBracketStatus'
 import { leagueWeekProgress } from './leagueWeekProgress'
 import { rosterLabel } from './managerName'
 import { rowsUnderTeamIds } from './rosterIdMatch'
@@ -204,20 +205,32 @@ export function playoffBoardFrom(args: {
   let projected = false
   const common = { teams, weekState, scoreOf }
 
+  const pairs = new Map<number, Array<readonly [string, string]>>()
+  const open = new Map<string, string>()
+  for (const r of weekly) {
+    if (r.matchupId == null || r.week < startWeek) continue
+    const key = `${r.week}:${r.matchupId}`
+    const other = open.get(key)
+    if (other == null) open.set(key, r.rosterId)
+    else if (other !== r.rosterId) pairs.set(r.week, [...(pairs.get(r.week) ?? []), [other, r.rosterId]])
+  }
+
   if (useStored) {
-    championship = assembleBracket({ ...common, games: fromSleeper(winners, startWeek, lengths), advanceFromScores: true })
-    // A lower bracket may be a toilet bowl, where the LOSER moves on: only Sleeper's own winner advances there.
-    consolation = assembleBracket({ ...common, games: fromSleeper(losers, startWeek, lengths), advanceFromScores: false })
-  } else {
-    const pairs = new Map<number, Array<readonly [string, string]>>()
-    const open = new Map<string, string>()
-    for (const r of weekly) {
-      if (r.matchupId == null || r.week < startWeek) continue
-      const key = `${r.week}:${r.matchupId}`
-      const other = open.get(key)
-      if (other == null) open.set(key, r.rosterId)
-      else if (other !== r.rosterId) pairs.set(r.week, [...(pairs.get(r.week) ?? []), [other, r.rosterId]])
+    /*
+     * A league that re-seeds each round is stored with no link from one round to the next, and the stored row can
+     * be a week behind. The title games are found by counting (`inferredFeeders`), and a side nobody has filled
+     * yet is read from the week's own pairing, which the weekly sync writes.
+     */
+    const opponentOf = (teamId: string, weeks: readonly number[]) => {
+      const pair = pairs.get(weeks[0] ?? -1)?.find((two) => two.includes(teamId))
+      return pair?.find((id) => id !== teamId) ?? null
     }
+    const draw = (games: readonly SleeperBracketGame[], advanceFromScores: boolean) =>
+      assembleBracket({ ...common, games: fromSleeper(games, startWeek, lengths), advanceFromScores, titleGames: titleGamesOf(games), opponentOf })
+    championship = draw(winners, true)
+    // A lower bracket may be a toilet bowl, where the LOSER moves on: only Sleeper's own winner advances there.
+    consolation = draw(losers, false)
+  } else {
     const played = started
       ? gamesFromPairings({ field: field.map((t) => t.externalId), startWeek, roundLengths: lengths, pairs, weekState, scoreOf })
       : null
@@ -252,6 +265,11 @@ export function playoffBoardFrom(args: {
     consolation,
     you: yourPathIn({ championship, consolation, you }),
   }
+}
+
+function titleGamesOf(games: readonly SleeperBracketGame[]): Set<string> {
+  const title = sleeperTitlePath(games)
+  return new Set(title ? [...title.path, ...inferredFeeders(games, title.path).games].map((g) => String(g.m)) : [])
 }
 
 function fromSleeper(games: readonly SleeperBracketGame[], startWeek: number, lengths: readonly number[]): BoardGameInput[] {

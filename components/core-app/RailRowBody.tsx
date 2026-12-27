@@ -558,7 +558,7 @@ export function RailRowBody({
           <span className="af-rail-row-flag" data-tone="warn">{msg.tradeOffer}</span>
         ) : null}
       </span>
-      {factShown ? <LeagueFactLabel fact={factShown} /> : preDraft || (result && result.state !== 'active') ? null : playoffBracket && !syncPaused ? <PlayoffBracketLabel status={playoffBracket} /> : playoffPosition && !m?.guillotine && !m?.standing?.elimination && !syncPaused && !knockedOutWeek ? (
+      {factShown ? <LeagueFactLabel fact={factShown} /> : fact?.kind === 'alive' || preDraft || (result && result.state !== 'active') ? null : playoffBracket && !syncPaused ? <PlayoffBracketLabel status={playoffBracket} /> : playoffPosition && !m?.guillotine && !m?.standing?.elimination && !syncPaused && !knockedOutWeek ? (
         <PlayoffPositionLabel position={playoffPosition} />
       ) : null}
       {/* An odd-team league's extra game, in place of the bye (lib/redraft/oddTeamExtraMatchupRules.ts). */}

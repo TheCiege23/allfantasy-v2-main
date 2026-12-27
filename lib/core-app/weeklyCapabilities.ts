@@ -13,6 +13,10 @@ export const WEEKLY_FORMAT_SETTINGS_KEYS = ['scoring_mode', 'scoringMode', 'scor
  * (YahooAdapter) — an object, or Yahoo's array of fragments. Without it every Yahoo category or roto
  * league read as head-to-head points and was given win odds. Values the repo evidences: 'head'
  * and 'headone' (head-to-head categories), 'headpoint' (head-to-head points), 'roto'. Any other value is not mapped.
+ *
+ * 🛑 IN FOOTBALL 'head' MEANS POINTS. Yahoo football has no category leagues: it stores 'head' beside points per yard
+ * (`__tests__/league-import/yahoo-published-shapes.test.ts`). Read as categories, a Yahoo football league showed no
+ * projected points and no win chance (production, 2026-12-26). So a caller that knows the sport must pass it.
  */
 function yahooScoringType(yahooSettings: unknown): string | null {
   const fragments = Array.isArray(yahooSettings) ? yahooSettings : [yahooSettings]
@@ -23,7 +27,7 @@ function yahooScoringType(yahooSettings: unknown): string | null {
   return null
 }
 
-export function weeklyFormat(league: { leagueType?: string | null; leagueVariant?: string | null; settings?: unknown }): WeeklyFormat {
+export function weeklyFormat(league: { leagueType?: string | null; leagueVariant?: string | null; settings?: unknown; sport?: string | null }): WeeklyFormat {
   const s = object(league.settings)
   const blocks = [s, ...WEEKLY_FORMAT_SETTINGS_BLOCKS.map(b => object(s[b]))]
   // A Fantrax import states its scoring only as `fantrax_settings.scoringSystem.type`; without it every
@@ -36,8 +40,9 @@ export function weeklyFormat(league: { leagueType?: string | null; leagueVariant
   if ([...values, league.leagueVariant?.toLowerCase() ?? ''].some(v => /guillotine|survivor|elimination/.test(v))) return 'elimination'
   if (values.some(v => /roto|rotisserie/.test(v))) return 'roto'
   if (values.some(v => /categor|h2h_each|h2h_most|head_to_head_roti/.test(v))) return 'categories'
-  // Yahoo's 'head' is head-to-head CATEGORIES ('headpoint' is head-to-head points). Exact, and Yahoo's only.
-  if (['head', 'headone'].includes(String(yahooType ?? '').trim().toLowerCase())) return 'categories'
+  // Yahoo's 'head' is head-to-head CATEGORIES ('headpoint' is head-to-head points), except in football. Exact, and Yahoo's only.
+  const football = String(league.sport ?? '').trim().toUpperCase() === 'NFL'
+  if (!football && ['head', 'headone'].includes(String(yahooType ?? '').trim().toLowerCase())) return 'categories'
   if (values.some(v => /season_points|total_points|points_table/.test(v)) || fantraxType === 'POINTS_BASED') return 'season-points'
   return 'head-to-head'
 }

@@ -306,7 +306,7 @@ export async function gradeAllTradeOutcomes(opts: {
       continue
     }
     if (kind === 'points' || sport !== 'NFL') {
-      const format = weeklyFormat({ leagueType: s.league_type, settings: s.settings })
+      const format = weeklyFormat({ sport, leagueType: s.league_type, settings: s.settings })
       if (format === 'categories' || format === 'roto') {
         /*
          * 2026-11-22: graded on CATEGORIES WON, never on points. Only when the league's own category set is stored and

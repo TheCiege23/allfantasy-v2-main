@@ -39,6 +39,8 @@ export async function getRailPlayoffBrackets(
         AND s.season = l.season AND lower(s.provider) = 'sleeper'
       JOIN league_teams t ON t."leagueId" = l.id AND t."claimedByUserId" = ${userId}
       WHERE l.id IN (${Prisma.join(leagueIds)}) AND lower(l.platform) = 'sleeper'
+        -- A league that has not drafted can hold an empty default bracket, which read as a playoff spot.
+        AND lower(coalesce(l.status, '')) NOT IN ('pre_draft', 'drafting')
         AND jsonb_typeof(s.metadata->'playoffStructure'->'winnersBracket') = 'array'
     `).catch(() => []),
   ])
