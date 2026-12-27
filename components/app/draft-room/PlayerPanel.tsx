@@ -50,7 +50,6 @@ import { formatAiAdpUnavailableBanner } from '@/lib/draft-room/adpReadinessCopy'
 import { positionTintHex } from '@/lib/draft-room/positionTint'
 import { SKIN_CONTROL, SKIN_DRAFT_BUTTON, SKIN_FOCUS, SKIN_ON_FILL, SKIN_PANEL, SKIN_PILL_ACTIVE, SKIN_PILL_IDLE } from '@/lib/draft-room/sleeperSkin'
 import { getDraftRoomDisplayHeadshot, getDraftRoomDisplayInjury } from '@/lib/player-data/adapters/draftRoomDisplayFields'
-import { NflRedraftPremiumPlayerCardShells } from '@/components/redraft-premium'
 import { draftRowIdentityKey, draftRowIdentitySet } from '@/lib/draft-room/draftPoolRenderHelpers'
 import type { LeftAtPick } from '@/lib/draft-room/draftPulse'
 
@@ -1438,16 +1437,6 @@ function PlayerPanelInner({
           }
         />
       )}
-      {selectedPlayer && leagueId ? (
-        <div className="border-b border-white/[0.06] bg-[#07101f] p-2.5" data-testid="draft-player-card-premium-shell">
-          <NflRedraftPremiumPlayerCardShells
-            leagueId={leagueId}
-            playerId={selectedPlayer.unifiedProductView?.playerId ?? selectedPlayer.playerId ?? selectedPlayer.id ?? null}
-            teamId={selectedPlayer.team}
-            compact
-          />
-        </div>
-      ) : null}
       {players.length > 0 ? <RookieFilterFallbackBanner rookieFilterState={rookieFilterState} t={t} sport={sport} /> : null}
       <div
         ref={setScrollElement}

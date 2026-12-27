@@ -4,6 +4,7 @@ import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { CONSOLATION_ROUND_OFFSET, playoffRoundWeeks, readChampionshipLength } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import { readPlayoffSeriesLengths } from '@/lib/playoff-runtime/playoffSeries'
 import { currentSleeperWeek, sleeperRailFeed } from './sleeperRailFeed'
+import { storedFantraxPeriod } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
 import { commissionerRemoval, bracket, seasonRecord, scoreCutoff, formatOf, out, progress, record, sleeperBracket, survivor, tournament, weekText, type Game, type Progress } from './leagueProgress'
 
 async function leaguesFor(userId: string, ids: string[]) {
@@ -37,6 +38,12 @@ async function leaguesFor(userId: string, ids: string[]) {
   })
 }
 type League = Awaited<ReturnType<typeof leaguesFor>>[number]
+
+/**
+ * The week a league played elsewhere is in. `current_week` is the week of the last sync and stands still when syncing
+ * does, so a Fantrax league is read by its own dates, as the league page's header is.
+ */
+const hostWeek = (l: League) => storedFantraxPeriod(l, l.season) ?? Number(record(l.settings).current_week)
 
 function nativeBracket(l: League, roster: string, format: string) {
   const season = l.redraftSeasons[0]
@@ -198,7 +205,7 @@ export async function loadLeagueProgress(userId: string, ids: string[]) {
   const chops = byFormat('guillotine', 'survivor_guillotine')
   const zombies = byFormat('zombie')
   const fixtureKeys = leagues.flatMap(l => {
-    const week = Number(record(l.settings).current_week)
+    const week = hostWeek(l)
     if (isNativePlatform(l.platform) || l.teams.length !== 1 || !Number.isInteger(week) || week < 1) return []
     return [{ leagueId: l.platformLeagueId, seasonYear: l.season, week, rosterId: l.teams[0].externalId }]
   })
@@ -294,7 +301,7 @@ export async function loadLeagueProgress(userId: string, ids: string[]) {
     let result = isNativePlatform(l.platform) ? nativeResult(l, format) : l.teams.length === 1 && l.teams[0].eliminatedAt ? out(format) : null
     if (!result && l.platform.toLowerCase() === 'fantrax' && l.teams.length) {
       const complete = l.status === 'complete'
-      const week = Number(record(l.settings).current_week)
+      const week = hostWeek(l)
       if (l.teams.length > 1) {
         // Several clubs can belong to one manager. Never select an arbitrary first team.
         const detail = l.teams.map(t => t.teamName + ' ' + seasonRecord(t)).join(' · ')
@@ -331,7 +338,7 @@ export async function loadLeagueProgress(userId: string, ids: string[]) {
     // A recorded fixture proves participation, not playoff qualification or a bye.
     if (!result && !isNativePlatform(l.platform) && l.teams.length === 1) {
       const fixture = fixtures.find(f => f.leagueId === l.platformLeagueId && f.seasonYear === l.season &&
-        f.rosterId === l.teams[0].externalId && f.week === Number(record(l.settings).current_week))
+        f.rosterId === l.teams[0].externalId && f.week === hostWeek(l))
       if (fixture && !['guillotine', 'survivor', 'survivor_guillotine', 'big_brother'].includes(format))
         result = progress(format, 'Week ' + fixture.week, 'active')
     }

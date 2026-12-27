@@ -19,13 +19,6 @@ vi.mock('@/app/league/[leagueId]/tabs/redraft/TradeCenter', () => ({ TradeCenter
 vi.mock('@/app/league/[leagueId]/tabs/redraft/WaiverCenter', () => ({ WaiverCenter: nothing }))
 vi.mock('@/components/idp/IDPWaiverSection', () => ({ IDPWaiverSection: nothing }))
 vi.mock('@/components/league/PlayoffSeriesStrip', () => ({ PlayoffSeriesStrip: nothing }))
-vi.mock('@/components/redraft-premium', () => ({
-  LeagueDashboardPremiumShells: nothing,
-  MatchupPremiumShells: nothing,
-  TeamPagePremiumShells: nothing,
-  TradePremiumShells: nothing,
-  WaiverPremiumShells: nothing,
-}))
 
 import { RedraftTab } from '@/app/league/[leagueId]/tabs/RedraftTab'
 

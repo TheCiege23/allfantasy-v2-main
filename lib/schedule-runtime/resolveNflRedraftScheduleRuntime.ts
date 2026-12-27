@@ -260,7 +260,7 @@ export async function resolveNflRedraftScheduleRuntime(input: {
       league: {
         select: {
           medianGame: true, settings: true, leagueType: true, leagueVariant: true, bbContestId: true, bestBallMode: true,
-          platform: true, platformLeagueId: true, playoffTeams: true, playoffStartWeek: true,
+          platform: true, platformLeagueId: true, playoffTeams: true, playoffStartWeek: true, season: true,
         },
       },
     },
