@@ -114,6 +114,23 @@ const LEAGUE_IDENTITY_COLUMNS: readonly LeagueIdentityColumn[] = [
 ]
 
 /**
+ * The starters on each of these rosters. One NFL game matches about 6,000 rosters at 3 KB each, and most belong
+ * to managers with no account here, so the caller asks only for the rosters that have one, and only the
+ * starters are read (about 200 bytes).
+ */
+async function loadStarters(rosterIds: string[]): Promise<Map<string, Set<string>>> {
+  if (rosterIds.length === 0) return new Map()
+  const rows = await prisma.$queryRaw<Array<{ id: string; starters: unknown; sectionStarters: unknown }>>`
+    SELECT id, "playerData"->'starters' AS starters, "playerData"->'lineup_sections'->'starters' AS "sectionStarters"
+      FROM rosters
+     WHERE id = ANY(${rosterIds}::text[])`.catch(() => [])
+  return new Map(rows.map((row) => {
+    const { starters } = getNormalizedLineupSections({ lineup_sections: { starters: row.sectionStarters } })
+    return [row.id, new Set(starters.length > 0 ? starters.map((player) => String(player.id)) : idsFrom(row.starters))]
+  }))
+}
+
+/**
  * Resolve the exact imported leagues in which each player is starting.
  *
  * 🛑 EACH ROSTER IS MATCHED ONLY ON ITS OWN LEAGUE'S ID COLUMN (`leagueIdentityColumns`). This used
@@ -175,8 +192,8 @@ export async function starterImpactsByPlayerId(
       OR: candidates.map((id) => ({ playerData: { path: ['starters'], array_contains: [id] } })),
     },
     select: {
+      id: true,
       platformUserId: true,
-      playerData: true,
       redraftRoster: { select: { ownerId: true } },
       league: {
         select: {
@@ -203,16 +220,7 @@ export async function starterImpactsByPlayerId(
   }).catch(() => [])
   const appUserIds = new Set(appUsers.map((user) => user.id))
 
-  for (const roster of rosters) {
-    const data = roster.playerData && typeof roster.playerData === 'object' && !Array.isArray(roster.playerData)
-      ? roster.playerData as Record<string, unknown>
-      : {}
-    const normalized = getNormalizedLineupSections(data)
-    const starters = new Set(
-      normalized.starters.length > 0
-        ? normalized.starters.map((row) => String(row.id))
-        : idsFrom(data.starters),
-    )
+  const held = rosters.flatMap((roster) => {
     const team = roster.league.teams.find((row) => row.platformUserId === roster.platformUserId)
       ?? roster.league.teams.find((row) => row.claimedByUserId === roster.platformUserId)
     const userId = team?.claimedByUserId
@@ -220,7 +228,13 @@ export async function starterImpactsByPlayerId(
       ?? (roster.redraftRoster?.ownerId && appUserIds.has(roster.redraftRoster.ownerId)
         ? roster.redraftRoster.ownerId
         : null)
-    if (!userId) continue
+    return userId ? [{ roster, team, userId }] : []
+  })
+  const startersByRoster = await loadStarters(held.map(({ roster }) => roster.id))
+
+  for (const { roster, team, userId } of held) {
+    const starters = startersByRoster.get(roster.id)
+    if (!starters) continue
 
     const matches: string[] = []
     for (const { column, ids } of leagueIdentityColumns([...starters], sport, roster.league.platform)) {
