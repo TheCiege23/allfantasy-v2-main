@@ -12,6 +12,10 @@ import {
   type LegacyImportStatusResponse,
   type LegacyProviderId,
 } from '@/lib/legacy-import-settings'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
+import { legacyImportPanelMessages } from '@/lib/core-app/messages/legacyImportPanel'
+import { translateKnown } from '@/lib/i18n/messages'
 import { StepHelp } from '@/components/league-creation-wizard/StepHelp'
 import { SLEEPER_IMPORT_SPORTS } from '@/lib/league-import/sleeper/import-sports'
 import { getImportPlatforms } from '@/lib/league-import/provider-ui-config'
@@ -27,6 +31,8 @@ type LegacyRankingsImportPanelProps = {
  * Used on My Rankings and the main dashboard so users can track import without leaving home.
  */
 export function LegacyRankingsImportPanel({ onImportSuccess, variant = 'default' }: LegacyRankingsImportPanelProps) {
+  const m = useMessages(legacyImportPanelMessages)
+  const { language } = useOptionalLanguage()
   const [legacyStatus, setLegacyStatus] = useState<LegacyImportStatusResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [importInputs, setImportInputs] = useState<Record<string, string>>({})
@@ -52,13 +58,13 @@ export function LegacyRankingsImportPanel({ onImportSuccess, variant = 'default'
     try {
       if (providerId === 'sleeper') {
         const username = importInputs[providerId]?.trim()
-        if (!username) throw new Error('Sleeper username required')
+        if (!username) throw new Error(legacyImportPanelMessages.en.error_username)
         const userRes = await fetch('/api/legacy/user/lookup', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ username }),
         })
-        if (!userRes.ok) throw new Error('Sleeper username not found')
+        if (!userRes.ok) throw new Error(legacyImportPanelMessages.en.error_notFound)
         const userData = await userRes.json()
         const sportResults = await Promise.allSettled(
           SLEEPER_IMPORT_SPORTS.map((sport) =>
@@ -70,7 +76,7 @@ export function LegacyRankingsImportPanel({ onImportSuccess, variant = 'default'
               if (res.ok) return { ok: true as const }
               if (res.status === 404) return { ok: false as const, notFound: true }
               const data = (await res.json().catch(() => ({}))) as { error?: string }
-              return { ok: false as const, notFound: false, error: data.error?.trim() || 'Import failed' }
+              return { ok: false as const, notFound: false, error: data.error?.trim() || legacyImportPanelMessages.en.error_failed }
             })
           )
         )
@@ -89,17 +95,17 @@ export function LegacyRankingsImportPanel({ onImportSuccess, variant = 'default'
           throw new Error(r.value.error)
         }
         if (!importedAnySport) {
-          throw new Error(sawNoLeagues ? 'No Sleeper leagues found for this account' : 'Import failed')
+          throw new Error(sawNoLeagues ? legacyImportPanelMessages.en.error_noLeagues : legacyImportPanelMessages.en.error_failed)
         }
       } else {
-        throw new Error('Use the Import page for this provider — link below.')
+        throw new Error(legacyImportPanelMessages.en.error_other)
       }
       // The import itself succeeded; a failed status refresh must not be reported as a failed import.
       const refreshed = await refreshLegacyImportStatus().catch(() => null)
       if (refreshed) setLegacyStatus(refreshed)
       onImportSuccess()
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Import failed'
+      const msg = e instanceof Error ? e.message : legacyImportPanelMessages.en.error_failed
       setImportError((prev) => ({ ...prev, [providerId]: msg }))
     } finally {
       setImporting((prev) => ({ ...prev, [providerId]: false }))
@@ -118,9 +124,9 @@ export function LegacyRankingsImportPanel({ onImportSuccess, variant = 'default'
     >
       <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 className="text-lg font-bold text-white">Build Your Legacy Profile</h3>
+          <h3 className="text-lg font-bold text-white">{m.title}</h3>
           <p className="mt-0.5 text-sm text-white/50">
-            Import your fantasy history to calculate your AllFantasy rank, XP progress, and Chimmy grade.
+            {m.body}
           </p>
         </div>
         {variant === 'dashboard' ? (
@@ -128,31 +134,33 @@ export function LegacyRankingsImportPanel({ onImportSuccess, variant = 'default'
             href="/core/rankings?scope=portfolio&panel=legacy"
             className="shrink-0 text-xs font-semibold text-cyan-300/90 hover:text-cyan-200"
           >
-            Full rankings page →
+            {m.fullPage}
           </Link>
         ) : null}
       </div>
       {loading ? (
-        <p className="text-sm text-white/40">Loading import status…</p>
+        <p className="text-sm text-white/40">{m.loading}</p>
       ) : (
         <div className={gridClass}>
           {LEGACY_PROVIDER_IDS.map((providerId) => {
             const status = legacyStatus ? getProviderStatus(legacyStatus, providerId) : null
             const name = getLegacyProviderName(providerId)
-            const importStatusLabel = status?.importStatus ? getImportStatusLabel(status.importStatus) : '—'
+            const importStatusLabel = status?.importStatus
+              ? translateKnown(legacyImportPanelMessages, getImportStatusLabel(status.importStatus), language)
+              : '—'
             const imported = status?.importStatus === 'completed'
             const isDisabled = imported || importing[providerId]
             return (
               <div key={providerId} className="relative flex flex-col gap-2 rounded-xl border border-white/10 bg-white/5 p-4">
                 <div className="mb-1 flex items-center gap-2">
                   <span className="text-base font-bold text-white">{name}</span>
-                  <StepHelp title={`How to import from ${name}`}>
+                  <StepHelp title={m.howTo(name)}>
                     <LegacyProviderImportHelp providerId={providerId} />
                   </StepHelp>
                 </div>
-                <div className="mb-1 text-xs text-white/50">Status: {importStatusLabel}</div>
+                <div className="mb-1 text-xs text-white/50">{m.status(importStatusLabel)}</div>
                 {imported ? (
-                  <div className="text-xs font-semibold text-green-400">Imported</div>
+                  <div className="text-xs font-semibold text-green-400">{m.imported}</div>
                 ) : providerId === 'sleeper' ? (
                   <>
                     <input
@@ -161,12 +169,12 @@ export function LegacyRankingsImportPanel({ onImportSuccess, variant = 'default'
                       onChange={(e) =>
                         setImportInputs((inputs) => ({ ...inputs, [providerId]: e.target.value }))
                       }
-                      placeholder="Sleeper username"
+                      placeholder={m.username}
                       className="w-full rounded border border-white/10 bg-white/10 px-2 py-1 text-sm text-white placeholder:text-white/30 focus:border-cyan-500/50 focus:outline-none focus:ring-1 focus:ring-cyan-500/30"
                       disabled={isDisabled}
                     />
                     {importError[providerId] && (
-                      <div className="mt-1 text-xs text-red-400">{importError[providerId]}</div>
+                      <div className="mt-1 text-xs text-red-400">{translateKnown(legacyImportPanelMessages, importError[providerId]!, language)}</div>
                     )}
                     <button
                       type="button"
@@ -174,23 +182,27 @@ export function LegacyRankingsImportPanel({ onImportSuccess, variant = 'default'
                       disabled={isDisabled || !importInputs[providerId]?.trim()}
                       className="mt-2 w-full rounded bg-gradient-to-r from-cyan-600 to-purple-600 py-2 text-xs font-bold text-white disabled:opacity-40"
                     >
-                      {importing[providerId] ? 'Importing…' : `Import from ${name}`}
+                      {importing[providerId] ? m.importing : m.importFrom(name)}
                     </button>
                   </>
                 ) : (
                   <>
                     <p className="text-[11px] leading-snug text-white/45">
-                      {getImportPlatforms().filter((p) => p.status === 'live' && p.provider !== 'sleeper').map((p) => p.name).join(', ')} use the same secure import flow as the main Import page
-                      (league id / key and account access).
+                      {m.others(
+                        getImportPlatforms()
+                          .filter((p) => p.status === 'live' && p.provider !== 'sleeper')
+                          .map((p) => p.name)
+                          .join(', '),
+                      )}
                     </p>
                     {importError[providerId] ? (
-                      <div className="mt-1 text-xs text-red-400">{importError[providerId]}</div>
+                      <div className="mt-1 text-xs text-red-400">{translateKnown(legacyImportPanelMessages, importError[providerId]!, language)}</div>
                     ) : null}
                     <Link
                       href="/import?returnTo=/dashboard"
                       className="mt-2 flex w-full items-center justify-center rounded bg-gradient-to-r from-cyan-600 to-purple-600 py-2 text-xs font-bold text-white hover:opacity-95"
                     >
-                      Open import tool →
+                      {m.openTool}
                     </Link>
                   </>
                 )}
@@ -200,7 +212,7 @@ export function LegacyRankingsImportPanel({ onImportSuccess, variant = 'default'
         </div>
       )}
       <p className="mt-3 text-center text-[11px] text-white/25">
-        Career rank cache, Chimmy report, and overview cards all refresh from this import.
+        {m.foot}
       </p>
     </div>
   )

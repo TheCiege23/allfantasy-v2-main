@@ -23,6 +23,10 @@ import { scoringFormatText } from "@/lib/core-app/scoringFormatText";
 import { KickerValuationBand, type KickerValuationView } from "./KickerValuationBand";
 import { selectLatestSeasonLeagues } from "./latestSeasonLeagues";
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
+import { getIntlLocale } from '@/lib/i18n/constants'
+import { messagesFor } from '@/lib/i18n/messages'
+import { powerPanelMessages } from '@/lib/core-app/messages/powerPanel'
+import { changeName, driverEvidence, driverFigure, driverName, luckLine, powerText } from '@/lib/core-app/powerPanelText'
 import { buildDynastyRoadmapRequest } from "@/lib/rankings-engine/dynastyRoadmapRequest";
 import { readPlanRefusal } from "@/lib/monetization/planRefusal";
 import { PlanLockedButton } from "@/components/subscription/PlanLockedButton";
@@ -432,12 +436,6 @@ function formatRecord(record: { wins: number; losses: number; ties: number }) {
     : `${record.wins}-${record.losses}`;
 }
 
-function humanizeKey(value: string) {
-  return value
-    .replace(/[_-]+/g, " ")
-    .replace(/\b\w/g, (character) => character.toUpperCase());
-}
-
 function phaseLabelFromTeam(team: RawTeam): string {
   const pickExposure = team.rosterExposure?.PICK ?? 0;
   if (team.composite >= 90 || team.expectedWins >= 9) return "Contender";
@@ -456,25 +454,14 @@ function detailDirection(polarity: "UP" | "DOWN" | "NEUTRAL"): "up" | "down" {
   return polarity === "DOWN" ? "down" : "up";
 }
 
-function buildDriverDetail(driver: RawDriver): string {
-  const evidence = recordFromUnknown(driver.evidence);
-  if (!evidence) return "Deterministic ranking engine signal.";
-
-  const detail = Object.entries(evidence)
-    .slice(0, 3)
-    .map(([key, value]) => `${humanizeKey(key)}: ${String(value)}`)
-    .join(" · ");
-
-  return detail || "Deterministic ranking engine signal.";
-}
-
-function buildWinWindow(team: RawTeam): WinWindowView {
+function buildWinWindow(team: RawTeam, language: string): WinWindowView {
+  const m = messagesFor(powerPanelMessages, language);
   const pickExposure = team.rosterExposure?.PICK ?? 0;
 
   if (team.expectedWins >= 9 && team.marketAdj > 5) {
     return {
       label: "Win Now",
-      detail: "This roster is built to push for the title immediately.",
+      detail: m.window_now,
       confidence: "High",
     };
   }
@@ -482,14 +469,14 @@ function buildWinWindow(team: RawTeam): WinWindowView {
   if (pickExposure > 20 || team.marketAdj < -5) {
     return {
       label: "Rebuild",
-      detail: "Future-focused roster construction is driving the current profile.",
+      detail: m.window_rebuild,
       confidence: "Medium",
     };
   }
 
   return {
     label: "Flexible",
-    detail: "Could pivot either way depending on the next two roster moves.",
+    detail: m.window_flexible,
     confidence: "Low",
   };
 }
@@ -506,7 +493,7 @@ function buildPositionValues(team: RawTeam): PositionValuesView {
   };
 }
 
-function buildLuckMeter(team: RawTeam): LuckMeterView {
+function buildLuckMeter(team: RawTeam, language: string): LuckMeterView {
   return {
     status:
       team.luckScore >= 60 ? "Lucky" : team.luckScore <= 40 ? "Unlucky" : "Neutral",
@@ -514,16 +501,15 @@ function buildLuckMeter(team: RawTeam): LuckMeterView {
     actualRecord: formatRecord(team.record),
     shouldBeRecord: `${team.shouldBeRecord.wins}-${team.shouldBeRecord.losses}`,
     luckWins: team.luckDelta,
-    insight:
-      team.motivationalFrame?.subtext ||
-      "No additional luck insight is available for this roster yet.",
+    insight: luckLine(team.motivationalFrame, language),
   };
 }
 
-function mapTeamSummary(raw: RawTeam): TeamRanking {
+function mapTeamSummary(raw: RawTeam, language: string): TeamRanking {
+  const m = messagesFor(powerPanelMessages, language);
   const positiveDriver = raw.explanation?.drivers?.find((driver) => driver.polarity === "UP");
   const negativeDriver = raw.explanation?.drivers?.find((driver) => driver.polarity === "DOWN");
-  const teamName = raw.displayName ?? raw.username ?? `Roster ${raw.rosterId}`;
+  const teamName = raw.displayName ?? raw.username ?? m.roster(raw.rosterId);
   const managerName = raw.username ?? raw.displayName ?? teamName;
 
   return {
@@ -546,12 +532,12 @@ function mapTeamSummary(raw: RawTeam): TeamRanking {
           : "down",
     strength:
       positiveDriver != null
-        ? humanizeKey(positiveDriver.id)
-        : `Starter value ${Math.round(raw.starterValue).toLocaleString(getAppIntlLocale())}`,
+        ? driverName(positiveDriver.id, language)
+        : m.starterValue(Math.round(raw.starterValue).toLocaleString(getIntlLocale(language))),
     risk:
       negativeDriver != null
-        ? humanizeKey(negativeDriver.id)
-        : `Luck ${Math.round(raw.luckScore)}`,
+        ? driverName(negativeDriver.id, language)
+        : m.luck(Math.round(raw.luckScore)),
     phase: phaseLabelFromTeam(raw),
     avatar: raw.avatar,
     raw,
@@ -559,42 +545,41 @@ function mapTeamSummary(raw: RawTeam): TeamRanking {
   };
 }
 
-function mapTeamDetail(raw: RawTeam): Partial<TeamRanking> {
+function mapTeamDetail(raw: RawTeam, language: string): Partial<TeamRanking> {
+  const phase = phaseLabelFromTeam(raw);
   const gamesPlayed = raw.record.wins + raw.record.losses + raw.record.ties;
   const whyChangedSource =
     raw.rankChangeDrivers.length > 0
       ? raw.rankChangeDrivers.slice(0, 3).map((driver) => ({
-          label: driver.label,
+          label: changeName(driver, language),
           direction: driver.polarity === "DOWN" ? ("down" as const) : ("up" as const),
-          value: driver.unit
-            ? `${driver.value}${driver.unit}`
-            : String(driver.value),
+          value: driverFigure(driver.value, driver.unit, language),
         }))
       : raw.explanation.drivers.slice(0, 3).map((driver) => ({
-          label: humanizeKey(driver.id),
+          label: driverName(driver.id, language),
           direction: detailDirection(driver.polarity),
-          value: `${Math.round(driver.impact * 100)} percentile`,
+          value: driverFigure(Math.round(driver.impact * 100), "percentile", language),
         }));
 
   const keyDrivers = raw.explanation.drivers.slice(0, 4).map((driver) => ({
-    label: humanizeKey(driver.id),
+    label: driverName(driver.id, language),
     direction:
       driver.polarity === "DOWN" ? ("negative" as const) : ("positive" as const),
     weight: Math.round(driver.impact * 100),
-    detail: buildDriverDetail(driver),
+    detail: driverEvidence(driver.evidence, language),
   }));
 
   const nextSteps = raw.explanation.nextActions.map((action) => ({
-    label: action.title,
+    label: powerText(action.title, language),
     impact: action.expectedImpact,
-    detail: action.why,
+    detail: powerText(action.why, language),
   }));
 
   return {
     detailLoaded: true,
     rankExplanation: {
       confidence: confidenceLabel(raw.explanation.confidence.rating),
-      rankLabel: `${phaseLabelFromTeam(raw).toUpperCase()} (${Math.round(raw.composite)})`,
+      rankLabel: `${powerText(phase, language).toUpperCase()} (${Math.round(raw.composite)})`,
       tooEarly: gamesPlayed < 3,
       win: Math.round(raw.winScore),
       pwr: Math.round(raw.powerScore),
@@ -609,12 +594,12 @@ function mapTeamDetail(raw: RawTeam): Partial<TeamRanking> {
       title: Math.round(raw.forwardOdds.titlePct * 10) / 10,
       simCount: raw.forwardOdds.simCount,
     },
-    luckMeter: buildLuckMeter(raw),
+    luckMeter: buildLuckMeter(raw, language),
     keyDrivers,
-    winWindow: buildWinWindow(raw),
+    winWindow: buildWinWindow(raw, language),
     positionValues: buildPositionValues(raw),
     nextSteps,
-    insight: raw.motivationalFrame?.suggestedAction ?? raw.motivationalFrame?.headline,
+    insight: powerText(raw.motivationalFrame?.suggestedAction ?? raw.motivationalFrame?.headline ?? "", language) || undefined,
   };
 }
 
@@ -751,7 +736,7 @@ function LeagueGate({
 
         {error ? (
           <div className="rounded-2xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-200">
-            {error}
+            {powerText(error, language)}
           </div>
         ) : null}
 
@@ -1243,7 +1228,7 @@ function ExpandedTeamDetail({
                     {t("powerRankingsPage.roadmap.title")}
                   </div>
                   <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] text-white/45">
-                    {team.dynastyRoadmap.confidence}
+                    {t(`powerRankingsPage.level.${team.dynastyRoadmap.confidence.toLowerCase()}`).toUpperCase()}
                   </span>
                 </div>
                 <p className="mt-3 text-sm leading-6 text-white/60">
@@ -1257,7 +1242,7 @@ function ExpandedTeamDetail({
                           {tInterpolate("powerRankingsPage.roadmap.year", { n: year.year })}
                         </div>
                         <div className="mt-3 text-sm font-bold text-white">
-                          {year.label.replace(`Year ${year.year}: `, "")}
+                          {year.label.replace(/^(?:Year|Año) \d+: /, "")}
                         </div>
                         <div className="mt-3 space-y-2 text-sm leading-6 text-white/60">
                           {year.priorities.slice(0, 2).map((priority) => (
@@ -1386,8 +1371,8 @@ function TeamRow({
             </div>
           )}
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <div className="truncate text-sm font-bold text-white">{team.teamName}</div>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <div className="min-w-0 max-w-full truncate text-sm font-bold text-white">{team.teamName}</div>
               <span className={cx("rounded-full border px-2 py-0.5 text-[11px]", phaseBadgeClass(team.phase))}>
                 {phaseLabel}
               </span>
@@ -1396,25 +1381,26 @@ function TeamRow({
               <span className="truncate">{team.managerName}</span>
               <ManagerRoleBadge role={team.isOrphan ? "orphan" : team.role ?? "member"} />
             </div>
-            <div className="mt-3 grid grid-cols-3 gap-3 text-center">
-              <div className="rounded-xl border border-white/8 bg-white/[0.03] p-2">
-                <div className="text-[11px] uppercase tracking-[0.2em] text-white/35">{t("powerRankingsPage.col.record")}</div>
-                <div className="mt-1 text-sm font-bold text-white">{team.record}</div>
-              </div>
-              <div className="rounded-xl border border-white/8 bg-white/[0.03] p-2">
-                <div className="text-[11px] uppercase tracking-[0.2em] text-white/35">{t("powerRankingsPage.col.score")}</div>
-                <div className="mt-1 text-sm font-bold text-white">{team.score}</div>
-              </div>
-              <div className="rounded-xl border border-white/8 bg-white/[0.03] p-2">
-                <div className="text-[11px] uppercase tracking-[0.2em] text-white/35">{t("powerRankingsPage.col.trend")}</div>
-                <div className={cx("mt-1 text-sm font-bold", trendClass(team.trend))}>
-                  {trendGlyph(team.trend)}
-                </div>
-              </div>
-            </div>
           </div>
           <div className={cx("text-xs text-white/40 transition-transform", expanded && "rotate-180")}>
             ▼
+          </div>
+        </div>
+        {/* Under the whole row, not beside the avatar: in the name column each box was narrower than its label. */}
+        <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-xl border border-white/8 bg-white/[0.03] px-1 py-2">
+            <div className="truncate text-[10px] uppercase tracking-wide text-white/35">{t("powerRankingsPage.col.record")}</div>
+            <div className="mt-1 text-sm font-bold text-white">{team.record}</div>
+          </div>
+          <div className="rounded-xl border border-white/8 bg-white/[0.03] px-1 py-2">
+            <div className="truncate text-[10px] uppercase tracking-wide text-white/35">{t("powerRankingsPage.col.score")}</div>
+            <div className="mt-1 text-sm font-bold text-white">{team.score}</div>
+          </div>
+          <div className="rounded-xl border border-white/8 bg-white/[0.03] px-1 py-2">
+            <div className="truncate text-[10px] uppercase tracking-wide text-white/35">{t("powerRankingsPage.col.trend")}</div>
+            <div className={cx("mt-1 text-sm font-bold", trendClass(team.trend))}>
+              {trendGlyph(team.trend)}
+            </div>
           </div>
         </div>
       </button>
@@ -1491,8 +1477,8 @@ export default function PowerRankingsPanel({
         setRankingsErrorKind(response.status === 401 ? "auth" : "forbidden");
         setRankingsError(
           response.status === 401
-            ? "Your session has expired. Sign in again to see these rankings."
-            : "You're not a member of this league, so its rankings aren't available."
+            ? powerPanelMessages.en.expired
+            : powerPanelMessages.en.notMember
         );
         return;
       }
@@ -1502,17 +1488,17 @@ export default function PowerRankingsPanel({
       };
 
       if (!response.ok || !Array.isArray(payload.teams)) {
-        throw new Error(payload.error ?? "Failed to load league rankings.");
+        throw new Error(payload.error ?? powerPanelMessages.en.rankingsUnread);
       }
 
       setRankingsMeta(payload);
-      setTeams(payload.teams.map(mapTeamSummary));
+      setTeams(payload.teams.map((team) => mapTeamSummary(team, "en")));
     } catch (error) {
       setRankingsMeta(null);
       setTeams([]);
       setRankingsErrorKind("generic");
       setRankingsError(
-        error instanceof Error ? error.message : "Failed to load league rankings."
+        error instanceof Error ? error.message : powerPanelMessages.en.rankingsUnread
       );
     } finally {
       setRankingsLoading(false);
@@ -1561,7 +1547,7 @@ export default function PowerRankingsPanel({
           error?: string;
         };
         if (!sleeperFallback.ok) {
-          throw new Error(fallbackPayload.error ?? "Could not load leagues.");
+          throw new Error(fallbackPayload.error ?? powerPanelMessages.en.leaguesUnread);
         }
 
         const mapped = arrayFromUnknown(fallbackPayload.leagues)
@@ -1570,7 +1556,7 @@ export default function PowerRankingsPanel({
         if (!cancelled) setLeagues(mapped);
       } catch (error) {
         if (!cancelled) {
-          setLeagueError(error instanceof Error ? error.message : "Could not load leagues.");
+          setLeagueError(error instanceof Error ? error.message : powerPanelMessages.en.leaguesUnread);
         }
       } finally {
         if (!cancelled) setLeagueLoading(false);
@@ -1597,8 +1583,13 @@ export default function PowerRankingsPanel({
     if (match) setSelectedLeague(match);
   }, [initialLeagueId, leagues, selectedLeague]);
 
+  /** The engine's phrases are written here, not when the rows arrive, so switching language redraws them. */
   const displayedTeams = useMemo(() => {
-    const next = [...teams];
+    const next = teams.map((team) => ({
+      ...team,
+      ...mapTeamSummary(team.raw, language),
+      ...(team.detailLoaded ? mapTeamDetail(team.raw, language) : {}),
+    }));
     if (view === "power") {
       next.sort((left, right) => right.powerScore - left.powerScore);
     } else if (view === "dynasty") {
@@ -1607,7 +1598,7 @@ export default function PowerRankingsPanel({
       next.sort((left, right) => left.rank - right.rank);
     }
     return next;
-  }, [teams, view]);
+  }, [language, teams, view]);
 
   const heroData = useMemo(() => {
     if (!rankingsMeta || displayedTeams.length === 0) return null;
@@ -1622,6 +1613,15 @@ export default function PowerRankingsPanel({
 
     return { champion, strongest, marketLeader, marketInsight };
   }, [displayedTeams, rankingsMeta]);
+
+  const marketInsight = heroData?.marketInsight ?? null;
+  const marketLine = marketInsight
+    ? messagesFor(powerPanelMessages, language).premium(
+        marketInsight.position,
+        `${marketInsight.premiumPct >= 0 ? "+" : ""}${marketInsight.premiumPct}`,
+        marketInsight.sample
+      )
+    : null;
 
   /*
    * 🛑 BOTH ACTIONS RUN IN THE BROWSER, UNDER THE VIEWER'S SESSION. They used to queue BullMQ jobs that
@@ -1655,23 +1655,23 @@ export default function PowerRankingsPanel({
         };
 
         if (!response.ok || !Array.isArray(payload.teams)) {
-          throw new Error(payload.error ?? "Failed to load team detail.");
+          throw new Error(payload.error ?? powerPanelMessages.en.detailUnread);
         }
 
         const rawTeam = payload.teams.find((entry) => entry.rosterId === team.rosterId);
         if (!rawTeam) {
-          throw new Error("Expanded roster detail was not found.");
+          throw new Error(powerPanelMessages.en.detailMissing);
         }
 
         setTeams((current) =>
           current.map((entry) =>
             entry.rosterId === team.rosterId
-              ? { ...entry, raw: rawTeam, ...mapTeamDetail(rawTeam) }
+              ? { ...entry, raw: rawTeam, ...mapTeamDetail(rawTeam, "en") }
               : entry
           )
         );
       } catch (error) {
-        setJobError(error instanceof Error ? error.message : "Failed to load team detail.");
+        setJobError(error instanceof Error ? error.message : powerPanelMessages.en.detailUnread);
       } finally {
         setDetailLoadingRosterId(null);
       }
@@ -1705,6 +1705,7 @@ export default function PowerRankingsPanel({
               isDynasty: rankingsMeta?.isDynasty,
               isSuperFlex: rankingsMeta?.isSuperFlex,
               leagueName: rankingsMeta?.leagueName,
+              language,
             })
           ),
         });
@@ -1713,7 +1714,7 @@ export default function PowerRankingsPanel({
           | null;
         if (!response.ok || !payload?.roadmap) {
           throw new Error(
-            readPlanRefusal(response.status, payload)?.message ?? payload?.error ?? "Failed to generate the plan."
+            readPlanRefusal(response.status, payload)?.message ?? payload?.error ?? powerPanelMessages.en.planFailed
           );
         }
         const roadmap = payload.roadmap;
@@ -1723,12 +1724,12 @@ export default function PowerRankingsPanel({
           )
         );
       } catch (error) {
-        setJobError(error instanceof Error ? error.message : "Failed to generate the plan.");
+        setJobError(error instanceof Error ? error.message : powerPanelMessages.en.planFailed);
       } finally {
         setActiveJob(null);
       }
     },
-    [rankingsMeta, selectedLeague]
+    [language, rankingsMeta, selectedLeague]
   );
 
   const resetLeague = useCallback(() => {
@@ -1850,7 +1851,7 @@ export default function PowerRankingsPanel({
 
         {jobError ? (
           <div className="mb-4 rounded-2xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-200">
-            {jobError}
+            {powerText(jobError, language)}
           </div>
         ) : null}
 
@@ -1865,26 +1866,26 @@ export default function PowerRankingsPanel({
         {!rankingsLoading && rankingsError ? (
           rankingsErrorKind === "auth" || rankingsErrorKind === "forbidden" ? (
             <div className="rounded-3xl border border-white/10 bg-white/5 p-6 text-sm text-slate-200">
-              <p>{rankingsError}</p>
+              <p>{powerText(rankingsError, language)}</p>
               {rankingsErrorKind === "auth" ? (
                 <Link
                   href="/login"
                   className="mt-4 inline-flex items-center rounded-full bg-white px-5 py-2 text-sm font-semibold text-slate-900 transition hover:bg-slate-200"
                 >
-                  Sign in
+                  {powerText(powerPanelMessages.en.signIn, language)}
                 </Link>
               ) : (
                 <Link
                   href="/core"
                   className="mt-4 inline-flex items-center rounded-full border border-white/20 px-5 py-2 text-sm font-semibold text-white transition hover:bg-white/10"
                 >
-                  Back to your leagues
+                  {powerText(powerPanelMessages.en.backToLeagues, language)}
                 </Link>
               )}
             </div>
           ) : (
             <div className="rounded-3xl border border-red-500/20 bg-red-500/10 p-6 text-sm text-red-200">
-              {rankingsError}
+              {powerText(rankingsError, language)}
             </div>
           )
         ) : null}
@@ -1930,7 +1931,7 @@ export default function PowerRankingsPanel({
                     : t("powerRankingsPage.hero.tradeNoData")
                 }
                 detail={
-                  heroData.marketInsight?.label ?? t("powerRankingsPage.hero.tradeDetailFallback")
+                  marketLine ?? t("powerRankingsPage.hero.tradeDetailFallback")
                 }
                 accent="border-violet-500/20 bg-[radial-gradient(circle_at_top,rgba(124,58,237,0.15),transparent_45%),#0c0c1e]"
                 ctaHref="/trade-evaluator"

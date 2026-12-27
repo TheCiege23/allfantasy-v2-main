@@ -16,12 +16,10 @@ import { searchPlayers, type PlayerMatch } from '@/lib/core-app/playerFinder'
 import { playerRef } from '@/lib/core-app/playerRef'
 import {
   BOARD_KEYS,
-  BOARD_META,
   DEFAULT_FILTERS,
   FORMAT_LABEL,
   TYPE_LABEL,
   cohortKey,
-  describeFilters,
   easternDateKey,
   fantasyWeekStartKey,
   filterOptions,
@@ -55,6 +53,8 @@ import {
 } from '@/lib/core-app/rankingsEngine'
 import { rankCardBoard, rankCardFilters, rankCardParts, type RankCardPart } from '@/lib/core-app/rankCardText'
 import { rankShareCardMessages } from '@/lib/core-app/messages/rankShareCard'
+import { rankingsDataMessages } from '@/lib/core-app/messages/rankingsData'
+import { boardUnavailable, scoreParts } from '@/lib/core-app/rankingsScoreText'
 import { messagesFor } from '@/lib/i18n/messages'
 import { firstSnapshotDate, readRankSnapshots } from '@/lib/core-app/rankingsSnapshots'
 import { communityEntries, handleOf, levelOf, loadCommunity } from '@/lib/core-app/rankingsCommunity'
@@ -86,7 +86,13 @@ import { getLeaguePower, type LeaguePowerView } from '@/lib/core-app/rankingsLea
  * ⚠ NOTHING HERE READS `career_seasons_played` / `career_leagues_played`. See
  * `lib/rank/careerLedger.ts` for how reading those two columns in the wrong
  * orientation flagged sound careers as contradictory on production.
+ *
+ * ⚠ `language` ONLY CHANGES THE WORDS. Every loader takes it last and defaults to English, so the callers
+ * that only want the numbers never think about it. A `ManagerScore` always arrives in English (it is cached
+ * for the whole community); the screens word it with `scoreParts`.
  */
+
+type DataWords = typeof rankingsDataMessages.en
 
 /* ────────────────────────────── the ladder ──────────────────────────────── */
 
@@ -181,39 +187,40 @@ export type XpReconciliation = {
   matches: boolean
 }
 
-export function buildXpRows(xp: CareerXp): XpRow[] {
+export function buildXpRows(xp: CareerXp, language = 'en'): XpRow[] {
+  const m = messagesFor(rankingsDataMessages, language)
   const rows: XpRow[] = [
     {
       key: 'wins',
-      detail: `${xp.wins.toLocaleString()} wins × ${RANK_XP_PER_IMPORT_WIN}`,
+      detail: m.xp_wins(xp.wins, RANK_XP_PER_IMPORT_WIN),
       xp: xp.wins * RANK_XP_PER_IMPORT_WIN,
       share: 0,
       hasBar: true,
     },
     {
       key: 'championships',
-      detail: `${xp.championships} championships × ${RANK_XP_PER_CHAMPIONSHIP}`,
+      detail: m.xp_championships(xp.championships, RANK_XP_PER_CHAMPIONSHIP),
       xp: xp.championships * RANK_XP_PER_CHAMPIONSHIP,
       share: 0,
       hasBar: true,
     },
     {
       key: 'playoffs',
-      detail: `${xp.playoffAppearances} playoff appearances × ${RANK_XP_PER_PLAYOFF_APPEARANCE}`,
+      detail: m.xp_playoffs(xp.playoffAppearances, RANK_XP_PER_PLAYOFF_APPEARANCE),
       xp: xp.playoffAppearances * RANK_XP_PER_PLAYOFF_APPEARANCE,
       share: 0,
       hasBar: true,
     },
     {
       key: 'seasons',
-      detail: `${xp.distinctSeasons} ${xp.distinctSeasons === 1 ? 'season' : 'seasons'} × ${RANK_XP_PER_DISTINCT_SEASON}`,
+      detail: m.xp_seasons(xp.distinctSeasons, RANK_XP_PER_DISTINCT_SEASON),
       xp: xp.distinctSeasons * RANK_XP_PER_DISTINCT_SEASON,
       share: 0,
       hasBar: true,
     },
     {
       key: 'leagueSize',
-      detail: `League-size bonus — (size − 10) × ${RANK_XP_LEAGUE_SIZE_MULTIPLIER} over ${xp.leagueSeasons.toLocaleString()} league-seasons`,
+      detail: m.xp_leagueSize(RANK_XP_LEAGUE_SIZE_MULTIPLIER, xp.leagueSeasons),
       xp: xp.leagueSizeBonus,
       share: 0,
       // A sum over leagues rather than one count times one weight, so a bar
@@ -279,6 +286,8 @@ export type PortfolioTableRow = {
   ppg: string
   index: string
   finish: string
+  /** How the season ended, whatever language `finish` is in. */
+  finishKey: FinishKey
   score: number | null
   counted: boolean
   updated: string | null
@@ -461,48 +470,69 @@ function fmtPct(n: number | null): string {
   return n == null ? '—' : `${(Math.round(n * 1000) / 10).toFixed(1)}%`
 }
 
-function finishLabel(r: CareerLedgerRow): string {
-  if (r.specialty === 'draft_only') return 'Draft only'
-  if (r.survival && !r.wonChampionship) return `${r.survival.periods}/${r.survival.totalPeriods} periods survived`
-  if ((r.specialty === 'guillotine' || r.specialty === 'survivor') && !r.survival) return 'Survival result unavailable'
-  if (!isResultRow(r)) return 'No results recorded'
-  if (!r.completed) return 'In progress'
-  if (r.wonChampionship) return 'Champion'
-  if (r.madePlayoffs) return 'Playoffs'
-  return r.playoffTeams == null ? 'Completed' : 'Missed playoffs'
+type FinishKey =
+  | 'draftOnly'
+  | 'survived'
+  | 'survivalUnknown'
+  | 'noResults'
+  | 'inProgress'
+  | 'champion'
+  | 'playoffs'
+  | 'completed'
+  | 'missed'
+
+function finishKey(r: CareerLedgerRow): FinishKey {
+  if (r.specialty === 'draft_only') return 'draftOnly'
+  if (r.survival && !r.wonChampionship) return 'survived'
+  if ((r.specialty === 'guillotine' || r.specialty === 'survivor') && !r.survival) return 'survivalUnknown'
+  if (!isResultRow(r)) return 'noResults'
+  if (!r.completed) return 'inProgress'
+  if (r.wonChampionship) return 'champion'
+  if (r.madePlayoffs) return 'playoffs'
+  return r.playoffTeams == null ? 'completed' : 'missed'
 }
 
-function formatLabel(r: CareerLedgerRow): string {
+function finishLabel(r: CareerLedgerRow, m: DataWords): string {
+  const key = finishKey(r)
+  if (key === 'survived') return r.survival ? m.finishSurvived(r.survival.periods, r.survival.totalPeriods) : m.finish_survivalUnknown
+  return m[`finish_${key}`]
+}
+
+function formatLabel(r: CareerLedgerRow, m: DataWords): string {
   const parts: string[] = []
   if (r.scoring === 'ppr') parts.push('PPR')
-  else if (r.scoring === 'half') parts.push('Half PPR')
-  else if (r.scoring === 'standard') parts.push('Std')
+  else if (r.scoring === 'half') parts.push(m.format_half)
+  else if (r.scoring === 'standard') parts.push(m.format_standard)
   if (r.superflex) parts.push('SF')
   if (r.tePremium) parts.push('TEP')
   return parts.join(' · ') || '—'
 }
 
-function typeLabel(r: CareerLedgerRow): string {
+function typeLabel(r: CareerLedgerRow, m: DataWords): string {
   const base = r.leagueType === 'unknown' ? '' : r.leagueType.charAt(0).toUpperCase() + r.leagueType.slice(1)
-  const special = r.specialty === 'bestball' ? 'Best ball' : r.specialty === 'guillotine' ? 'Guillotine' : r.specialty === 'survivor' ? 'Survivor' : r.specialty === 'draft_only' ? 'Draft only' : ''
+  const special =
+    r.specialty === 'bestball' || r.specialty === 'guillotine' || r.specialty === 'survivor' || r.specialty === 'draft_only'
+      ? m[`type_${r.specialty}`]
+      : ''
   return [base, special].filter(Boolean).join(' · ') || '—'
 }
 
-function portfolioRow(r: CareerLedgerRow, cohorts: ScoringCohorts): PortfolioTableRow {
+function portfolioRow(r: CareerLedgerRow, cohorts: ScoringCohorts, m: DataWords): PortfolioTableRow {
   const cohort = cohorts.get(cohortKey(r))
   const ppg = r.pointsFor != null && r.gamesPlayed > 0 ? r.pointsFor / r.gamesPlayed : null
   return {
     key: r.key,
     season: r.season,
-    league: r.leagueName?.trim() || 'Unnamed league',
+    league: r.leagueName?.trim() || m.unnamedLeague,
     platform: platformLabel(r.platform),
-    type: typeLabel(r),
-    format: formatLabel(r),
-    size: r.leagueSizeKnown ? `${r.leagueSize}${r.playoffTeams ? ` · top ${r.playoffTeams}` : ''}` : '—',
+    type: typeLabel(r, m),
+    format: formatLabel(r, m),
+    size: r.leagueSizeKnown ? m.size(r.leagueSize, r.playoffTeams ?? null) : '—',
     record: r.gamesPlayed > 0 ? `${r.wins}-${r.losses}${r.ties ? `-${r.ties}` : ''}` : '—',
     ppg: ppg == null ? '—' : ppg.toFixed(1),
     index: ppg != null && cohort ? ((ppg / cohort.mean) * 100).toFixed(1) : '—',
-    finish: finishLabel(r),
+    finish: finishLabel(r, m),
+    finishKey: finishKey(r),
     score: scoreRows([r], cohorts).score,
     counted: isResultRow(r),
     updated: r.updatedAt,
@@ -533,6 +563,7 @@ function toBoardRow(
   youId: string | null,
   movement: number | null,
   linkBase: Array<[string, string]>,
+  m: DataWords,
 ): BoardTableRow {
   const s = row.score
   return {
@@ -549,7 +580,7 @@ function toBoardRow(
     titles: s.sample.completedSeasons > 0 ? `${s.totals.titles} / ${s.totals.expectedTitles.toFixed(1)}` : '—',
     playoffs: s.totals.playoffRatio == null ? '—' : `${s.totals.playoffRatio.toFixed(2)}×`,
     scoring: s.totals.scoringIndex == null ? '—' : s.totals.scoringIndex.toFixed(1),
-    sample: `${s.sample.resultSeasons} · ${s.sample.games.toLocaleString()} g`,
+    sample: m.sample(s.sample.resultSeasons, s.sample.games),
     confidence: s.confidence,
     movement,
     updated: s.newestUpdate,
@@ -566,7 +597,9 @@ export async function getRankingsData(
   leagueId: string | null = null,
   sp: Params = {},
   now: Date = new Date(),
+  language = 'en',
 ): Promise<RankingsData> {
+  const m = messagesFor(rankingsDataMessages, language)
   const filters = parseRankingFilters(sp)
   const scope = parseScope(one(sp, 'scope'), leagueId != null)
   if (scope !== 'portfolio') filters.league = null
@@ -599,7 +632,7 @@ export async function getRankingsData(
   let reconciliation: XpReconciliation | null = null
   if (userId && mineRows.length > 0) {
     const xp = careerXp(mineRows)
-    xpRows = buildXpRows(xp)
+    xpRows = buildXpRows(xp, language)
     const stored = profile?.xpTotal ?? null
     reconciliation = {
       computed: xp.total,
@@ -688,7 +721,7 @@ export async function getRankingsData(
       ...(sort !== 'rank' ? ([['sort', sort]] as Array<[string, string]>) : []),
       ...(dir !== parseSort(sort, null).dir ? ([['dir', dir]] as Array<[string, string]>) : []),
     ]
-    const tableRows = rows.map((r) => toBoardRow(r, userId, r.movement, sortParams))
+    const tableRows = rows.map((r) => toBoardRow(r, userId, r.movement, sortParams, m))
     const yourRow = userId ? ranked.rows.find((r) => r.userId === userId) ?? null : null
     const explainId = one(sp, 'explain')
     const explainRow = explainId ? ranked.rows.find((r) => r.userId === explainId) ?? null : null
@@ -720,14 +753,15 @@ export async function getRankingsData(
       : []
 
     const classParams = boardParams.filter(([k]) => k !== 'division')
+    const words = rankCardBoard(board, language)
     global = {
       board,
-      label: BOARD_META[board].label,
-      metricLabel: BOARD_META[board].metricLabel,
-      unavailable: BOARD_META[board].unavailable,
+      label: words.label,
+      metricLabel: words.metric,
+      unavailable: boardUnavailable(board, language),
       tabs: BOARD_KEYS.map((key) => ({
         key,
-        label: BOARD_META[key].label,
+        label: rankCardBoard(key, language).label,
         href: `/core/rankings${qs([...baseParams, ...(key !== 'overall' ? ([['board', key]] as Array<[string, string]>) : [])])}`,
       })),
       rows: tableRows,
@@ -783,7 +817,7 @@ export async function getRankingsData(
       daily: pointsFor(userId, dates.daily, snaps),
       weekly: pointsFor(userId, dates.weekly, snaps),
       trackingSince,
-      rows: sortPortfolio(mine, base.cohorts, psort, pdir).map((r) => portfolioRow(r, base.cohorts)),
+      rows: sortPortfolio(mine, base.cohorts, psort, pdir).map((r) => portfolioRow(r, base.cohorts, m)),
       psort,
       pdir,
       freshness: {
@@ -801,7 +835,7 @@ export async function getRankingsData(
     let power: LeaguePowerView = null
     if (userId && selected) {
       // Membership is already settled: `selected` comes from the viewer's own leagues.
-      power = await getLeaguePower(selected.id, userId).catch(() => null)
+      power = await getLeaguePower(selected.id, userId, m.powerTeam).catch(() => null)
       const standings = await getLeagueStandings(selected.id, userId).catch(() => null)
       leagueBoard = standings?.available
         ? {
@@ -812,7 +846,7 @@ export async function getRankingsData(
             rows: standings.teams.map((team) => ({
               rosterId: team.rosterId,
               rank: team.rank,
-              name: team.name ?? `Roster ${team.rosterId}`,
+              name: team.name ?? m.team(team.rosterId),
               record: recordText(team),
               pointsFor: team.pointsFor,
               average: team.average,
@@ -822,7 +856,7 @@ export async function getRankingsData(
           }
         : {
             available: false,
-            reason: standings && !standings.available ? standings.reason : 'League standings could not be read just now.',
+            reason: standings && !standings.available ? standings.reason : m.standingsUnread,
             rows: [],
             week: null,
             seasonComplete: false,
@@ -831,14 +865,14 @@ export async function getRankingsData(
     league = {
       leagues: visibleLeagues.map((l) => ({
         id: l.id,
-        name: l.name?.trim() || 'Unnamed league',
+        name: l.name?.trim() || m.unnamedLeague,
         platform: platformLabel(String(l.platform ?? 'allfantasy').toLowerCase()),
         season: l.season,
       })),
       selected: selected
         ? {
             id: selected.id,
-            name: selected.name?.trim() || 'Selected league',
+            name: selected.name?.trim() || m.selectedLeague,
             platform: platformLabel(String(selected.platform ?? 'allfantasy').toLowerCase()),
             season: selected.season,
             lastSyncedAt: selected.lastSyncedAt ? selected.lastSyncedAt.toISOString() : null,
@@ -853,13 +887,16 @@ export async function getRankingsData(
 
   const optionRows = scope === 'portfolio' ? mineRows : base.rows
   const options = filterOptions(optionRows)
+  const filterWords = messagesFor(rankShareCardMessages, language)
+  options.types = options.types.map((o) => ({ ...o, label: filterWords[`type_${o.value}`] }))
+  options.formats = options.formats.map((o) => ({ ...o, label: filterWords[`format_${o.value}`] }))
   if (scope === 'portfolio') {
     const leagues = new Map<string, { value: string; label: string; count: number }>()
     for (const row of mineRows) {
       const value = rankingLeagueKey(row)
       const item = leagues.get(value) ?? {
         value,
-        label: `${row.leagueName?.trim() || 'Unnamed league'} · ${platformLabel(row.platform)}`,
+        label: `${row.leagueName?.trim() || m.unnamedLeague} · ${platformLabel(row.platform)}`,
         count: 0,
       }
       item.count += 1
@@ -867,7 +904,7 @@ export async function getRankingsData(
     }
     options.leagues = [...leagues.values()].sort((a, b) => a.label.localeCompare(b.label) || a.value.localeCompare(b.value))
   }
-  const selectedName = options.leagues?.find((l) => l.value === filters.league)?.label
+  const selectedName = options.leagues?.find((l) => l.value === filters.league)?.label ?? null
   const shareable =
     userId != null && scope === 'global' && global?.you != null
       ? `/api/share/career-card${qs([['design', 'rank'], ...boardParams.filter(([k]) => k !== 'scope' && k !== 'league')])}`
@@ -884,7 +921,7 @@ export async function getRankingsData(
     panel,
     signedIn: userId != null,
     filters,
-    filtersLabel: selectedName ? [selectedName, describeFilters(filters)].filter((label) => label !== 'All leagues').join(' · ') : describeFilters(filters),
+    filtersLabel: rankCardFilters(filters, selectedName, language),
     options,
     baseQuery: qs(boardParams),
     you,
@@ -1101,9 +1138,10 @@ function recordOf(s: ManagerScore): string {
  * own rows carry the same provider league key — so each of your finishes there
  * is real. What no stored row carries is who played whom in which week.
  */
-export async function getCompareData(userId: string | null, handle: string, sp: Params = {}): Promise<CompareResult> {
+export async function getCompareData(userId: string | null, handle: string, sp: Params = {}, language = 'en'): Promise<CompareResult> {
+  const m = messagesFor(rankingsDataMessages, language)
   if (!userId) {
-    return { ok: false, reason: 'signed-out', message: 'Sign in to compare your career with another manager.' }
+    return { ok: false, reason: 'signed-out', message: m.signedOut }
   }
   const filters = parseRankingFilters(sp)
   filters.league = null
@@ -1118,7 +1156,7 @@ export async function getCompareData(userId: string | null, handle: string, sp: 
     return {
       ok: false,
       reason: 'not-ranked',
-      message: 'Your career has not been ranked yet. Import a league to get a rank, then come back.',
+      message: m.notRanked,
     }
   }
 
@@ -1154,12 +1192,12 @@ export async function getCompareData(userId: string | null, handle: string, sp: 
       ok: false,
       reason: 'not-found',
       message: identities.length > 1
-        ? 'More than one linked account uses this platform name. Try the manager’s AllFantasy username.'
-        : `No ranked AllFantasy manager has @${needle} linked on ${platformLabel(lookup)}.`,
+        ? m.ambiguous
+        : m.notFound(needle, platformLabel(lookup)),
     }
   }
   if (themProfile.userId === userId) {
-    return { ok: false, reason: 'self', message: 'That is you. Pick another manager to compare against.' }
+    return { ok: false, reason: 'self', message: m.self }
   }
   const them = entries.find((e) => e.userId === themProfile.userId) as CommunityEntry
 
@@ -1170,74 +1208,74 @@ export async function getCompareData(userId: string | null, handle: string, sp: 
 
   const metrics: CompareMetric[] = [
     {
-      label: 'AF manager score',
+      label: m.metric_score,
       you: ms.score == null ? '—' : ms.score.toFixed(1),
       them: ts.score == null ? '—' : ts.score.toFixed(1),
       leader: lead(ms.score, ts.score),
       signature: true,
-      note: 'Normalised for league size, playoff cut, scoring format and schedule length',
+      note: m.note_score,
     },
     {
-      label: 'Record',
+      label: m.metric_record,
       you: recordOf(ms),
       them: recordOf(ts),
       leader: lead(ms.totals.winRate, ts.totals.winRate),
       signature: false,
     },
     {
-      label: 'Win rate (adjusted)',
+      label: m.metric_winRate,
       you: fmtPct(ms.totals.adjWinRate),
       them: fmtPct(ts.totals.adjWinRate),
       leader: lead(ms.totals.adjWinRate, ts.totals.adjWinRate),
       signature: false,
-      note: 'Per game, blended toward .500 by sample size',
+      note: m.note_winRate,
     },
     {
-      label: 'Championships',
-      you: `${ms.totals.titles} of ${ms.totals.expectedTitles.toFixed(1)} expected`,
-      them: `${ts.totals.titles} of ${ts.totals.expectedTitles.toFixed(1)} expected`,
+      label: m.metric_titles,
+      you: m.titlesOf(ms.totals.titles, ms.totals.expectedTitles.toFixed(1)),
+      them: m.titlesOf(ts.totals.titles, ts.totals.expectedTitles.toFixed(1)),
       leader: lead(ms.totals.titleRatio, ts.totals.titleRatio),
       signature: true,
-      note: 'Leader is decided by titles against each field’s 1-in-N chance',
+      note: m.note_titles,
     },
     {
-      label: 'Playoff berths',
+      label: m.metric_playoffs,
       you: ms.totals.playoffRatio == null ? '—' : `${ms.totals.playoffs} · ${ms.totals.playoffRatio.toFixed(2)}×`,
       them: ts.totals.playoffRatio == null ? '—' : `${ts.totals.playoffs} · ${ts.totals.playoffRatio.toFixed(2)}×`,
       leader: lead(ms.totals.playoffRatio, ts.totals.playoffRatio),
       signature: false,
-      note: 'Against each league’s own playoff cut',
+      note: m.note_playoffs,
     },
     {
-      label: 'Scoring index',
+      label: m.metric_index,
       you: ms.totals.scoringIndex == null ? '—' : ms.totals.scoringIndex.toFixed(1),
       them: ts.totals.scoringIndex == null ? '—' : ts.totals.scoringIndex.toFixed(1),
       leader: lead(ms.totals.scoringIndex, ts.totals.scoringIndex),
       signature: false,
-      note: '100 = the average team in the same format and season',
+      note: m.note_index,
       unavailable:
         ms.totals.scoringIndex == null && ts.totals.scoringIndex == null
-          ? 'Neither career has a league-season with points in a comparable format group.'
+          ? m.unavailable_index
           : undefined,
     },
     {
-      label: 'Average field',
-      you: ms.field.avgSize == null ? '—' : `${ms.field.avgSize} teams`,
-      them: ts.field.avgSize == null ? '—' : `${ts.field.avgSize} teams`,
+      label: m.metric_field,
+      you: ms.field.avgSize == null ? '—' : m.fieldTeams(ms.field.avgSize),
+      them: ts.field.avgSize == null ? '—' : m.fieldTeams(ts.field.avgSize),
       leader: null,
       signature: false,
-      note: 'Context, not a score — bigger fields are already priced into titles and berths',
+      note: m.note_field,
     },
     {
-      label: 'GM prestige',
+      label: m.metric_prestige,
       you: ms.prestige.toFixed(1),
       them: ts.prestige.toFixed(1),
       leader: lead(ms.prestige, ts.prestige),
       signature: false,
-      note: 'The career page’s capped blend — not normalised',
+      note: m.note_prestige,
     },
     {
-      label: 'League-seasons with results',
+      label: m.metric_seasons,
       you: ms.sample.resultSeasons.toLocaleString(),
       them: ts.sample.resultSeasons.toLocaleString(),
       leader: null,
@@ -1257,8 +1295,8 @@ export async function getCompareData(userId: string | null, handle: string, sp: 
       const b = scoreRows(seasonsThem.get(season) ?? [], base.cohorts)
       return {
         season,
-        you: `${recordOf(a)} · ${a.sample.resultSeasons} lg`,
-        them: `${recordOf(b)} · ${b.sample.resultSeasons} lg`,
+        you: m.seasonLine(recordOf(a), a.sample.resultSeasons),
+        them: m.seasonLine(recordOf(b), b.sample.resultSeasons),
         youScore: a.score,
         themScore: b.score,
       }
@@ -1271,8 +1309,8 @@ export async function getCompareData(userId: string | null, handle: string, sp: 
     .map((r) => {
       const t = theirByKey.get(r.key) as CareerLedgerRow
       const line = (x: CareerLedgerRow) =>
-        x.gamesPlayed > 0 ? `${x.wins}-${x.losses}${x.ties ? `-${x.ties}` : ''} · ${finishLabel(x)}` : finishLabel(x)
-      return { season: r.season, league: r.leagueName?.trim() || 'Unnamed league', you: line(r), them: line(t) }
+        x.gamesPlayed > 0 ? `${x.wins}-${x.losses}${x.ties ? `-${x.ties}` : ''} · ${finishLabel(x, m)}` : finishLabel(x, m)
+      return { season: r.season, league: r.leagueName?.trim() || m.unnamedLeague, you: line(r), them: line(t) }
     })
 
   const titleConversion = (rows: CareerLedgerRow[]) => {
@@ -1286,16 +1324,13 @@ export async function getCompareData(userId: string | null, handle: string, sp: 
     data: {
       you: toCompareManager(me, base.rowsByUser.get(userId) ?? []),
       them: toCompareManager(them, base.rowsByUser.get(them.userId) ?? []),
-      filtersLabel: describeFilters(filters),
+      filtersLabel: rankCardFilters(filters, null, language),
       metrics,
       sharedSeasons,
       sharedLeagues,
-      headToHeadNote:
-        sharedLeagues.length > 0
-          ? `You shared ${sharedLeagues.length} league-${sharedLeagues.length === 1 ? 'season' : 'seasons'}, listed above with each of your finishes. A game-by-game head-to-head needs weekly matchup results, which imported history does not store — so it is unknown, not zero.`
-          : 'A head-to-head record needs matchup results from a league you both played in. No league-season in either career is shared, and imported history does not store weekly opponents, so this is unknown rather than zero.',
+      headToHeadNote: sharedLeagues.length > 0 ? m.h2hShared(sharedLeagues.length) : m.h2hNone,
       titleRate,
-      verdict: buildVerdict(me, them),
+      verdict: buildVerdict(me, them, language),
     },
   }
 }
@@ -1307,42 +1342,46 @@ export async function getCompareData(userId: string | null, handle: string, sp: 
  * leads on is kept as a "despite" clause rather than dropped (14c build rule 3).
  * Assembled from the computed components, so it cannot contradict the table.
  */
-function buildVerdict(you: CommunityEntry, them: CommunityEntry): CompareData['verdict'] {
+function buildVerdict(you: CommunityEntry, them: CommunityEntry, language: string): CompareData['verdict'] {
+  const m = messagesFor(rankingsDataMessages, language)
   const a = you.score
   const b = them.score
   if (a.score == null || b.score == null) return null
   const gap = a.score - b.score
   if (Math.abs(gap) < 0.05) {
     return {
-      headline: 'Dead even on the AF manager score.',
-      body: `Both managers score ${a.score.toFixed(1)}. ${you.handle} holds ${a.totals.titles} ${a.totals.titles === 1 ? 'title' : 'titles'} to ${them.handle}'s ${b.totals.titles}.`,
+      headline: m.evenHead,
+      body: m.evenBody(a.score.toFixed(1), you.handle, a.totals.titles, them.handle, b.totals.titles),
     }
   }
   const [leader, trailer] = gap > 0 ? [you, them] : [them, you]
-  const margin = Math.abs(gap) >= 15 ? 'clearly ahead' : Math.abs(gap) >= 5 ? 'ahead' : 'narrowly ahead'
+  const headline = Math.abs(gap) >= 15 ? m.head_clear : Math.abs(gap) >= 5 ? m.head_ahead : m.head_narrow
   const supports: string[] = []
   const counters: string[] = []
-  for (const c of leader.score.components) {
-    const other = trailer.score.components.find((x) => x.key === c.key)
+  const theirs = scoreParts(trailer.score, language)
+  for (const c of scoreParts(leader.score, language)) {
+    const other = theirs.find((x) => x.key === c.key)
     if (!other || !c.available || !other.available || c.credit == null || other.credit == null) continue
     if (Math.abs(c.credit - other.credit) < 0.005) continue
-    const text = `${c.label.toLowerCase()}: ${c.short} against ${other.short}`
-    if (c.credit > other.credit) supports.push(text)
-    else counters.push(`${other.label.toLowerCase()}: ${other.short} against ${c.short}`)
+    if (c.credit > other.credit) supports.push(m.verdictPart(c.label, c.short, other.short))
+    else counters.push(m.verdictPart(other.label, other.short, c.short))
   }
-  const opening = `AF manager score ${(leader.score.score as number).toFixed(1)} against ${(trailer.score.score as number).toFixed(1)}`
   return {
-    headline: `${leader.handle} is ${margin}.`,
-    body:
-      `${opening}.${supports.length ? ` Ahead on ${joinList(supports, '; ')}.` : ''}` +
-      (counters.length ? ` ${trailer.handle} leads on ${joinList(counters, '; ')}.` : '') +
-      ' Every figure is judged against the leagues each manager actually played — neither is credited or penalised for seasons the other did not.',
+    headline: headline(leader.handle),
+    body: m.verdictBody(
+      (leader.score.score as number).toFixed(1),
+      (trailer.score.score as number).toFixed(1),
+      supports.length ? joinClauses(supports, m) : null,
+      counters.length ? joinClauses(counters, m) : null,
+      trailer.handle,
+    ),
   }
 }
 
-function joinList(parts: string[], sep = ', '): string {
+/** "a; b; and c" — semicolons, because each clause has its own commas. */
+function joinClauses(parts: string[], m: DataWords): string {
   if (parts.length <= 1) return parts[0] ?? ''
-  return `${parts.slice(0, -1).join(sep)}${sep === ', ' ? ' and ' : `${sep}and `}${parts[parts.length - 1]}`
+  return `${parts.slice(0, -1).join('; ')}; ${m.listAnd}${parts[parts.length - 1]}`
 }
 
 /* ─────────────────────────── compare: leagues ───────────────────────────── */
@@ -1365,7 +1404,8 @@ export type LeagueCompareData = {
  * Two of your league-seasons side by side — the setting each one was, and how
  * you did in it on the same normalised components the boards use.
  */
-export async function getLeagueCompareData(userId: string | null, sp: Params): Promise<LeagueCompareData> {
+export async function getLeagueCompareData(userId: string | null, sp: Params, language = 'en'): Promise<LeagueCompareData> {
+  const m = messagesFor(rankingsDataMessages, language)
   if (!userId) return { options: [], a: null, b: null, signedIn: false }
   const [rows, base] = await Promise.all([loadCareerLedger([userId]).catch(() => []), loadCommunity()])
   const sorted = [...rows].sort((x, y) => y.season - x.season || (x.leagueName ?? '').localeCompare(y.leagueName ?? ''))
@@ -1373,21 +1413,21 @@ export async function getLeagueCompareData(userId: string | null, sp: Params): P
     const r = key ? sorted.find((x) => x.key === key) : null
     if (!r) return null
     const s = scoreRows([r], base.cohorts)
-    const p = portfolioRow(r, base.cohorts)
+    const p = portfolioRow(r, base.cohorts, m)
     return {
       key: r.key,
       title: `${p.league} · ${r.season}`,
       facts: [
-        { label: 'Platform', value: p.platform },
-        { label: 'Sport', value: r.sport },
-        { label: 'League type', value: p.type },
-        { label: 'Scoring', value: p.format },
-        { label: 'Teams · playoff cut', value: p.size },
-        { label: 'Title odds at the start', value: r.leagueSizeKnown ? `1 in ${r.leagueSize}` : '—' },
-        { label: 'Your record', value: p.record },
-        { label: 'Points per game', value: p.ppg },
-        { label: 'Scoring index', value: p.index },
-        { label: 'Finish', value: p.finish },
+        { label: m.fact_platform, value: p.platform },
+        { label: m.fact_sport, value: r.sport },
+        { label: m.fact_type, value: p.type },
+        { label: m.fact_scoring, value: p.format },
+        { label: m.fact_teams, value: p.size },
+        { label: m.fact_odds, value: r.leagueSizeKnown ? m.odds(r.leagueSize) : '—' },
+        { label: m.fact_record, value: p.record },
+        { label: m.fact_ppg, value: p.ppg },
+        { label: m.metric_index, value: p.index },
+        { label: m.fact_finish, value: p.finish },
       ],
       score: s,
     }
@@ -1395,7 +1435,7 @@ export async function getLeagueCompareData(userId: string | null, sp: Params): P
   return {
     options: sorted.map((r) => ({
       key: r.key,
-      label: `${r.season} · ${r.leagueName?.trim() || 'Unnamed league'} (${platformLabel(r.platform)})`,
+      label: `${r.season} · ${r.leagueName?.trim() || m.unnamedLeague} (${platformLabel(r.platform)})`,
       season: r.season,
     })),
     a: side(one(sp, 'a')),
@@ -1424,9 +1464,10 @@ export type TeamCompareSide = {
 }
 
 /** Two teams from one league's own standings. */
-export async function getTeamCompareData(userId: string | null, leagueId: string | null, sp: Params): Promise<TeamCompareData> {
+export async function getTeamCompareData(userId: string | null, leagueId: string | null, sp: Params, language = 'en'): Promise<TeamCompareData> {
+  const m = messagesFor(rankingsDataMessages, language)
   const empty: TeamCompareData = { leagues: [], leagueId, leagueName: null, teams: [], reason: null, a: null, b: null }
-  if (!userId) return { ...empty, reason: 'Sign in to compare teams in your leagues.' }
+  if (!userId) return { ...empty, reason: m.teamsSignedOut }
   const leagues = await prisma.league
     .findMany({
       where: { OR: [{ userId }, { teams: { some: { claimedByUserId: userId } } }] },
@@ -1434,7 +1475,7 @@ export async function getTeamCompareData(userId: string | null, leagueId: string
       orderBy: [{ season: 'desc' }, { name: 'asc' }],
     })
     .catch(() => [])
-  const list = leagues.map((l) => ({ id: l.id, name: l.name?.trim() || 'Unnamed league', season: l.season }))
+  const list = leagues.map((l) => ({ id: l.id, name: l.name?.trim() || m.unnamedLeague, season: l.season }))
   if (!leagueId) return { ...empty, leagues: list }
   const standings = await getLeagueStandings(leagueId, userId).catch(() => null)
   if (!standings || !standings.available) {
@@ -1442,7 +1483,7 @@ export async function getTeamCompareData(userId: string | null, leagueId: string
       ...empty,
       leagues: list,
       leagueName: list.find((l) => l.id === leagueId)?.name ?? null,
-      reason: standings && !standings.available ? standings.reason : 'League standings could not be read just now.',
+      reason: standings && !standings.available ? standings.reason : m.standingsUnread,
     }
   }
   const pick = (id: string | null): TeamCompareSide | null => {
@@ -1452,18 +1493,18 @@ export async function getTeamCompareData(userId: string | null, leagueId: string
     const games = t.wins + t.losses + ties
     return {
       rosterId: t.rosterId,
-      name: t.name ?? `Roster ${t.rosterId}`,
+      name: t.name ?? m.team(t.rosterId),
       isYou: t.isYou,
       facts: [
         // A tie is half a win, the same rule the standings board's all-play share uses.
-        { label: 'Record', value: recordText(t), raw: games > 0 ? (t.wins + ties / 2) / games : null, higherIsBetter: true },
-        { label: 'Points for', value: Math.round(t.pointsFor).toLocaleString(), raw: t.pointsFor, higherIsBetter: true },
-        { label: 'Points per week', value: t.average == null ? '—' : t.average.toFixed(1), raw: t.average, higherIsBetter: true },
-        { label: 'Points rank', value: `#${t.rank} of ${standings.teams.length}`, raw: -t.rank, higherIsBetter: true },
-        { label: 'Weeks scored', value: String(t.weeksPlayed), raw: null, higherIsBetter: true },
+        { label: m.metric_record, value: recordText(t), raw: games > 0 ? (t.wins + ties / 2) / games : null, higherIsBetter: true },
+        { label: m.fact_pointsFor, value: Math.round(t.pointsFor).toLocaleString(), raw: t.pointsFor, higherIsBetter: true },
+        { label: m.fact_perWeek, value: t.average == null ? '—' : t.average.toFixed(1), raw: t.average, higherIsBetter: true },
+        { label: m.fact_pointsRank, value: m.rankOf(t.rank, standings.teams.length), raw: -t.rank, higherIsBetter: true },
+        { label: m.fact_weeks, value: String(t.weeksPlayed), raw: null, higherIsBetter: true },
         {
-          label: 'Last week’s move',
-          value: t.movement == null ? '—' : t.movement === 0 ? 'No change' : `${t.movement > 0 ? '▲' : '▼'} ${Math.abs(t.movement)}`,
+          label: m.fact_move,
+          value: t.movement == null ? '—' : t.movement === 0 ? m.noChange : `${t.movement > 0 ? '▲' : '▼'} ${Math.abs(t.movement)}`,
           raw: t.movement,
           higherIsBetter: true,
         },
@@ -1474,7 +1515,7 @@ export async function getTeamCompareData(userId: string | null, leagueId: string
     leagues: list,
     leagueId,
     leagueName: standings.league.name,
-    teams: standings.teams.map((t) => ({ rosterId: t.rosterId, name: t.name ?? `Roster ${t.rosterId}` })),
+    teams: standings.teams.map((t) => ({ rosterId: t.rosterId, name: t.name ?? m.team(t.rosterId) })),
     reason: null,
     a: pick(one(sp, 'a')),
     b: pick(one(sp, 'b')),

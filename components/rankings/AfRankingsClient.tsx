@@ -7,6 +7,11 @@ import dynamic from 'next/dynamic'
 import { useSession } from 'next-auth/react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import type { CompositeProfile } from '@/lib/legacy/overview-scoring'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
+import { careerRankTabMessages } from '@/lib/core-app/messages/careerRankTab'
+import { getIntlLocale } from '@/lib/i18n/constants'
+import { messagesFor, translateKnown } from '@/lib/i18n/messages'
 import { RANK_LEVELS, getLevelFromXp, getLevelIcon } from '@/lib/rank/levels'
 import { RankingFaqPanel } from '@/components/rankings/RankingFaqPanel'
 import { LegacyRankingsImportPanel } from '@/components/rankings/LegacyRankingsImportPanel'
@@ -174,7 +179,7 @@ function playerRankFromApiResponse(data: RankResponse): PlayerRank | null {
       careerXp: String(xpNum),
       aiReportGrade: 'B',
       aiScore: 70,
-      aiInsight: 'Import your leagues to generate your Chimmy insight.',
+      aiInsight: careerRankTabMessages.en.insightImport,
       winRate: 0,
       playoffRate: 0,
       championshipCount: cs?.championships ?? 0,
@@ -240,6 +245,15 @@ const statusColor = (s: string) =>
     }) as Record<string, string>
   )[s] ?? '#64748B'
 
+/** The server's progress sentence (lib/import/importProgressView.ts) in the reader's language. */
+function importMessage(job: ImportJobProgressResponse, language: string): string {
+  const message = job.message ?? ''
+  const season = /^Importing the (\d{4}) season…$/.exec(message)
+  return season
+    ? messagesFor(careerRankTabMessages, language).job_season(Number(season[1]))
+    : translateKnown(careerRankTabMessages, message, language)
+}
+
 function ImportProgressPanel({
   job,
   loading,
@@ -249,6 +263,8 @@ function ImportProgressPanel({
   loading: boolean
   error: string | null
 }) {
+  const m = useMessages(careerRankTabMessages)
+  const { language } = useOptionalLanguage()
   const seasonsSorted = job?.seasons?.length ? [...job.seasons].sort((a, b) => a.season - b.season) : []
   const pct = Math.min(100, Math.max(0, job?.progress ?? 0))
 
@@ -268,10 +284,10 @@ function ImportProgressPanel({
           boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.06)',
         }}
       >
-        <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#f8fafc' }}>Importing your legacy history</h3>
-        {error ? <p style={{ marginTop: 10, fontSize: 14, color: '#fca5a5' }}>{error}</p> : null}
+        <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#f8fafc' }}>{m.jobTitle}</h3>
+        {error ? <p style={{ marginTop: 10, fontSize: 14, color: '#fca5a5' }}>{translateKnown(careerRankTabMessages, error, language)}</p> : null}
         {loading && !job ? (
-          <p style={{ marginTop: 16, fontSize: 13, color: 'rgba(248,250,252,0.5)' }}>Loading job status…</p>
+          <p style={{ marginTop: 16, fontSize: 13, color: 'rgba(248,250,252,0.5)' }}>{m.jobLoading}</p>
         ) : null}
 
         {job ? (
@@ -297,7 +313,7 @@ function ImportProgressPanel({
               }}
             >
               <span>
-                {job.seasonsCompleted ?? 0} of {job.totalSeasons ?? seasonsSorted.length} seasons
+                {m.jobSeasons(job.seasonsCompleted ?? 0, job.totalSeasons ?? seasonsSorted.length)}
               </span>
               <span>{pct}%</span>
             </div>
@@ -312,8 +328,8 @@ function ImportProgressPanel({
                   color: job.stage === 'failed' ? '#fca5a5' : 'rgba(248,250,252,0.72)',
                 }}
               >
-                {job.message}
-                {job.retryable ? ' Start the import again when the provider is available.' : ''}
+                {importMessage(job, language)}
+                {job.retryable ? m.jobRetry : ''}
               </p>
             ) : null}
 
@@ -364,9 +380,9 @@ function ImportProgressPanel({
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 12 }}>
               {[
-                { label: 'Leagues saved', val: job.totalLeaguesSaved ?? 0 },
-                { label: 'Current level', val: job.lastRankLevel ?? '—' },
-                { label: 'XP earned', val: (job.lastXpTotal ?? 0).toLocaleString() },
+                { label: m.jobLeagues, val: job.totalLeaguesSaved ?? 0 },
+                { label: m.jobLevel, val: job.lastRankLevel ?? '—' },
+                { label: m.jobXp, val: (job.lastXpTotal ?? 0).toLocaleString(getIntlLocale(language)) },
               ].map((row) => (
                 <div
                   key={row.label}
@@ -419,6 +435,7 @@ function getTierConfig(rank: Pick<PlayerRank, 'careerTier' | 'careerTierName' | 
 }
 
 function CareerStats({ rank }: { rank: PlayerRank }) {
+  const m = useMessages(careerRankTabMessages)
   const cfg = getTierConfig(rank)
   const wins = rank.totalWins ?? 0
   const losses = rank.totalLosses ?? 0
@@ -429,45 +446,45 @@ function CareerStats({ rank }: { rank: PlayerRank }) {
   const stats = [
     {
       icon: <BarChart3 className="h-4 w-4 text-cyan-300/80" aria-hidden />,
-      label: 'Record',
-      value: wins + losses + ties > 0 ? recordLabel : 'No games yet',
-      sub: 'Imported leagues (connected providers)',
+      label: m.record,
+      value: wins + losses + ties > 0 ? recordLabel : m.noGames,
+      sub: m.recordSub,
     },
     {
       icon: <Percent className="h-4 w-4 text-emerald-300/80" aria-hidden />,
-      label: 'Win rate',
+      label: m.winRate,
       value: `${winRateSafe.toFixed(1)}%`,
-      sub: 'Career average',
+      sub: m.winRateSub,
     },
     {
       icon: <Brackets className="h-4 w-4 text-violet-300/80" aria-hidden />,
-      label: 'Playoffs',
-      value: rank.playoffAppearances != null ? String(rank.playoffAppearances) : 'No playoff runs yet',
-      sub: 'Qualified seasons',
+      label: m.playoffs,
+      value: rank.playoffAppearances != null ? String(rank.playoffAppearances) : m.noPlayoffs,
+      sub: m.playoffsSub,
     },
     {
       icon: <Target className="h-4 w-4 text-sky-300/80" aria-hidden />,
-      label: 'Playoff rate',
+      label: m.playoffRate,
       value: `${playoffRateSafe.toFixed(0)}%`,
-      sub: 'Of league seasons',
+      sub: m.playoffRateSub,
     },
     {
       icon: <Trophy className="h-4 w-4 text-amber-300/80" aria-hidden />,
-      label: 'Titles',
-      value: rank.championshipCount > 0 ? String(rank.championshipCount) : 'No titles yet',
-      sub: 'Championships',
+      label: m.titles,
+      value: rank.championshipCount > 0 ? String(rank.championshipCount) : m.noTitles,
+      sub: m.titlesSub,
     },
     {
       icon: <Crown className="h-4 w-4 text-amber-200/70" aria-hidden />,
-      label: 'Seasons',
-      value: rank.seasonsPlayed > 0 ? String(rank.seasonsPlayed) : 'First season',
-      sub: 'Distinct seasons played',
+      label: m.seasons,
+      value: rank.seasonsPlayed > 0 ? String(rank.seasonsPlayed) : m.firstSeason,
+      sub: m.seasonsSub,
     },
   ]
 
   return (
     <div className="rounded-2xl border border-white/8 bg-[#0d0d1f] p-5 sm:p-6">
-      <p className="mb-5 text-xs font-semibold uppercase tracking-widest text-white/40">Career stats</p>
+      <p className="mb-5 text-xs font-semibold uppercase tracking-widest text-white/40">{m.stats}</p>
       <div className="grid grid-cols-1 gap-4 min-[400px]:grid-cols-2 xl:grid-cols-3 sm:gap-5">
         {stats.map((item) => (
           <div
@@ -493,6 +510,7 @@ function CareerStats({ rank }: { rank: PlayerRank }) {
 }
 
 function LeagueAccessRules({ rank }: { rank: PlayerRank }) {
+  const m = useMessages(careerRankTabMessages)
   const cfg = getTierConfig(rank)
   const tierUp = getTierConfigByLevel(Math.max(1, rank.careerLevel - 1))
   const tierDown = getTierConfigByLevel(Math.min(25, rank.careerLevel + 1))
@@ -509,12 +527,12 @@ function LeagueAccessRules({ rank }: { rank: PlayerRank }) {
         >
           🔒
         </div>
-        <p className="text-xs font-bold text-white/60 uppercase tracking-widest">League Access</p>
+        <p className="text-xs font-bold text-white/60 uppercase tracking-widest">{m.access}</p>
       </div>
 
       <div className="space-y-2.5">
         <div className="rounded-xl border border-green-500/20 bg-green-500/5 p-3">
-          <div className="text-[11px] font-bold text-green-400 uppercase tracking-wide mb-1.5">You Can Request to Join</div>
+          <div className="text-[11px] font-bold text-green-400 uppercase tracking-wide mb-1.5">{m.accessJoin}</div>
           <div className="flex flex-wrap gap-1.5">
             {[tierUp, cfg, tierDown].map((tier) => (
               <span
@@ -529,16 +547,16 @@ function LeagueAccessRules({ rank }: { rank: PlayerRank }) {
         </div>
 
         <div className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-3">
-          <div className="text-[11px] font-bold text-cyan-400 uppercase tracking-wide mb-1">Invitations</div>
+          <div className="text-[11px] font-bold text-cyan-400 uppercase tracking-wide mb-1">{m.accessInvites}</div>
           <p className="text-xs text-white/50">
-            Anyone can invite you to any tier league. Rank limits only apply when you are requesting access.
+            {m.accessInvitesBody}
           </p>
         </div>
 
         <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
-          <div className="text-[11px] font-bold text-white/30 uppercase tracking-wide mb-1">Rank Up for Higher Leagues</div>
+          <div className="text-[11px] font-bold text-white/30 uppercase tracking-wide mb-1">{m.accessUp}</div>
           <p className="text-xs text-white/30">
-            Requests are limited to leagues within 1 tier of your current rank. Earn XP through imports, play, and results to move up.
+            {m.accessUpBody}
           </p>
         </div>
       </div>
@@ -547,15 +565,16 @@ function LeagueAccessRules({ rank }: { rank: PlayerRank }) {
 }
 
 function ProcessingImportState() {
+  const m = useMessages(careerRankTabMessages)
   return (
     <div className="space-y-6">
       <div className="rounded-3xl border border-cyan-500/20 bg-gradient-to-br from-[#0a1228] to-[#07071a] p-10 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
         <div className="mx-auto mb-5 flex h-12 w-12 items-center justify-center">
           <div className="h-10 w-10 animate-spin rounded-full border-2 border-cyan-500/35 border-t-cyan-400" />
         </div>
-        <h2 className="text-xl font-black text-white">Import in progress</h2>
+        <h2 className="text-xl font-black text-white">{m.runningTitle}</h2>
         <p className="mt-2 text-sm text-white/50">
-          Syncing rosters and brackets from Sleeper, then calculating your rank. This page updates automatically.
+          {m.runningBody}
         </p>
       </div>
     </div>
@@ -563,22 +582,23 @@ function ProcessingImportState() {
 }
 
 function CalculatingRankState({ onRetry }: { onRetry: () => void }) {
+  const m = useMessages(careerRankTabMessages)
   return (
     <div className="space-y-6" data-testid="rank-calculating-state">
       <div className="rounded-3xl border border-violet-500/20 bg-gradient-to-br from-[#0a1228] to-[#07071a] p-10 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
         <div className="mx-auto mb-5 flex h-12 w-12 items-center justify-center">
           <div className="h-10 w-10 animate-spin rounded-full border-2 border-violet-500/35 border-t-violet-300" />
         </div>
-        <h2 className="text-xl font-black text-white">Calculating your rank…</h2>
+        <h2 className="text-xl font-black text-white">{m.calculatingTitle}</h2>
         <p className="mt-2 text-sm text-white/50">
-          Your leagues are imported. We&apos;re finishing your tier and XP snapshot — this usually takes a few seconds.
+          {m.calculatingBody}
         </p>
         <button
           type="button"
           onClick={() => void onRetry()}
           className="mt-6 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2 text-xs font-semibold text-white/80 hover:border-cyan-500/35 hover:text-white"
         >
-          Refresh now
+          {m.refreshNow}
         </button>
       </div>
     </div>
@@ -586,19 +606,20 @@ function CalculatingRankState({ onRetry }: { onRetry: () => void }) {
 }
 
 function RankImportTimeoutState() {
+  const m = useMessages(careerRankTabMessages)
   const router = useRouter()
   return (
     <div className="space-y-6" data-testid="rank-import-timeout">
       <div className="rounded-3xl border border-amber-500/25 bg-gradient-to-br from-[#0a1228] to-[#07071a] p-10 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
         <p className="text-sm text-white/90">
-          Import didn&apos;t complete — this can happen due to a timeout.
+          {m.timeoutBody}
         </p>
         <button
           type="button"
           onClick={() => router.push(LEGACY_PANEL_HREF)}
           className="mt-6 rounded-xl border border-cyan-500/35 bg-cyan-500/10 px-4 py-2.5 text-sm font-semibold text-cyan-100 hover:border-cyan-400/50 hover:text-white"
         >
-          Try importing again
+          {m.tryAgain}
         </button>
       </div>
     </div>
@@ -616,6 +637,7 @@ function LevelJourneyStrip({
   /** Dark = AF Rankings page (premium night theme). */
   variant?: 'light' | 'dark'
 }) {
+  const m = useMessages(careerRankTabMessages)
   const lv = Math.min(25, Math.max(1, Math.round(Number(currentLevel)) || 1))
   const offsetBg = (cardBgColor && cardBgColor.trim()) || (variant === 'dark' ? '#07071a' : '#f1efe8')
   const dark = variant === 'dark'
@@ -626,18 +648,18 @@ function LevelJourneyStrip({
         <p
           className={`text-[11px] font-semibold uppercase tracking-[0.2em] ${dark ? 'text-white/35' : 'text-[#0a0a12]/45'}`}
         >
-          Level journey
+          {m.journey}
         </p>
         <p className={`text-[11px] font-bold tabular-nums ${dark ? 'text-white/55' : 'text-[#0a0a12]/80'}`}>
-          You are{' '}
-          <span className={dark ? 'text-cyan-200/95' : 'text-[#0a0a12]'}>Level {lv}</span>
+          {m.youAre}{' '}
+          <span className={dark ? 'text-cyan-200/95' : 'text-[#0a0a12]'}>{m.level(lv)}</span>
         </p>
       </div>
 
       <div
         className="flex w-full min-w-0 gap-0.5 sm:gap-1"
         role="list"
-        aria-label={`Levels 1 through 25, current level ${lv}`}
+        aria-label={m.journeyAria(lv)}
       >
         {RANK_LEVELS.map((row) => {
           const done = row.level < lv
@@ -695,6 +717,8 @@ function LevelJourneyStrip({
 }
 
 function RankingSystemOverview() {
+  const m = useMessages(careerRankTabMessages)
+  const { language } = useOptionalLanguage()
   const tierGroups = useMemo(() => {
     const order: string[] = []
     const map = new Map<string, (typeof RANK_LEVELS)[number][]>()
@@ -710,7 +734,7 @@ function RankingSystemOverview() {
 
   return (
     <div className="rounded-2xl border border-white/8 bg-[#0d0d1f] p-5 max-h-[min(70vh,560px)] overflow-y-auto">
-      <p className="text-xs font-semibold text-white/40 uppercase tracking-widest mb-4">The Ranking System</p>
+      <p className="text-xs font-semibold text-white/40 uppercase tracking-widest mb-4">{m.system}</p>
       <div className="space-y-5">
         {tierGroups.order.map((tierName) => (
           <div key={tierName}>
@@ -726,7 +750,7 @@ function RankingSystemOverview() {
                 >
                   <span className="font-mono text-white/50 w-6 shrink-0">{row.level}</span>
                   <span className="flex-1 text-white/80 truncate">{row.name}</span>
-                  <span className="text-[11px] text-white/35 shrink-0">{row.minXp.toLocaleString()} XP</span>
+                  <span className="text-[11px] text-white/35 shrink-0">{row.minXp.toLocaleString(getIntlLocale(language))} XP</span>
                 </li>
               ))}
             </ul>
@@ -738,6 +762,7 @@ function RankingSystemOverview() {
 }
 
 function EmptyRankState({ onImported }: { onImported: () => void }) {
+  const m = useMessages(careerRankTabMessages)
   return (
     <div className="space-y-6">
       <div className="relative rounded-3xl overflow-hidden border border-white/8 bg-gradient-to-br from-[#12082a] to-[#07071a] p-8 text-center">
@@ -751,11 +776,11 @@ function EmptyRankState({ onImported }: { onImported: () => void }) {
         <div className="relative">
           <div className="text-6xl mb-4">🏆</div>
           <h2 className="text-2xl sm:text-3xl font-black text-white mb-2">
-            Turn your fantasy history into a{' '}
-            <span className="bg-gradient-to-r from-violet-400 to-cyan-400 bg-clip-text text-transparent">Legacy Profile</span>
+            {m.emptyLead}{' '}
+            <span className="bg-gradient-to-r from-violet-400 to-cyan-400 bg-clip-text text-transparent">{m.emptyProfile}</span>
           </h2>
           <p className="text-white/50 text-sm max-w-md mx-auto mb-2">
-            Import your career data to unlock your rank badge, Chimmy insight, league access tier, and progression path.
+            {m.emptyBody}
           </p>
         </div>
       </div>
@@ -772,9 +797,9 @@ function EmptyRankState({ onImported }: { onImported: () => void }) {
         <div className="flex items-start gap-4">
           <div className="text-3xl">🔒</div>
           <div>
-            <h3 className="font-bold text-white mb-1">League Access Rules</h3>
+            <h3 className="font-bold text-white mb-1">{m.accessRules}</h3>
             <p className="text-sm text-white/60">
-              You can request leagues within 1 tier of your current rank. Commissioners and invite links can still bring you into any tier.
+              {m.accessRulesBody}
             </p>
           </div>
         </div>
@@ -800,6 +825,8 @@ function FullRankView({
   onRecalculate?: () => void
   recalculateLoading?: boolean
 }) {
+  const m = useMessages(careerRankTabMessages)
+  const { language } = useOptionalLanguage()
   return (
     <div className="space-y-8">
       <AfRankingsHeroPremium rank={rank} username={username} />
@@ -835,17 +862,17 @@ function FullRankView({
             </>
           ) : (
             <div className="rounded-2xl border border-white/8 bg-[#0d0d1f] p-5 text-sm text-white/60">
-              Import more legacy history to unlock the AF Legacy overview cards on this page.
+              {m.overviewLocked}
             </div>
           )}
 
           <div className="rounded-2xl border border-white/[0.08] bg-white/[0.04] p-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between shadow-[0_2px_8px_rgba(0,0,0,0.25)]">
             <div>
-              <p className="text-sm font-semibold text-white">Refresh your legacy profile</p>
+              <p className="text-sm font-semibold text-white">{m.refreshTitle}</p>
               <p className="text-xs text-white/40">
                 {rank.importedAt
-                  ? `Last calculated ${new Date(rank.importedAt).toLocaleString()}`
-                  : 'Run another import to recalculate your rank.'}
+                  ? m.lastCalculated(new Date(rank.importedAt).toLocaleString(getIntlLocale(language)))
+                  : m.neverCalculated}
               </p>
             </div>
             <div className="flex flex-wrap gap-2 shrink-0">
@@ -857,7 +884,7 @@ function FullRankView({
                   className="rounded-xl px-4 py-2 text-xs font-bold border border-cyan-500/35 text-cyan-200 hover:border-cyan-400/50 hover:text-white transition-all disabled:opacity-40"
                   data-testid="rank-recalculate-button"
                 >
-                  {recalculateLoading ? 'Recalculating…' : 'Recalculate'}
+                  {recalculateLoading ? m.recalculating : m.recalculate}
                 </button>
               ) : null}
               <button
@@ -865,7 +892,7 @@ function FullRankView({
                 onClick={onReimport}
                 className="rounded-xl px-4 py-2 text-xs font-bold border border-white/15 text-white/70 hover:text-white hover:border-white/30 transition-all"
               >
-                Reimport
+                {m.reimport}
               </button>
             </div>
           </div>
@@ -885,6 +912,7 @@ function FullRankView({
 
 /** Immediate chrome + skeletons so the tab feels fast while `/api/user/rank` runs. */
 function RankingsLoadingShell() {
+  const m = useMessages(careerRankTabMessages)
   return (
     <div className="min-h-screen bg-gradient-to-b from-[#07071a] to-[#0d0d1f] text-white">
       <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
@@ -905,17 +933,17 @@ function RankingsLoadingShell() {
             >
               <path d="M15 18l-6-6 6-6" />
             </svg>
-            Dashboard
+            {m.back}
           </Link>
-          <h1 className="mt-2 text-3xl font-black text-white sm:text-4xl">AF Rankings</h1>
+          <h1 className="mt-2 text-3xl font-black text-white sm:text-4xl">{m.title}</h1>
           <p className="mt-3 max-w-3xl text-sm text-white/65 sm:text-base">
-            Your prestige tier, Chimmy grade, XP progression, and career stats — built from real imported league history.
+            {m.intro}
           </p>
         </div>
 
         <div className="flex flex-col items-center gap-3 pb-6 sm:flex-row sm:justify-center sm:pb-8">
           <div className="h-10 w-10 shrink-0 animate-spin rounded-full border-2 border-violet-500/40 border-t-violet-500" />
-          <p className="text-sm text-white/45">Loading your rank…</p>
+          <p className="text-sm text-white/45">{m.loadingRank}</p>
         </div>
 
         <div className="grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
@@ -936,11 +964,12 @@ function RankingsLoadingShell() {
 
 /** Rank hero + cards skeleton — page chrome (back link, title) is already visible above. */
 function RankingsRankBlockSkeleton() {
+  const m = useMessages(careerRankTabMessages)
   return (
     <>
       <div className="flex flex-col items-center gap-3 pb-6 sm:flex-row sm:justify-center sm:pb-8">
         <div className="h-10 w-10 shrink-0 animate-spin rounded-full border-2 border-violet-500/40 border-t-violet-500" />
-        <p className="text-sm text-white/45">Loading your rank…</p>
+        <p className="text-sm text-white/45">{m.loadingRank}</p>
       </div>
       <div className="grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
         <div className="space-y-4">
@@ -958,6 +987,7 @@ function RankingsRankBlockSkeleton() {
 }
 
 function MyRankingsPageInner() {
+  const m = useMessages(careerRankTabMessages)
   const { data: session } = useSession()
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -1097,7 +1127,7 @@ function MyRankingsPageInner() {
         const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
         if (!res.ok) {
           if (!cancelled) {
-            setJobProgressError(typeof data.error === 'string' ? data.error : 'Could not load import progress')
+            setJobProgressError(typeof data.error === 'string' ? data.error : careerRankTabMessages.en.jobUnread)
           }
           return
         }
@@ -1113,7 +1143,7 @@ function MyRankingsPageInner() {
           }
         }
       } catch {
-        if (!cancelled) setJobProgressError('Could not load import progress')
+        if (!cancelled) setJobProgressError(careerRankTabMessages.en.jobUnread)
       }
     }
 
@@ -1200,7 +1230,7 @@ function MyRankingsPageInner() {
     legacyUsername ||
     session?.user?.username ||
     session?.user?.name ||
-    'Manager'
+    m.fallbackName
 
   const hideRankForPhasedImport = Boolean(jobIdParam) && jobProgress?.status !== 'complete' && !jobProgressError
 
@@ -1235,12 +1265,12 @@ function MyRankingsPageInner() {
                 }`}
               >
                 {rankFetchError
-                  ? 'Could not load your rank (server error). Try refreshing the page or try again in a moment.'
+                  ? m.bannerError
                   : importProcessing
-                    ? 'Import in progress — syncing Sleeper history and calculating your rank…'
+                    ? m.bannerRunning
                     : rank
-                      ? 'Import complete! Your rank has been calculated.'
-                      : 'Import finished — rank data is still updating. This page refreshes automatically.'}
+                      ? m.bannerDone
+                      : m.bannerUpdating}
               </p>
             </div>
             <button
@@ -1259,17 +1289,16 @@ function MyRankingsPageInner() {
                       : 'text-white/40 hover:text-white/70'
               }`}
             >
-              Dismiss
+              {m.dismiss}
             </button>
           </div>
         ) : null}
         {importPhasedSuccess && !importPhasedBannerDismissed ? (
           <div className="mb-6 flex flex-col gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm font-semibold text-emerald-100">
-              Import complete! {importPhasedSuccess.totalLeagues} leagues across {importPhasedSuccess.totalSeasons}{' '}
-              seasons
+              {m.importDone(importPhasedSuccess.totalLeagues, importPhasedSuccess.totalSeasons)}
               {importPhasedSuccess.finalLevel != null ? (
-                <span className="text-emerald-200/90"> — Level {importPhasedSuccess.finalLevel}</span>
+                <span className="text-emerald-200/90">{m.importLevel(importPhasedSuccess.finalLevel)}</span>
               ) : null}
             </p>
             <button
@@ -1277,7 +1306,7 @@ function MyRankingsPageInner() {
               onClick={() => setImportPhasedBannerDismissed(true)}
               className="shrink-0 text-xs font-semibold text-emerald-200/80 underline-offset-2 hover:underline"
             >
-              Dismiss
+              {m.dismiss}
             </button>
           </div>
         ) : null}
@@ -1287,7 +1316,7 @@ function MyRankingsPageInner() {
             aria-live="polite"
           >
             <div className="animate-bounce rounded-2xl border border-amber-400/40 bg-amber-500/20 px-6 py-3 text-lg font-black text-amber-100 shadow-lg shadow-amber-500/20">
-              Level up!
+              {m.levelUp}
             </div>
           </div>
         ) : null}
@@ -1308,11 +1337,11 @@ function MyRankingsPageInner() {
             >
               <path d="M15 18l-6-6 6-6" />
             </svg>
-            Dashboard
+            {m.back}
           </Link>
-          <h1 className="mt-2 text-3xl font-black text-white sm:text-4xl">AF Rankings</h1>
+          <h1 className="mt-2 text-3xl font-black text-white sm:text-4xl">{m.title}</h1>
           <p className="mt-3 max-w-3xl text-sm text-white/65 sm:text-base">
-            Your prestige tier, Chimmy grade, XP progression, and career stats — built from real imported league history.
+            {m.intro}
           </p>
         </div>
 

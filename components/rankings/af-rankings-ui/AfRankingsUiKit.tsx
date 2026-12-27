@@ -3,6 +3,11 @@
 import { Sparkles } from 'lucide-react'
 import type { TierTheme } from '@/lib/rank/tier-theme'
 import { getAiScoreDescriptor } from '@/lib/rank/tier-theme'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
+import { careerRankTabMessages } from '@/lib/core-app/messages/careerRankTab'
+import { getIntlLocale } from '@/lib/i18n/constants'
+import { translateKnown } from '@/lib/i18n/messages'
 
 export function RankPrestigeEmblem({
   theme,
@@ -15,6 +20,7 @@ export function RankPrestigeEmblem({
   emoji: string
   className?: string
 }) {
+  const m = useMessages(careerRankTabMessages)
   return (
     <div
       className={`relative flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center sm:h-[5.25rem] sm:w-[5.25rem] ${className}`}
@@ -38,7 +44,7 @@ export function RankPrestigeEmblem({
           className="mt-0.5 text-[11px] font-black uppercase tracking-[0.2em] text-white/50"
           style={{ color: theme.accent }}
         >
-          Lv {level}
+          {m.lv(level)}
         </span>
       </div>
     </div>
@@ -56,12 +62,14 @@ export function AIGradeRing({
   theme: TierTheme
   compact?: boolean
 }) {
+  const m = useMessages(careerRankTabMessages)
+  const { language } = useOptionalLanguage()
   const size = compact ? 72 : 88
   const r = compact ? 28 : 32
   const c = 2 * Math.PI * r
   const pct = score != null ? Math.max(0, Math.min(100, score)) : 0
   const off = c - (pct / 100) * c
-  const descriptor = score != null ? getAiScoreDescriptor(score) : '—'
+  const descriptor = score != null ? translateKnown(careerRankTabMessages, getAiScoreDescriptor(score), language) : '—'
   const gradId = `af-grade-grad-${theme.key}-${compact ? 's' : 'm'}`
 
   return (
@@ -95,7 +103,7 @@ export function AIGradeRing({
           <span className={`font-black leading-none text-white ${compact ? 'text-lg' : 'text-xl sm:text-2xl'}`}>
             {grade}
           </span>
-          <span className="mt-0.5 text-[11px] font-bold uppercase tracking-widest text-white/35">Grade</span>
+          <span className="mt-0.5 text-[11px] font-bold uppercase tracking-widest text-white/35">{m.grade}</span>
         </div>
       </div>
       {score != null ? (
@@ -109,7 +117,7 @@ export function AIGradeRing({
       ) : null}
       <div className="flex items-center gap-1 rounded-full border border-violet-500/25 bg-violet-500/10 px-2 py-0.5 text-[11px] font-semibold text-violet-200/90">
         <Sparkles className="h-3 w-3 shrink-0 opacity-80" aria-hidden />
-        Chimmy Grade
+        {m.chimmyGrade}
       </div>
     </div>
   )
@@ -135,6 +143,9 @@ export function XpProgressPremium({
   theme: TierTheme
   helperText?: string
 }) {
+  const m = useMessages(careerRankTabMessages)
+  const { language } = useOptionalLanguage()
+  const locale = getIntlLocale(language)
   const pct = Math.min(100, Math.max(0, progressPct))
   const segments = 7
 
@@ -142,10 +153,10 @@ export function XpProgressPremium({
     <div className="space-y-2">
       <div className="flex flex-wrap items-end justify-between gap-2 text-[11px]">
         <span className="font-semibold text-white/55">
-          <span className="tabular-nums text-white/80">{xpIntoLevel.toLocaleString()}</span>
+          <span className="tabular-nums text-white/80">{xpIntoLevel.toLocaleString(locale)}</span>
           <span className="text-white/35"> / </span>
-          <span className="tabular-nums text-white/55">{xpForLevel.toLocaleString()}</span>
-          <span className="ml-1 text-white/35">XP in level</span>
+          <span className="tabular-nums text-white/55">{xpForLevel.toLocaleString(locale)}</span>
+          <span className="ml-1 text-white/35">{m.xpInLevel}</span>
         </span>
         <span className="font-bold tabular-nums text-cyan-200/90">{pct}%</span>
       </div>
@@ -170,14 +181,14 @@ export function XpProgressPremium({
         <span>
           {nextLevelName ? (
             <>
-              <span className="text-emerald-200/80">{xpToNext.toLocaleString()} XP</span> to{' '}
+              <span className="text-emerald-200/80">{m.xpToNext(xpToNext)}</span> {m.to}{' '}
               <span className="font-semibold text-white/70">{nextLevelName}</span>
             </>
           ) : (
-            'Max level'
+            m.maxLevel
           )}
         </span>
-        <span className="tabular-nums">{(xpTotal ?? 0).toLocaleString()} total XP</span>
+        <span className="tabular-nums">{m.totalXp(xpTotal ?? 0)}</span>
       </div>
 
       {helperText ? <p className="text-[11px] leading-relaxed text-white/35">{helperText}</p> : null}

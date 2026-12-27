@@ -24,7 +24,7 @@ export const RANKINGS_TOPICS = {
     },
     es: {
       title: 'Columnas de la tabla',
-      body: 'Score es la puntuación de manager AF, de 0 a 100. El % de victorias mezcla 14 partidos a .500, para que un récord corto no supere a uno largo. Títulos y Playoffs comparan lo ganado con lo que el tamaño de cada liga y su corte de playoffs hacían probable. Scoring son puntos por partido frente a equipos del mismo formato; 100 es el promedio.',
+      body: '«Puntuación» es la puntuación de mánager AF, de 0 a 100. El % de victorias mezcla 14 partidos a .500, para que un récord corto no supere a uno largo. Títulos y Playoffs comparan lo ganado con lo que el tamaño de cada liga y su corte de playoffs hacían probable. «Anotación» son puntos por partido frente a equipos del mismo formato; 100 es el promedio.',
     },
   },
   afManagerScore: {
@@ -33,7 +33,7 @@ export const RANKINGS_TOPICS = {
       body: 'A 0–100 score from four parts: win rate 30%, scoring 20%, titles 25%, playoffs 25%. A part that can’t be measured is left out and the others are scaled up to fill its share.',
     },
     es: {
-      title: 'Puntuación de manager AF',
+      title: 'Puntuación de mánager AF',
       body: 'Una puntuación de 0 a 100 con cuatro partes: % de victorias 30%, anotación 20%, títulos 25%, playoffs 25%. Una parte que no se puede medir queda fuera y las demás se escalan para cubrir su peso.',
     },
   },
@@ -64,7 +64,7 @@ export const RANKINGS_TOPICS = {
     },
     es: {
       title: 'Tabla de Clases',
-      body: 'Se ordena por rating menos dos veces su ± (su incertidumbre), para que unas pocas semanas con suerte no lo encabecen. Tu Clase, de 1 a 25, sale de tu percentil entre managers establecidos, y cada cinco Clases forman una División.',
+      body: 'Se ordena por rating menos dos veces su ± (su incertidumbre), para que unas pocas semanas con suerte no lo encabecen. Tu Clase, de 1 a 25, sale de tu percentil entre mánagers establecidos, y cada cinco Clases forman una División.',
     },
   },
   storedPowerRanking: {
@@ -84,7 +84,7 @@ export const RANKINGS_TOPICS = {
     },
     es: {
       title: 'Calificación con letra',
-      body: 'La letra sale de la puntuación de manager AF: A+ es 93 o más, A 85, A− 78, B+ 70, B 62, C 50 y D cualquier valor por debajo.',
+      body: 'La letra sale de la puntuación de mánager AF: A+ es 93 o más, A 85, A− 78, B+ 70, B 62, C 50 y D cualquier valor por debajo.',
     },
   },
   afPowerScore: {

@@ -39,7 +39,7 @@ export default async function RankingsGuideHarnessPage({
       comms={{ leagues: [], chimmyTokenCost: null, dockable: false, supportEmail: null }}
     >
       <div data-testid="rankings-guide-harness">
-        <Rankings data={data(you, sport, scope)} language={language} />
+        <Rankings data={data(you, sport, scope, language)} language={language} />
         <MoreToolsLinks screen="rankings" language={language} />
       </div>
     </AfCoreShell>

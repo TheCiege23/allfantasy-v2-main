@@ -33,8 +33,13 @@ import { rankingsHeadline } from '@/lib/core-app/rankingsGuide'
 import { ShareMomentButton } from '@/components/core-app/screens/ShareMomentButton'
 import PowerRankingsPanel from '@/components/core-app/rankings/power/PowerRankingsPanel'
 import AfRankingsPage from '@/components/rankings/AfRankingsClient'
-import { defineMessages, messagesFor } from '@/lib/i18n/messages'
-import { getAppIntlLocale } from '@/lib/i18n/appLocale'
+import { defineMessages, messagesFor, translateKnown } from '@/lib/i18n/messages'
+import { getIntlLocale } from '@/lib/i18n/constants'
+import { rankingsScreenMessages } from '@/lib/core-app/messages/rankingsScreen'
+import { rankShareCardMessages } from '@/lib/core-app/messages/rankShareCard'
+import { rankTableMessages } from '@/lib/core-app/messages/rankTable'
+import { scoreParts } from '@/lib/core-app/rankingsScoreText'
+import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { MoreDetail } from '@/components/core-app/MoreDetail'
 import { RankingsMoreNote } from '@/components/core-app/rankings/RankingsMoreNote'
 
@@ -60,24 +65,43 @@ import { RankingsMoreNote } from '@/components/core-app/rankings/RankingsMoreNot
 
 const ET: Intl.DateTimeFormatOptions = { timeZone: 'America/New_York' }
 
-function fmtDate(iso: string | null): string {
-  if (!iso) return 'never'
-  return new Date(iso).toLocaleDateString('en-US', { ...ET, month: 'short', day: 'numeric', year: 'numeric' })
-}
+type ScreenCopy = typeof rankingsScreenMessages.en
 
 /**
- * A `YYYY-MM-DD` calendar key (a snapshot date), formatted as that same day.
- * ⚠ NOT `fmtDate`: `new Date('2026-09-09')` is UTC midnight, which is still
- * Sep 8 in New York — formatting it in Eastern time printed the day before.
+ * Everything a view needs to speak to one reader: the screen's sentences, and dates and counts written
+ * the way their language writes them. Built once per render and handed down as `w`.
  */
-function fmtDay(key: string | null): string {
-  if (!key) return 'never'
-  return new Date(`${key}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' })
+type Words = ScreenCopy & {
+  language: string
+  num: (n: number) => string
+  date: (iso: string | null) => string
+  /**
+   * A `YYYY-MM-DD` calendar key (a snapshot date), formatted as that same day.
+   * ⚠ NOT `date`: `new Date('2026-09-09')` is UTC midnight, which is still
+   * Sep 8 in New York — formatting it in Eastern time printed the day before.
+   */
+  day: (key: string | null) => string
+  stamp: (iso: string | null) => string
 }
 
-function fmtStamp(iso: string | null): string {
-  if (!iso) return 'unknown'
-  return `${new Date(iso).toLocaleString('en-US', { ...ET, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} ET`
+function wordsFor(language: string): Words {
+  const m = messagesFor(rankingsScreenMessages, language)
+  const locale = getIntlLocale(language)
+  return {
+    ...m,
+    language,
+    num: (n) => n.toLocaleString(locale),
+    date: (iso) =>
+      iso ? new Date(iso).toLocaleDateString(locale, { ...ET, month: 'short', day: 'numeric', year: 'numeric' }) : m.never,
+    day: (key) =>
+      key
+        ? new Date(`${key}T12:00:00Z`).toLocaleDateString(locale, { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' })
+        : m.never,
+    stamp: (iso) =>
+      iso
+        ? `${new Date(iso).toLocaleString(locale, { ...ET, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} ET`
+        : m.unknown,
+  }
 }
 
 function qs(pairs: Array<[string, string | null | undefined]>): string {
@@ -87,12 +111,10 @@ function qs(pairs: Array<[string, string | null | undefined]>): string {
   return s ? `?${s}` : ''
 }
 
-function moveText(n: number | null): { text: string; tone?: 'good' | 'bad' | 'muted'; label: string } {
-  if (n == null) return { text: '—', tone: 'muted', label: 'not tracked' }
-  if (n === 0) return { text: '=', tone: 'muted', label: 'no change' }
-  return n > 0
-    ? { text: `▲${n}`, tone: 'good', label: `up ${n} ${n === 1 ? 'place' : 'places'}` }
-    : { text: `▼${-n}`, tone: 'bad', label: `down ${-n} ${n === -1 ? 'place' : 'places'}` }
+function moveText(n: number | null, w: ScreenCopy): { text: string; tone?: 'good' | 'bad' | 'muted'; label: string } {
+  if (n == null) return { text: '—', tone: 'muted', label: w.notTracked }
+  if (n === 0) return { text: '=', tone: 'muted', label: w.noChange }
+  return n > 0 ? { text: `▲${n}`, tone: 'good', label: w.up(n) } : { text: `▼${-n}`, tone: 'bad', label: w.down(-n) }
 }
 
 /** `/chimmy/chat` types `prompt` into the composer and never sends it. */
@@ -143,23 +165,23 @@ const rankingMessages = defineMessages({
   },
   es: {
     scope: 'Vistas de clasificación',
-    standings: 'Clasificación y nivel',
-    power: 'Suerte y probabilidades',
-    score: 'Puntaje, XP y tendencias',
-    legacy: 'Carrera e historial',
+    standings: 'Clasificación y poder',
+    power: 'Suerte, probabilidades y ventana',
+    score: 'Puntuación, XP y tendencias',
+    legacy: 'Trayectoria e importación',
     how: 'Cómo se calcula',
     shareCard: 'Compartir mi puesto',
     shareTitle: 'Mi puesto en AllFantasy',
     leagueView: 'Vista de liga',
     portfolioView: 'Vista de trayectoria',
     globalLabel: 'Comunidad',
-    globalHint: 'Todos los managers en la clasificación',
-    portfolioLabel: 'Mi carrera',
-    portfolioHint: 'Tu rendimiento en todas tus ligas',
+    globalHint: 'Todos los mánagers clasificados de AllFantasy',
+    portfolioLabel: 'Mi trayectoria',
+    portfolioHint: 'Tú, en todo lo que has importado',
     leagueLabel: 'Una liga',
     leagueHint: 'La clasificación de una sola liga',
     classLabel: 'Clase',
-    classHint: 'Tu nivel en las competiciones semanales',
+    classHint: 'Tu categoría de peso, calificada cada semana',
   },
 })
 
@@ -191,16 +213,16 @@ function ScopeTabs({ data, leagueId, copy }: { data: RankingsData; leagueId: str
 
 /* ─────────────────────────── shared score pieces ────────────────────────── */
 
-function MovementChips({ m, tracked }: { m: Movement; tracked: boolean }) {
+function MovementChips({ m, tracked, w }: { m: Movement; tracked: boolean; w: Words }) {
   const items: Array<[string, number | null]> = [
-    ['7 days', m.sevenDay],
-    ['This week', m.week],
-    ['Since last season', m.season],
+    [w.window_sevenDay, m.sevenDay],
+    [w.window_week, m.week],
+    [w.window_season, m.season],
   ]
   return (
-    <ul className="af-rk-moves" aria-label="Rank movement on the Overall board">
+    <ul className="af-rk-moves" aria-label={w.movesAria}>
       {items.map(([label, n]) => {
-        const t = moveText(n)
+        const t = moveText(n, w)
         return (
           <li key={label} className={t.tone ? `af-rk-tone-${t.tone}` : undefined}>
             <span>{label}</span>
@@ -208,29 +230,29 @@ function MovementChips({ m, tracked }: { m: Movement; tracked: boolean }) {
           </li>
         )
       })}
-      {!tracked ? <li className="af-rk-moves-note">Movement is tracked on the unfiltered Overall board.</li> : null}
+      {!tracked ? <li className="af-rk-moves-note">{w.movesNote}</li> : null}
     </ul>
   )
 }
 
-function ComponentBars({ score }: { score: ManagerScore }) {
+function ComponentBars({ score, w }: { score: ManagerScore; w: Words }) {
   return (
     <table className="af-rk-components">
-      <caption className="af-rk-sr">How the AF manager score is built</caption>
+      <caption className="af-rk-sr">{w.partsCaption}</caption>
       <thead>
         <tr>
-          <th scope="col">Component</th>
-          <th scope="col">Measured</th>
+          <th scope="col">{w.colComponent}</th>
+          <th scope="col">{w.colMeasured}</th>
           <th scope="col" className="af-rk-right">
-            Weight
+            {w.colWeight}
           </th>
           <th scope="col" className="af-rk-right">
-            Points
+            {w.colPoints}
           </th>
         </tr>
       </thead>
       <tbody>
-        {score.components.map((c) => (
+        {scoreParts(score, w.language).map((c) => (
           <tr key={c.key} className={c.available ? undefined : 'af-rk-muted-row'}>
             <th scope="row">
               {c.label}
@@ -244,9 +266,9 @@ function ComponentBars({ score }: { score: ManagerScore }) {
               <span className="af-rk-cellsub">{c.explain}</span>
             </td>
             <td className="af-rk-right">
-              {c.available ? `${Math.round(c.appliedWeight * 100)}%` : 'not measured'}
+              {c.available ? `${Math.round(c.appliedWeight * 100)}%` : w.notMeasured}
               {c.available && Math.abs(c.appliedWeight - c.weight) > 0.001 ? (
-                <span className="af-rk-cellsub">nominal {Math.round(c.weight * 100)}%</span>
+                <span className="af-rk-cellsub">{w.nominal(Math.round(c.weight * 100))}</span>
               ) : null}
             </td>
             <td className="af-rk-right af-rk-mono">{c.available ? c.points.toFixed(1) : '—'}</td>
@@ -256,7 +278,7 @@ function ComponentBars({ score }: { score: ManagerScore }) {
       <tfoot>
         <tr>
           <th scope="row" colSpan={3}>
-            AF manager score
+            {w.managerScore}
           </th>
           <td className="af-rk-right af-rk-mono">{score.score == null ? '—' : score.score.toFixed(1)}</td>
         </tr>
@@ -265,11 +287,10 @@ function ComponentBars({ score }: { score: ManagerScore }) {
   )
 }
 
-function ConfidenceTag({ c }: { c: ManagerScore['confidence'] }) {
-  const text = c === 'high' ? 'High confidence' : c === 'medium' ? 'Medium confidence' : 'Low confidence'
+function ConfidenceTag({ c, w }: { c: ManagerScore['confidence']; w: Words }) {
   return (
     <>
-      <span className={`af-rk-chip ${c === 'high' ? 'af-rk-chip--good' : c === 'low' ? 'af-rk-chip--warn' : ''}`}>{text}</span>
+      <span className={`af-rk-chip ${c === 'high' ? 'af-rk-chip--good' : c === 'low' ? 'af-rk-chip--warn' : ''}`}>{w.confidenceTag(c)}</span>
       <TopicTip topic="scoreConfidence" />
     </>
   )
@@ -288,7 +309,7 @@ const SORTABLE: Array<{ key: SortKey; col: string }> = [
   { key: 'move', col: 'move' },
 ]
 
-function boardColumns(g: GlobalView, data: RankingsData): RankColumn[] {
+function boardColumns(g: GlobalView, data: RankingsData, w: Words): RankColumn[] {
   const base: Array<[string, string]> = [
     ...(data.baseQuery ? [...new URLSearchParams(data.baseQuery.slice(1)).entries()] : []),
   ]
@@ -300,16 +321,16 @@ function boardColumns(g: GlobalView, data: RankingsData): RankColumn[] {
     g.sort === key ? (g.dir === 'asc' ? 'ascending' : 'descending') : 'none'
   const sortable = (key: SortKey) => (SORTABLE.some((s) => s.key === key) ? { sortHref: sortHref(key), sort: state(key) } : {})
   return [
-    { key: 'rank', label: '#', srLabel: 'Rank', align: 'right', ...sortable('rank') },
-    { key: 'manager', label: 'Manager', ...sortable('manager') },
-    { key: 'metric', label: g.label === 'Overall' ? 'Score' : g.label, srLabel: g.metricLabel, align: 'right' },
-    { key: 'winRate', label: 'Win %', srLabel: 'Adjusted win rate', align: 'right', hideOnPhone: true, ...sortable('winRate') },
-    { key: 'titles', label: 'Titles', srLabel: 'Titles won over titles expected', align: 'right', hideOnPhone: true, ...sortable('titles') },
-    { key: 'playoffs', label: 'Playoffs', srLabel: 'Playoff berths against expectation', align: 'right', hideOnPhone: true, ...sortable('playoffs') },
-    { key: 'scoring', label: 'Scoring', srLabel: 'Scoring index, 100 is average', align: 'right', hideOnPhone: true, ...sortable('scoring') },
-    { key: 'sample', label: 'Sample', srLabel: 'League-seasons and games with results', align: 'right', hideOnPhone: true, ...sortable('sample') },
-    { key: 'move', label: '7d', srLabel: 'Places moved in seven days', align: 'center', ...sortable('move') },
-    { key: 'why', label: 'Why', srLabel: 'Explain this rank', align: 'center' },
+    { key: 'rank', label: '#', srLabel: w.colRank, align: 'right', ...sortable('rank') },
+    { key: 'manager', label: w.colManager, ...sortable('manager') },
+    { key: 'metric', label: g.board === 'overall' ? w.colScore : g.label, srLabel: g.metricLabel, align: 'right' },
+    { key: 'winRate', label: w.colWinRate, srLabel: w.colWinRateFull, align: 'right', hideOnPhone: true, ...sortable('winRate') },
+    { key: 'titles', label: w.colTitles, srLabel: w.colTitlesFull, align: 'right', hideOnPhone: true, ...sortable('titles') },
+    { key: 'playoffs', label: w.colPlayoffs, srLabel: w.colPlayoffsFull, align: 'right', hideOnPhone: true, ...sortable('playoffs') },
+    { key: 'scoring', label: w.colScoring, srLabel: w.colScoringFull, align: 'right', hideOnPhone: true, ...sortable('scoring') },
+    { key: 'sample', label: w.colSample, srLabel: w.colSampleFull, align: 'right', hideOnPhone: true, ...sortable('sample') },
+    { key: 'move', label: w.colMove, srLabel: w.colMoveFull, align: 'center', ...sortable('move') },
+    { key: 'why', label: w.why, srLabel: w.colWhyFull, align: 'center' },
   ]
 }
 
@@ -319,20 +340,20 @@ export function handleInitials(handle: string): string {
   return (letters.slice(0, 2) || '?').toUpperCase()
 }
 
-function boardRows(rows: BoardTableRow[]): RankRow[] {
+function boardRows(rows: BoardTableRow[], w: Words): RankRow[] {
   return rows.map((r) => {
-    const m = moveText(r.movement)
+    const m = moveText(r.movement, w)
     return {
       id: r.userId,
       highlight: r.isYou,
       cells: [
         { text: String(r.rank), tone: r.isYou ? 'accent' : undefined },
         {
-          text: `@${r.handle}${r.isYou ? ' (you)' : ''}`,
+          text: `@${r.handle}${r.isYou ? w.you : ''}`,
           initials: handleInitials(r.handle),
           href: r.compareHref ?? undefined,
-          title: r.compareHref ? `Compare your career with @${r.handle}` : undefined,
-          sub: `Lvl ${r.level} · ${r.confidence} confidence${r.updated ? ` · data ${fmtDate(r.updated)}` : ''}`,
+          title: r.compareHref ? w.compareTitle(r.handle) : undefined,
+          sub: w.rowSub(r.level, r.confidence, r.updated ? w.date(r.updated) : null),
         },
         { text: r.metric, tone: r.isYou ? 'accent' : undefined },
         { text: r.winRate },
@@ -341,46 +362,50 @@ function boardRows(rows: BoardTableRow[]): RankRow[] {
         { text: r.scoring },
         { text: r.sample },
         { text: m.text, tone: m.tone, title: m.label },
-        { text: 'Why', href: r.explainHref, title: `Explain #${r.rank} @${r.handle}`, button: true },
+        { text: w.why, href: r.explainHref, title: w.explainTitle(r.rank, r.handle), button: true },
       ],
     }
   })
 }
 
-function ExplainPanel({ g, data }: { g: GlobalView; data: RankingsData }) {
+function ExplainPanel({ g, data, w }: { g: GlobalView; data: RankingsData; w: Words }) {
   const ex = g.explain
   if (!ex) return null
   const s = ex.score
   const close = `/core/rankings${data.baseQuery}`
+  const narrowed = data.filtersLabel !== messagesFor(rankShareCardMessages, w.language).allLeagues
   return (
     <section className="af-rk-card af-rk-explain" id="rk-explain" aria-labelledby="rk-explain-h">
       <div className="af-rk-explain-head">
         <h2 id="rk-explain-h" className="af-rk-q">
-          Why @{ex.handle} is #{ex.rank} on {g.label}
+          {w.explainHead(ex.handle, ex.rank, g.label)}
         </h2>
-        <ConfidenceTag c={s.confidence} />
+        <ConfidenceTag c={s.confidence} w={w} />
         <Link className="af-rk-btn" href={close} scroll={false}>
-          Close
+          {w.close}
         </Link>
       </div>
       <p className="af-rk-a">
-        Scored over {s.sample.resultSeasons} league-seasons with results ({s.sample.games.toLocaleString(getAppIntlLocale())} games,{' '}
-        {s.sample.completedSeasons} completed) across {s.sample.seasons} {s.sample.seasons === 1 ? 'year' : 'years'}
-        {data.filtersLabel !== 'All leagues' ? `, filtered to ${data.filtersLabel}` : ''}. Average field{' '}
-        {s.field.avgSize == null ? 'unknown' : `${s.field.avgSize} teams`}
-        {s.field.avgPlayoffShare == null ? '' : `, ${Math.round(s.field.avgPlayoffShare * 100)}% of each league makes the playoffs`}.
+        {w.explainLine({
+          leagueSeasons: s.sample.resultSeasons,
+          games: s.sample.games,
+          completed: s.sample.completedSeasons,
+          years: s.sample.seasons,
+          filters: narrowed ? data.filtersLabel : null,
+          teams: s.field.avgSize,
+          playoffPct: s.field.avgPlayoffShare == null ? null : Math.round(s.field.avgPlayoffShare * 100),
+        })}
       </p>
-      <ComponentBars score={s} />
+      <ComponentBars score={s} w={w} />
       <p className="af-rk-note">
-        Newest data behind this row: {fmtDate(s.newestUpdate)}. Opponent quality is not part of the score — imported
-        history stores only each manager&apos;s own roster, so the field is judged by its size and playoff cut instead.
+        {w.explainNote(w.date(s.newestUpdate))}
       </p>
     </section>
   )
 }
 
-function CommunityView({ data, g }: { data: RankingsData; g: GlobalView }) {
-  const boardCols = boardColumns(g, data)
+function CommunityView({ data, g, w }: { data: RankingsData; g: GlobalView; w: Words }) {
+  const boardCols = boardColumns(g, data, w)
   return (
     <>
       {/*
@@ -393,39 +418,39 @@ function CommunityView({ data, g }: { data: RankingsData; g: GlobalView }) {
         side, so "why" never pushes the board off screen. Phone: stacked, explanation first.
       */}
       <div className={g.explain ? 'af-rk-explainsplit' : 'af-rk-explainsplit-off'}>
-      <ExplainPanel g={g} data={data} />
+      <ExplainPanel g={g} data={data} w={w} />
 
       <section className="af-rk-card af-rk-explainsplit-main">
         <RankingsBoardHead />
-        <PhoneFold id="af-rk-board-controls" summary={boardControlsSummary(g, boardCols)}>
+        <PhoneFold id="af-rk-board-controls" summary={boardControlsSummary(g, boardCols, w.language)} language={w.language}>
         {g.divisionFilter ? (
-          <div className="af-rk-classbar" role="group" aria-label="Who is on this board" data-active={g.divisionFilter.active ? 'true' : 'false'}>
+          <div className="af-rk-classbar" role="group" aria-label={w.whoAria} data-active={g.divisionFilter.active ? 'true' : 'false'}>
             {g.divisionFilter.active ? (
               <Link href={g.divisionFilter.href} className="af-rk-tab" scroll={false}>
-                Everyone
+                {w.everyone}
               </Link>
             ) : (
               <span className="af-rk-tab" aria-current="page">
-                Everyone
+                {w.everyone}
               </span>
             )}
             {g.divisionFilter.active ? (
               <span className="af-rk-tab" aria-current="page">
-                {divisionRange(g.divisionFilter.band)}
+                {divisionRange(g.divisionFilter.band, w)}
               </span>
             ) : (
               <Link href={g.divisionFilter.href} className="af-rk-tab" scroll={false}>
-                {divisionRange(g.divisionFilter.band)}
+                {divisionRange(g.divisionFilter.band, w)}
               </Link>
             )}
             <span className="af-rk-classnote">
               {g.divisionFilter.active
-                ? `Managers in Division ${g.divisionFilter.division} and the ones next to it. Managers without an established Class are not shown.`
-                : `You are in Division ${g.divisionFilter.division}. This shows the managers public leagues would match you with.`}
+                ? w.divisionOn(g.divisionFilter.division)
+                : w.divisionOff(g.divisionFilter.division)}
             </span>
           </div>
         ) : null}
-        <nav className="af-rk-tabs" aria-label="Leaderboards">
+        <nav className="af-rk-tabs" aria-label={w.boardsAria}>
           {g.tabs.map((t) => (
             <Link key={t.key} href={t.href} className="af-rk-tab" aria-current={t.key === g.board ? 'page' : undefined}>
               {t.label}
@@ -448,11 +473,11 @@ function CommunityView({ data, g }: { data: RankingsData; g: GlobalView }) {
             caption={`${g.label} — ${data.filtersLabel}`}
             columns={boardCols}
             phoneSort={false}
-            rows={boardRows(g.rows)}
+            rows={boardRows(g.rows, w)}
             emptyText={
               g.belowSample > 0
-                ? `Nobody has ${data.filters.minSample}+ league-seasons with results in ${data.filtersLabel}. Lower the minimum sample to see ${g.belowSample} more ${g.belowSample === 1 ? 'manager' : 'managers'}.`
-                : `No ranked manager has results in ${data.filtersLabel}.`
+                ? w.emptyBelow(data.filters.minSample, data.filtersLabel, g.belowSample)
+                : w.emptyBoard(data.filtersLabel)
             }
           />
         )}
@@ -462,29 +487,25 @@ function CommunityView({ data, g }: { data: RankingsData; g: GlobalView }) {
           population={data.population}
           belowSample={g.belowSample}
           minSample={data.filters.minSample}
-          updated={fmtStamp(data.computedAt)}
+          updated={w.stamp(data.computedAt)}
         >
-          {g.board === 'overall' ? <MethodList /> : null}
+          {g.board === 'overall' ? <MethodList w={w} /> : null}
           <p className="af-rk-note">
-            {g.unmeasured > 0 ? `${g.unmeasured} ${g.unmeasured === 1 ? 'manager has' : 'managers have'} nothing this board can measure. ` : ''}
-            {g.movementTracked
-              ? g.trackingSince
-                ? `Movement is measured against daily snapshots kept since ${fmtDay(g.trackingSince)}.`
-                : 'Movement starts once the first daily snapshot is written.'
-              : 'Movement is shown on the unfiltered Overall board only.'}
+            {g.unmeasured > 0 ? w.unmeasured(g.unmeasured) : ''}
+            {g.movementTracked ? (g.trackingSince ? w.movementSince(w.day(g.trackingSince)) : w.movementSoon) : w.movementOverall}
           </p>
           <p className="af-rk-fresh">
-            <b>Freshness</b> Built from {g.freshness.ledgerRows.toLocaleString(getAppIntlLocale())} league-seasons · newest import{' '}
-            {fmtDate(g.freshness.newestImport)} · least recently updated manager {fmtDate(g.freshness.stalestManager)}
+            <b>{w.freshness}</b>{' '}
+            {w.boardFresh(g.freshness.ledgerRows, w.date(g.freshness.newestImport), w.date(g.freshness.stalestManager))}
           </p>
         </RankingsBoardFoot>
         {/* Inside the board's card: sticky only while the board is on screen, never over the "you" strip above it. */}
         {g.you ? (
           <YouBar
             href={g.rows.find((r) => r.isYou)?.explainHref ?? '#rk-explain'}
-            label={`You · #${g.you.rank} of ${g.you.of}`}
+            label={w.youBar(g.you.rank, g.you.of)}
             value={g.you.display}
-            action="Why?"
+            action={w.whyAsk}
           />
         ) : null}
       </section>
@@ -498,20 +519,20 @@ function CommunityView({ data, g }: { data: RankingsData; g: GlobalView }) {
       */}
       {g.rivals.length > 0 ? (
         <MoreDetail note={<RankingsMoreNote which="community" />} testId="rk-more">
-          <RivalsCard g={g} />
+          <RivalsCard g={g} w={w} />
         </MoreDetail>
       ) : null}
     </>
   )
 }
 
-function RivalsCard({ g }: { g: GlobalView }) {
+function RivalsCard({ g, w }: { g: GlobalView; w: Words }) {
   return (
     <section className="af-rk-card" aria-labelledby="rk-rivals-h">
       <p className="af-rk-eyebrow" id="rk-rivals-h">
-        Next to pass
+        {w.rivalsHead}
         <span className="af-rk-spacer" />
-        <span>{g.divisionFilter?.active ? 'in your divisions' : `on ${g.label}`}</span>
+        <span>{g.divisionFilter?.active ? w.rivalsDivision : w.rivalsBoard(g.label)}</span>
       </p>
       <ul className="af-rk-rivals">
         {g.rivals.map((r) => {
@@ -523,11 +544,11 @@ function RivalsCard({ g }: { g: GlobalView }) {
                   #{r.rank} @{r.handle}
                 </b>
                 <small>
-                  Lvl {r.level} · {r.display} vs your {r.yourDisplay}
+                  {w.rivalLine(r.level, r.display, r.yourDisplay)}
                 </small>
                 {/* A link, not a button: a full-width button per rival tripled each row on a phone. */}
                 <Link className="af-rk-rival-link" href={r.compareHref}>
-                  Compare careers
+                  {w.compareCareers}
                 </Link>
               </div>
               <div className="af-rk-rival-h2h">
@@ -537,10 +558,10 @@ function RivalsCard({ g }: { g: GlobalView }) {
                       {h.wins}-{h.losses}
                       {h.ties ? `-${h.ties}` : ''}
                     </b>
-                    <small>head to head{h.lastSeason ? `, last ${h.lastSeason}` : ''}</small>
+                    <small>{w.headToHead(h.lastSeason)}</small>
                   </>
                 ) : (
-                  <small>never played</small>
+                  <small>{w.neverPlayed}</small>
                 )}
               </div>
             </li>
@@ -555,28 +576,21 @@ function RivalsCard({ g }: { g: GlobalView }) {
  * How the Overall board is scored — inside "How this board is scored" under the board (2026-11-14). It
  * was its own card at the foot of the page, and the board head carried the same weights as a legend.
  */
-function MethodList() {
+function MethodList({ w }: { w: Words }) {
   const pct = (n: number) => `${Math.round(n * 100)}%`
   return (
     <>
       <ul className="af-rk-method">
-        <li>
-          <b>Win rate · {pct(SCORE_WEIGHTS.winRate)}</b> per game, so a 13- and a 17-week season weigh by games played.
-        </li>
-        <li>
-          <b>Scoring · {pct(SCORE_WEIGHTS.scoring)}</b> points per game against teams in the same sport, season and scoring
-          format.
-        </li>
-        <li>
-          <b>Titles · {pct(SCORE_WEIGHTS.titles)}</b> against each league’s 1-in-N chance, so bigger fields count for more.
-        </li>
-        <li>
-          <b>Playoffs · {pct(SCORE_WEIGHTS.playoffs)}</b> against each league’s own playoff cut.
-        </li>
+        {(['winRate', 'scoring', 'titles', 'playoffs'] as const).map((part) => (
+          <li key={part}>
+            <b>{w[`method_${part}`](pct(SCORE_WEIGHTS[part]))}</b>
+            {w[`method_${part}Text`]}
+          </li>
+        ))}
       </ul>
       <p className="af-rk-note">
-        Platform and league type never change a score — they are filters. Small samples are pulled toward average.{' '}
-        <Link href="/core/rankings?view=faq#rk-faq-score">Full method →</Link>
+        {w.methodNote}
+        <Link href="/core/rankings?view=faq#rk-faq-score">{w.methodLink}</Link>
       </p>
     </>
   )
@@ -584,16 +598,16 @@ function MethodList() {
 
 /* ─────────────────────────────── portfolio ──────────────────────────────── */
 
-function YourRankCard({ data }: { data: RankingsData }) {
+function YourRankCard({ data, w }: { data: RankingsData; w: Words }) {
   const you = data.you
   if (!you) {
     return (
       <section className="af-rk-card">
-        <p className="af-rk-eyebrow">Your rank</p>
+        <p className="af-rk-eyebrow">{w.yourRank}</p>
         <p className="af-rk-a">
           {data.signedIn
-            ? 'Nothing you have imported has a season result yet. Import a league and your XP, level and tier appear here.'
-            : 'Sign in to see where you sit on the ladder. The tiers and their thresholds are the same for everyone.'}
+            ? w.noRankYet
+            : w.noRankOut}
         </p>
       </section>
     )
@@ -602,10 +616,10 @@ function YourRankCard({ data }: { data: RankingsData }) {
     <section className="af-rk-card">
       <div className="af-rk-rank-top">
         <p className="af-rk-eyebrow" style={{ margin: 0 }}>
-          Your level
+          {w.yourLevel}
         </p>
         <span className="af-rk-level">
-          LEVEL {you.level} OF {you.totalLevels}
+          {w.levelOf(you.level, you.totalLevels)}
         </span>
       </div>
       <div className="af-rk-rankid">
@@ -614,11 +628,11 @@ function YourRankCard({ data }: { data: RankingsData }) {
         </span>
         <div style={{ minWidth: 0 }}>
           <p className="af-rk-rankname">{you.levelName}</p>
-          <p className="af-rk-ranktier">{you.tier} tier</p>
+          <p className="af-rk-ranktier">{w.tierName(you.tier)}</p>
         </div>
       </div>
       <p className="af-rk-xp">
-        {you.xp.toLocaleString(getAppIntlLocale())}
+        {w.num(you.xp)}
         <small>XP</small>
       </p>
       <div
@@ -627,18 +641,20 @@ function YourRankCard({ data }: { data: RankingsData }) {
         aria-valuenow={you.progressPct}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-label="Progress to the next level"
+        aria-label={w.progressAria}
       >
         <i style={{ width: `${you.progressPct}%` }} />
       </div>
       <p className="af-rk-next">
         {you.xpToNext != null && you.nextLevelName ? (
           <>
-            {you.xpToNext.toLocaleString(getAppIntlLocale())} XP to <b>{you.nextLevelName}</b>.
+            {w.xpToBefore(you.xpToNext)}
+            <b>{you.nextLevelName}</b>.
           </>
         ) : (
           <>
-            <b>Level {you.totalLevels}</b> — the last rung.
+            <b>{w.lastRungBefore(you.totalLevels)}</b>
+            {w.lastRungAfter}
           </>
         )}
       </p>
@@ -654,7 +670,7 @@ const XP_BAR_TONE: Record<XpRow['key'], string> = {
   leagueSize: '',
 }
 
-function XpBreakdownCard({ data }: { data: RankingsData }) {
+function XpBreakdownCard({ data, w }: { data: RankingsData; w: Words }) {
   if (!data.you || data.xpRows.length === 0) return null
   const rec = data.reconciliation
   /*
@@ -666,20 +682,19 @@ function XpBreakdownCard({ data }: { data: RankingsData }) {
     <section className="af-rk-card">
       {rec && !rec.matches ? (
         <p className="af-rk-note af-rk-note--warn">
-          Your saved total is {rec.stored?.toLocaleString(getAppIntlLocale())} XP, written {fmtDate(rec.storedAt)}. The published rules over
-          the leagues on file today give {rec.computed.toLocaleString(getAppIntlLocale())}, which is the figure shown here. They will agree
-          after your next import recalculates your rank.
+          {w.xpStale(rec.stored, w.date(rec.storedAt), rec.computed)}
         </p>
       ) : null}
       <details className="af-rk-xpfold" data-testid="rk-xp-fold">
       <summary className="af-rk-eyebrow">
-        Where your XP came from <span className="af-rk-xpfold-total">{data.you.xp.toLocaleString(getAppIntlLocale())} XP</span>
+        {w.xpHead}
+        <span className="af-rk-xpfold-total">{w.num(data.you.xp)} XP</span>
       </summary>
       {data.xpRows.map((r) => (
         <div className="af-rk-xprow" key={r.key}>
           <div className="af-rk-xpline">
             <span className="af-rk-xplabel">{r.detail}</span>
-            <span className="af-rk-xpval">{r.xp.toLocaleString(getAppIntlLocale())}</span>
+            <span className="af-rk-xpval">{w.num(r.xp)}</span>
           </div>
           {r.hasBar ? (
             <div className={`af-rk-xpbar ${XP_BAR_TONE[r.key]}`} aria-hidden="true">
@@ -689,26 +704,28 @@ function XpBreakdownCard({ data }: { data: RankingsData }) {
         </div>
       ))}
       <div className="af-rk-total">
-        <b>Total</b>
-        <span>{data.you.xp.toLocaleString(getAppIntlLocale())}</span>
+        <b>{w.xpTotal}</b>
+        <span>{w.num(data.you.xp)}</span>
       </div>
       <p className="af-rk-note">
-        XP is a ladder, not a ranking: losses never subtract, and imported seasons count the same
-        as leagues played here. Playoff berths only count once games have been played.
+        {w.xpNote}
       </p>
       </details>
     </section>
   )
 }
 
-function Ladder({ tiers }: { tiers: LadderTier[] }) {
+function Ladder({ tiers, w }: { tiers: LadderTier[]; w: Words }) {
   return (
     <section className="af-rk-card">
       <p className="af-rk-eyebrow">
-        The ladder
+        {w.ladder}
         <span className="af-rk-spacer" />
         <span>
-          {tiers.reduce((n, t) => n + (t.lastLevel - t.firstLevel + 1), 0)} levels · {tiers.length} tiers
+          {w.ladderSize(
+            tiers.reduce((n, t) => n + (t.lastLevel - t.firstLevel + 1), 0),
+            tiers.length,
+          )}
         </span>
       </p>
       <ol className="af-rk-ladder">
@@ -725,25 +742,25 @@ function Ladder({ tiers }: { tiers: LadderTier[] }) {
             <div className="af-rk-rung-body">
               <p className="af-rk-rung-name">
                 {t.tier}
-                {t.isCurrent ? <span className="af-rk-here">YOU ARE HERE</span> : null}
+                {t.isCurrent ? <span className="af-rk-here">{w.here}</span> : null}
               </p>
               <p className="af-rk-rung-subs">{t.subRanks.join(' · ')}</p>
             </div>
             <span className="af-rk-rung-xp">
-              {t.maxXp == null ? `${t.minXp.toLocaleString(getAppIntlLocale())}+` : `${t.minXp.toLocaleString(getAppIntlLocale())} – ${t.maxXp.toLocaleString(getAppIntlLocale())}`}
+              {t.maxXp == null ? `${w.num(t.minXp)}+` : `${w.num(t.minXp)} – ${w.num(t.maxXp)}`}
             </span>
           </li>
         ))}
       </ol>
       <div className="af-rk-ladder-foot">
-        <span>Levels are absolute — nobody is demoted because someone else climbed.</span>
-        <Link href="/core/rankings?view=faq">Read the FAQ →</Link>
+        <span>{w.ladderNote}</span>
+        <Link href="/core/rankings?view=faq">{w.ladderLink}</Link>
       </div>
     </section>
   )
 }
 
-function portfolioColumns(p: PortfolioView, data: RankingsData): RankColumn[] {
+function portfolioColumns(p: PortfolioView, data: RankingsData, w: Words): RankColumn[] {
   const base: Array<[string, string]> = [['scope', 'portfolio'], ...filterParams(data.filters)]
   const col = (key: PortfolioView['psort']) => {
     const nextDir = p.psort === key ? (p.pdir === 'asc' ? 'desc' : 'asc') : 'desc'
@@ -753,27 +770,27 @@ function portfolioColumns(p: PortfolioView, data: RankingsData): RankColumn[] {
     }
   }
   return [
-    { key: 'season', label: 'Season', align: 'right', ...col('season') },
-    { key: 'league', label: 'League' },
-    { key: 'platform', label: 'Platform', hideOnPhone: true },
-    { key: 'type', label: 'Type', hideOnPhone: true },
-    { key: 'format', label: 'Format', hideOnPhone: true },
-    { key: 'size', label: 'Teams', srLabel: 'Teams and playoff cut', align: 'right', hideOnPhone: true, ...col('size') },
-    { key: 'record', label: 'Record', align: 'right', ...col('record') },
-    { key: 'ppg', label: 'PPG', srLabel: 'Points per game', align: 'right', hideOnPhone: true },
+    { key: 'season', label: w.colSeason, align: 'right', ...col('season') },
+    { key: 'league', label: w.colLeague },
+    { key: 'platform', label: w.colPlatform, hideOnPhone: true },
+    { key: 'type', label: w.colType, hideOnPhone: true },
+    { key: 'format', label: w.colFormat, hideOnPhone: true },
+    { key: 'size', label: w.colTeams, srLabel: w.colTeamsFull, align: 'right', hideOnPhone: true, ...col('size') },
+    { key: 'record', label: w.colRecord, align: 'right', ...col('record') },
+    { key: 'ppg', label: w.colPpg, srLabel: w.colPpgFull, align: 'right', hideOnPhone: true },
     /*
       2026-11-24 (the simplify pass): Index sits behind a phone row's "More" with the other details, and the
       score's chip says "Score" — together that puts Finish, Score and More on ONE line under the league, so
       a season is two lines on a phone instead of three. The desktop table keeps every column; the full name
       stays the column's accessible name.
     */
-    { key: 'index', label: 'Index', srLabel: 'Scoring index, 100 is average for the format', align: 'right', hideOnPhone: true, ...col('index') },
-    { key: 'finish', label: 'Finish' },
-    { key: 'score', label: 'Score', srLabel: 'Manager score', align: 'right' },
+    { key: 'index', label: w.colIndex, srLabel: w.colIndexFull, align: 'right', hideOnPhone: true, ...col('index') },
+    { key: 'finish', label: w.colFinish },
+    { key: 'score', label: w.colScore, srLabel: w.colScoreFull, align: 'right' },
   ]
 }
 
-function PortfolioBody({ data, p }: { data: RankingsData; p: PortfolioView }) {
+function PortfolioBody({ data, p, w }: { data: RankingsData; p: PortfolioView; w: Words }) {
   const s = p.score
   return (
     <>
@@ -782,44 +799,42 @@ function PortfolioBody({ data, p }: { data: RankingsData; p: PortfolioView }) {
           <section className="af-rk-card">
             <div className="af-rk-rank-top">
               <p className="af-rk-eyebrow" style={{ margin: 0 }}>
-                My AF manager score <TopicTip topic="afManagerScore" /> · {data.filtersLabel}
+                {w.myScore}
+                <TopicTip topic="afManagerScore" /> · {data.filtersLabel}
               </p>
-              <ConfidenceTag c={s.confidence} />
+              <ConfidenceTag c={s.confidence} w={w} />
             </div>
             <p className="af-rk-xp">
               {s.score == null ? '—' : s.score.toFixed(1)}
-              <small>/ 100</small>
+              <small>{w.outOf}</small>
             </p>
             <p className="af-rk-next">
-              {p.globalRank
-                ? `#${p.globalRank.rank} of ${p.globalRank.of} on the unfiltered community board.`
-                : 'Not on the community board yet.'}{' '}
-              {s.sample.resultSeasons} league-seasons with results, {s.sample.games.toLocaleString(getAppIntlLocale())} games,{' '}
-              {s.sample.leagueSeasons - s.sample.resultSeasons} not yet played or draft-only.
+              {p.globalRank ? w.onBoard(p.globalRank.rank, p.globalRank.of) : w.offBoard}{' '}
+              {w.scoreSample(s.sample.resultSeasons, s.sample.games, s.sample.leagueSeasons - s.sample.resultSeasons)}
             </p>
-            <MovementChips m={p.movement} tracked />
+            <MovementChips m={p.movement} tracked w={w} />
           </section>
-          <YourRankCard data={data} />
+          <YourRankCard data={data} w={w} />
         </div>
         <div className="af-rk-col">
-          <XpBreakdownCard data={data} />
+          <XpBreakdownCard data={data} w={w} />
         </div>
       </div>
 
       <section className="af-rk-card">
         <p className="af-rk-eyebrow">
-          My league-seasons <TopicTip topic="scoringIndex" />
+          {w.mySeasons} <TopicTip topic="scoringIndex" />
           <span className="af-rk-spacer" />
-          <span>{p.rows.length.toLocaleString(getAppIntlLocale())} rows</span>
+          <span>{w.rowsCount(p.rows.length)}</span>
         </p>
         <RankTable
-          caption={`My league-seasons — ${data.filtersLabel}`}
-          columns={portfolioColumns(p, data)}
+          caption={`${w.mySeasons} — ${data.filtersLabel}`}
+          columns={portfolioColumns(p, data, w)}
           rows={p.rows.map((r) => ({
             id: r.key,
             cells: [
               { text: String(r.season) },
-              { text: r.league, sub: r.counted ? undefined : 'No measured result' },
+              { text: r.league, sub: r.counted ? undefined : w.noResult },
               { text: r.platform },
               { text: r.type },
               { text: r.format },
@@ -829,17 +844,21 @@ function PortfolioBody({ data, p }: { data: RankingsData; p: PortfolioView }) {
               { text: r.index },
               {
                 text: r.finish,
-                tone: r.finish === 'Champion' ? 'warn' : r.finish === 'Playoffs' ? 'good' : r.counted ? undefined : 'muted',
+                tone: r.finishKey === 'champion' ? 'warn' : r.finishKey === 'playoffs' ? 'good' : r.counted ? undefined : 'muted',
               },
               { text: r.score?.toFixed(1) ?? '—' },
             ],
           }))}
-          emptyText={`You have no league-seasons in ${data.filtersLabel}.`}
+          emptyText={w.mySeasonsEmpty(data.filtersLabel)}
         />
         <p className="af-rk-fresh">
-          <b>Freshness</b> {p.freshness.ledgerRows.toLocaleString(getAppIntlLocale())} league-seasons · newest import{' '}
-          {fmtDate(p.freshness.newestImport)} · rank last saved {fmtDate(p.freshness.rankCalculatedAt)} · calculated{' '}
-          {fmtStamp(data.computedAt)}
+          <b>{w.freshness}</b>{' '}
+          {w.portfolioFresh(
+            p.freshness.ledgerRows,
+            w.date(p.freshness.newestImport),
+            w.date(p.freshness.rankCalculatedAt),
+            w.stamp(data.computedAt),
+          )}
         </p>
       </section>
 
@@ -850,50 +869,52 @@ function PortfolioBody({ data, p }: { data: RankingsData; p: PortfolioView }) {
       */}
       <MoreDetail note={<RankingsMoreNote which="portfolio" />} testId="rk-more">
         <section className="af-rk-card">
-          <p className="af-rk-eyebrow">Where my score comes from</p>
+          <p className="af-rk-eyebrow">{w.scoreFrom}</p>
           {s.score == null ? (
-            <p className="af-rk-empty">No league-season in this view has a result yet, so there is nothing to score.</p>
+            <p className="af-rk-empty">{w.scoreFromEmpty}</p>
           ) : (
-            <ComponentBars score={s} />
+            <ComponentBars score={s} w={w} />
           )}
         </section>
 
         <section className="af-rk-card">
-          <p className="af-rk-eyebrow">Trends</p>
+          <p className="af-rk-eyebrow">{w.trends}</p>
           <div className="af-rk-trends">
             <TrendLine
-              title="7-day rank"
+              language={w.language}
+              title={w.trendDaily}
               invert
               points={p.daily.map((d) => ({ label: d.label, value: d.rank }))}
               format={(n) => String(n)}
-              empty={p.trackingSince ? 'No daily snapshot in the last week includes you.' : 'Daily snapshots have not started yet.'}
+              empty={p.trackingSince ? w.trendDailyEmpty : w.trendDailySoon}
             />
             <TrendLine
-              title="Weekly rank"
+              language={w.language}
+              title={w.trendWeekly}
               invert
-              points={p.weekly.map((d) => ({ label: `Week of ${d.label}`, value: d.rank }))}
+              points={p.weekly.map((d) => ({ label: w.weekOf(d.label), value: d.rank }))}
               format={(n) => String(n)}
-              empty={p.trackingSince ? `Weekly points start ${fmtDay(p.trackingSince)}; none recorded yet.` : 'Weekly snapshots have not started yet.'}
+              empty={p.trackingSince ? w.trendWeeklyEmpty(w.day(p.trackingSince)) : w.trendWeeklySoon}
             />
             <TrendLine
-              title="Score by season"
+              language={w.language}
+              title={w.trendSeason}
               points={p.seasons.map((t) => ({ label: `${t.season} (${t.record})`, value: t.seasonScore }))}
-              empty="No season has a result yet."
+              empty={w.trendSeasonEmpty}
             />
             <TrendLine
-              title="Career score"
-              points={p.seasons.map((t) => ({ label: `Through ${t.season}`, value: t.careerScore }))}
-              empty="No season has a result yet."
+              language={w.language}
+              title={w.trendCareer}
+              points={p.seasons.map((t) => ({ label: w.through(t.season), value: t.careerScore }))}
+              empty={w.trendSeasonEmpty}
             />
           </div>
           <p className="af-rk-note">
-            Season and career lines are computed from your league-seasons. Daily and weekly lines come only from
-            snapshots taken at the time{p.trackingSince ? `, kept since ${fmtDay(p.trackingSince)}` : ''} — they are never
-            rebuilt after the fact.
+            {w.trendNote(p.trackingSince ? w.day(p.trackingSince) : null)}
           </p>
         </section>
 
-        <Ladder tiers={data.ladder} />
+        <Ladder tiers={data.ladder} w={w} />
       </MoreDetail>
     </>
   )
@@ -901,13 +922,13 @@ function PortfolioBody({ data, p }: { data: RankingsData; p: PortfolioView }) {
 
 /* ──────────────────────────────── league ────────────────────────────────── */
 
-function LeagueBody({ league }: { league: LeagueView }) {
+function LeagueBody({ league, w }: { league: LeagueView; w: Words }) {
   if (!league.selected) {
     return (
       <section className="af-rk-card">
-        <p className="af-rk-eyebrow">Pick a league</p>
+        <p className="af-rk-eyebrow">{w.pickLeague}</p>
         {league.leagues.length === 0 ? (
-          <p className="af-rk-empty">You have no connected leagues yet. Import one to see its standings here.</p>
+          <p className="af-rk-empty">{w.noLeagues}</p>
         ) : (
           <ul className="af-rk-leaguepick">
             {league.leagues.map((l) => (
@@ -932,55 +953,55 @@ function LeagueBody({ league }: { league: LeagueView }) {
     <section className="af-rk-card">
       <div className="af-rk-explain-head">
         <div>
-          <p className="af-rk-eyebrow">One league · {sel.platform} · {sel.season}</p>
+          <p className="af-rk-eyebrow">{w.oneLeague(sel.platform, sel.season)}</p>
           <h2 className="af-rk-q" style={{ margin: 0 }}>
             {sel.name}
           </h2>
         </div>
         <div className="af-rk-headact">
           <Link className="af-rk-btn" href={`/core/rankings?view=compare&kind=teams&league=${encodeURIComponent(sel.id)}`}>
-            Compare two teams
+            {w.compareTeams}
           </Link>
           <Link className="af-rk-btn" href="/core/rankings?scope=league">
-            Other leagues
+            {w.otherLeagues}
           </Link>
         </div>
       </div>
       <p className="af-rk-note" style={{ marginTop: 0 }}>
-        This league&apos;s own results only, ranked by points for. Career XP and the community score play no part here.
+        {w.leagueNote}
       </p>
 
       {!board || !board.available ? (
-        <p className="af-rk-empty">{board?.reason ?? 'League standings could not be read just now.'}</p>
+        <p className="af-rk-empty">{board?.reason ? coreUiCopy(board.reason, w.language) : w.standingsUnread}</p>
       ) : (
         <div className="af-rk-scope-grid">
           <RankTable
-            caption={`${sel.name} standings`}
+            caption={w.standingsOf(sel.name)}
             rowHeaderIndex={1}
             columns={[
-              { key: 'rank', label: '#', srLabel: 'Points rank', align: 'right' },
-              { key: 'team', label: 'Team' },
-              { key: 'record', label: 'Record', align: 'right' },
-              { key: 'pf', label: 'PF', srLabel: 'Points for', align: 'right' },
-              { key: 'avg', label: 'Avg', srLabel: 'Points per scored week', align: 'right', hideOnPhone: true },
-              { key: 'move', label: 'Wk', srLabel: 'Places moved since last week', align: 'center' },
+              { key: 'rank', label: '#', srLabel: w.colPointsRank, align: 'right' },
+              { key: 'team', label: w.colTeam },
+              { key: 'record', label: w.colRecord, align: 'right' },
+              { key: 'pf', label: w.colPf, srLabel: w.colPfFull, align: 'right' },
+              { key: 'avg', label: w.colAvg, srLabel: w.colAvgFull, align: 'right', hideOnPhone: true },
+              { key: 'move', label: w.colWk, srLabel: w.colWkFull, align: 'center' },
             ]}
             rows={board.rows.map((r) => {
-              const m = moveText(r.movement)
+              const m = moveText(r.movement, w)
               return {
                 id: r.rosterId,
                 highlight: r.isYou,
                 cells: [
                   { text: String(r.rank) },
-                  { text: `${r.name}${r.isYou ? ' (you)' : ''}` },
+                  { text: `${r.name}${r.isYou ? w.you : ''}` },
                   { text: r.record },
-                  { text: Math.round(r.pointsFor).toLocaleString(getAppIntlLocale()) },
+                  { text: w.num(Math.round(r.pointsFor)) },
                   { text: r.average == null ? '—' : r.average.toFixed(1) },
                   { text: m.text, tone: m.tone, title: m.label },
                 ],
               }
             })}
-            emptyText="No team in this league has a scored week yet."
+            emptyText={w.standingsEmpty}
           />
           {/*
             Not drawn on a phone since 2026-11-24 (CSS, the simplify pass): it is the table's PF column again
@@ -988,14 +1009,14 @@ function LeagueBody({ league }: { league: LeagueView }) {
           */}
           <div className="af-rk-pfchart">
             <WorkbookBarChart
-              title="Points for"
-              subtitle="Top ten, same data as the table"
-              valueLabel="Points"
+              title={w.chartTitle}
+              subtitle={w.chartSub}
+              valueLabel={w.chartValue}
               data={board.rows.slice(0, 10).map((row) => ({
                 key: row.rosterId,
                 label: row.name,
                 value: row.pointsFor,
-                displayValue: Math.round(row.pointsFor).toLocaleString(getAppIntlLocale()),
+                displayValue: w.num(Math.round(row.pointsFor)),
                 tone: row.isYou ? 'good' : 'accent',
               }))}
             />
@@ -1007,10 +1028,10 @@ function LeagueBody({ league }: { league: LeagueView }) {
         moved, unchanged, into the one fold at the foot of the card.
       */}
       <MoreDetail note={<RankingsMoreNote which="league" />} testId="rk-more">
-        <LeaguePowerCard league={league} />
+        <LeaguePowerCard league={league} w={w} />
         <p className="af-rk-fresh">
-          <b>Freshness</b> league last synced {fmtStamp(sel.lastSyncedAt)}
-          {board?.available && board.week != null ? ` · through week ${board.week}${board.seasonComplete ? ' (season complete)' : ''}` : ''}
+          <b>{w.freshness}</b>{' '}
+          {w.leagueFresh(w.stamp(sel.lastSyncedAt), board?.available ? board.week : null, board?.seasonComplete === true)}
         </p>
       </MoreDetail>
     </section>
@@ -1028,21 +1049,23 @@ function signed(n: number): string {
  * What the folded phone controls say while closed: the board, who is on it, and the sort.
  * Read off the same values the open controls mark as current, so the two cannot disagree.
  */
-export function boardControlsSummary(g: GlobalView, columns: RankColumn[]): string {
+export function boardControlsSummary(g: GlobalView, columns: RankColumn[], language = 'en'): string {
+  const w = messagesFor(rankingsScreenMessages, language)
   const board = g.tabs.find((t) => t.key === g.board)?.label ?? g.label
-  const who = g.divisionFilter?.active ? divisionRange(g.divisionFilter.band) : 'Everyone'
+  const who = g.divisionFilter?.active ? divisionRange(g.divisionFilter.band, w) : w.everyone
   const sorted = columns.find((c) => c.sortHref && c.sort && c.sort !== 'none')
-  const sort = sorted ? `${sorted.label === '#' ? 'Rank' : sorted.label} ${sorted.sort === 'ascending' ? '▲' : '▼'}` : null
-  return [board, g.divisionFilter ? who : null, sort ? `Sort: ${sort}` : null].filter(Boolean).join(' · ')
+  const column = sorted?.label === '#' ? messagesFor(rankTableMessages, language).rank : sorted?.label
+  const sort = sorted ? `${column} ${sorted.sort === 'ascending' ? '▲' : '▼'}` : null
+  return [board, g.divisionFilter ? who : null, sort ? w.sortedBy(sort) : null].filter(Boolean).join(' · ')
 }
 
-function divisionRange([lo, hi]: [number, number]): string {
-  return lo === hi ? `Division ${lo}` : `Divisions ${lo}–${hi}`
+function divisionRange([lo, hi]: [number, number], w: ScreenCopy): string {
+  return w.divisions(lo, hi)
 }
 
 /** "Top 12%" from a 0–1 share of established ratings below this one. */
-function topShare(p: number): string {
-  return `Top ${Math.max(1, Math.round((1 - p) * 100))}%`
+function topShare(p: number, w: ScreenCopy): string {
+  return w.top(Math.max(1, Math.round((1 - p) * 100)))
 }
 
 /**
@@ -1053,13 +1076,13 @@ function topShare(p: number): string {
  * ⚠ A HEAD-TO-HEAD WIN CAN LOWER THE RATING, because the rating is all-play. The log says so in
  * words beside the numbers rather than leaving a manager to think it is broken.
  */
-function ClassBody({ view, signedIn }: { view: ClassView; signedIn: boolean }) {
+function ClassBody({ view, signedIn, w }: { view: ClassView; signedIn: boolean; w: Words }) {
   if (view.empty) {
     return (
       <section className="af-rk-card">
-        <p className="af-rk-eyebrow">Class</p>
-        <p className="af-rk-empty">{view.empty}</p>
-        <ClassMethodCard />
+        <p className="af-rk-eyebrow">{w.classWord}</p>
+        <p className="af-rk-empty">{translateKnown(rankingsScreenMessages, view.empty, w.language)}</p>
+        <ClassMethodCard w={w} />
       </section>
     )
   }
@@ -1069,56 +1092,57 @@ function ClassBody({ view, signedIn }: { view: ClassView; signedIn: boolean }) {
   return (
     <>
       {you ? (
-        <section className="af-rk-card af-rk-youstrip" aria-label="Your Class">
+        <section className="af-rk-card af-rk-youstrip" aria-label={w.yourClass}>
           <div>
-            <p className="af-rk-eyebrow">Your Class · {view.sport}</p>
+            <p className="af-rk-eyebrow">{w.yourClassIn(view.sport)}</p>
             {established ? (
               <>
                 <p className="af-rk-bigrank">
-                  Class {you.classLevel}
-                  <small> · Division {you.division}</small>
+                  {w.classLevel(you.classLevel!)}
+                  <small>{w.classDivision(you.division!)}</small>
                 </p>
                 <p className="af-rk-sub">
-                  Rating <b>{you.rating}</b> ± {you.rd}
+                  {w.rating} <b>{you.rating}</b> ± {you.rd}
                   {you.percentile != null ? (
                     <>
                       {' '}
-                      · <b>{topShare(you.percentile)}</b> of {view.established.toLocaleString(getAppIntlLocale())} established managers
+                      · <b>{topShare(you.percentile, w)}</b>
+                      {w.ofEstablished(view.established)}
                     </>
                   ) : null}
                 </p>
                 <p className="af-rk-sub">
-                  Public leagues match you with <b>{divisionRange(you.band!)}</b>. A commissioner can invite you into any
-                  league.
+                  {w.matchBefore}
+                  <b>{divisionRange(you.band!, w)}</b>
+                  {w.matchAfter}
                 </p>
               </>
             ) : (
               <>
                 <p className="af-rk-bigrank">
-                  Provisional
+                  {w.provisional}
                   <small>
                     {' '}
                     · {you.rating} ± {you.rd}
                   </small>
                 </p>
                 <p className="af-rk-sub">
-                  Your Class is set once the ± narrows to {GLICKO.establishedRd} — {you.rdToEstablish} more points of
-                  certainty, which a few more finished weeks bring. Until then no league turns you away.
+                  {w.provisionalNote(GLICKO.establishedRd, you.rdToEstablish)}
                 </p>
               </>
             )}
           </div>
-          <ul className="af-rk-moves" aria-label="Class summary">
+          <ul className="af-rk-moves" aria-label={w.classSummaryAria}>
             <li>
-              <span>Head-to-head</span>
+              <span>{w.classH2h}</span>
               <b>{you.record}</b>
             </li>
             <li>
-              <span>Rated weeks</span>
+              <span>{w.ratedWeeks}</span>
               <b>{you.games}</b>
             </li>
             <li>
-              <span>On AllFantasy</span>
+              <span>{w.onAllFantasy}</span>
               <b>{you.boardRank ? `#${you.boardRank}` : '—'}</b>
             </li>
           </ul>
@@ -1126,98 +1150,104 @@ function ClassBody({ view, signedIn }: { view: ClassView; signedIn: boolean }) {
             <a
               className="af-rk-btn"
               href={chimmyHref(
-                (established
-                  ? `My AllFantasy Class is ${you.classLevel} (Division ${you.division}), rating ${you.rating} ±${you.rd}`
-                  : `My AllFantasy Class is still provisional, rating ${you.rating} ±${you.rd}`) +
-                  `, head-to-head ${you.record}` +
-                  (last
-                    ? `. Last rated week (${last.season} week ${last.week}): I beat ${last.allPlayWins} of ${last.allPlayGames} teams in my league` +
-                      (last.result ? `, ${last.result === 'W' ? 'won' : last.result === 'L' ? 'lost' : 'tied'} my matchup` : '') +
-                      `, rating ${signed(last.weekChange)}`
-                    : '') +
-                  '. Why did my Class rating move, and what decisions would raise it?',
+                w.askClass({
+                  classLevel: established ? you.classLevel : null,
+                  division: you.division,
+                  rating: you.rating,
+                  rd: you.rd,
+                  record: you.record,
+                  last: last
+                    ? {
+                        season: last.season,
+                        week: last.week,
+                        wins: last.allPlayWins,
+                        games: last.allPlayGames,
+                        result: last.result,
+                        change: signed(last.weekChange),
+                      }
+                    : null,
+                }),
                 view.sport,
               )}
             >
-              Ask Chimmy why I moved
+              {w.askMoved}
             </a>
           </div>
         </section>
       ) : signedIn ? (
         <p className="af-rk-note">
-          You have no rated weeks yet. Import a league with weekly matchups and your Class appears after the next
-          finished week.
+          {w.classNone}
         </p>
       ) : (
-        <p className="af-rk-note">Sign in to see your own Class and every week behind it.</p>
+        <p className="af-rk-note">{w.classOut}</p>
       )}
 
       {view.log.length > 0 ? (
         <section className="af-rk-card" id="rk-class-games">
           <p className="af-rk-eyebrow">
-            Your rated weeks
+            {w.weeksHead}
             <span className="af-rk-spacer" />
-            <span>last {LOG_WEEKS_SHOWN}, newest first</span>
+            <span>{w.weeksShown(LOG_WEEKS_SHOWN)}</span>
           </p>
           <div className="af-rk-weeklog">
             <RankTable
-              caption="Your rated weeks and how each moved your Class rating"
+              caption={w.weeksCaption}
               rowHeaderIndex={0}
               columns={[
-                { key: 'when', label: 'Week' },
-                { key: 'chg', label: 'Rating', srLabel: 'Rating change that week, and the rating it left', align: 'right' },
-                { key: 'allplay', label: 'Vs the league', srLabel: 'Teams you outscored that week, every league — what moves the rating' },
-                { key: 'h2h', label: 'Matchup', srLabel: 'Your head-to-head result that week' },
-                { key: 'leagues', label: 'Leagues', srLabel: 'Each league’s share of the week’s change' },
+                { key: 'when', label: w.colWeek },
+                { key: 'chg', label: w.rating, srLabel: w.colRatingFull, align: 'right' },
+                { key: 'allplay', label: w.colAllPlay, srLabel: w.colAllPlayFull },
+                { key: 'h2h', label: w.colMatchup, srLabel: w.colMatchupFull },
+                { key: 'leagues', label: w.colLeagues, srLabel: w.colLeaguesFull },
               ]}
-              rows={groupClassWeeks(view.log).map((w) => {
-                const one = w.leagues.length === 1 ? w.leagues[0] : null
-                const record = weekRecord(w)
+              rows={groupClassWeeks(view.log).map((week) => {
+                const one = week.leagues.length === 1 ? week.leagues[0] : null
+                const record = weekRecord(week)
                 return {
-                  id: w.key,
+                  id: week.key,
                   cells: [
-                    { text: `${w.season} wk ${w.week}` },
+                    { text: w.weekKey(week.season, week.week) },
                     {
-                      text: signed(w.change),
+                      text: signed(week.change),
                       // Toned on the ROUNDED move: a −0.3 week printed "0" in red.
-                      tone: Math.round(w.change) > 0 ? 'good' : Math.round(w.change) < 0 ? 'bad' : 'muted',
-                      sub: `now ${Math.round(w.ratingAfter)}`,
+                      tone: Math.round(week.change) > 0 ? 'good' : Math.round(week.change) < 0 ? 'bad' : 'muted',
+                      sub: w.now(Math.round(week.ratingAfter)),
                     },
                     {
-                      text: `Beat ${w.allPlayWins % 1 === 0 ? w.allPlayWins : w.allPlayWins.toFixed(1)} of ${w.allPlayGames}`,
-                      sub: one ? `${one.pointsFor.toFixed(1)} pts` : `across ${w.leagues.length} leagues`,
+                      text: w.beat(week.allPlayWins % 1 === 0 ? String(week.allPlayWins) : week.allPlayWins.toFixed(1), week.allPlayGames),
+                      sub: one ? w.pts(one.pointsFor.toFixed(1)) : w.acrossLeagues(week.leagues.length),
                     },
                     one?.result
                       ? {
-                          text: `${one.result} ${one.pointsFor.toFixed(1)}–${(one.pointsAgainst ?? 0).toFixed(1)}`,
+                          text: w.result(one.result, `${one.pointsFor.toFixed(1)}–${(one.pointsAgainst ?? 0).toFixed(1)}`),
                           sub:
-                            [one.opponentLabel ? `vs ${one.opponentLabel}` : null, one.opponentClassNow != null ? `Class ${one.opponentClassNow} now` : null]
+                            [one.opponentLabel ? w.versus(one.opponentLabel) : null, one.opponentClassNow != null ? w.classNow(one.opponentClassNow) : null]
                               .filter(Boolean)
                               .join(' · ') || undefined,
                           tone: one.result === 'W' ? 'good' : one.result === 'L' ? 'bad' : 'muted',
                         }
                       : !one && record
-                        ? { text: record, tone: w.wins > w.losses ? 'good' : w.wins < w.losses ? 'bad' : 'muted' }
+                        ? { text: record, tone: week.wins > week.losses ? 'good' : week.wins < week.losses ? 'bad' : 'muted' }
                         : { text: '—', tone: 'muted' },
                     one
-                      ? { text: one.leagueName?.trim() || 'League' }
+                      ? { text: one.leagueName?.trim() || w.league }
                       : {
-                          text: `${w.leagues.length} leagues`,
-                          sub: w.leagues.map((l) => `${l.leagueName?.trim() || 'League'} ${signed(l.leagueShare)}`).join(' · '),
+                          text: w.leaguesCount(week.leagues.length),
+                          sub: week.leagues.map((l) => `${l.leagueName?.trim() || w.league} ${signed(l.leagueShare)}`).join(' · '),
                         },
                   ],
                 }
               })}
-              emptyText="No rated weeks yet."
+              emptyText={w.weeksEmpty}
             />
           </div>
           {/* Closed until tapped (2026-11-24, the simplify pass): the same lesson under every visit's log. */}
           <details className="af-rk-earnfold af-rk-classwhy" data-testid="rk-class-why">
-            <summary>How your rating moves</summary>
+            <summary>{w.ratingMoves}</summary>
             <p className="af-rk-note">
-              Your rating follows how you scored against <b>everyone in your league</b> that week, not only your matchup —
-              so a win while most of the league outscored you can still lower it, and a loss in a high-scoring week can raise
-              it. Every league you played that week folds into one update; the Leagues column shows each one&apos;s share.
+              {w.ratingMovesBefore}
+              <b>{w.ratingMovesBold}</b>
+              {w.ratingMovesAfter}
             </p>
           </details>
         </section>
@@ -1225,74 +1255,73 @@ function ClassBody({ view, signedIn }: { view: ClassView; signedIn: boolean }) {
 
       <section className="af-rk-card">
         {view.divisionFilter ? (
-          <div className="af-rk-classbar" role="group" aria-label="Who is on this board" data-active={view.divisionFilter.active ? 'true' : 'false'}>
+          <div className="af-rk-classbar" role="group" aria-label={w.whoAria} data-active={view.divisionFilter.active ? 'true' : 'false'}>
             {view.divisionFilter.active ? (
               <Link href={view.divisionFilter.offHref} className="af-rk-tab" scroll={false}>
-                Everyone
+                {w.everyone}
               </Link>
             ) : (
               <span className="af-rk-tab" aria-current="page">
-                Everyone
+                {w.everyone}
               </span>
             )}
             {view.divisionFilter.active ? (
               <span className="af-rk-tab" aria-current="page">
-                {divisionRange(view.divisionFilter.band)}
+                {divisionRange(view.divisionFilter.band, w)}
               </span>
             ) : (
               <Link href={view.divisionFilter.href} className="af-rk-tab" scroll={false}>
-                {divisionRange(view.divisionFilter.band)}
+                {divisionRange(view.divisionFilter.band, w)}
               </Link>
             )}
             <span className="af-rk-classnote">
               {view.divisionFilter.active
-                ? 'The managers public leagues match you with.'
-                : `Show only ${divisionRange(view.divisionFilter.band)} — who public leagues match you with.`}
+                ? w.classFilterOn
+                : w.classFilterOff(divisionRange(view.divisionFilter.band, w))}
             </span>
           </div>
         ) : null}
         <p className="af-rk-eyebrow">
-          Class board <TopicTip topic="classRating" />
+          {w.classBoard} <TopicTip topic="classRating" />
           <span className="af-rk-spacer" />
-          <span>AllFantasy managers with an established Class</span>
+          <span>{w.classBoardWho}</span>
         </p>
         <RankTable
-          caption="Class board"
+          caption={w.classBoard}
           columns={[
-            { key: 'rank', label: '#', srLabel: 'Rank', align: 'right' },
-            { key: 'manager', label: 'Manager' },
-            { key: 'class', label: 'Class', srLabel: 'Class and division', align: 'right' },
-            { key: 'rating', label: 'Rating', srLabel: 'Rating and how sure it is', align: 'right', hideOnPhone: true },
-            { key: 'record', label: 'Record', srLabel: 'Head-to-head record', align: 'right', hideOnPhone: true },
-            { key: 'top', label: 'Top', srLabel: 'Share of established managers at or above', align: 'right', hideOnPhone: true },
+            { key: 'rank', label: '#', srLabel: w.colRank, align: 'right' },
+            { key: 'manager', label: w.colManager },
+            { key: 'class', label: w.classWord, srLabel: w.colClassFull, align: 'right' },
+            { key: 'rating', label: w.rating, srLabel: w.colRatingSure, align: 'right', hideOnPhone: true },
+            { key: 'record', label: w.colRecord, srLabel: w.colH2hFull, align: 'right', hideOnPhone: true },
+            { key: 'top', label: w.colTop, srLabel: w.colTopFull, align: 'right', hideOnPhone: true },
           ]}
           rows={view.board.map((r) => ({
             id: r.userId,
             highlight: r.isYou,
             cells: [
               { text: String(r.rank), tone: r.isYou ? 'accent' : undefined },
-              { text: `${r.handle}${r.isYou ? ' (you)' : ''}`, sub: r.level != null ? `Lvl ${r.level}` : undefined },
-              { text: String(r.classLevel), sub: `Div ${r.division}`, tone: r.isYou ? 'accent' : undefined },
+              { text: `${r.handle}${r.isYou ? w.you : ''}`, sub: r.level != null ? w.lvl(r.level) : undefined },
+              { text: String(r.classLevel), sub: w.div(r.division), tone: r.isYou ? 'accent' : undefined },
               { text: `${r.rating} ± ${r.rd}` },
-              { text: r.record, sub: `${r.games} weeks` },
-              { text: topShare(r.percentile) },
+              { text: r.record, sub: w.weeksCount(r.games) },
+              { text: topShare(r.percentile, w) },
             ],
           }))}
           emptyText={
             view.divisionFilter?.active
-              ? 'No AllFantasy manager in your divisions has an established Class yet.'
-              : 'No AllFantasy manager has an established Class yet.'
+              ? w.classBoardEmptyDiv
+              : w.classBoardEmpty
           }
         />
         <p className="af-rk-fresh">
-          <b>Freshness</b> {view.rated.toLocaleString(getAppIntlLocale())} managers rated, on AllFantasy or not ·{' '}
-          {view.established.toLocaleString(getAppIntlLocale())} established · calculated {fmtStamp(view.computedAt)}
+          <b>{w.freshness}</b> {w.classFresh(view.rated, view.established, w.stamp(view.computedAt))}
         </p>
         {you ? (
           <YouBar
             href="#rk-class-games"
-            label="Your Class"
-            value={established ? `Class ${you.classLevel}` : 'Provisional'}
+            label={w.yourClass}
+            value={established ? w.classLevel(you.classLevel!) : w.provisional}
             action={`${you.rating} ±${you.rd}`}
           />
         ) : null}
@@ -1304,41 +1333,32 @@ function ClassBody({ view, signedIn }: { view: ClassView; signedIn: boolean }) {
         empty state keeps it in its card — there it is the only thing to read.
       */}
       <MoreDetail note={<RankingsMoreNote which="class" />} testId="rk-more">
-        <ClassMethodCard />
+        <ClassMethodCard w={w} />
       </MoreDetail>
     </>
   )
 }
 
-function ClassMethodCard() {
+function ClassMethodCard({ w }: { w: Words }) {
+  const points: Array<[string, string]> = [
+    [w.classM1, w.classM1Text],
+    [w.classM2, w.classM2Text],
+    [w.classM3, w.classM3Text],
+    [w.classM4, w.classM4Text],
+    [w.classM5, w.classM5Text],
+  ]
   return (
     <section className="af-rk-card">
-      <p className="af-rk-eyebrow">How Class is rated</p>
+      <p className="af-rk-eyebrow">{w.classMethod}</p>
       <ul className="af-rk-method">
-        <li>
-          <b>Every finished week counts</b> — imported history and leagues played here. A week is rated once your league
-          has moved past it, never while it is still being played.
-        </li>
-        <li>
-          <b>You against the whole league.</b> Each week compares your score with every team in the league, so who you
-          happened to be scheduled against does not decide it.
-        </li>
-        <li>
-          <b>The field matters.</b> Outscoring a strong league moves you more than outscoring a weak one.
-        </li>
-        <li>
-          <b>± is how sure we are.</b> It shrinks as you play and grows back over an offseason. The board ranks by the
-          rating minus twice that, so nobody tops it on a lucky few weeks.
-        </li>
-        <li>
-          <b>Class is your weight class.</b> Class 1–25 is where you sit among established managers; every five Classes
-          is a Division. Find a League uses this to sort NFL matches by competitive fit.
-        </li>
+        {points.map(([lead, rest]) => (
+          <li key={lead}>
+            <b>{lead}</b>
+            {rest}
+          </li>
+        ))}
       </ul>
-      <p className="af-rk-note">
-        League-mates who are not on AllFantasy are rated too, from their own weeks. Level, on the other tabs, is how much
-        you have played; Class is how well.
-      </p>
+      <p className="af-rk-note">{w.classMethodNote}</p>
     </section>
   )
 }
@@ -1347,35 +1367,35 @@ function ClassMethodCard() {
  * Power score and trend for one league — what the retired `/rankings` page showed.
  * Read from the league's stored power ranking only; nothing is computed on view.
  */
-function LeaguePowerCard({ league }: { league: LeagueView }) {
+function LeaguePowerCard({ league, w }: { league: LeagueView; w: Words }) {
   const power = league.power
   return (
     <div className="af-rk-power">
       <p className="af-rk-eyebrow">
-        Power <TopicTip topic="storedPowerRanking" />
+        {w.power} <TopicTip topic="storedPowerRanking" />
         <span className="af-rk-spacer" />
-        <span>{power ? `week ${power.week}, ${power.season} · run ${fmtStamp(power.computedAt)}` : 'not run yet'}</span>
+        <span>{power ? w.powerRun(power.week, power.season, w.stamp(power.computedAt)) : w.powerNotRun}</span>
       </p>
       {power ? (
         <>
           <RankTable
-            caption={`${league.selected?.name ?? 'League'} power ranking`}
+            caption={w.powerCaption(league.selected?.name ?? w.league)}
             columns={[
-              { key: 'rank', label: '#', srLabel: 'Power rank', align: 'right' },
-              { key: 'team', label: 'Team' },
-              { key: 'score', label: 'Power', srLabel: 'Power score', align: 'right' },
-              { key: 'move', label: 'Move', srLabel: 'Places moved since the last power ranking', align: 'center' },
-              { key: 'tier', label: 'Tier', hideOnPhone: true },
-              { key: 'record', label: 'Record', align: 'right', hideOnPhone: true },
+              { key: 'rank', label: '#', srLabel: w.colPowerRank, align: 'right' },
+              { key: 'team', label: w.colTeam },
+              { key: 'score', label: w.power, srLabel: w.colPowerFull, align: 'right' },
+              { key: 'move', label: w.colPowerMove, srLabel: w.colPowerMoveFull, align: 'center' },
+              { key: 'tier', label: w.colTier, hideOnPhone: true },
+              { key: 'record', label: w.colRecord, align: 'right', hideOnPhone: true },
             ]}
             rows={power.rows.map((r) => {
-              const m = moveText(r.move)
+              const m = moveText(r.move, w)
               return {
                 id: `${r.rank}-${r.name}`,
                 highlight: r.isYou,
                 cells: [
                   { text: String(r.rank), tone: r.isYou ? 'accent' : undefined },
-                  { text: `${r.name}${r.isYou ? ' (you)' : ''}`, sub: r.momentum ?? undefined },
+                  { text: `${r.name}${r.isYou ? w.you : ''}`, sub: r.momentum ?? undefined },
                   { text: r.powerScore.toFixed(1), tone: r.isYou ? 'accent' : undefined },
                   { text: m.text, tone: m.tone, title: m.label },
                   { text: r.tier ?? '—' },
@@ -1383,18 +1403,18 @@ function LeaguePowerCard({ league }: { league: LeagueView }) {
                 ],
               }
             })}
-            emptyText="No team in this power ranking."
+            emptyText={w.powerEmpty}
           />
           {power.yours ? (
             <div className="af-rk-power-notes">
               {power.yours.strengths ? (
                 <p>
-                  <b className="af-rk-tone-good">Strengths</b> {power.yours.strengths}
+                  <b className="af-rk-tone-good">{w.strengths}</b> {power.yours.strengths}
                 </p>
               ) : null}
               {power.yours.risks ? (
                 <p>
-                  <b className="af-rk-tone-bad">Risks</b> {power.yours.risks}
+                  <b className="af-rk-tone-bad">{w.risks}</b> {power.yours.risks}
                 </p>
               ) : null}
             </div>
@@ -1402,7 +1422,7 @@ function LeaguePowerCard({ league }: { league: LeagueView }) {
         </>
       ) : (
         <p className="af-rk-note">
-          Nobody in this league has run a power ranking yet. Run one in Power rankings and it shows here for everyone.
+          {w.powerNone}
         </p>
       )}
       <div className="af-rk-headact">
@@ -1410,7 +1430,7 @@ function LeaguePowerCard({ league }: { league: LeagueView }) {
           className="af-rk-btn"
           href={`/core/rankings?scope=league&panel=power${league.selected ? `&league=${encodeURIComponent(league.selected.id)}` : ''}`}
         >
-          {power ? 'Luck, odds and win window →' : 'Run power rankings →'}
+          {power ? w.powerOpen : w.powerRunLink}
         </Link>
       </div>
     </div>
@@ -1459,6 +1479,7 @@ function portfolioTabs(data: RankingsData, copy: RankingCopy) {
 
 export function Rankings({ data, leagueId = null, language = 'en' }: { data: RankingsData; leagueId?: string | null; language?: string }) {
   const copy = messagesFor(rankingMessages, language)
+  const w = wordsFor(language)
   const hidden: Array<[string, string]> = [
     ...(data.scope !== 'global' ? ([['scope', data.scope]] as Array<[string, string]>) : []),
     ...(data.global && data.global.board !== 'overall' ? ([['board', data.global.board]] as Array<[string, string]>) : []),
@@ -1490,12 +1511,7 @@ export function Rankings({ data, leagueId = null, language = 'en' }: { data: Ran
         scope={data.scope}
         /* The community board says when it was worked out on the line under it (RankingsBoardFoot). */
         computedLine={
-          g ? null : (
-            <>
-              Calculated {fmtStamp(data.computedAt)} from {data.population} ranked{' '}
-              {data.population === 1 ? 'manager' : 'managers'}
-            </>
-          )
+          g ? null : w.calculated(w.stamp(data.computedAt), data.population)
         }
         belowHead={
           g?.you ? (
@@ -1503,10 +1519,15 @@ export function Rankings({ data, leagueId = null, language = 'en' }: { data: Ran
               movement={g.movementTracked ? g.you.movement : null}
               whyHref={g.rows.find((r) => r.isYou)?.explainHref ?? null}
               chimmyHref={chimmyHref(
-                `I'm #${g.you.rank} of ${g.you.of} on the AllFantasy ${g.label} board (${g.metricLabel}: ${g.you.display})` +
-                  (g.you.movement.sevenDay ? `, ${g.you.movement.sevenDay > 0 ? 'up' : 'down'} ${Math.abs(g.you.movement.sevenDay)} in 7 days` : '') +
-                  (g.rivals[0] ? `. @${g.rivals[0].handle} is right above me at ${g.rivals[0].display}` : '') +
-                  '. What is holding my rank back, and what would move it most?',
+                w.askBoard({
+                  rank: g.you.rank,
+                  of: g.you.of,
+                  board: g.label,
+                  metric: g.metricLabel,
+                  value: g.you.display,
+                  sevenDay: g.you.movement.sevenDay,
+                  rival: g.rivals[0] ? { handle: g.rivals[0].handle, value: g.rivals[0].display } : null,
+                }),
               )}
               extra={headActions}
             />
@@ -1548,28 +1569,28 @@ export function Rankings({ data, leagueId = null, language = 'en' }: { data: Ran
         </div>
       ) : data.scope === 'class' ? (
         data.classView ? (
-          <ClassBody view={data.classView} signedIn={data.signedIn} />
+          <ClassBody view={data.classView} signedIn={data.signedIn} w={w} />
         ) : (
           <section className="af-rk-card">
-            <p className="af-rk-a">Class ratings could not be read just now.</p>
+            <p className="af-rk-a">{w.classUnread}</p>
           </section>
         )
       ) : data.scope === 'global' && data.global ? (
-        <CommunityView data={data} g={data.global} />
+        <CommunityView data={data} g={data.global} w={w} />
       ) : data.scope === 'portfolio' ? (
         data.portfolio ? (
-          <PortfolioBody data={data} p={data.portfolio} />
+          <PortfolioBody data={data} p={data.portfolio} w={w} />
         ) : (
           <section className="af-rk-card">
-            <p className="af-rk-a">Sign in to see your own portfolio ranking — your score, your XP and every league-season behind them.</p>
+            <p className="af-rk-a">{w.portfolioOut}</p>
           </section>
         )
       ) : data.league ? (
         data.signedIn ? (
-          <LeagueBody league={data.league} />
+          <LeagueBody league={data.league} w={w} />
         ) : (
           <section className="af-rk-card">
-            <p className="af-rk-a">Sign in to see the standings of your own leagues.</p>
+            <p className="af-rk-a">{w.leagueOut}</p>
           </section>
         )
       ) : null}

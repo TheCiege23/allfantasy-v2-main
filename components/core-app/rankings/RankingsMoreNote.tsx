@@ -18,7 +18,7 @@ const rankingsMoreMessages = defineMessages({
     community: 'Próximos a superar: los mánagers justo por encima de ti',
     portfolio: 'Cómo se forma mi puntuación · tendencias · escalera de niveles',
     league: 'Puntuación de poder · última sincronización',
-    class: 'Cómo se calcula la Class',
+    class: 'Cómo se calcula la Clase',
   },
 })
 

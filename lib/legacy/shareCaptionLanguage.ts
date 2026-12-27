@@ -17,6 +17,14 @@ export function captionLanguageRule(language: string | null | undefined): string
     : ''
 }
 
+/** For /api/rankings/dynasty-roadmap: the plan's sentences, but not the fixed values the panel looks up. */
+export function roadmapLanguageRule(language: string | null | undefined): string {
+  const name = writeIn(language)
+  return name
+    ? `\n\nLANGUAGE: write every sentence and every year's theme in ${name}. Keep player, team and league names and positions exactly as given. Keep the JSON keys, the "Year N: " prefix of each label, and the values of horizon, currentPhase and confidence, in English exactly as listed.`
+    : ''
+}
+
 /** For /api/legacy/ai-report: the sentences, but not the fixed values the page looks up. */
 export function reportLanguageRule(language: string | null | undefined): string {
   const name = writeIn(language)

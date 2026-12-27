@@ -22,6 +22,8 @@ type DynastyRoadmapLeagueInput = {
   isDynasty?: boolean | null
   isSuperFlex?: boolean | null
   leagueName?: string | null
+  /** The reader's language: the plan is written in it. */
+  language?: string | null
 }
 
 type DynastyRoadmapRequestBody = {
@@ -43,6 +45,7 @@ type DynastyRoadmapRequestBody = {
   weakPositions: string[]
   topAssets: string[]
   leagueName?: string
+  language?: string
 }
 
 /** A position group scoring under this share of the team's strongest group is called weak. */
@@ -89,6 +92,7 @@ export function buildDynastyRoadmapRequest(
 
   return {
     ...(league.sport ? { sport: league.sport } : {}),
+    ...(league.language && league.language !== 'en' ? { language: league.language } : {}),
     leagueType: league.isDynasty ? 'Dynasty' : 'Redraft',
     isSF: league.isSuperFlex ?? false,
     goal: team.composite >= COMPETE_AT_COMPOSITE ? 'compete' : 'rebuild',
