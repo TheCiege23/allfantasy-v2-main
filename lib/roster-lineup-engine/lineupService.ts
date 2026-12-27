@@ -20,7 +20,7 @@ import { TEAM_NOT_SWITCHED_CODE, lineupTeamNotSwitchedMessage } from '@/lib/leag
 import { mirroredTeamOfRoster } from '@/lib/league/switching/switchedTeamsServer'
 import { hashPlayerDataSnapshot, recordAfRosterMoveHistory } from './rosterMoveHistory'
 import { lineupLayout, type AutomaticChangeUndo } from '@/lib/lineup-automation/automaticChangeUndo'
-import { upsertAfLineupLockState, resolveFullLineupLockContext } from './lineupLockService'
+import { upsertAfLineupLockState, resolveFullLineupLockContext, resolveLineupSaveWeek } from './lineupLockService'
 import type { LineupValidationContext } from './types'
 import { isCommissionerRosterLocked } from '@/lib/league/commissioner-roster-lock'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
@@ -355,8 +355,14 @@ async function runRosterLineupWithEngine(
   if (league.survivorMode === true && (input.source === 'user_save' || input.source === 'system')) {
     const { forcedBenchSaveRefusal } = await import('@/lib/survivor/survivorForcedBench')
     const names = lineupPlayerNames(roster.playerData, input.nextPlayerData)
+    // 🛑 NOT `input.week`: a hosted league saves every week as week 1, so the bench was never found, the save
+    // went through with no word, and the player then scored nothing.
+    const week = await resolveLineupSaveWeek({
+      leagueId: input.leagueId, rosterId: input.rosterId, settings: league.settings,
+      week: input.week, leagueWeek: weekFromLeagueSettings(league.settings),
+    })
     const refusal = await forcedBenchSaveRefusal({
-      leagueId: input.leagueId, rosterId: input.rosterId, week: input.week,
+      leagueId: input.leagueId, rosterId: input.rosterId, week,
       starterIds: lineupPlayerIds(input.nextPlayerData, 'starters'), language: league.language ?? null, nameOf: names,
     })
     if (refusal) return { ok: false, error: refusal, status: 409 }

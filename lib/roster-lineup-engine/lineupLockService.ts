@@ -14,6 +14,7 @@ import { ensureDailySportSeasonStart } from '@/lib/season-week/deriveDailySportS
 import { hydrateRedraftLineupLocks } from '@/lib/redraft/lineupLock'
 import { isDailyLineupScoringEnabled } from '@/lib/redraft/dailyLineups'
 import { resolveEffectiveRedraftWeek } from '@/lib/season-week/effectiveRedraftWeek'
+import { survivorLineupWeek } from '@/lib/survivor/survivorLineupWeek'
 import { editableTournamentGameSport } from '@/lib/tournament/seasonGameLineupEvidence'
 
 export type LineupLockResolveArgs = {
@@ -296,28 +297,51 @@ const lockWeekCache = new Map<string, { at: number; week: number | null }>()
  * every other reader reads it (`resolveEffectiveRedraftWeek` — a native season's own week, an imported
  * one's from the schedule). Null when there is no redraft season or it cannot be read; the caller's
  * week then stands. Cached a minute per roster, since the automations resolve locks roster by roster.
+ *
+ * A Survivor league can be one week further on: its season waits for the council, its lineups open once
+ * last week is scored (`survivorLineupWeek`).
  */
-async function resolveCurrentLockWeek(leagueId: string, rosterId: string, nowMs: number): Promise<number | null> {
+async function resolveCurrentLockWeek(leagueId: string, rosterId: string, settings: unknown, nowMs: number): Promise<number | null> {
   const hit = lockWeekCache.get(rosterId)
   if (hit && nowMs - hit.at < LOCK_WEEK_TTL_MS) return hit.week
   let week: number | null = null
   try {
     const [roster, league] = await Promise.all([
       prisma.roster.findUnique({ where: { id: rosterId }, select: { redraftRosterId: true } }),
-      prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true } }),
+      prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, survivorMode: true } }),
     ])
     if (roster?.redraftRosterId && league) {
       const redraft = await prisma.redraftRoster.findUnique({
         where: { id: roster.redraftRosterId },
         select: { season: { select: { id: true, currentWeek: true } } },
       })
-      if (redraft?.season) week = await resolveEffectiveRedraftWeek(redraft.season, league.platform)
+      if (redraft?.season) {
+        week = await resolveEffectiveRedraftWeek(redraft.season, league.platform)
+        if (league.survivorMode) week = await survivorLineupWeek({ leagueId, settings, seasonWeek: week, now: new Date(nowMs) })
+      }
     }
   } catch {
     week = null
   }
   lockWeekCache.set(rosterId, { at: nowMs, week })
   return week
+}
+
+/**
+ * The league week a save is for. A hosted league's settings carry no week, so its lineup screen saves "the current
+ * week" as week 1 (`leagueWeek`); that is answered with the week the lock uses. A save that names another week
+ * keeps it.
+ */
+export async function resolveLineupSaveWeek(input: {
+  leagueId: string
+  rosterId: string
+  settings: unknown
+  week: number
+  leagueWeek: number
+  now?: Date
+}): Promise<number> {
+  if (input.week !== input.leagueWeek) return input.week
+  return (await resolveCurrentLockWeek(input.leagueId, input.rosterId, input.settings, (input.now ?? new Date()).getTime())) ?? input.week
 }
 
 export function clearLineupLockWeekCache(): void {
@@ -343,7 +367,7 @@ export function clearLineupLockWeekCache(): void {
  * the real current week with it; one asking about another week explicitly keeps that week.
  */
 async function withCurrentLockWeek(args: LineupLockResolveArgs, now: Date): Promise<LineupLockResolveArgs> {
-  const current = await resolveCurrentLockWeek(args.leagueId, args.rosterId, now.getTime())
+  const current = await resolveCurrentLockWeek(args.leagueId, args.rosterId, args.settings, now.getTime())
   if (current == null || current === args.leagueWeek) return args
   return {
     ...args,
