@@ -42,6 +42,7 @@ import {
   type RolloverHousekeepingResult,
 } from './dynastyRolloverHousekeeping'
 import { ensureScheduleForNewSeason, syncCompletedDraftToRedraftSeason } from '@/lib/redraft/finalizeDraftToRedraftSeason'
+import { moveSeasonLinks } from '@/lib/league-runtime/seasonRosterLink'
 import { getPlatformEvents, EVENT } from '@/lib/events'
 import { logAction } from '@/server/services/auditService'
 
@@ -104,9 +105,15 @@ export async function activateDynastySeasonWithoutDraft(input: {
   now: Date
 }): Promise<{ activated: boolean; housekeeping: RolloverHousekeepingResult | null }> {
   const { leagueId, season, now } = input
-  const activated = await prisma.redraftSeason.updateMany({
-    where: { id: season.id, status: 'setup' },
-    data: { status: 'active', currentWeek: Math.max(1, season.currentWeek ?? 0) },
+  // The season starts and its teams move into it together: a running season with teams still on the finished one
+  // would take their lineups and give them nothing.
+  const activated = await prisma.$transaction(async (tx) => {
+    const started = await tx.redraftSeason.updateMany({
+      where: { id: season.id, status: 'setup' },
+      data: { status: 'active', currentWeek: Math.max(1, season.currentWeek ?? 0) },
+    })
+    if (started.count > 0) await moveSeasonLinks(tx, leagueId, season.id)
+    return started
   })
   if (activated.count === 0) return { activated: false, housekeeping: null }
 

@@ -16,6 +16,12 @@ on:
       - 'prisma/schema.prisma'
       - '__tests__/keeper/keeper-season-end-rehearsal.integration.test.ts'
       - '__tests__/redraft/dynasty-next-season-db.test.ts'
+      - '__tests__/redraft/dynasty-full-path-postgres.test.ts'
+      - 'lib/redraft/finalizeDraftToRedraftSeason.ts'
+      - 'lib/live-draft-engine/finalizationJob.ts'
+      - 'lib/league-runtime/redraftRosterMoveSync.ts'
+      - 'lib/league-runtime/seasonRosterLink.ts'
+      - 'lib/roster-lineup-engine/lineupService.ts'
       - '.github/workflows/season-rollover-db.yml'
   workflow_dispatch:
 permissions:
@@ -49,3 +55,31 @@ jobs:
           __tests__/keeper/keeper-season-end-rehearsal.integration.test.ts
           __tests__/redraft/dynasty-next-season-db.test.ts
           __tests__/survivor/crowned-history-db.test.ts
+  # Its own job: one league played from the invite into its second season, every week of the first one scored.
+  dynasty-second-season:
+    name: A dynasty league played into its second season
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      DATABASE_URL: postgresql://dynasty:dynasty-test-only@127.0.0.1:55479/dynasty_full_path_audit
+      DIRECT_URL: postgresql://dynasty:dynasty-test-only@127.0.0.1:55479/dynasty_full_path_audit
+      RUN_DYNASTY_FULL_PATH_DB: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/ci/start-postgres.sh 18 "$DATABASE_URL"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Create isolated test schema
+        run: node scripts/prisma-cli-guard.cjs db push --skip-generate
+      # `db push` makes the two tables but not the triggers that fill and protect them (create-league-db.yml).
+      - name: Add the lineup-history tables and triggers production has
+        run: |
+          echo 'DROP TABLE redraft_player_state_events, redraft_lineup_history_epochs;' | npx prisma db execute --stdin --schema prisma/schema.prisma
+          for m in 20261018010000_redraft_lineup_history 20261018020000_redraft_history_integrity; do
+            npx prisma db execute --file "prisma/migrations/$m/migration.sql" --schema prisma/schema.prisma
+          done
+      - name: Draft, season, offseason, rookie draft, and a second season with its own lineups
+        run: npx vitest run __tests__/redraft/dynasty-full-path-postgres.test.ts
