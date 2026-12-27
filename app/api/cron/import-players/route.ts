@@ -782,7 +782,17 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
           sport: 'NFL',
           deadlineAt: Date.now() + budget.remainingMs(),
         })
+        // Database only: moves a stats link to the record with the player's exact birth date.
+        const { repairNflStatsLinks } = await import('@/lib/player-match/nflStatsLinkRepair')
+        const { prisma: identityDb } = await import('@/lib/prisma')
+        const statsLinks = await repairNflStatsLinks(identityDb, { write: true, isExhausted: () => budget.exhausted() })
+          .catch((e: unknown) => ({ error: e instanceof Error ? e.message.slice(0, 200) : 'failed' }))
+        if ('written' in statsLinks && statsLinks.repairs.length > 0) {
+          console.log(`[cron/import-players] stats links moved ${statsLinks.written}/${statsLinks.planned}: ${statsLinks.repairs.join('; ')}`)
+        }
         identity = {
+          statsLinks,
+          birthDateRefused: filled.birthDateRefused,
           repairChecked: repaired.checked,
           repaired: repaired.repaired,
           leftForReview: repaired.leftForReview,
@@ -1254,6 +1264,8 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
               deferredPhases,
               sleeperNbaRows,
               sleeperNbaIdentities,
+              // Before and after of every NFL stats link moved this run, which is also how to undo one.
+              nflStatsLinks: identity?.statsLinks ?? null,
               budgetExhausted: budget.exhausted(),
               budgetElapsedMs: budget.elapsedMs(),
             }),
