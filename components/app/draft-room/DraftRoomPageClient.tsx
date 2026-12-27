@@ -10,6 +10,7 @@ import { queueEntryFromPlayer } from '@/lib/draft-queue-engine/queueEntryFromPla
 import { tradeDraftStateFingerprint as buildTradeDraftStateFingerprint } from '@/components/app/draft-room/tradeDraftStateFingerprint'
 import { ActiveTeamSwitcher } from '@/components/league/ActiveTeamSwitcher'
 import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo } from 'react'
+import type { ComponentProps } from 'react'
 import {
   isAllFantasyAdpEnabled,
   resolveAllFantasyAdpDraftMode,
@@ -4805,6 +4806,24 @@ export function DraftRoomPageClient({
     session?.status === 'in_progress' &&
     currentPick?.overall != null &&
     youreUpDismissedOverall !== currentPick.overall
+  // An auction held in person: nobody is on the clock and nobody bids here. The middle of the top bar counts the sales,
+  // and Undo sits beside the last one.
+  const inPerson: {
+    topBar?: Partial<ComponentProps<typeof DraftTopBar>>
+    board?: Partial<ComponentProps<typeof DraftBoard>>
+    shell?: Partial<ComponentProps<typeof DraftRoomShell>>
+  } = offlineAuction
+    ? {
+        topBar: {
+          currentManagerOnClock: null, pickLabel: null, timerSeconds: null, onResetTimer: undefined, onUndoPick: undefined,
+          idleClockLabel:
+            session.status === 'paused' ? saleCopy.pausedShort
+              : session.status === 'in_progress' && currentPick ? saleCopy.saleNumber(currentPick.overall) : null,
+        },
+        board: { auctionOnClockRosterId: null },
+        shell: { mobileBidDock: undefined },
+      }
+    : {}
   // An offline auction's sale number is in the header, and there is nothing else for this bar to say.
   const showMobileStickyBar = !youreUpAlertShown && !offlineAuction && !(session?.status === 'pre_draft' && !currentPick && !draftRoomState.isAuction)
 
@@ -5748,15 +5767,7 @@ export function DraftRoomPageClient({
             controlsSlot={
               leagueId ? <DraftRoomMusicBar compact leagueId={leagueId} draftStatus={session.status} livePlaylist={livePlaylist} /> : null
             }
-            // Held in person: nobody is on the clock. The middle of the bar counts the sales, and Undo sits beside the last one.
-            {...(offlineAuction
-              ? {
-                  currentManagerOnClock: null, pickLabel: null, timerSeconds: null, onResetTimer: undefined, onUndoPick: undefined,
-                  idleClockLabel:
-                    session.status === 'paused' ? saleCopy.pausedShort
-                      : session.status === 'in_progress' && currentPick ? saleCopy.saleNumber(currentPick.overall) : null,
-                }
-              : {})}
+            {...inPerson.topBar}
           />
           {/* Space & duplicates (2026-11-19): "Auto-pick me" moved into the Queue tab, and music is a
               button in the top bar. The playing YouTube player (200x200 minimum) is portalled here. */}
@@ -5903,7 +5914,7 @@ export function DraftRoomPageClient({
                   seedByRosterId={leagueFacts?.seedByRosterId ?? null}
                   keeperYearsByPlayer={leagueFacts?.keeperYearsByPlayer ?? null}
                   teamMetaByRoster={teamMetaByRoster}
-                  {...(offlineAuction ? { auctionOnClockRosterId: null } : {})}
+                  {...inPerson.board}
                 />
               </div>
             </div>
@@ -5974,7 +5985,7 @@ export function DraftRoomPageClient({
         </>
       ) : undefined}
       mobileBidDock={auctionPanelProps ? <AuctionBidDock {...auctionPanelProps} /> : undefined}
-      {...(offlineAuction ? { mobileBidDock: undefined } : {})}
+      {...inPerson.shell}
       // A finished draft has no pool to pick from; the phone Players tab (and the
       // non-premium desktop layout) shows the recap, report card and share instead.
       playerPanel={isDraftCompleted ? <div className="min-h-[70vh]">{postDraftViewNode}</div> : playerPoolNode}
