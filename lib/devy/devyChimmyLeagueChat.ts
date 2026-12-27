@@ -1,5 +1,10 @@
 /**
- * League chat @Chimmy routing for Devy leagues (free info + AfSub-gated AI).
+ * League chat @Chimmy routing for Devy leagues: the Devy commands only.
+ *
+ * Anything else returns null, and the chat route answers it as in every other league: privately, by general Chimmy. Until
+ * 2026-12-27 this file answered everything, so "@chimmy who should I start?" got "Try `@chimmy help`" in front of the
+ * whole league, "help me win this trade" got the command list, and "evaluate this trade" looked for a college player
+ * called "this trade".
  */
 
 import { prisma } from '@/lib/prisma'
@@ -53,6 +58,19 @@ async function currentRules(leagueId: string, topic: DevyRuleTopic, devyCard: st
   return { outcome: 'post_user_and_chimmy', chimmyMessages: [{ text, metadata: chimmyMeta({ devyCard }) }] }
 }
 
+/** The commands a league without the old record can use, and what everything else does. */
+function currentHelpText(pro: 'NFL' | 'NBA'): string {
+  return [
+    '🤖 Chimmy in a Devy league',
+    '• `@chimmy devy rules`: devy spots, promotion and pick trades',
+    '• `@chimmy taxi rules`: who can go on the taxi squad',
+    '• `@chimmy draft format`: the drafts and their rounds',
+    `• \`@chimmy devy rankings\`: the top college players. Add a position to narrow it, like \`devy rankings ${pro === 'NBA' ? 'G' : 'WR'}\``,
+    `• \`@chimmy rookie transition\`: your prospects turning pro in the ${pro}`,
+    'The whole league sees those answers. Ask anything else after `@chimmy` and only you see the answer.',
+  ].join('\n')
+}
+
 async function hasDevyEngine(leagueId: string): Promise<boolean> {
   const row = await prisma.devyLeague.findUnique({ where: { leagueId }, select: { id: true } })
   if (row) return true
@@ -102,11 +120,11 @@ export async function processDevyLeagueChatInput(
   })
 
   try {
-    if (low.trim() === 'help' || low.includes('help') && !low.includes('evaluate')) {
-      return {
-        outcome: 'post_user_and_chimmy',
-        chimmyMessages: [{ text: getDevyChimmyHelpText(await proLeagueName(leagueId)), metadata: chimmyMeta({ devyCard: 'help' }) }],
-      }
+    // "help" on its own. "Help me win this trade" is a question.
+    if (/^(devy\s+)?(help|commands)(\s+devy)?[\s?!.]*$/.test(low)) {
+      const pro = await proLeagueName(leagueId)
+      const text = cfg ? getDevyChimmyHelpText(pro) : currentHelpText(pro)
+      return { outcome: 'post_user_and_chimmy', chimmyMessages: [{ text, metadata: chimmyMeta({ devyCard: 'help' }) }] }
     }
 
     if (low.includes('devy rules')) {
@@ -211,7 +229,8 @@ export async function processDevyLeagueChatInput(
       }
     }
 
-    if (low.includes('evaluate prospect') || low.includes('evaluate ')) {
+    // Reads the old record's stash. Every league made today goes to general Chimmy.
+    if (cfg && /^evaluate\s/.test(low)) {
       const rosterId = await getUserRedraftRosterId(leagueId, userId)
       if (!rosterId) return privateNotice('Could not resolve your roster.')
       const namePart = rest.replace(/^\s*evaluate\s+prospect\s*/i, '').replace(/^\s*evaluate\s+/i, '').trim()
@@ -230,6 +249,7 @@ export async function processDevyLeagueChatInput(
         },
       })
       if (!slot) {
+        if (!/^evaluate\s+prospect\b/.test(low)) return null
         return {
           outcome: 'post_user_and_chimmy',
           chimmyMessages: [{ text: `No devy slot matched “${namePart}”. Try a shorter substring.`, metadata: chimmyMeta() }],
@@ -256,6 +276,11 @@ export async function processDevyLeagueChatInput(
     }
 
     if (low.includes('devy rankings')) {
+      if (!cfg) {
+        const { prospectRankingAnswer } = await import('@/lib/devy/devyProspectRanking')
+        const text = (await prospectRankingAnswer(leagueId, rest)) ?? 'There are no ranked college players for this league yet.'
+        return { outcome: 'post_user_and_chimmy', chimmyMessages: [{ text, metadata: chimmyMeta({ devyAction: 'rankings' }) }] }
+      }
       const posMatch = rest.match(/devy rankings\s+(\S+)/i)
       const position = posMatch?.[1] && posMatch[1].toLowerCase() !== 'devy' ? posMatch[1] : undefined
       try {
@@ -281,15 +306,7 @@ export async function processDevyLeagueChatInput(
       }
     }
 
-    return {
-      outcome: 'post_user_and_chimmy',
-      chimmyMessages: [
-        {
-          text: '🤖 Try `@chimmy help` for Devy commands (`devy rules`, `taxi rules`, `draft format`, `rookie transition`, …).',
-          metadata: chimmyMeta(),
-        },
-      ],
-    }
+    return null
   } catch (e) {
     return {
       outcome: 'post_user_and_chimmy',
