@@ -67,11 +67,11 @@ export function auctionSideRoom(sides: AuctionSeatSides, board: AuctionBoard, ro
   return { pro: left(sides.limits.pro, pro), college: left(sides.limits.college, college), total }
 }
 
-/** Why a team may not win a player of this side, or null when it may. */
-export function auctionSideRefusal(sides: AuctionSeatSides, side: AuctionSide, room: number): string | null {
+/** Why a team may not win a player of this side, or null when it may. `team`: its name, when somebody else enters the sale. */
+export function auctionSideRefusal(sides: AuctionSeatSides, side: AuctionSide, room: number, team?: string): string | null {
   if (sides.limits[side] === 0) return side === 'college' ? 'This auction is for pro players only.' : 'This auction is for college players only.'
   if (room > 0) return null
-  return side === 'college' ? 'Your college seats are full.' : 'Your pro spots are full.'
+  return `${team ? `${team}'s` : 'Your'} ${side === 'college' ? 'college seats' : 'pro spots'} are full.`
 }
 
 /** Why a side may not be put up: the auction never takes it, the nominator is full there, or every team is. */

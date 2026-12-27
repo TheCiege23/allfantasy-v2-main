@@ -214,6 +214,8 @@ export function CommissionerControlCenterModal({
   const isInProgress = draftStatus === 'in_progress'
   const isPaused = draftStatus === 'paused'
   const isAuctionDraft = String(draftType ?? '').toLowerCase() === 'auction'
+  /** Held in person: nobody nominates, bids or waits on a clock here, so none of those controls apply. */
+  const isOfflineAuction = isAuctionDraft && draftUISettings?.executionMode === 'offline'
   /** After the draft nothing changes: it is on the record. */
   const isFinal = draftStatus === 'completed'
   const concept = String(leagueType ?? '').toLowerCase()
@@ -764,22 +766,28 @@ export function CommissionerControlCenterModal({
             )}
             {isLiveOrPaused && (
               <>
-                <ActionButton
-                  testId="draft-commissioner-reset-timer"
-                  icon={RotateCcw}
-                  label="Reset timer"
-                  caption="Gives the team on the clock a full clock."
-                  reason={pauseOffReason}
-                  onClick={() => run('reset_timer', () => onAction('reset_timer'))}
-                  disabled={busy || !pauseControlsEnabled}
-                  title={pauseControlsEnabled ? 'Reset timer' : 'Pause controls are disabled in automation settings'}
-                />
+                {!isOfflineAuction && (
+                  <ActionButton
+                    testId="draft-commissioner-reset-timer"
+                    icon={RotateCcw}
+                    label="Reset timer"
+                    caption="Gives the team on the clock a full clock."
+                    reason={pauseOffReason}
+                    onClick={() => run('reset_timer', () => onAction('reset_timer'))}
+                    disabled={busy || !pauseControlsEnabled}
+                    title={pauseControlsEnabled ? 'Reset timer' : 'Pause controls are disabled in automation settings'}
+                  />
+                )}
                 <ActionButton
                   testId="draft-commissioner-undo"
                   icon={Undo2}
                   tone="rose"
-                  label="Undo last pick"
-                  caption="Takes it back: puts that player back in the pool and that team back on the clock."
+                  label={isOfflineAuction ? 'Undo last sale' : 'Undo last pick'}
+                  caption={
+                    isOfflineAuction
+                      ? 'Takes it back: puts that player back in the pool and gives the team its money back.'
+                      : 'Takes it back: puts that player back in the pool and that team back on the clock.'
+                  }
                   onClick={() => {
                     setUndoReason('')
                     setUndoError(null)
@@ -787,20 +795,22 @@ export function CommissionerControlCenterModal({
                   }}
                   disabled={busy}
                 />
-                <ActionButton
-                  testId="draft-commissioner-skip"
-                  icon={SkipForward}
-                  label="Skip pick"
-                  caption="Moves on with no player for the team on the clock."
-                  reason={skipPickAllowed ? undefined : "Skip pick is off in this league's rules."}
-                  onClick={() => run('skip_pick', () => onAction('skip_pick'))}
-                  disabled={busy || !skipPickAllowed}
-                  title={
-                    skipPickAllowed
-                      ? 'Advance draft without a player (skipped pick)'
-                      : 'Skip pick requires league auto-pick behavior set to skip'
-                  }
-                />
+                {!isOfflineAuction && (
+                  <ActionButton
+                    testId="draft-commissioner-skip"
+                    icon={SkipForward}
+                    label="Skip pick"
+                    caption="Moves on with no player for the team on the clock."
+                    reason={skipPickAllowed ? undefined : "Skip pick is off in this league's rules."}
+                    onClick={() => run('skip_pick', () => onAction('skip_pick'))}
+                    disabled={busy || !skipPickAllowed}
+                    title={
+                      skipPickAllowed
+                        ? 'Advance draft without a player (skipped pick)'
+                        : 'Skip pick requires league auto-pick behavior set to skip'
+                    }
+                  />
+                )}
                 {/* An auction has no pick to force: its two buttons are below. */}
                 {!isAuctionDraft && (
                   <ActionButton
@@ -819,7 +829,7 @@ export function CommissionerControlCenterModal({
                     }
                   />
                 )}
-                {isAuctionDraft && (
+                {isAuctionDraft && !isOfflineAuction && (
                   <>
                     <ActionButton
                       testId="draft-commissioner-resolve-auction"
@@ -845,7 +855,7 @@ export function CommissionerControlCenterModal({
             )}
           </div>
 
-          {isLiveOrPaused && (
+          {isLiveOrPaused && !isOfflineAuction && (
             <div className="space-y-2 border-t border-white/8 pt-3">
               <SubHeading>Pick clock</SubHeading>
               <p className="text-[12px] leading-snug text-white/55">

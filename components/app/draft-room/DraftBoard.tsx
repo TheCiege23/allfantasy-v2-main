@@ -650,10 +650,13 @@ function DraftBoardInner({
                   showed filled dots for states the board draws as outlines, and "your picks" used a
                   cyan ring next to a cyan on-the-clock ring, which is why it read as wrong. */}
               {/* gap-x-4: the offset rings need room. */}
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-3 w-3.5 rounded-[3px] bg-[#0d1020] ring-2 ring-[color:var(--af-league-accent,#67e8f9)]" aria-hidden data-testid="draft-board-legend-on-clock" />
-                on the clock
-              </span>
+              {/* An auction with nobody nominating (held in person) has no such cell. */}
+              {draftType === 'auction' && !auctionOnClockRosterId ? null : (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-3 w-3.5 rounded-[3px] bg-[#0d1020] ring-2 ring-[color:var(--af-league-accent,#67e8f9)]" aria-hidden data-testid="draft-board-legend-on-clock" />
+                  on the clock
+                </span>
+              )}
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-3 w-3.5 rounded-[3px] bg-[#3a4160] ring-2 ring-emerald-300 ring-offset-2 ring-offset-[#0b1428]" aria-hidden data-testid="draft-board-legend-just-picked" />
                 just picked

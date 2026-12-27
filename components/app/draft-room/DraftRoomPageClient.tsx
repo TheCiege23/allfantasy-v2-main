@@ -10,6 +10,7 @@ import { queueEntryFromPlayer } from '@/lib/draft-queue-engine/queueEntryFromPla
 import { tradeDraftStateFingerprint as buildTradeDraftStateFingerprint } from '@/components/app/draft-room/tradeDraftStateFingerprint'
 import { ActiveTeamSwitcher } from '@/components/league/ActiveTeamSwitcher'
 import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo } from 'react'
+import type { ComponentProps } from 'react'
 import {
   isAllFantasyAdpEnabled,
   resolveAllFantasyAdpDraftMode,
@@ -27,6 +28,9 @@ import DraftRoomMusicBar, { MUSIC_ROW_ANCHOR_ID } from './DraftRoomMusicBar'
 import { readLivePlaylist, type DraftPlaylist } from '@/lib/draft-room/draftPlaylist'
 import { useLiveDraftSync } from '@/hooks/useLiveDraftSync'
 import { useCommissionerActions } from '@/hooks/useCommissionerActions'
+import { useOfflineAuctionSale } from '@/hooks/useOfflineAuctionSale'
+import { offlineAuctionMessages } from '@/lib/core-app/messages/offlineAuction'
+import { isPlayerDraftedEntry } from '@/components/app/draft-room/PlayerPanel'
 const DraftRoomSettingsModal = dynamic(() => import('@/components/app/draft-room/DraftRoomSettingsModal').then(m => m.DraftRoomSettingsModal), { ssr: false })
 import { queueNameKey } from '@/components/app/draft-room/QueuePanel'
 import { DraftBoard } from '@/components/app/draft-room/DraftBoard'
@@ -93,6 +97,7 @@ const PostDraftView = dynamic(() => import('@/components/app/draft-room/PostDraf
 const AuctionSpotlightPanel = dynamic(() => import('@/components/app/draft-room/AuctionSpotlightPanel'), { ssr: false })
 const AuctionTeamsPanel = dynamic(() => import('@/components/app/draft-room/AuctionSpotlightPanel').then((mod) => mod.AuctionTeamsPanel), { ssr: false })
 const AuctionBidDock = dynamic(() => import('@/components/app/draft-room/AuctionSpotlightPanel').then((mod) => mod.AuctionBidDock), { ssr: false })
+const OfflineAuctionPanel = dynamic(() => import('@/components/app/draft-room/OfflineAuctionPanel'), { ssr: false })
 const PreDraftWizard = dynamic(
   () => import('@/components/commissioner/PreDraftWizard').then((m) => m.PreDraftWizard),
   { ssr: false },
@@ -727,6 +732,9 @@ export function DraftRoomPageClient({
     () => buildTradeDraftStateFingerprint(session, currentPick?.overall),
     [session, currentPick],
   )
+  /** An auction held in person: nobody nominates or bids here, and the commissioner enters each sale. */
+  const offlineAuction = session?.draftType === 'auction' && draftUISettings?.executionMode === 'offline'
+
   /** Fallback when Chimmy SSE has not emitted (no roster yet) or intel is idle: picks until the viewer's turn. */
   /**
    * 🛑 The LIVE session decides "You're up next", never the Chimmy intel copy. Intel only
@@ -737,6 +745,8 @@ export function DraftRoomPageClient({
    * the same pick the session is on.
    */
   const ribbonPicksUntilUser = useMemo(() => {
+    // The room calls the players out in its own order, so nobody here has a next turn.
+    if (offlineAuction) return null
     if (!session || (session.status !== 'in_progress' && session.status !== 'paused')) return null
     const rid = (session as DraftSessionSnapshot & { currentUserRosterId?: string }).currentUserRosterId
     if (!rid) return null
@@ -752,7 +762,7 @@ export function DraftRoomPageClient({
       return draftIntel.picksUntilUser
     }
     return null
-  }, [draftIntel?.picksUntilUser, draftIntel?.rosterId, draftIntel?.currentOverall, session])
+  }, [draftIntel?.picksUntilUser, draftIntel?.rosterId, draftIntel?.currentOverall, session, offlineAuction])
   const players: PlayerEntry[] = useMemo(() => {
     const rawEntries = Array.isArray(draftPool?.entries)
       ? draftPool.entries
@@ -1124,7 +1134,8 @@ export function DraftRoomPageClient({
     viewerAutopickEnabled: false,
   })
   const isCurrentUserOnClock = Boolean(
-    currentUserRosterId &&
+    !offlineAuction &&
+      currentUserRosterId &&
       draftCore?.draftStarted &&
       draftCore.currentOverall > 0 &&
       draftCore.currentTeamId === currentUserRosterId,
@@ -1183,7 +1194,7 @@ export function DraftRoomPageClient({
   const auctionNom = session?.auction
   const auctionNominator = auctionNom?.nominationOrder?.[auctionNom?.auctionState?.nominationOrderIndex ?? 0]
   const isMyTurnToNominateDraft = Boolean(
-    isAuctionDraft && currentUserRosterId != null && auctionNominator?.rosterId === currentUserRosterId,
+    isAuctionDraft && !offlineAuction && currentUserRosterId != null && auctionNominator?.rosterId === currentUserRosterId,
   )
   const auctionCanBidRaw = Boolean(
     isAuctionDraft &&
@@ -1205,7 +1216,6 @@ export function DraftRoomPageClient({
         rosterConfigurationIncomplete: rosterConfigBlocked,
         rosterConfigurationMessage: session?.rosterConfigurationMessage ?? null,
         snakeCanDraft: snakeCanDraftRaw,
-        commissionerEntersPicks: commissionerOfflinePick,
         auctionCanNominate: isMyTurnToNominateDraft,
         auctionCanBid: auctionCanBidRaw,
       }),
@@ -1220,7 +1230,6 @@ export function DraftRoomPageClient({
       rosterConfigBlocked,
       session?.rosterConfigurationMessage,
       snakeCanDraftRaw,
-      commissionerOfflinePick,
       isMyTurnToNominateDraft,
       auctionCanBidRaw,
     ],
@@ -3090,6 +3099,32 @@ export function DraftRoomPageClient({
     }
   }, [leagueId])
 
+  // An offline auction: the sale the commissioner is entering. "Sell" in the player list fills in the player.
+  const saleCopy = useMessages(offlineAuctionMessages)
+  const offlineSale = useOfflineAuctionSale({
+    leagueId,
+    onSession: useCallback((next: DraftSessionSnapshot) => setSession((prev) => mergeDraftSessionSnapshot(prev, next)), []),
+    onSaved: useCallback(() => {
+      void fetchQueue()
+      void fetchDraftPool()
+      void fetchDraftAssistantContext()
+    }, [fetchQueue, fetchDraftPool, fetchDraftAssistantContext]),
+  })
+  const entersSales = offlineAuction && isCommissioner
+  const chooseSalePlayer = offlineSale.choose
+  const handleSellPlayer = useCallback(
+    (player: PlayerEntry) => {
+      chooseSalePlayer(player)
+      // Phone: the list covers the form; closing it brings the form back.
+      setMobileTab('board')
+    },
+    [chooseSalePlayer],
+  )
+  const sellablePlayers = useMemo(
+    () => (entersSales ? players.filter((player) => !isPlayerDraftedEntry(player, draftedNames, draftedPlayerIds)) : []),
+    [entersSales, players, draftedNames, draftedPlayerIds],
+  )
+
   const handleAutopickExpired = useCallback(async () => {
     setPickError(null)
     setAutopickExpiredLoading(true)
@@ -3499,11 +3534,12 @@ export function DraftRoomPageClient({
     if (!seatSides) return null
     const blocked: AuctionPoolSides['blocked'] = {}
     for (const side of ['pro', 'college'] as const) {
-      const why = seatSides.nominate[side]
+      // Held in person: a player is sold to any team, so only a side that every team has filled is out.
+      const why = !offlineAuction ? seatSides.nominate[side] : Object.values(seatSides.teams).every((team) => team[side] <= 0) ? 'all_full' : null
       if (why) blocked[side] = { label: draftRoomCopy.sideFullShort(side), reason: why === 'all_full' ? draftRoomCopy.everySideFull(side) : draftRoomCopy.sideFull(side) }
     }
-    return { next: seatSides.teams[currentUserRosterId ?? '']?.next ?? null, blocked }
-  }, [seatSides, currentUserRosterId, draftRoomCopy])
+    return { next: entersSales ? null : seatSides.teams[currentUserRosterId ?? '']?.next ?? null, blocked }
+  }, [seatSides, currentUserRosterId, draftRoomCopy, offlineAuction, entersSales])
   /*
    * Dynasty identity for the top bar and the pool. Dynasty rooms stay OFF the `redraft_snake`
    * variant on purpose: that variant also switches on this-season-only behaviour — redraft
@@ -4181,8 +4217,9 @@ export function DraftRoomPageClient({
         aiAdpUnavailableMessage={leagueAiAdp?.message ?? null}
         aiAdpStaleWarning={aiAdpStaleWarning}
         aiAdpLowSampleWarning={aiAdpLowSampleWarning}
-        canNominate={draftRoomState.isAuction ? draftRoomState.canNominate : false}
-        onNominate={draftRoomState.isAuction ? handleAuctionNominate : undefined}
+        canNominate={entersSales ? session?.status === 'in_progress' : draftRoomState.isAuction && draftRoomState.canNominate}
+        onNominate={entersSales ? handleSellPlayer : draftRoomState.isAuction ? handleAuctionNominate : undefined}
+        sellLabel={entersSales ? saleCopy.sell : undefined}
         auctionSides={auctionPoolSides}
         /*
          * ⚠ FALL BACK ON THE SESSION CONFIG'S PRESENCE, NOT ON ITS `enabled`.
@@ -4268,6 +4305,9 @@ export function DraftRoomPageClient({
       aiAdpStaleWarning,
       aiAdpLowSampleWarning,
       handleAuctionNominate,
+      entersSales,
+      handleSellPlayer,
+      saleCopy,
       draftPool?.devyConfig,
       draftPool?.c2cConfig,
       dynastyDraftKind,
@@ -4692,6 +4732,8 @@ export function DraftRoomPageClient({
   /** DB row occasionally missing timerEndAt — TopBar shows "—"; nudge user to resync rather than implying a dead room. */
   const showPickClockAnchorWarning =
     !isMirroredFromSleeper &&
+    // An offline draft has no pick clock to resync.
+    draftUISettings?.executionMode !== 'offline' &&
     session.status === 'in_progress' &&
     boardHasOpenPicks &&
     session.timer?.status === 'none' &&
@@ -4764,7 +4806,26 @@ export function DraftRoomPageClient({
     session?.status === 'in_progress' &&
     currentPick?.overall != null &&
     youreUpDismissedOverall !== currentPick.overall
-  const showMobileStickyBar = !youreUpAlertShown && !(session?.status === 'pre_draft' && !currentPick && !draftRoomState.isAuction)
+  // An auction held in person: nobody is on the clock and nobody bids here. The middle of the top bar counts the sales,
+  // and Undo sits beside the last one.
+  const inPerson: {
+    topBar?: Partial<ComponentProps<typeof DraftTopBar>>
+    board?: Partial<ComponentProps<typeof DraftBoard>>
+    shell?: Partial<ComponentProps<typeof DraftRoomShell>>
+  } = offlineAuction
+    ? {
+        topBar: {
+          currentManagerOnClock: null, pickLabel: null, timerSeconds: null, onResetTimer: undefined, onUndoPick: undefined,
+          idleClockLabel:
+            session.status === 'paused' ? saleCopy.pausedShort
+              : session.status === 'in_progress' && currentPick ? saleCopy.saleNumber(currentPick.overall) : null,
+        },
+        board: { auctionOnClockRosterId: null },
+        shell: { mobileBidDock: undefined },
+      }
+    : {}
+  // An offline auction's sale number is in the header, and there is nothing else for this bar to say.
+  const showMobileStickyBar = !youreUpAlertShown && !offlineAuction && !(session?.status === 'pre_draft' && !currentPick && !draftRoomState.isAuction)
 
   const mobileStickyBar =
     showMobileStickyBar ? (
@@ -5553,7 +5614,7 @@ export function DraftRoomPageClient({
                 ×
               </button>
             </div>
-          ) : session?.status === 'paused' ? (
+          ) : session?.status === 'paused' && !entersSales ? (
             <div
               role="status"
               aria-live="polite"
@@ -5562,7 +5623,7 @@ export function DraftRoomPageClient({
             >
               <span className="font-semibold uppercase tracking-[0.12em] text-amber-200/95">Paused</span>
               <span className="text-amber-50/95">
-                Pick clock is frozen until the commissioner resumes the draft.
+                {offlineAuction ? saleCopy.pausedMember : 'Pick clock is frozen until the commissioner resumes the draft.'}
               </span>
             </div>
           ) : session?.status === 'in_progress' && session.timer?.pauseReason === 'overnight_window' ? (
@@ -5706,6 +5767,7 @@ export function DraftRoomPageClient({
             controlsSlot={
               leagueId ? <DraftRoomMusicBar compact leagueId={leagueId} draftStatus={session.status} livePlaylist={livePlaylist} /> : null
             }
+            {...inPerson.topBar}
           />
           {/* Space & duplicates (2026-11-19): "Auto-pick me" moved into the Queue tab, and music is a
               button in the top bar. The playing YouTube player (200x200 minimum) is portalled here. */}
@@ -5852,6 +5914,7 @@ export function DraftRoomPageClient({
                   seedByRosterId={leagueFacts?.seedByRosterId ?? null}
                   keeperYearsByPlayer={leagueFacts?.keeperYearsByPlayer ?? null}
                   teamMetaByRoster={teamMetaByRoster}
+                  {...inPerson.board}
                 />
               </div>
             </div>
@@ -5859,7 +5922,10 @@ export function DraftRoomPageClient({
         </div>
       }
       modeBanner={
-        draftRoomMode ? <DraftModeBanner mode={draftRoomMode} isCommissioner={isCommissioner} /> : null
+        // An offline auction explains itself in its own panel once it is running.
+        draftRoomMode && !(offlineAuction && session.status !== 'pre_draft')
+          ? <DraftModeBanner mode={draftRoomMode} isCommissioner={isCommissioner} auction={offlineAuction} />
+          : null
       }
       pickClockStrip={
         // Gate here, not only inside the planner: the shell wraps any non-null node in a padded,
@@ -5900,7 +5966,18 @@ export function DraftRoomPageClient({
           />
         ) : null
       }
-      auctionStrip={auctionPanelProps ? (
+      auctionStrip={offlineAuction ? (
+        auctionPanelProps && (session.status === 'in_progress' || session.status === 'paused') ? (
+          <OfflineAuctionPanel
+            panel={auctionPanelProps}
+            paused={session.status === 'paused'}
+            sale={entersSales ? offlineSale : null}
+            players={sellablePlayers}
+            contractTerms={contractTerms}
+            errorText={(error) => positionLimitText(roomLanguage, error)}
+          />
+        ) : undefined
+      ) : auctionPanelProps ? (
         <>
           {/* Shown only to a manager who runs several teams here: which team the bids are for. */}
           <ActiveTeamSwitcher leagueId={leagueId} variant="auction" onSwitched={() => { void fetchSession() }} />
@@ -5908,6 +5985,7 @@ export function DraftRoomPageClient({
         </>
       ) : undefined}
       mobileBidDock={auctionPanelProps ? <AuctionBidDock {...auctionPanelProps} /> : undefined}
+      {...inPerson.shell}
       // A finished draft has no pool to pick from; the phone Players tab (and the
       // non-premium desktop layout) shows the recap, report card and share instead.
       playerPanel={isDraftCompleted ? <div className="min-h-[70vh]">{postDraftViewNode}</div> : playerPoolNode}

@@ -29,6 +29,8 @@ on:
       - 'app/api/leagues/**/merged-devy-c2c/promotion/**'
       - '__tests__/draft-defaults/startup-draft-length-db.test.ts'
       - '__tests__/draft-defaults/startup-auction-seats-db.test.ts'
+      - '__tests__/draft-defaults/offline-auction-sale-db.test.ts'
+      - 'app/api/leagues/**/draft/controls/route.ts'
       - '__tests__/c2c/campus-lineup-after-draft-db.test.ts'
       - '__tests__/devy/traded-college-rights-db.test.ts'
       - 'lib/c2c/**'
@@ -173,6 +175,10 @@ jobs:
         run: npx vitest run --hookTimeout=300000 --testTimeout=600000 __tests__/draft-defaults/startup-auction-seats-db.test.ts
         env:
           RUN_STARTUP_AUCTION_SEATS_DB: '1'
+      - name: An auction held in person, where the commissioner enters each sale
+        run: npx vitest run --hookTimeout=300000 --testTimeout=600000 __tests__/draft-defaults/offline-auction-sale-db.test.ts
+        env:
+          RUN_OFFLINE_AUCTION_SALE_DB: '1'
   # Its own job for the same reason. The triggers are the ones the first job adds: a lineup save writes that history.
   campus-lineup:
     name: Drafted college players on the campus lineup against a real database

@@ -17,6 +17,7 @@ import type { LeagueSport } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { DEFAULT_SPORT, normalizeToSupportedSport } from '@/lib/sport-scope'
 import { getDraftUISettingsForLeague } from '@/lib/draft-defaults/DraftUISettingsResolver'
+import { isOfflineDraft } from '@/lib/live-draft-engine/offlineDraft'
 import { getOrphanRosterIdsForLeague } from '@/lib/orphan-ai-manager/orphanRosterResolver'
 import { isChimmyRunning } from '@/lib/inactive-manager/inactiveManagerMode'
 import { resolveManagerProfile, type ManagerProfile } from '@/lib/inactive-manager/managerProfile'
@@ -562,6 +563,8 @@ export async function runAuctionAutomationTick(leagueId: string, options: Auctio
   if (slotOrder.length === 0) return { changed: false, actions }
 
   const uiSettings = await getDraftUISettingsForLeague(leagueId)
+  // Held in person: the commissioner enters every sale, so nothing nominates, bids or sells by itself (offlineDraft.ts).
+  if (uiSettings.executionMode === 'offline') return { changed: false, actions }
   const config = await getAuctionConfigForLeague(leagueId, session)
   const budgets = getBudgetsFromSession(session)
   const season = await loadSeasonDraftContext(leagueId)
@@ -719,6 +722,7 @@ export async function completeAuctionDraftNow(leagueId: string, opts: { deadline
   if (!first || first.draftType !== 'auction') return empty
   if (first.status === 'completed') return { ...empty, completed: true, stopped: 'completed' }
   if (await loadSeasonDraftContext(leagueId)) return { ...empty, stopped: 'not_running', detail: 'season_tournament' }
+  if (await isOfflineDraft(leagueId)) return { ...empty, stopped: 'not_running', detail: 'offline_draft' }
   const sessionId = first.id
   const sport = normalizeToSupportedSport((first.league?.sport as string | null | undefined) ?? first.sportType ?? DEFAULT_SPORT) as LeagueSport
   const config = await getAuctionConfigForLeague(leagueId, first)

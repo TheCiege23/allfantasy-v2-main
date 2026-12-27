@@ -64,7 +64,7 @@ function isPlayerNameDrafted(name: string, draftedNames: Set<string>): boolean {
 }
 
 /** Prefer stable player IDs when pool rows carry them — avoids ambiguity + matches pick API guards. */
-function isPlayerDraftedEntry(
+export function isPlayerDraftedEntry(
   p: PlayerEntry,
   draftedNames: Set<string>,
   draftedPlayerIds?: ReadonlySet<string> | null,
@@ -193,6 +193,8 @@ export type PlayerPanelProps = {
   onNominate?: (player: PlayerEntry) => void
   /** A Devy or C2C auction that fills pro spots and college seats. Absent in every other draft. */
   auctionSides?: AuctionPoolSides | null
+  /** Offline auction, commissioner: the button reads this ("Sell") and only fills the sale form, so it asks nothing first. */
+  sellLabel?: string
   /** Devy: when enabled, show Pro/Devy filter and devy round hint */
   devyConfig?: { enabled: boolean; devyRounds: number[] }
   /** Startup taxi rounds: taxi-eligible (rookie) picks only, which go to the taxi squad (lib/taxi/startupTaxiRounds.ts). */
@@ -273,6 +275,7 @@ function PlayerListCards({
   onAddToQueue,
   onNominateRequest,
   auctionSides,
+  sellLabel,
   onPlayerSelect,
   compareAnchor,
   onCompareTap,
@@ -299,6 +302,7 @@ function PlayerListCards({
   onAddToQueue: (player: PlayerEntry) => void
   onNominateRequest?: (player: PlayerEntry) => void
   auctionSides?: AuctionPoolSides | null
+  sellLabel?: string
   onPlayerSelect: (player: PlayerEntry) => void
   compareAnchor: PlayerEntry | null
   onCompareTap: (player: PlayerEntry) => void
@@ -389,7 +393,7 @@ function PlayerListCards({
                       data-testid={`draft-nominate-player-${index}`}
                       className="inline-flex min-h-[44px] min-w-[44px] touch-manipulation items-center justify-center rounded-lg border border-amber-400/45 bg-gradient-to-br from-amber-500/18 to-amber-600/8 px-3 py-2 text-xs font-semibold text-amber-100 shadow-[0_4px_20px_rgba(245,158,11,0.15)] transition duration-150 hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/50 active:scale-95 sm:min-w-0 sm:px-2 sm:py-1"
                     >
-                      Nominate
+                      {sellLabel ?? 'Nominate'}
                     </button>
                   )
                 ) : (
@@ -463,6 +467,7 @@ function PlayerPanelInner({
   canNominate = false,
   onNominate,
   auctionSides = null,
+  sellLabel,
   devyConfig,
   taxiRounds,
   c2cConfig,
@@ -1638,7 +1643,8 @@ function PlayerPanelInner({
                   draftSport={sport}
                   onDraftRequest={onMakePick}
                   onAddToQueue={onAddToQueue}
-                  onNominateRequest={(player) => setPendingNomination(player)}
+                  onNominateRequest={sellLabel ? onNominate : (player) => setPendingNomination(player)}
+                  sellLabel={sellLabel}
                   auctionSides={auctionSides}
                   onPlayerSelect={setSelectedPlayer}
                   compareAnchor={compareAnchor}
@@ -1666,7 +1672,8 @@ function PlayerPanelInner({
                   statColumnOptions={sleeperStatOpts}
                   onDraftRequest={onMakePick}
                   onAddToQueue={onAddToQueue}
-                  onNominateRequest={(player) => setPendingNomination(player)}
+                  onNominateRequest={sellLabel ? onNominate : (player) => setPendingNomination(player)}
+                  sellLabel={sellLabel}
                   auctionSides={auctionSides}
                   onPlayerSelect={setSelectedPlayer}
                   scrollRef={{ current: scrollElement }}

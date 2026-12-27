@@ -26,8 +26,8 @@ type Held = readonly (string | null | undefined)[]
 export type DraftPositionRule = {
   /** Whether a team that drafted `held` may add a player at `position`. */
   allows: (held: Held, position: string | null | undefined) => boolean
-  /** Why not, for the manager; null when it may. */
-  refusal: (held: Held, position: string | null | undefined) => string | null
+  /** Why not, for the manager, or about `team` when somebody else enters the player; null when it may. */
+  refusal: (held: Held, position: string | null | undefined, team?: string) => string | null
 }
 
 const switchedOn = (config: unknown): boolean => Boolean(config && typeof config === 'object' && (config as { enabled?: unknown }).enabled === true)
@@ -55,9 +55,9 @@ export async function loadDraftPositionRule(leagueId: string): Promise<DraftPosi
     positionLimitBreach({ sport, limits, before: held, after: [...held, position] })
   return {
     allows: (held, position) => breach(held, position) === null,
-    refusal: (held, position) => {
+    refusal: (held, position, team) => {
       const found = breach(held, position)
-      return found ? positionLimitMessage(found) : null
+      return found ? positionLimitMessage(found, team) : null
     },
   }
 }

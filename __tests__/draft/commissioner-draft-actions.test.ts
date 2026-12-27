@@ -72,6 +72,8 @@ describe('what the league reads', () => {
     expect(line({ action: 'set_timer_seconds', seconds: 60 })).toContain('Set the pick clock to 60 seconds')
     expect(line({ action: 'commissioner_pick', overall: 14, rosterId: 'r7' })).toContain('Made pick #14 for Gridiron Gang')
     expect(line({ action: 'pick_edit', overall: 3 }, 'es')).toContain('Cambió la elección #3')
+    expect(line({ action: 'enter_sale', rosterId: 'r7' })).toContain('Entered an auction sale to Gridiron Gang')
+    expect(line({ action: 'enter_sale', rosterId: 'r7' }, 'es')).toContain('Registró una venta de la subasta a Gridiron Gang')
     expect(line({ action: 'something_new' })).toContain('Made a change in the draft room')
     expect(rosterIdsNamedBy([row({ action: 'commissioner_pick', rosterId: 'r7' })])).toContain('r7')
   })

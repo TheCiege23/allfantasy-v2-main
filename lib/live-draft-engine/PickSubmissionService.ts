@@ -62,7 +62,8 @@ import { createDraftCollegeRight } from '@/lib/devy/nbaDraftRights'
 import { isDevyLeague } from '@/lib/devy/DevyLeagueConfig'
 import { draftRoundSide } from '@/lib/draft-defaults/startupCollegeDraft'
 import { auctionBoardOf, auctionSideOf, auctionSideRefusal, auctionSideRoom } from '@/lib/live-draft-engine/auction/auctionSeatSides'
-import { AUCTION_PICK_ERROR, refusesPickInAuction } from '@/lib/live-draft-engine/auction/auctionPickRule'
+import { AUCTION_PICK_ERROR, OFFLINE_AUCTION_ERROR, refusesPickInAuction } from '@/lib/live-draft-engine/auction/auctionPickRule'
+import { isOfflineDraft } from '@/lib/live-draft-engine/offlineDraft'
 import { loadAuctionSeatSides, withAuctionSides } from '@/lib/live-draft-engine/auction/auctionSeatSidesData'
 import { isC2CLeague } from '@/lib/merged-devy-c2c/C2CLeagueConfig'
 
@@ -164,8 +165,9 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       return { success: false, error: 'This tournament pick requires its frozen draft flow.' }
     }
   }
-  if (refusesPickInAuction(session.draftType, input.source)) {
-    return { success: false, error: AUCTION_PICK_ERROR, code: DRAFT_PICK_AUCTION_DRAFT }
+  const offlineAuction = session.draftType === 'auction' && await isOfflineDraft(input.leagueId)
+  if (refusesPickInAuction(session.draftType, input.source, offlineAuction)) {
+    return { success: false, error: offlineAuction ? OFFLINE_AUCTION_ERROR : AUCTION_PICK_ERROR, code: DRAFT_PICK_AUCTION_DRAFT }
   }
 
   logEngineInvariantOptional(
