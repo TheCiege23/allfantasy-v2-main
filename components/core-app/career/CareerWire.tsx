@@ -6,7 +6,10 @@ import Link from 'next/link'
 import { useEffect } from 'react'
 import { hapticOnce } from '@/lib/platform/haptics'
 import { buildCareerFeed, type CareerFeedItem } from '@/lib/core-app/careerFeed'
-import { readAgo, type CareerWireData, type PlatformHealth, type WireLeague, type WireStatus } from '@/lib/core-app/careerWireModel'
+import { readAgo, type CareerWireData, type PlatformHealth, type WireLeague } from '@/lib/core-app/careerWireModel'
+import { careerWireMessages } from '@/lib/core-app/messages/careerWire'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
 import { askChimmyAboutCareer } from './CareerAskChimmy'
 import { PushOptInPrompt } from '@/components/notifications/PushOptInPrompt'
 import { TopicTip } from '@/components/core-app/TopicTip'
@@ -26,16 +29,6 @@ import { TopicTip } from '@/components/core-app/TopicTip'
  * paint matches and hydration does not warn; a stale age on a long-open tab is the honest failure.
  */
 
-const STATUS_TEXT: Record<WireStatus, string> = {
-  ok: 'current',
-  delayed: 'delayed',
-  attention: 'needs attention',
-  never: 'never read',
-  paused: 'paused',
-  gone: 'league removed',
-  native: 'live on AllFantasy',
-}
-
 const MAX_BOARD_ROWS = 12
 
 function syncHref(leagueId: string): string {
@@ -46,12 +39,12 @@ function standingsHref(leagueId: string): string {
   return `/core/standings?league=${encodeURIComponent(leagueId)}`
 }
 
-function platformLine(p: PlatformHealth, now: Date): string {
-  const n = `${p.leagues} ${p.leagues === 1 ? 'league' : 'leagues'}`
-  if (p.native) return `${n} · live`
-  if (p.status === 'paused') return `${n} · paused`
-  if (p.status === 'never') return `${n} · not read yet`
-  return `${n} · read ${readAgo(p.lastReadAt, now)}`
+function platformLine(p: PlatformHealth, now: Date, m: typeof careerWireMessages.en, language: string): string {
+  const n = m.leagues(p.leagues)
+  if (p.native) return `${n} · ${m.live}`
+  if (p.status === 'paused') return `${n} · ${m.paused}`
+  if (p.status === 'never' || !p.lastReadAt) return `${n} · ${m.notReadYet}`
+  return `${n} · ${m.read(readAgo(p.lastReadAt, now, language))}`
 }
 
 export function CareerWire({
@@ -69,6 +62,8 @@ export function CareerWire({
   compact?: boolean
 }) {
   const now = new Date(nowIso)
+  const m = useMessages(careerWireMessages)
+  const { language } = useOptionalLanguage()
 
   /*
    * Phase 6: one success haptic when the Wire opens on good news — a win or a climb since the last
@@ -96,22 +91,22 @@ export function CareerWire({
 
   /* ── 2. Is each platform current? ─────────────────────────────── */
   const platformsEl = (
-    <ul className="af-crw-plats" aria-label="Platform sync">
+    <ul className="af-crw-plats" aria-label={m.platformSync}>
       {data.platforms.map((p) => {
         const problem = firstProblem(p.platform)
         const body = (
           <>
             {/* The status word used to live on the row's `title`, which no phone shows; the dot now
                 names it for a screen reader, and the "?" on the Career Wire heading explains the states. */}
-            <span className="af-crw-dot" data-status={p.status} role="img" aria-label={STATUS_TEXT[p.status]} />
+            <span className="af-crw-dot" data-status={p.status} role="img" aria-label={m[`status_${p.status}`]} />
             <span className="af-crw-plat">{p.label}</span>
-            <span className="af-crw-platline">{platformLine(p, now)}</span>
+            <span className="af-crw-platline">{platformLine(p, now, m, language)}</span>
             {p.needsAttention > 0 ? (
               <span className="af-crw-flag">
-                {p.needsAttention} {p.needsAttention === 1 ? 'needs' : 'need'} attention
+                {m.needAttention(p.needsAttention)}
               </span>
             ) : p.status === 'delayed' ? (
-              <span className="af-crw-flag af-crw-flag--soft">delayed</span>
+              <span className="af-crw-flag af-crw-flag--soft">{m.delayed}</span>
             ) : null}
           </>
         )
@@ -133,14 +128,14 @@ export function CareerWire({
   /* ── 3. This season, every league ─────────────────────────────── */
   const boardEl = (
     <div className="af-crw-block">
-      <p className="af-crw-label">This season</p>
+      <p className="af-crw-label">{m.thisSeason}</p>
       <table className="af-crw-board">
         <thead>
           <tr>
-            <th scope="col">League</th>
-            <th scope="col">Record</th>
-            <th scope="col">Rank</th>
-            <th scope="col">Read</th>
+            <th scope="col">{m.colLeague}</th>
+            <th scope="col">{m.colRecord}</th>
+            <th scope="col">{m.colRank}</th>
+            <th scope="col">{m.colRead}</th>
           </tr>
         </thead>
         <tbody>
@@ -157,7 +152,7 @@ export function CareerWire({
               <td className="af-num">{l.rank != null ? `#${l.rank}` : '—'}</td>
               <td>
                 <span className="af-crw-dot" data-status={l.status} aria-hidden />
-                {l.status === 'native' ? 'live' : l.status === 'paused' ? 'paused' : readAgo(l.lastReadAt, now)}
+                {l.status === 'native' ? m.live : l.status === 'paused' ? m.paused : readAgo(l.lastReadAt, now, language)}
               </td>
             </tr>
           ))}
@@ -165,12 +160,11 @@ export function CareerWire({
       </table>
       {data.leagues.length > board.length ? (
         <p className="af-crl-foot">
-          Showing {board.length} of {data.leagues.length} leagues, best rank first.
+          {m.showingSome(board.length, data.leagues.length)}
         </p>
       ) : null}
       <p className="af-crl-foot">
-        Times show when AllFantasy last read each league, not when the platform last changed it. Records count games
-        already played; nothing here is added to your career totals until the season finishes.
+        {m.boardNote}
       </p>
     </div>
   )
@@ -179,12 +173,12 @@ export function CareerWire({
     // The host is the container the two-pane layout queries (af-career-devices.css): it follows
     // the Wire's OWN width, which inside the /core shell is far narrower than the viewport.
     <div className="af-crw-host">
-    <section className="af-crw" aria-label="Career Wire" data-compact={compact ? 'true' : undefined}>
+    <section className="af-crw" aria-label={m.wire} data-compact={compact ? 'true' : undefined}>
       <header className="af-crw-top">
         <p className="af-crl-head">
-          Career Wire <TopicTip topic="careerWireSync" />
+          {m.wire} <TopicTip topic="careerWireSync" />
           <span className="af-crl-sp" />
-          <span className="af-crw-sub">across every platform</span>
+          <span className="af-crw-sub">{m.acrossPlatforms}</span>
         </p>
       </header>
 
@@ -198,10 +192,10 @@ export function CareerWire({
       {compact ? (
         <details className="af-crw-fold">
           <summary>
-            Every platform · this season
+            {m.everyPlatform}
             <span className="af-crw-fold-n">
-              {data.leagues.length} {data.leagues.length === 1 ? 'league' : 'leagues'}
-              {problemCount > 0 ? ` · ${problemCount} ${problemCount === 1 ? 'needs' : 'need'} attention` : ''}
+              {m.leagues(data.leagues.length)}
+              {problemCount > 0 ? ` · ${m.needAttention(problemCount)}` : ''}
             </span>
           </summary>
           {platformsEl}
@@ -227,7 +221,9 @@ const FEED_VISIBLE = 5
 const FEED_VISIBLE_COMPACT = 2
 
 function CareerFeed({ data, now, visible }: { data: CareerWireData; now: Date; visible: number }) {
-  const items = buildCareerFeed({ wire: data, now })
+  const m = useMessages(careerWireMessages)
+  const { language } = useOptionalLanguage()
+  const items = buildCareerFeed({ wire: data, now }, language)
   const shown = items.slice(0, visible)
   const rest = items.slice(visible)
   const resultCount = items.filter((i) => i.kind === 'result').length
@@ -235,8 +231,8 @@ function CareerFeed({ data, now, visible }: { data: CareerWireData; now: Date; v
   return (
     <div className="af-crw-block af-crf">
       <p className="af-crw-label">
-        Since your last visit
-        {!data.comparisonPending ? <span className="af-crf-since"> · {readAgo(data.sinceAt, now)}</span> : null}
+        {m.sinceVisit}
+        {!data.comparisonPending ? <span className="af-crf-since"> · {readAgo(data.sinceAt, now, language)}</span> : null}
       </p>
       {items.length > 0 ? (
         <>
@@ -248,7 +244,7 @@ function CareerFeed({ data, now, visible }: { data: CareerWireData; now: Date; v
           {rest.length > 0 ? (
             <details className="af-crf-more">
               <summary>
-                {rest.length} more {rest.length === 1 ? 'item' : 'items'}
+                {m.moreItems(rest.length)}
               </summary>
               <ul className="af-crf-list">
                 {rest.map((item) => (
@@ -261,11 +257,10 @@ function CareerFeed({ data, now, visible }: { data: CareerWireData; now: Date; v
       ) : null}
       {data.comparisonPending ? (
         <p className="af-crl-foot">
-          This is your first visit we can compare from. Next time, wins, losses and standings moves across all your
-          leagues show up here, each with the screen to act on it.
+          {m.firstVisit}
         </p>
       ) : resultCount === 0 ? (
-        <p className="af-crl-foot">No results or standings moves since {readAgo(data.sinceAt, now)}.</p>
+        <p className="af-crl-foot">{m.nothingSince(readAgo(data.sinceAt, now, language))}</p>
       ) : null}
       {/*
         The phone-alerts ask, right where "what changed" is on screen. It renders nothing for anyone
@@ -277,6 +272,7 @@ function CareerFeed({ data, now, visible }: { data: CareerWireData; now: Date; v
 }
 
 function FeedRow({ item }: { item: CareerFeedItem }) {
+  const m = useMessages(careerWireMessages)
   return (
     <li className="af-crf-row" data-tone={item.tone}>
       <span className="af-crf-dot" aria-hidden />
@@ -301,8 +297,8 @@ function FeedRow({ item }: { item: CareerFeedItem }) {
           <button
             type="button"
             className="af-crl-askbtn"
-            aria-label={`Ask Chimmy about ${item.leagueName}`}
-            title="Ask Chimmy"
+            aria-label={m.askAbout(item.leagueName)}
+            title={m.askChimmy}
             onClick={() => askChimmyAboutCareer(item.ask as string, item.leagueId)}
           >
             ✦

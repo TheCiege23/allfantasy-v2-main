@@ -7,6 +7,8 @@ import { leagueContextFor, type LeagueContext, type LeagueContextRow } from './l
 import { letterFor, type GradeLetter } from '@/lib/trade-intel/gradeScale'
 import { resolveLeagueCardTypeKey } from '@/lib/league-media/leagueTypeMedia'
 import { buildWeeklyCareer, type WeeklyCareer } from './leagueWeeklyCareer'
+import { messagesFor } from '@/lib/i18n/messages'
+import { leagueCareerFactMessages } from './messages/leagueCareerFacts'
 import type { TradeGradesPayload, TradeSideGrade } from '@/lib/trade-intel/sleeperTradeGradeService'
 
 /**
@@ -142,6 +144,8 @@ export type LeagueCareerResult =
   | { available: false; leagueName: string; reason: string }
 
 /** Below this a "rivalry" is one game, which is a result rather than a pattern. */
+type FactWords = typeof leagueCareerFactMessages.en
+
 const MIN_RIVAL_MEETINGS = 2
 
 /**
@@ -263,12 +267,15 @@ export async function getLeagueCareer(
   userId: string,
   /** The render's shared league context — see `leagueContext.ts`. */
   ctx?: LeagueContext | null,
+  /** The reader's language, for the reasons and trade awards written here. */
+  language = 'en',
 ): Promise<LeagueCareerResult> {
+  const m = messagesFor(leagueCareerFactMessages, language)
   const lc = leagueContextFor(leagueId, userId, ctx)
   const league = await lc.league()
   const leagueName = leagueDisplayName(league?.name)
   if (!league) {
-    return { available: false, leagueName, reason: 'this league could not be read' }
+    return { available: false, leagueName, reason: m.couldNotRead }
   }
 
   /*
@@ -346,9 +353,9 @@ export async function getLeagueCareer(
       const weekly = await getWeeklyCareer(league, mySlots)
       if (weekly) {
         const [tradeGrade, waiverGrade, tradeStory] = await Promise.all([
-          gradeTrades(leagueId, league.platformLeagueId, userId, lc),
-          gradeWaivers(leagueId, userId),
-          loadTradeStory(league.platformLeagueId, userId, teams),
+          gradeTrades(leagueId, league.platformLeagueId, userId, lc, m),
+          gradeWaivers(leagueId, userId, m),
+          loadTradeStory(league.platformLeagueId, userId, teams, m),
         ])
         return {
           available: true,
@@ -365,16 +372,14 @@ export async function getLeagueCareer(
       return {
         available: false,
         leagueName,
-        reason:
-          'this league has not played a week yet. Your career here starts once week 1’s games are final — every score after that lands on this screen.',
+        reason: m.notStarted,
       }
     }
     if (mySlots.size > 0) {
       return {
         available: false,
         leagueName,
-        reason:
-          'no finished week is on file for this league yet — no head-to-head results and no weekly team scores. Once a week’s games are final and the league next syncs, your record here starts.',
+        reason: m.noFinishedWeek,
       }
     }
   }
@@ -383,8 +388,7 @@ export async function getLeagueCareer(
     return {
       available: false,
       leagueName,
-      reason:
-        'we cannot tell which team in this league is yours, and every figure on this screen is about your team specifically',
+      reason: m.unknownTeam,
     }
   }
 
@@ -446,8 +450,7 @@ export async function getLeagueCareer(
     return {
       available: false,
       leagueName,
-      reason:
-        'this league has matchup history on file, but none of it involves your team — either the roster was claimed after those seasons or the historical rows belong to a different manager slot',
+      reason: m.notYourHistory,
     }
   }
 
@@ -470,7 +473,7 @@ export async function getLeagueCareer(
     [...rivals.entries()]
       .filter(([, r]) => r.meetings >= MIN_RIVAL_MEETINGS)
       .map(([slot, r]) => ({
-        name: nameBySlot.get(slot) ?? 'Unnamed team',
+        name: nameBySlot.get(slot) ?? m.unnamedTeam,
         wins: r.wins,
         losses: r.losses,
         meetings: r.meetings,
@@ -479,9 +482,9 @@ export async function getLeagueCareer(
       .sort((a, b) => b.losses - a.losses || a.averageMargin - b.averageMargin)[0] ?? null
 
   const [tradeGrade, waiverGrade, tradeStory] = await Promise.all([
-    gradeTrades(leagueId, league.platformLeagueId, userId, lc),
-    gradeWaivers(leagueId, userId),
-    loadTradeStory(league.platformLeagueId, userId, teams),
+    gradeTrades(leagueId, league.platformLeagueId, userId, lc, m),
+    gradeWaivers(leagueId, userId, m),
+    loadTradeStory(league.platformLeagueId, userId, teams, m),
   ])
 
   return {
@@ -512,8 +515,8 @@ type CareerTeamIdentity = {
   platformUserId: string | null
 }
 
-function sideLabel(side: TradeSideGrade): string {
-  return side.teamName?.trim() || side.managerName?.trim() || 'Unnamed team'
+function sideLabel(side: TradeSideGrade, m: FactWords): string {
+  return side.teamName?.trim() || side.managerName?.trim() || m.unnamedTeam
 }
 
 function assetLabels(side: TradeSideGrade, direction: 'in' | 'out'): string[] {
@@ -533,19 +536,20 @@ async function loadTradeStory(
   platformLeagueId: string | null,
   userId: string,
   teams: CareerTeamIdentity[],
+  m: FactWords,
 ): Promise<SectionState<CareerTradeStory>> {
-  if (!platformLeagueId) return { available: false, reason: 'Trade history has no provider league id.' }
+  if (!platformLeagueId) return { available: false, reason: m.storyNoId }
 
   const cached = await prisma.sportsDataCache
     .findUnique({ where: { cacheKey: `${TRADE_GRADES_CACHE_PREFIX}${platformLeagueId}` } })
     .catch(() => null)
   const payload = cached?.data as unknown as TradeGradesPayload | null
   if (!payload || payload.version !== 2 || !Array.isArray(payload.trades)) {
-    return { available: false, reason: 'The historical trade grading pass has not run for this league yet.' }
+    return { available: false, reason: m.storyNotRun }
   }
 
   const ownerId = teams.find((team) => team.claimedByUserId === userId)?.platformUserId ?? null
-  if (!ownerId) return { available: false, reason: 'Your manager identity is not linked to this trade history.' }
+  if (!ownerId) return { available: false, reason: m.storyNoIdentity }
 
   const chronological = [...payload.trades].sort(
     (a, b) => new Date(a.createdIso).getTime() - new Date(b.createdIso).getTime(),
@@ -557,13 +561,13 @@ async function loadTradeStory(
   for (const trade of chronological) {
     const side = trade.sides.find((candidate) => candidate.ownerId === ownerId)
     if (!side) continue
-    const others = trade.sides.filter((candidate) => candidate.ownerId !== ownerId).map(sideLabel)
+    const others = trade.sides.filter((candidate) => candidate.ownerId !== ownerId).map((candidate) => sideLabel(candidate, m))
     const moment: CareerTradeMoment = {
       id: trade.id,
       date: trade.createdIso,
       season: trade.season,
       week: trade.week,
-      partner: others.join(', ') || 'Unknown partner',
+      partner: others.join(', ') || m.unknownPartner,
       net: side.cumulativeNet,
       initialGrade: side.initialGrade,
       currentGrade: side.currentGrade,
@@ -576,15 +580,15 @@ async function loadTradeStory(
   }
 
   if (mine.length === 0) {
-    return { available: false, reason: 'No completed trade involving your team is in this league history.' }
+    return { available: false, reason: m.storyNoTrades }
   }
 
   const managers = new Map<string, string>()
   for (const team of teams) {
-    if (team.platformUserId) managers.set(team.platformUserId, team.teamName?.trim() || team.ownerName?.trim() || 'Unnamed team')
+    if (team.platformUserId) managers.set(team.platformUserId, team.teamName?.trim() || team.ownerName?.trim() || m.unnamedTeam)
   }
   for (const trade of payload.trades) {
-    for (const side of trade.sides) if (side.ownerId) managers.set(side.ownerId, sideLabel(side))
+    for (const side of trade.sides) if (side.ownerId) managers.set(side.ownerId, sideLabel(side, m))
   }
 
   const managerCounts = new Map<string, number>([...managers.keys()].map((id) => [id, 0]))
@@ -612,13 +616,13 @@ async function loadTradeStory(
 
   const awards: CareerTradeAward[] = []
   if (frequent) {
-    const names = frequent[0].split('::').map((id) => managers.get(id) ?? 'Unknown team')
-    awards.push({ key: 'partners', title: 'Favorite trade partners', subtitle: 'Most deals together', winner: names.join(' & '), countLabel: `${frequent[1]} trades` })
+    const names = frequent[0].split('::').map((id) => managers.get(id) ?? m.unknownTeamName)
+    awards.push({ key: 'partners', title: m.partners, subtitle: m.partnersNote, winner: names.join(' & '), countLabel: m.tradeCount(frequent[1]) })
   }
-  if (activity[0]) awards.push({ key: 'active', title: 'The active desk', subtitle: 'Most trades completed', winner: managers.get(activity[0][0]) ?? 'Unknown team', countLabel: `${activity[0][1]} trades` })
+  if (activity[0]) awards.push({ key: 'active', title: m.active, subtitle: m.activeNote, winner: managers.get(activity[0][0]) ?? m.unknownTeamName, countLabel: m.tradeCount(activity[0][1]) })
   const quiet = [...activity].sort((a, b) => a[1] - b[1])[0]
-  if (quiet) awards.push({ key: 'quiet', title: 'The quiet desk', subtitle: 'Fewest trades completed', winner: managers.get(quiet[0]) ?? 'Unknown team', countLabel: `${quiet[1]} trades` })
-  if (zeroPair) awards.push({ key: 'frenemies', title: 'Frenemies', subtitle: 'Still waiting on their first deal', winner: zeroPair.map((id) => managers.get(id) ?? 'Unknown team').join(' & '), countLabel: '0 trades' })
+  if (quiet) awards.push({ key: 'quiet', title: m.quiet, subtitle: m.quietNote, winner: managers.get(quiet[0]) ?? m.unknownTeamName, countLabel: m.tradeCount(quiet[1]) })
+  if (zeroPair) awards.push({ key: 'frenemies', title: m.frenemies, subtitle: m.frenemiesNote, winner: zeroPair.map((id) => managers.get(id) ?? m.unknownTeamName).join(' & '), countLabel: m.tradeCount(0) })
 
   const byNet = [...mine].sort((a, b) => b.net - a.net)
   return {
@@ -648,11 +652,12 @@ async function gradeTrades(
   platformLeagueId: string | null,
   userId: string,
   lc: LeagueContext,
+  m: FactWords,
 ): Promise<SectionState<LeagueGrade>> {
   if (!platformLeagueId) {
     return {
       available: false,
-      reason: 'this league has no platform id on file, and trade grades are keyed on it',
+      reason: m.gradeNoId,
     }
   }
 
@@ -683,8 +688,7 @@ async function gradeTrades(
   if (!payload || payload.version !== 2 || !Array.isArray(payload.trades)) {
     return {
       available: false,
-      reason:
-        'this league’s trades have not been graded yet. Grading walks every season after each trade to see what the pieces actually did, and that pass has not run here.',
+      reason: m.gradeNotRun,
     }
   }
 
@@ -695,7 +699,7 @@ async function gradeTrades(
   if (!ownerId) {
     return {
       available: false,
-      reason: 'we cannot match your account to a manager in this league’s trade history',
+      reason: m.gradeNoIdentity,
     }
   }
 
@@ -716,8 +720,7 @@ async function gradeTrades(
      */
     return {
       available: false,
-      reason:
-        'you have not made a trade in this league. There is nothing to grade, which is not the same as grading badly.',
+      reason: m.gradeNoTrades,
     }
   }
 
@@ -734,9 +737,7 @@ async function gradeTrades(
     data: {
       letter: letterFor(avgPerSeason),
       value: avgPerSeason,
-      sample: `${count} ${count === 1 ? 'trade' : 'trades'} across ${seasons} ${
-        seasons === 1 ? 'season' : 'seasons'
-      }`,
+      sample: m.gradeSample(count, seasons),
     },
   }
 }
@@ -755,7 +756,7 @@ async function gradeTrades(
  * where it is $90. The comparison only means anything inside one league's own
  * bidding history.
  */
-async function gradeWaivers(leagueId: string, userId: string): Promise<SectionState<LeagueGrade>> {
+async function gradeWaivers(leagueId: string, userId: string, m: FactWords): Promise<SectionState<LeagueGrade>> {
   const settings = await prisma.leagueWaiverSettings
     .findUnique({ where: { leagueId }, select: { waiverType: true } })
     .catch(() => null)
@@ -770,8 +771,7 @@ async function gradeWaivers(leagueId: string, userId: string): Promise<SectionSt
      */
     return {
       available: false,
-      reason:
-        'this league does not run FAAB, so claims carry no bid to measure. A waiver grade compares what you paid against what the room pays, and there is no price here.',
+      reason: m.waiverNoFaab,
     }
   }
 
@@ -787,7 +787,6 @@ async function gradeWaivers(leagueId: string, userId: string): Promise<SectionSt
   void userId
   return {
     available: false,
-    reason:
-      'winning FAAB bid amounts are not stored when waiver activity is ingested, so there is no bidding history to price your claims against. The scale is defined and waiting on the amounts.',
+    reason: m.waiverNoBids,
   }
 }

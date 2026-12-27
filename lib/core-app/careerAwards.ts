@@ -1,5 +1,8 @@
+import { platformLabel } from './rankingsEngine'
+import { messagesFor } from '@/lib/i18n/messages'
 import type { CareerRow } from './careerModel'
 import type { CareerTradeCount } from './careerProfile'
+import { careerAwardMessages } from './messages/careerAwards'
 
 /**
  * Career awards — the shareable achievements (career brief item 8).
@@ -19,11 +22,27 @@ import type { CareerTradeCount } from './careerProfile'
 
 export type AwardTier = 'bronze' | 'silver' | 'gold' | 'platinum'
 
+/** English tier names, for the chat model's prompt and notifications. A screen uses `tierLabel`. */
 export const TIER_LABEL: Record<AwardTier, string> = {
-  bronze: 'Bronze',
-  silver: 'Silver',
-  gold: 'Gold',
-  platinum: 'Platinum',
+  bronze: careerAwardMessages.en.bronze,
+  silver: careerAwardMessages.en.silver,
+  gold: careerAwardMessages.en.gold,
+  platinum: careerAwardMessages.en.platinum,
+}
+
+export function tierLabel(tier: AwardTier, language = 'en'): string {
+  return messagesFor(careerAwardMessages, language)[tier]
+}
+
+/** The medal's two letters: "Ring Collector" → RC, "Club de los cien" → CC (short linking words are skipped). */
+export function awardInitials(name: string): string {
+  return name
+    .split(' ')
+    .filter((w) => w.length > 3)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase()
 }
 
 const TIER_ORDER: AwardTier[] = ['bronze', 'silver', 'gold', 'platinum']
@@ -53,19 +72,32 @@ type AwardInput = {
   trades: CareerTradeCount[]
 }
 
+type AwardWords = typeof careerAwardMessages.en
+type AwardId =
+  | 'ringCollector'
+  | 'dynastyBuilder'
+  | 'backToBack'
+  | 'playoffRegular'
+  | 'dynastyDealMaker'
+  | 'dealMaker'
+  | 'ironManager'
+  | 'centuryClub'
+  | 'juggernaut'
+  | 'portfolioManager'
+  | 'multiSport'
+  | 'crossPlatform'
+
 /**
  * One award: a metric computed from rows up to a season, and four thresholds.
  * `explain` turns the final metric (and the rows) into the evidence line.
  */
 type AwardSpec = {
   key: string
-  name: string
-  blurb: string
-  unit: string
-  unitOne: string
+  /** Where its name, blurb and units are in messages/careerAwards.ts. */
+  id: AwardId
   thresholds: [number, number, number, number]
   metric: (input: AwardInput, throughSeason: number) => number
-  explain: (input: AwardInput, metric: number) => string
+  explain: (input: AwardInput, metric: number, w: AwardWords) => string
 }
 
 const games = (r: CareerRow) => r.wins + r.losses + r.ties
@@ -112,166 +144,128 @@ function dynastyKeys(rows: CareerRow[]): Set<string> {
   )
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
-
 export const AWARD_SPECS: AwardSpec[] = [
   {
     key: 'ring-collector',
-    name: 'Ring Collector',
-    blurb: 'Championships won, across every league you have played.',
-    unit: 'titles',
-    unitOne: 'title',
+    id: 'ringCollector',
     thresholds: [1, 3, 5, 10],
     metric: ({ rows }, t) => played(rows, t).filter((r) => r.isChampion).length,
-    explain: ({ rows }, m) => {
+    explain: ({ rows }, m, w) => {
       const leagues = new Set(rows.filter((r) => r.counted && r.isChampion).map((r) => r.leagueKey)).size
-      return `${plural(m, 'title')} across ${plural(leagues, 'league')}`
+      return w.ringCollectorEvidence(m, leagues)
     },
   },
   {
     key: 'dynasty-builder',
-    name: 'Dynasty Builder',
-    blurb: 'The most titles you have won inside one league.',
-    unit: 'titles in one league',
-    unitOne: 'title in one league',
+    id: 'dynastyBuilder',
     thresholds: [2, 3, 4, 6],
     metric: ({ rows }, t) => maxTitlesInOneLeague(played(rows, t)).n,
-    explain: ({ rows }, m) => `${plural(m, 'title')} in ${maxTitlesInOneLeague(played(rows, 9999)).name ?? 'one league'}`,
+    explain: ({ rows }, m, w) => w.dynastyBuilderEvidence(m, maxTitlesInOneLeague(played(rows, 9999)).name ?? w.oneLeague),
   },
   {
     key: 'back-to-back',
-    name: 'Back-to-Back',
-    blurb: 'Consecutive championships in the same league.',
-    unit: 'straight titles',
-    unitOne: 'straight title',
+    id: 'backToBack',
     thresholds: [2, 3, 4, 5],
     metric: ({ rows }, t) => longestTitleRun(played(rows, t)).n,
-    explain: ({ rows }, m) => `${m} straight in ${longestTitleRun(played(rows, 9999)).name ?? 'one league'}`,
+    explain: ({ rows }, m, w) => w.backToBackEvidence(m, longestTitleRun(played(rows, 9999)).name ?? w.oneLeague),
   },
   {
     key: 'playoff-regular',
-    name: 'Playoff Regular',
-    blurb: 'Playoff berths in finished seasons whose league recorded its cut.',
-    unit: 'berths',
-    unitOne: 'berth',
+    id: 'playoffRegular',
     thresholds: [5, 15, 40, 100],
     metric: ({ rows }, t) => played(rows, t).filter((r) => r.playoffKnown && r.madePlayoffs).length,
-    explain: ({ rows }, m) => {
+    explain: ({ rows }, m, w) => {
       const known = rows.filter((r) => r.counted && r.playoffKnown).length
-      return `${plural(m, 'berth')} in ${plural(known, 'league-season')} with a known cut`
+      return w.playoffRegularEvidence(m, known)
     },
   },
   {
     key: 'dynasty-deal-maker',
-    name: 'Dynasty Deal Maker',
-    blurb: 'Trades you made in dynasty leagues.',
-    unit: 'dynasty trades',
-    unitOne: 'dynasty trade',
+    id: 'dynastyDealMaker',
     thresholds: [10, 25, 50, 100],
     metric: ({ rows, trades }, t) => {
       const keys = dynastyKeys(rows)
       return trades.filter((x) => x.season <= t && x.leagueKey && keys.has(x.leagueKey)).reduce((s, x) => s + x.count, 0)
     },
-    explain: ({ rows, trades }, m) => {
+    explain: ({ rows, trades }, m, w) => {
       const keys = dynastyKeys(rows)
       const leagues = new Set(trades.filter((x) => x.leagueKey && keys.has(x.leagueKey)).map((x) => x.leagueKey)).size
-      return `${plural(m, 'trade')} across ${plural(leagues, 'dynasty league')}`
+      return w.dynastyDealMakerEvidence(m, leagues)
     },
   },
   {
     key: 'deal-maker',
-    name: 'Deal Maker',
-    blurb: 'Every trade on file for your account.',
-    unit: 'trades',
-    unitOne: 'trade',
+    id: 'dealMaker',
     thresholds: [10, 50, 150, 400],
     metric: ({ trades }, t) => trades.filter((x) => x.season <= t).reduce((s, x) => s + x.count, 0),
-    explain: ({ trades }, m) => {
+    explain: ({ trades }, m, w) => {
       const seasons = new Set(trades.map((x) => x.season))
-      return `${plural(m, 'trade')} over ${plural(seasons.size, 'season')}`
+      return w.dealMakerEvidence(m, seasons.size)
     },
   },
   {
     key: 'iron-manager',
-    name: 'Iron Manager',
-    blurb: 'Seasons with at least one finished league.',
-    unit: 'seasons',
-    unitOne: 'season',
+    id: 'ironManager',
     thresholds: [3, 5, 7, 10],
     metric: ({ rows }, t) => new Set(played(rows, t).map((r) => r.season)).size,
-    explain: ({ rows }, m) => {
+    explain: ({ rows }, m, w) => {
       const seasons = [...new Set(rows.filter((r) => r.counted).map((r) => r.season))].sort((a, b) => a - b)
-      return `${plural(m, 'season')}${seasons.length ? `, ${seasons[0]}–${seasons[seasons.length - 1]}` : ''}`
+      return w.ironManagerEvidence(m, seasons.length ? `${seasons[0]}–${seasons[seasons.length - 1]}` : null)
     },
   },
   {
     key: 'century-club',
-    name: 'Century Club',
-    blurb: 'Regular-season wins across your career.',
-    unit: 'wins',
-    unitOne: 'win',
+    id: 'centuryClub',
     thresholds: [100, 250, 500, 1000],
     metric: ({ rows }, t) => played(rows, t).reduce((s, r) => s + r.wins, 0),
-    explain: ({ rows }, m) => {
+    explain: ({ rows }, m, w) => {
       const g = rows.filter((r) => r.counted).reduce((s, r) => s + games(r), 0)
-      return `${plural(m, 'win')} in ${plural(g, 'game')}`
+      return w.centuryClubEvidence(m, g)
     },
   },
   {
     key: 'juggernaut',
-    name: 'Juggernaut',
-    blurb: 'League-seasons won at an .800 clip or better over at least ten games.',
-    unit: 'dominant seasons',
-    unitOne: 'dominant season',
+    id: 'juggernaut',
     thresholds: [1, 3, 6, 12],
     metric: ({ rows }, t) =>
       played(rows, t).filter((r) => games(r) >= 10 && (r.wins + r.ties / 2) / games(r) >= 0.8).length,
-    explain: ({ rows }, m) => {
+    explain: ({ rows }, m, w) => {
       const unbeaten = rows.filter((r) => r.counted && games(r) >= 10 && r.losses === 0).length
-      return `${plural(m, 'season')} at .800 or better${unbeaten ? `, ${unbeaten} unbeaten` : ''}`
+      return w.juggernautEvidence(m, unbeaten)
     },
   },
   {
     key: 'portfolio-manager',
-    name: 'Portfolio Manager',
-    blurb: 'The most leagues you have finished in a single year.',
-    unit: 'leagues in a year',
-    unitOne: 'league in a year',
+    id: 'portfolioManager',
     thresholds: [10, 25, 50, 100],
     metric: ({ rows }, t) => {
       const by = new Map<number, number>()
       for (const r of played(rows, t)) by.set(r.season, (by.get(r.season) ?? 0) + 1)
       return Math.max(0, ...by.values())
     },
-    explain: ({ rows }, m) => {
+    explain: ({ rows }, m, w) => {
       const by = new Map<number, number>()
       for (const r of rows.filter((x) => x.counted)) by.set(r.season, (by.get(r.season) ?? 0) + 1)
       const year = [...by.entries()].find(([, n]) => n === m)?.[0]
-      return `${plural(m, 'league')} finished${year ? ` in ${year}` : ''}`
+      return w.portfolioManagerEvidence(m, year ?? null)
     },
   },
   {
     key: 'multi-sport',
-    name: 'Multi-Sport',
-    blurb: 'Sports you have finished a season in.',
-    unit: 'sports',
-    unitOne: 'sport',
+    id: 'multiSport',
     thresholds: [2, 3, 4, 5],
     metric: ({ rows }, t) => new Set(played(rows, t).map((r) => r.sport).filter(Boolean)).size,
     explain: ({ rows }) => [...new Set(rows.filter((r) => r.counted).map((r) => r.sport).filter(Boolean))].sort().join(' · '),
   },
   {
     key: 'cross-platform',
-    name: 'Cross-Platform',
-    blurb: 'Platforms you have finished a season on.',
-    unit: 'platforms',
-    unitOne: 'platform',
+    id: 'crossPlatform',
     thresholds: [2, 3, 4, 5],
     metric: ({ rows }, t) => new Set(played(rows, t).map((r) => r.platform)).size,
     explain: ({ rows }) =>
       [...new Set(rows.filter((r) => r.counted).map((r) => r.platform))]
         .sort()
-        .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+        .map(platformLabel)
         .join(' · '),
   },
 ]
@@ -284,7 +278,9 @@ function tierFor(value: number, thresholds: AwardSpec['thresholds']): AwardTier 
   return tier
 }
 
-export function computeCareerAwards(input: AwardInput): CareerAward[] {
+/** `language` is the reader's; English unless a screen (or an image it opens) says otherwise. */
+export function computeCareerAwards(input: AwardInput, language = 'en'): CareerAward[] {
+  const w = messagesFor(careerAwardMessages, language)
   const seasons = [
     ...new Set([...input.rows.filter((r) => r.counted).map((r) => r.season), ...input.trades.map((t) => t.season)]),
   ].sort((a, b) => a - b)
@@ -302,11 +298,11 @@ export function computeCareerAwards(input: AwardInput): CareerAward[] {
     const nextIndex = tierIndex + 1
     out.push({
       key: spec.key,
-      name: spec.name,
-      blurb: spec.blurb,
+      name: w[spec.id],
+      blurb: w[`${spec.id}Blurb`],
       tier,
       metric,
-      evidence: spec.explain(input, metric),
+      evidence: spec.explain(input, metric, w),
       earnedSeason,
       next:
         nextIndex < TIER_ORDER.length
@@ -316,8 +312,8 @@ export function computeCareerAwards(input: AwardInput): CareerAward[] {
               remaining: spec.thresholds[nextIndex] - metric,
             }
           : null,
-      unit: spec.unit,
-      unitOne: spec.unitOne,
+      unit: w[`${spec.id}Many`],
+      unitOne: w[`${spec.id}One`],
     })
   }
   return out.sort(

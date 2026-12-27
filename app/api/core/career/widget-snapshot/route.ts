@@ -1,7 +1,8 @@
-import { NextResponse } from 'next/server'
+import { NextResponse, type NextRequest } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { getCareerWidgetSnapshot } from '@/lib/core-app/careerScreen'
+import { LANG_COOKIE_KEY, resolveLanguage } from '@/lib/i18n/constants'
 
 /**
  * GET /api/core/career/widget-snapshot — what the iOS "Your career" widget shows, for the signed-in
@@ -16,13 +17,17 @@ import { getCareerWidgetSnapshot } from '@/lib/core-app/careerScreen'
 export const dynamic = 'force-dynamic'
 const headers = { 'Cache-Control': 'private, no-store' }
 
-export async function GET() {
+export async function GET(request?: NextRequest) {
   const session = await getServerSession(authOptions)
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers })
 
   try {
-    const snapshot = await getCareerWidgetSnapshot(userId)
+    const snapshot = await getCareerWidgetSnapshot(
+      userId,
+      new Date(),
+      resolveLanguage(request?.cookies?.get(LANG_COOKIE_KEY)?.value),
+    )
     if (!snapshot) return new NextResponse(null, { status: 204, headers })
     return NextResponse.json({ snapshot }, { headers })
   } catch (error) {

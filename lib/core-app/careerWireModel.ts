@@ -1,6 +1,8 @@
 import { ageMinutes, freshnessSeverity } from '@/lib/import-os/freshness'
 import type { SeasonState } from '@/lib/import-os/season'
 import { isLeagueGoneState } from '@/lib/import-os/collector/leagueGone'
+import { messagesFor } from '@/lib/i18n/messages'
+import { careerWireMessages } from './messages/careerWire'
 import type { BriefStanding, StandingSnap } from './sinceLastVisit'
 
 /**
@@ -260,30 +262,29 @@ export function buildPlatformHealth(leagues: WireLeague[]): PlatformHealth[] {
   )
 }
 
-function changeAsk(c: BriefStanding): string {
-  const result =
-    c.won + c.lost + c.tied > 0
-      ? `went ${c.won}-${c.lost}${c.tied ? `-${c.tied}` : ''} since I last checked`
-      : 'moved in the standings'
-  const rank = c.rank != null ? ` and I'm #${c.rank} now` : ''
-  return `In ${c.leagueName} I ${result}${rank} (${c.wins}-${c.losses}${c.ties ? `-${c.ties}` : ''}). What should I focus on this week?`
+function changeAsk(c: BriefStanding, m: typeof careerWireMessages.en): string {
+  const record = (w: number, l: number, t: number) => `${w}-${l}${t ? `-${t}` : ''}`
+  const since = c.won + c.lost + c.tied > 0 ? record(c.won, c.lost, c.tied) : null
+  return m.changeAsk(c.leagueName, since, c.rank, record(c.wins, c.losses, c.ties))
 }
 
-export function decorateChanges(changes: BriefStanding[], leagues: WireLeague[]): WireChange[] {
+export function decorateChanges(changes: BriefStanding[], leagues: WireLeague[], language = 'en'): WireChange[] {
+  const m = messagesFor(careerWireMessages, language)
   const platformOf = new Map(leagues.map((l) => [l.leagueId, l.platform]))
   return changes
-    .map((c) => ({ ...c, platform: platformOf.get(c.leagueId) ?? 'allfantasy', ask: changeAsk(c) }))
+    .map((c) => ({ ...c, platform: platformOf.get(c.leagueId) ?? 'allfantasy', ask: changeAsk(c, m) }))
     .sort((a, b) => b.won + b.lost + b.tied - (a.won + a.lost + a.tied) || a.leagueName.localeCompare(b.leagueName))
 }
 
 /** "12m ago" from an ISO read time. Server and client both call it, so it takes `now`. */
-export function readAgo(iso: string | null, now: Date): string {
+export function readAgo(iso: string | null, now: Date, language = 'en'): string {
+  const m = messagesFor(careerWireMessages, language)
   const d = toDate(iso)
-  if (!d) return 'not read yet'
+  if (!d) return m.notReadYet
   const min = Math.max(0, Math.round((now.getTime() - d.getTime()) / 60_000))
-  if (min < 1) return 'just now'
-  if (min < 60) return `${min}m ago`
+  if (min < 1) return m.justNow
+  if (min < 60) return m.minutesAgo(min)
   const h = Math.round(min / 60)
-  if (h < 48) return `${h}h ago`
-  return `${Math.round(h / 24)}d ago`
+  if (h < 48) return m.hoursAgo(h)
+  return m.daysAgo(Math.round(h / 24))
 }

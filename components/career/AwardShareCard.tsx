@@ -1,4 +1,6 @@
-import type { AwardTier, CareerAward } from '@/lib/core-app/careerAwards'
+import { awardInitials, tierLabel, type AwardTier, type CareerAward } from '@/lib/core-app/careerAwards'
+import { careerAwardMessages } from '@/lib/core-app/messages/careerAwards'
+import { messagesFor } from '@/lib/i18n/messages'
 
 /**
  * Career award share cards (career brief item 8) — one award, or the whole
@@ -25,29 +27,26 @@ const C = {
   accent: '#65e4fa',
 } as const
 
-const TIER: Record<AwardTier, { color: string; label: string }> = {
-  bronze: { color: '#c98a55', label: 'BRONZE' },
-  silver: { color: '#c3cbdd', label: 'SILVER' },
-  gold: { color: '#fbbf24', label: 'GOLD' },
-  platinum: { color: '#8fe3f0', label: 'PLATINUM' },
+const TIER_COLOR: Record<AwardTier, string> = {
+  bronze: '#c98a55',
+  silver: '#c3cbdd',
+  gold: '#fbbf24',
+  platinum: '#8fe3f0',
 }
-
-function initials(name: string): string {
-  return name
-    .split(' ')
-    .map((w) => w[0] ?? '')
-    .join('')
-    .slice(0, 2)
-    .toUpperCase()
-}
+const tierOf = (tier: AwardTier, language: string) => ({
+  color: TIER_COLOR[tier],
+  label: tierLabel(tier, language).toUpperCase(),
+})
 
 type AwardCardData = {
   handle: string
   award: CareerAward
 }
 
-export function AwardShareCard({ data }: { data: AwardCardData }) {
-  const tier = TIER[data.award.tier]
+/** `language` must be the one the awards were computed in: their names and evidence are already words. */
+export function AwardShareCard({ data, language = 'en' }: { data: AwardCardData; language?: string }) {
+  const m = messagesFor(careerAwardMessages, language)
+  const tier = tierOf(data.award.tier, language)
   return (
     <div
       style={{
@@ -63,7 +62,7 @@ export function AwardShareCard({ data }: { data: AwardCardData }) {
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', fontSize: 26, letterSpacing: 6, color: C.accent, fontWeight: 800 }}>
-          ALLFANTASY CAREER AWARD
+          {m.imageAward}
         </div>
         <div style={{ display: 'flex', fontSize: 26, color: C.faint, fontWeight: 700 }}>{`@${data.handle}`}</div>
       </div>
@@ -84,7 +83,7 @@ export function AwardShareCard({ data }: { data: AwardCardData }) {
             fontWeight: 900,
           }}
         >
-          {initials(data.award.name)}
+          {awardInitials(data.award.name)}
         </div>
         <div style={{ display: 'flex', marginTop: 44, fontSize: 30, letterSpacing: 8, color: tier.color, fontWeight: 800 }}>
           {`${tier.label} · ${data.award.earnedSeason}`}
@@ -123,7 +122,8 @@ type AwardCabinetData = {
 }
 
 /** The whole cabinet: up to six awards and the three numbers the overview leads with. */
-export function AwardCabinetCard({ data }: { data: AwardCabinetData }) {
+export function AwardCabinetCard({ data, language = 'en' }: { data: AwardCabinetData; language?: string }) {
+  const m = messagesFor(careerAwardMessages, language)
   const shown = data.awards.slice(0, 6)
   const rows = [shown.slice(0, 3), shown.slice(3, 6)].filter((r) => r.length > 0)
   return (
@@ -140,15 +140,15 @@ export function AwardCabinetCard({ data }: { data: AwardCabinetData }) {
       }}
     >
       <div style={{ display: 'flex', fontSize: 24, letterSpacing: 6, color: C.accent, fontWeight: 800 }}>
-        ALLFANTASY TROPHY CABINET
+        {m.imageCabinet}
       </div>
       <div style={{ display: 'flex', marginTop: 14, fontSize: 72, fontFamily: 'Anton', fontWeight: 400, letterSpacing: 0 }}>{`@${data.handle}`}</div>
       <div style={{ display: 'flex', marginTop: 26, gap: 18 }}>
         {[
-          { l: 'TITLES', v: String(data.titles) },
-          { l: 'RECORD', v: data.record ?? '—' },
-          { l: 'SEASONS', v: String(data.seasons) },
-          { l: 'AWARDS', v: String(data.awards.length) },
+          { l: m.imageTitles, v: String(data.titles) },
+          { l: m.imageRecord, v: data.record ?? '—' },
+          { l: m.imageSeasons, v: String(data.seasons) },
+          { l: m.imageAwards, v: String(data.awards.length) },
         ].map((k) => (
           <div
             key={k.l}
@@ -171,7 +171,7 @@ export function AwardCabinetCard({ data }: { data: AwardCabinetData }) {
         {rows.map((row, i) => (
           <div key={i} style={{ display: 'flex', gap: 22 }}>
             {row.map((a) => {
-              const tier = TIER[a.tier]
+              const tier = tierOf(a.tier, language)
               return (
                 <div
                   key={a.key}
@@ -200,7 +200,7 @@ export function AwardCabinetCard({ data }: { data: AwardCabinetData }) {
                       fontWeight: 900,
                     }}
                   >
-                    {initials(a.name)}
+                    {awardInitials(a.name)}
                   </div>
                   <div style={{ display: 'flex', marginTop: 14, fontSize: 17, letterSpacing: 3, color: tier.color, fontWeight: 800 }}>
                     {tier.label}

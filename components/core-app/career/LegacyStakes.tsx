@@ -1,6 +1,8 @@
 'use client'
 
 import type { LegacyStakesData, Milestone } from '@/lib/core-app/careerMilestones'
+import { careerPartMessages } from '@/lib/core-app/messages/careerParts'
+import { useMessages } from '@/components/i18n/useMessages'
 import { askChimmyAboutCareer } from './CareerAskChimmy'
 
 /**
@@ -19,17 +21,18 @@ export function LegacyStakes({
   /** One league's career has no "which league" question to answer — only its milestones. */
   milestonesOnly?: boolean
 }) {
+  const m = useMessages(careerPartMessages)
   const stakes = milestonesOnly ? [] : data.stakes
   if (stakes.length === 0 && data.milestones.length === 0) return null
 
   return (
-    <section className="af-crl-card" aria-label="Legacy stakes">
+    <section className="af-crl-card" aria-label={m.stakesLabel}>
       {stakes.length > 0 ? (
         <>
           <p className="af-crl-head">
-            In play{data.season != null ? ` · ${data.season}` : ''}
+            {m.inPlay}{data.season != null ? ` · ${data.season}` : ''}
             <span className="af-crl-sp" />
-            <span className="af-crl-tag">IF YOU WIN</span>
+            <span className="af-crl-tag">{m.ifYouWin}</span>
           </p>
           <ul className="af-crl-list">
             {stakes.map((s) => (
@@ -55,10 +58,10 @@ export function LegacyStakes({
 
       {data.milestones.length > 0 ? (
         <>
-          <p className="af-crl-head">Within reach</p>
+          <p className="af-crl-head">{m.withinReach}</p>
           <ul className="af-crl-list">
-            {data.milestones.map((m) => (
-              <MilestoneRow key={m.key} m={m} leagueId={leagueId} />
+            {data.milestones.map((x) => (
+              <MilestoneRow key={x.key} m={x} leagueId={leagueId} />
             ))}
           </ul>
         </>
@@ -66,8 +69,8 @@ export function LegacyStakes({
 
       <p className="af-crl-foot">
         {milestonesOnly
-          ? 'Counted from games already played in this league.'
-          : 'Totals count finished seasons only. Live seasons are shown here, never added to your record until they finish.'}
+          ? m.stakesFootLeague
+          : m.stakesFoot}
       </p>
     </section>
   )
@@ -89,12 +92,13 @@ function MilestoneRow({ m, leagueId }: { m: Milestone; leagueId?: string }) {
 }
 
 function AskButton({ ask, label, leagueId }: { ask: string; label: string; leagueId?: string }) {
+  const m = useMessages(careerPartMessages)
   return (
     <button
       type="button"
       className="af-crl-askbtn"
-      aria-label={`Ask Chimmy about ${label}`}
-      title="Ask Chimmy"
+      aria-label={m.askAbout(label)}
+      title={m.askChimmy}
       onClick={() => askChimmyAboutCareer(ask, leagueId)}
     >
       ✦

@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { careerRecordBookMessages } from './messages/careerRecordBook'
 import { prisma } from '@/lib/prisma'
 import { leagueDisplayName } from './leagueHome'
 import { NO_CAREER_FILTER, normalizeCareerSport, type CareerFilter } from './careerModel'
@@ -57,16 +58,14 @@ const EMPTY: CareerRecordsData = {
  */
 export const WEEKLY_MISSING: CareerRecordsData['missing'] = [
   {
-    label: 'Most waiver adds in a season',
+    label: careerRecordBookMessages.en.missingAdds,
     section: 'seasons',
-    reason:
-      'waiver claims are stored per league as settings and pending claims, not as a per-manager transaction ledger we can count across seasons',
+    reason: careerRecordBookMessages.en.missingAddsWhy,
   },
   {
-    label: 'Most leagues rostering one player at once',
+    label: careerRecordBookMessages.en.missingRostered,
     section: 'seasons',
-    reason:
-      'roster snapshots are current-state only — there is no historical roster table to ask "in week 9 of 2024, how many of my teams held him"',
+    reason: careerRecordBookMessages.en.missingRosteredWhy,
   },
 ]
 

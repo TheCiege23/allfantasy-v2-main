@@ -2720,6 +2720,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
             pausedLeagueIds: pausedSyncLeagueIds ?? new Set<string>(),
             now,
             recordVisit: !isSpeculativeRequestHeaders(await headers()),
+            language,
           }))().catch((e: unknown) => {
           console.error('[core/career] wire read failed', e)
           return null
@@ -2742,6 +2743,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
             season: (l as { season?: number | string | null }).season ?? null,
           })),
           ownerSleeperId: leagueListPayload?.sleeperUserId ?? null,
+          language,
         }).catch((e: unknown) => {
           console.error('[core/career] story read failed', e)
           return null
@@ -2783,6 +2785,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
           parseCareerFilter(sp as Record<string, string | string[] | undefined>),
           careerView ?? 'overview',
           sp as Record<string, string | string[] | undefined>,
+          language,
         ).catch((e: unknown) => {
           console.error('[core/career] read failed', e)
           return null
@@ -2845,7 +2848,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
    * and re-reading would let the two drift within a single request.
    */
   const shareCard =
-    activeKey === 'career' && careerView === 'share' && careerScreen ? toShareCard(careerScreen.data) : null
+    activeKey === 'career' && careerView === 'share' && careerScreen ? toShareCard(careerScreen.data, language) : null
 
   const corePaywall = await corePaywallRead
   /*
@@ -3683,7 +3686,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
    */
   const leagueCareer =
     activeKey === 'career' && selectedLeagueId && sp.view !== 'share'
-      ? await getLeagueCareer(selectedLeagueId, userId, leagueCtx).catch(() => null)
+      ? await getLeagueCareer(selectedLeagueId, userId, leagueCtx, language).catch(() => null)
       : null
 
   const leagueSync =
@@ -6176,7 +6179,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
          * share card, which is cross-league by nature.
          */
         leagueCareer ? (
-          <LeagueCareer data={leagueCareer} allLeaguesHref="/core/career" />
+          <LeagueCareer data={leagueCareer} allLeaguesHref="/core/career" language={language} />
         ) : careerScreen ? (
           <Career
             screen={careerScreen}

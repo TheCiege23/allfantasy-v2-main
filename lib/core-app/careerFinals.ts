@@ -1,3 +1,7 @@
+import { getIntlLocale } from '@/lib/i18n/constants'
+import { messagesFor, translateKnown } from '@/lib/i18n/messages'
+import { careerBriefMessages } from './messages/careerBriefs'
+
 /**
  * Career "Finals" — which of your league-seasons ended in the title game.
  *
@@ -35,8 +39,7 @@ type FinalsSummary = {
   note: string
 }
 
-export const FINALS_NOTE_NO_BRACKET =
-  'Only a stored Sleeper playoff bracket says who lost a final, and none of these seasons has one, so title-game appearances cannot be counted.'
+export const FINALS_NOTE_NO_BRACKET = careerBriefMessages.en.finalsNoBracket
 
 /**
  * ⚠ FINALS = TITLES + FINALS LOST, SO THE TWO TILES CANNOT DISAGREE. The championship count
@@ -76,7 +79,15 @@ export function summarizeFinals(
   const unchecked = total - known - uncountedTitleWins
   const note =
     unchecked > 0
-      ? `Finals lost are read from stored Sleeper playoff brackets. ${unchecked.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} finished league-seasons have no bracket to check, so a final lost there is not counted.`
-      : 'Finals lost are read from stored Sleeper playoff brackets; every finished league-season could be checked.'
+      ? careerBriefMessages.en.finalsPartly(unchecked.toLocaleString('en-US'), total.toLocaleString('en-US'))
+      : careerBriefMessages.en.finalsAllChecked
   return { finals: won + lost, won, lost, known, withBracket, total, uncountedTitleWins, note }
+}
+
+/** `note` in the reader's language: the counts inside it are read back out, so nothing is re-derived. */
+export function finalsNoteText(note: string, language: string): string {
+  const partly = /\. ([\d,]+) of ([\d,]+) finished league-seasons have no bracket/.exec(note)
+  if (!partly) return translateKnown(careerBriefMessages, note, language)
+  const shown = (n: string) => Number(n.replace(/,/g, '')).toLocaleString(getIntlLocale(language))
+  return messagesFor(careerBriefMessages, language).finalsPartly(shown(partly[1]), shown(partly[2]))
 }

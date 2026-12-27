@@ -1,6 +1,10 @@
-import { AWARD_SPECS, TIER_LABEL, type AwardTier, type CareerAward } from './careerAwards'
+import { englishOrdinal } from '@/lib/i18n/countText'
+import { messagesFor } from '@/lib/i18n/messages'
+import { AWARD_SPECS, tierLabel, type AwardTier, type CareerAward } from './careerAwards'
 import { isUnfiltered, type ActiveLeague, type CareerData } from './careerModel'
 import type { LeagueCareerData } from './leagueCareer'
+import { careerAwardMessages } from './messages/careerAwards'
+import { careerMilestoneMessages } from './messages/careerMilestones'
 
 /**
  * Career's forward-looking half — what is still in play, and which milestones are close.
@@ -68,17 +72,8 @@ const NEAR_SHARE = 0.34
 const MAX_STAKES = 4
 const MAX_MILESTONES = 4
 
-const ORDINAL_SUFFIX = ['th', 'st', 'nd', 'rd'] as const
+export const ordinal = englishOrdinal
 
-export function ordinal(n: number): string {
-  const v = n % 100
-  const suffix = v >= 11 && v <= 13 ? 'th' : (ORDINAL_SUFFIX.at(n % 10) ?? 'th')
-  return `${n}${suffix}`
-}
-
-function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
-}
 
 /** The next round number strictly above `value`, and the one before it (the step's floor). */
 export function nextMark(value: number, marks: readonly number[] = WIN_MARKS): { mark: number; floor: number } {
@@ -144,7 +139,9 @@ function liveThisSeason(active: ActiveLeague[]): { season: number | null; league
   return { season, leagues }
 }
 
-export function computeLegacyStakes(data: CareerData): LegacyStake[] {
+export function computeLegacyStakes(data: CareerData, language = 'en'): LegacyStake[] {
+  const m = messagesFor(careerMilestoneMessages, language)
+  const ringAward = messagesFor(careerAwardMessages, language).ringCollector
   const { season, leagues } = liveThisSeason(data.activeLeagues)
   if (season == null) return []
 
@@ -154,27 +151,27 @@ export function computeLegacyStakes(data: CareerData): LegacyStake[] {
   const ringUnlock =
     ringAfter && ringAfter !== ringBefore
       ? ringBefore
-        ? ` and takes Ring Collector to ${TIER_LABEL[ringAfter]}`
-        : ' and earns Ring Collector'
+        ? m.unlockTier(ringAward, tierLabel(ringAfter, language))
+        : m.unlockAward(ringAward)
       : ''
 
   return leagues.slice(0, MAX_STAKES).map((a) => {
     const titlesHere = data.titles.filter((t) => sameLeague(t.leagueName, a.leagueName))
     const defending = titlesHere.some((t) => t.season === season - 1)
-    const record = a.record ? ` You are ${a.record} so far.` : ''
+    const record = a.record ? m.soFar(a.record) : ''
 
     let tone: StakeTone = 'title'
     let detail: string
     if (data.championships === 0) {
       tone = 'first'
-      detail = `It would be your first career title${ringUnlock}.${record}`
+      detail = `${m.firstTitle(ringUnlock)}${record}`
     } else if (defending) {
       tone = 'streak'
-      detail = `You won it in ${season - 1}. A repeat is ring #${ringNumber}${ringUnlock}.${record}`
+      detail = `${m.defending(season - 1, ringNumber, ringUnlock)}${record}`
     } else if (titlesHere.length > 0) {
-      detail = `Ring #${ringNumber} of your career, your ${ordinal(titlesHere.length + 1)} in this league${ringUnlock}.${record}`
+      detail = `${m.anotherHere(ringNumber, titlesHere.length + 1, ringUnlock)}${record}`
     } else {
-      detail = `Ring #${ringNumber} of your career and your first in this league${ringUnlock}.${record}`
+      detail = `${m.firstHere(ringNumber, ringUnlock)}${record}`
     }
 
     return {
@@ -182,18 +179,18 @@ export function computeLegacyStakes(data: CareerData): LegacyStake[] {
       leagueName: a.leagueName,
       platform: a.platform,
       record: a.record,
-      title: defending ? `Defend ${a.leagueName}` : `Win ${a.leagueName}`,
+      title: defending ? m.defend(a.leagueName) : m.win(a.leagueName),
       detail,
       tone,
       ringNumber,
-      ask: a.record
-        ? `I'm ${a.record} in ${a.leagueName} this season. What do I need to do to win the title?`
-        : `What would it take for me to win ${a.leagueName} this season?`,
+      ask: a.record ? m.askWithRecord(a.record, a.leagueName) : m.askWin(a.leagueName),
     }
   })
 }
 
-export function computeMilestones(data: CareerData, awards: CareerAward[]): Milestone[] {
+/** `awards` must be in the same language: their names and evidence are quoted as they are. */
+export function computeMilestones(data: CareerData, awards: CareerAward[], language = 'en'): Milestone[] {
+  const m = messagesFor(careerMilestoneMessages, language)
   const out: Milestone[] = []
 
   // Awards that already have a tier know exactly how far the next one is.
@@ -203,16 +200,17 @@ export function computeMilestones(data: CareerData, awards: CareerAward[]): Mile
     const floor = tierThreshold(a.key, a.tier) ?? 0
     const step = a.next.threshold - floor
     if (!isNear(a.next.remaining, step)) continue
+    const tier = tierLabel(a.next.tier, language)
     out.push({
       key: `award:${a.key}`,
       kind: 'award',
-      title: `${a.name} ${TIER_LABEL[a.next.tier]}`,
-      detail: `${a.evidence}. ${plural(a.next.remaining, a.unitOne, a.unit)} to go.`,
-      short: `${plural(a.next.remaining, a.unitOne, a.unit)} to go`,
+      title: `${a.name} ${tier}`,
+      detail: m.awardDetail(a.evidence, a.next.remaining, a.unitOne, a.unit),
+      short: m.toGo(a.next.remaining, a.unitOne, a.unit),
       remaining: a.next.remaining,
       // Toward the next tier from zero: a within-step bar reads empty right after a tier is earned.
       progressPct: pct(a.metric, a.next.threshold),
-      ask: `How can I get ${a.name} to ${TIER_LABEL[a.next.tier]}? I need ${plural(a.next.remaining, a.unitOne, a.unit)} more.`,
+      ask: m.askAward(a.name, tier, a.next.remaining, a.unitOne, a.unit),
     })
   }
 
@@ -223,12 +221,12 @@ export function computeMilestones(data: CareerData, awards: CareerAward[]): Mile
       out.push({
         key: `wins:${mark}`,
         kind: 'wins',
-        title: `${mark.toLocaleString('en-US')} career wins`,
-        detail: `${plural(data.wins, 'win')} in finished seasons. ${plural(remaining, 'more win')} gets there.`,
-        short: `${plural(remaining, 'win')} to go`,
+        title: m.winsTitle(mark),
+        detail: m.winsDetail(data.wins, remaining),
+        short: m.winsToGo(remaining),
         remaining,
         progressPct: pct(data.wins - floor, mark - floor),
-        ask: `I'm ${remaining} wins from ${mark} career wins. Which of my leagues gives me the best shot at getting there this season?`,
+        ask: m.askWins(remaining, mark),
       })
     }
   }
@@ -237,12 +235,12 @@ export function computeMilestones(data: CareerData, awards: CareerAward[]): Mile
     out.push({
       key: 'level:next',
       kind: 'level',
-      title: `Reach ${data.nextLevelName}`,
-      detail: `${data.xp.toNext.toLocaleString('en-US')} XP to the next level${data.level != null ? ` from level ${data.level}` : ''}.`,
-      short: `${data.xp.toNext.toLocaleString('en-US')} XP to go`,
+      title: m.levelTitle(data.nextLevelName),
+      detail: m.levelDetail(data.xp.toNext, data.level),
+      short: m.levelToGo(data.xp.toNext),
       remaining: data.xp.toNext,
       progressPct: Math.round(data.xp.progressPct ?? 0),
-      ask: `What's the fastest way for me to earn XP and reach ${data.nextLevelName} on AllFantasy?`,
+      ask: m.askLevel(data.nextLevelName),
     })
   }
 
@@ -254,11 +252,11 @@ export function computeMilestones(data: CareerData, awards: CareerAward[]): Mile
  * filtered slice, so "ring #4 of your career" would be ring #4 of your ESPN career, printed
  * as if it were all of it. A filtered board gets no stakes card rather than a mislabelled one.
  */
-export function buildLegacyStakes(data: CareerData, awards: CareerAward[]): LegacyStakesData {
+export function buildLegacyStakes(data: CareerData, awards: CareerAward[], language = 'en'): LegacyStakesData {
   if (!isUnfiltered(data.filter)) return { stakes: [], milestones: [], season: null }
   return {
-    stakes: computeLegacyStakes(data),
-    milestones: computeMilestones(data, awards),
+    stakes: computeLegacyStakes(data, language),
+    milestones: computeMilestones(data, awards, language),
     season: liveThisSeason(data.activeLeagues).season,
   }
 }
@@ -270,7 +268,8 @@ const LEAGUE_WIN_MARKS = [10, 20, 25, 30, 40, 50, 60, 75, 100, 125, 150, 175, 20
  * One league's milestones. These count games ALREADY PLAYED (`matchupFact` rows with a
  * result), so a running season contributes its finished weeks — nothing projected.
  */
-export function computeLeagueMilestones(data: LeagueCareerData): Milestone[] {
+export function computeLeagueMilestones(data: LeagueCareerData, language = 'en'): Milestone[] {
+  const m = messagesFor(careerMilestoneMessages, language)
   const out: Milestone[] = []
   const name = data.league.name
   const wins = data.totals.wins
@@ -282,12 +281,12 @@ export function computeLeagueMilestones(data: LeagueCareerData): Milestone[] {
       out.push({
         key: `league-wins:${mark}`,
         kind: 'league-wins',
-        title: `${mark} wins in ${name}`,
-        detail: `${plural(wins, 'win')} here since ${data.firstSeason}. ${plural(remaining, 'more win')} gets there.`,
-        short: `${plural(remaining, 'win')} to go`,
+        title: m.leagueWinsTitle(mark, name),
+        detail: m.leagueWinsDetail(wins, data.firstSeason, remaining),
+        short: m.winsToGo(remaining),
         remaining,
         progressPct: pct(wins - floor, mark - floor),
-        ask: `I'm ${remaining} wins from ${mark} all-time wins in ${name}. How do I get there this season?`,
+        ask: m.askLeagueWins(remaining, mark, name),
       })
     }
   }
@@ -298,12 +297,12 @@ export function computeLeagueMilestones(data: LeagueCareerData): Milestone[] {
     out.push({
       key: `league-seasons:${nextSeason}`,
       kind: 'league-seasons',
-      title: `${ordinal(nextSeason)} season in ${name}`,
-      detail: `${plural(seasons, 'season')} played here since ${data.firstSeason}.`,
-      short: 'next season',
+      title: m.leagueSeasonTitle(nextSeason, name),
+      detail: m.leagueSeasonDetail(seasons, data.firstSeason),
+      short: m.nextSeason,
       remaining: 1,
       progressPct: pct(seasons, nextSeason),
-      ask: `Looking back over my ${seasons} seasons in ${name}, what have I done well and what should I change?`,
+      ask: m.askLeagueSeasons(seasons, name),
     })
   }
 
