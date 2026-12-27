@@ -61,6 +61,8 @@ vi.mock('@/lib/prisma', () => ({
 import { loadImportedTradeIdentityCoverage, loadSportPointsBase } from '@/lib/decision-os/trade/sportPointsContext'
 import { createSportPointsGrader } from '@/lib/decision-os/trade/sportPointsGrader'
 import { sportPointsBasis } from '@/lib/decision-os/trade/sportPointsValue'
+import { setSharedReadCacheForTests } from '@/lib/af-projections/sharedReadCache'
+import { prisma } from '@/lib/prisma'
 
 const NOW = new Date('2026-10-20T12:00:00Z')
 
@@ -115,6 +117,30 @@ it('links an ESPN college football ID only through unique school, position, and 
 })
 
 describe('loadSportPointsBase', () => {
+  it('reads a season of projections once for every league graded, and grading one league never changes the next', async () => {
+    nbaPlayer('a', 'Scorer', 'PG', { points: 30, rebounds: 2 })
+    nbaPlayer('b', 'Rebounder', 'C', { points: 10, rebounds: 14 })
+    schedule(['T1', 'T2'], 40, null)
+    const board = async (rules: Record<string, number>) => {
+      const result = await loadSportPointsBase({ sport: 'NBA', now: NOW,
+        league: { id: 'L', settings: { scoringSettings: { rules } }, leagueType: 'redraft', leagueSize: 2 } })
+      if (!result.ok) throw new Error(result.reason)
+      return result.ctx.board.map((p) => [p.id, p.perGame])
+    }
+    const reads = vi.mocked(prisma.aFProjectionSnapshot.findMany)
+    const alone = [await board({ points: 1 }), await board({ points: 1, rebounds: 2 })]
+    setSharedReadCacheForTests(true)
+    try {
+      reads.mockClear()
+      expect([await board({ points: 1 }), await board({ points: 1, rebounds: 2 })]).toEqual(alone)
+      expect(await board({ points: 1 })).toEqual(alone[0])
+      expect(reads).toHaveBeenCalledTimes(1)
+      expect(alone[0]).not.toEqual(alone[1])
+    } finally {
+      setSharedReadCacheForTests(false)
+    }
+  })
+
   it('keeps verified NBA prior-year rates until each current player meets the ten-game trade bar', async () => {
     nbaPlayer('returner', 'Returning', 'C', { points: 36 }, 7, 2026)
     nbaPlayer('current', 'Current', 'C', { points: 30 }, 10, 2026)

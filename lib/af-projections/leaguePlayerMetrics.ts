@@ -111,6 +111,23 @@ async function loadCollegeBasketballRates(season: number, settings: unknown): Pr
   const normalize = getDailySportNormalizer(sport)
   const score = buildLeagueStatScorer({ sport, settings })
   if (!normalize || !score) return []
+  const rows = await sharedRead('college-basketball-season-rows', String(season), SEASON_ROWS_TTL_MS, () =>
+    readCollegeBasketballSeasonRows(season))
+  return rows.flatMap((row) => {
+    const { stats } = normalize(row.rates)
+    if (Object.keys(stats).length === 0) return []
+    delete stats.dbl_dbl
+    delete stats.trpl_dbl
+    const perGame = score(stats, row.position)
+    return Number.isFinite(perGame)
+      ? [{ playerId: row.playerId, playerName: row.playerName, position: row.position, perGame }]
+      : []
+  })
+}
+
+/** Everyone who is playing this season, with his per-game line. The same for every league, so read once. */
+async function readCollegeBasketballSeasonRows(season: number) {
+  const sport = 'NCAAB'
   const rows = await prisma.aFProjectionSnapshot.findMany({
     where: { sport, season, week: null, eventId: null },
     select: { playerId: true, playerName: true, position: true, adjustmentFactors: true },
@@ -126,15 +143,7 @@ async function loadCollegeBasketballRates(season: number, settings: unknown): Pr
     const factors = row.adjustmentFactors
     if (!factors || typeof factors !== 'object' || Array.isArray(factors) || (factors.sourceSeason !== season && !active.has(row.playerId))) return []
     const rates = field(row.adjustmentFactors, 'perGameRates')
-    if (!rates) return []
-    const { stats } = normalize(rates)
-    if (Object.keys(stats).length === 0) return []
-    delete stats.dbl_dbl
-    delete stats.trpl_dbl
-    const perGame = score(stats, row.position)
-    return Number.isFinite(perGame)
-      ? [{ playerId: row.playerId, playerName: row.playerName, position: row.position, perGame }]
-      : []
+    return rates ? [{ playerId: row.playerId, playerName: row.playerName, position: row.position, rates }] : []
   })
 }
 
@@ -144,11 +153,12 @@ type FootballSeasonRow = { playerId: string; playerName: string; position: strin
  * A football season's AF rate rows, the same for every league of that sport and season: read and filtered once,
  * then scored per league. /core's rail asks for every league the user holds on every render, and re-reading this
  * season per league held the web process at 100% (`./sharedReadCache.ts`). Treat the rows as read-only.
+ * Fifteen minutes, because the rows are written once a day (07:50 UTC) and one college season is 14 MB.
  */
-export const FOOTBALL_SEASON_ROWS_TTL_MS = 5 * 60_000
+export const SEASON_ROWS_TTL_MS = 15 * 60_000
 
 function loadFootballSeasonRows(sport: string, season: number): Promise<FootballSeasonRow[]> {
-  return sharedRead('football-season-rows', `${sport}:${season}`, FOOTBALL_SEASON_ROWS_TTL_MS, () => readFootballSeasonRows(sport, season))
+  return sharedRead('football-season-rows', `${sport}:${season}`, SEASON_ROWS_TTL_MS, () => readFootballSeasonRows(sport, season))
 }
 
 async function readFootballSeasonRows(sport: string, season: number): Promise<FootballSeasonRow[]> {
