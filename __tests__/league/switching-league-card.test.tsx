@@ -134,6 +134,11 @@ describe("a manager's team card", () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/leagues/L1/switching/team', { method: 'POST' })
   })
 
+  it('has a button tall enough to tap (44px), like every other button on these cards', () => {
+    render(<SwitchingLeagueTeamView leagueId="L1" state={{ ...inSeason, isHeadCommissioner: false }} onChanged={() => {}} />)
+    expect(screen.getByRole('button', { name: 'Switch to AllFantasy' }).className.split(' ')).toContain('min-h-[44px]')
+  })
+
   it('shows nothing once the team switched in an official league', () => {
     const { container } = render(
       <SwitchingLeagueTeamView leagueId="L1" state={{ ...inSeason, official: true, myTeam: { name: 'Ghosts', switched: true } }} onChanged={() => {}} />,
