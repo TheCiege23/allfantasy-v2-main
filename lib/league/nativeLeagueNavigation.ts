@@ -2,7 +2,7 @@ import type { UserLeague } from '@/app/dashboard/types'
 import type { LeagueStageInput } from '@/lib/league-stage/leagueStage'
 import { resolveLeagueHomeHrefFromListRow } from '@/lib/dashboard/league-list-destination'
 import { leagueSwitchHref } from '@/lib/league/leagueSwitchHref'
-import { isOfficialOnAllFantasy } from '@/lib/league/switching/switchingLeague'
+import { isOfficialOnAllFantasy, runsOnAllFantasy } from '@/lib/league/switching/switchingLeague'
 
 export type WorkspaceTab = { id: string; label: string }
 type WorkspaceNavItem = WorkspaceTab & { icon: string }
@@ -37,6 +37,24 @@ export function importedPlayoffStartWeek(league: { platform?: string | null; set
   const platform = String(league.platform ?? '').trim().toLowerCase()
   if ((platform !== 'espn' && platform !== 'fantrax') || isOfficialOnAllFantasy(league.settings)) return undefined
   return hostPlayoffWeek(platform, record(league.settings))
+}
+
+/**
+ * The two numbers behind the header's "Week 9 of 17" and its playoff marker.
+ *
+ * A league AllFantasy runs has a real season row. An import's row is not one: `totalWeeks` there is the length of the
+ * REGULAR season (often a default 13, or 1 with no playoffs) and its playoff week can be a default 14. Read as facts,
+ * they printed "Week 16 of 13" and dropped the marker (2026-12-27). So an import takes the playoff week its host sent and
+ * has no total: nothing stores the week its playoffs end.
+ */
+export function seasonRaceWeeks(
+  league: { platform?: string | null; settings?: unknown },
+  season: { totalWeeks?: number | null; playoffStartWeek?: number | null } | null | undefined,
+  chosenPlayoffWeek: number | null,
+): { totalWeeks: number | null; playoffStartWeek: number | null } {
+  if (runsOnAllFantasy(league)) return { totalWeeks: season?.totalWeeks ?? null, playoffStartWeek: season?.playoffStartWeek ?? chosenPlayoffWeek }
+  const own = importedPlayoffStartWeek(league)
+  return { totalWeeks: null, playoffStartWeek: own !== undefined ? own : chosenPlayoffWeek }
 }
 
 /**
