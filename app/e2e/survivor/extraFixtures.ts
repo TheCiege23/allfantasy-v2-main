@@ -452,6 +452,7 @@ const tribeShuffle = {
       week: 5, sealed: false as const, revealAt: '2026-10-11T17:00:00.000Z',
       before: swapBefore, after: swapAfter, members: swapMembers, movedCount: swapMembers.filter((m) => m.moved).length,
     },
+    swapWaitsForVote: false,
     merge: {
       tribeId: 'tribe-merged', name: null, provisionalName: 'The merged tribe', named: false, mode: 'manager_vote',
       suggestions: ['Koa', 'Vela', 'Marau'], myVote: 'Vela', votesIn: 5, votersTotal: 9, canVote: true, canName: false,

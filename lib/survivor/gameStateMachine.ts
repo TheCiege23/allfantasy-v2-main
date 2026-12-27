@@ -37,6 +37,7 @@ import { getActiveSurpriseTribeWeek } from './survivorSurpriseTribes'
 import { postImmunityWinLine } from './leagueChatPoster'
 import { announceMovedUpCouncil } from './survivorMovedUpCouncil'
 import { survivorWeekOneExclusion, survivorWeekOneStartDay } from './survivorWeekOneScoring'
+import { ballotsDueAt, readSurvivorFinaleSettings } from './survivorFinaleSettings'
 import { followSurvivorGameWeek } from './survivorSeasonWeek'
 
 /** SurvivorPlayer.redraftRosterId is the legacy Roster id; resolve its actual season roster. */
@@ -468,6 +469,8 @@ export async function triggerTribalOpen(leagueId: string): Promise<void> {
   const hours = tribalVoteWindowHoursFromLeague(leagueRow?.settings)
   const planned = plan ? councilVoteDeadline(new Date(), leagueRow?.settings, plan, gs.currentWeek) : null
   const deadline = planned?.deadline ?? new Date(Date.now() + hours * 60 * 60 * 1000)
+  // Ballots can be due hours before the ceremony. Reminders count back from the time voting stops.
+  const ballotsDue = ballotsDueAt(deadline, readSurvivorFinaleSettings(leagueRow?.settings).votesDueHoursBeforeCeremony)
 
   const tribes = await prisma.survivorTribe.findMany({
     where: { leagueId, isActive: true },
@@ -506,7 +509,7 @@ export async function triggerTribalOpen(leagueId: string): Promise<void> {
     const merged = !surprise && (Boolean(gs.mergeTriggeredAt) || ['merge', 'post_merge', 'jury', 'finale'].includes(gs.phase))
     const opened = await openVerifiedCouncil(leagueId, { week: gs.currentWeek, attendingTribeId: merged ? null : losingTribe, voteDeadlineAt: deadline, ...(surprise ? { scope: 'surprise' as const } : {}) })
     if (!opened.ok) throw new Error(opened.error)
-    await scheduleTribalReminders(leagueId, deadline)
+    await scheduleTribalReminders(leagueId, ballotsDue)
     // A vote on a day managers do not expect is one they would miss, so say so when it opens.
     if (planned?.movedUp && opened.created) {
       await announceMovedUpCouncil(leagueId, { councilId: opened.councilId, week: gs.currentWeek, deadline, usual: planned.usual, language: leagueRow?.language, settings: leagueRow?.settings })
@@ -526,7 +529,7 @@ export async function triggerTribalOpen(leagueId: string): Promise<void> {
     },
   })
 
-  await scheduleTribalReminders(leagueId, deadline)
+  await scheduleTribalReminders(leagueId, ballotsDue)
 }
 
 export async function processTribalDeadline(leagueId: string): Promise<void> {

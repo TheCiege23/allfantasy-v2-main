@@ -204,6 +204,11 @@ export async function executeMerge(leagueId: string, week: number): Promise<void
   const config = await getSurvivorConfig(leagueId)
   if (!config) return
 
+  // Best-effort here: a merged league never opens a sealed swap (survivorSwapHold).
+  await import('./tribeSwapService').then(({ dropSealedTribeSwaps }) => dropSealedTribeSwaps(leagueId)).catch((error) => {
+    console.warn('[survivor-swap] sealed swap not dropped at the merge', { leagueId, error: error instanceof Error ? error.message : String(error) })
+  })
+
   // Named later by the commissioner or a manager vote (tribeSwapService.nameMergedTribe).
   const mergedName = PROVISIONAL_MERGED_TRIBE_NAME
   const tribe = await prisma.survivorTribe.create({

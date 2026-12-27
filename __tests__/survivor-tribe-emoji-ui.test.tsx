@@ -66,6 +66,21 @@ describe('the swap / shuffle reveal', () => {
     expect(screen.getByText('Ningún mánager cambió de tribu')).toBeInTheDocument()
     expect(screen.getByText('Se queda en Vela 🦂')).toBeInTheDocument()
   })
+
+  it('a swap past its time but waiting for the vote says so, and offers the commissioner no button that would be refused', async () => {
+    const sealed = { week: 4, sealed: true, revealAt: '2026-11-02T23:00:00.000Z', before: [{ tribeId: 'vela', rosterIds: ['r1'] }, { tribeId: 'koa', rosterIds: ['r2'] }], after: null, members: null, movedCount: null }
+    const viewer = { isCommissioner: true, rosterId: 'r1' }
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ view: shuffleView({ swap: sealed, viewer, sealed: true, swapWaitsForVote: true }) }) })
+    render(<TribeShuffle leagueId="L1" />)
+    expect(await screen.findByText('Opens after the vote')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reveal the new tribes now' })).toBeNull()
+    cleanup()
+
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ view: shuffleView({ swap: sealed, viewer, sealed: true, swapWaitsForVote: false }) }) })
+    render(<TribeShuffle leagueId="L1" />)
+    expect(await screen.findByRole('button', { name: 'Reveal the new tribes now' })).toBeInTheDocument()
+    expect(screen.queryByText('Opens after the vote')).toBeNull()
+  })
 })
 
 describe('the tribe chat header', () => {
