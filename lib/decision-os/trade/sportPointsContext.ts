@@ -24,7 +24,7 @@ import { collegePlayerIds } from '@/lib/c2c/campusLineup'
 import { planProFantraxIdentityLinks, proTeamCode, type ProFantraxSport } from '@/lib/player-identity/proFantraxIdentityPlan'
 
 import { loadCompletedSportDeals, sportMarketAdjustments } from '@/lib/trade-market/sportCompletedMarket'
-import { loadNcaabGameRates, loadPriorNcaabBoxRates } from '@/lib/af-projections/ncaabGameRates'
+import { loadNcaabGameRates, loadNcaabSeasonPlayers, loadPriorNcaabBoxRates } from '@/lib/af-projections/ncaabGameRates'
 import { blendWeight } from '@/lib/af-projections/seasonBlend'
 import { sharedRead } from '@/lib/af-projections/sharedReadCache'
 import { prisma } from '@/lib/prisma'
@@ -887,11 +887,7 @@ async function loadSnapshotLines(
   if (sport === 'NCAAB') {
     // A prior-season rate can price a returner once current-season box scores
     // establish that the same athlete is still playing college basketball.
-    const played = await prisma.fantasyStatLine.findMany({
-      where: { sport, season: String(season), week: 0, source: 'rolling_insights' },
-      select: { playerId: true, stats: true },
-    })
-    const current = new Set(played.filter((row) => extractSeasonAggregate(row.stats)).map((row) => row.playerId))
+    const current = new Set(await loadNcaabSeasonPlayers(season))
     for (const id of collegeGames!.keys()) current.add(id)
     const active = lines.filter((line) => line.sourceSeason === season || current.has(line.id))
     const byId = new Map(active.map((line) => [line.id, line]))
