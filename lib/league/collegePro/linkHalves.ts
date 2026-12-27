@@ -1,6 +1,7 @@
 import 'server-only'
 import type { LeagueSport } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { isGuillotineFormat } from '@/lib/guillotine/nativeGuillotineScreens'
 import { attachToFranchise } from '@/lib/league-import/fantrax/importFantraxLeague'
 import { collegeSportFor } from './format'
 import { readLeaguePair } from './pairRecord'
@@ -44,10 +45,15 @@ export type LinkCandidate = { leagueId: string; name: string; platform: string; 
 
 const ownedBy = (userId: string) => ({ OR: [{ userId }, { teams: { some: { claimedByUserId: userId } } }] })
 
-/** The viewer's leagues that could be the other half of this one: the paired sport, not already linked elsewhere. */
+/**
+ * The viewer's leagues that could be the other half of this one: the paired sport, not already linked elsewhere.
+ *
+ * Null for a Guilly league, whatever its sport: it chops a team a week and starts over next season, so it has no
+ * college side. Its home and Team tab asked every manager to "Link your college league" (seen 2026-12-27).
+ */
 export async function findLinkCandidates(leagueId: string, userId: string): Promise<{ needRole: 'pro' | 'college'; candidates: LinkCandidate[] } | null> {
-  const league = await prisma.league.findFirst({ where: { id: leagueId, ...ownedBy(userId) }, select: { id: true, sport: true } })
-  if (!league || !PAIRABLE_SPORTS.has(String(league.sport ?? '').toUpperCase())) return null
+  const league = await prisma.league.findFirst({ where: { id: leagueId, ...ownedBy(userId) }, select: { id: true, sport: true, leagueType: true, leagueVariant: true, guillotineMode: true } })
+  if (!league || isGuillotineFormat(league) || !PAIRABLE_SPORTS.has(String(league.sport ?? '').toUpperCase())) return null
   return findLinkCandidatesForSport(userId, String(league.sport ?? ''), leagueId)
 }
 
@@ -69,7 +75,7 @@ export async function findLinkCandidatesForSport(
   const want = pairedSportFor(sport)
   const rows = await prisma.league.findMany({
     where: { ...(excludeLeagueId ? { id: { not: excludeLeagueId } } : {}), sport: want as LeagueSport, platform: { in: ['sleeper', 'fantrax'] }, ...ownedBy(userId) },
-    select: { id: true, name: true, platform: true, platformLeagueId: true, sport: true, season: true, leagueType: true },
+    select: { id: true, name: true, platform: true, platformLeagueId: true, sport: true, season: true, leagueType: true, leagueVariant: true, guillotineMode: true },
     orderBy: { season: 'desc' },
     take: 50,
   })
@@ -82,7 +88,7 @@ export async function findLinkCandidatesForSport(
     row.link.ownerUserId !== userId || row.link._count.members !== 1 || row.link._count.trades > 0
   ).map((row) => row.leagueId))
   const candidates = rows
-    .filter((r) => !takenKeys.has(memberKeyFor(r)))
+    .filter((r) => !takenKeys.has(memberKeyFor(r)) && !isGuillotineFormat(r))
     // C2C / Devy leagues first: the likely other half.
     .sort((a, b) => Number(!['c2c', 'devy'].includes(String(a.leagueType))) - Number(!['c2c', 'devy'].includes(String(b.leagueType))))
     .map((r) => ({ leagueId: r.id, name: r.name ?? 'League', platform: r.platform, sport: String(r.sport ?? want), season: r.season ?? null }))

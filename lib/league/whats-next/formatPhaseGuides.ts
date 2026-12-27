@@ -556,6 +556,7 @@ const IMPORTED: FormatGuide = {
     in_season_best_ball: {
       title: 'The season is on',
       actor: 'automatic',
+      restLabel: 'All set',
       commissionerMessage: 'This is a best ball league, so {platform} picks everyone’s best lineup each week. League Health here flags anything that needs you.',
       memberMessage: 'This is a best ball league, so {platform} picks your best lineup each week. There is nothing to set.',
       action: { href: '{hostLeagueUrl}', external: true, label: 'Open on {platform}' },

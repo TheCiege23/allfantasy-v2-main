@@ -140,6 +140,7 @@ export function resolveWhatsNext(facts: WhatsNextFacts, viewer: WhatsNextViewer)
     message,
     commissionerNote,
     waitingOn,
+    ...(status === 'wait' && guide.restLabel ? { restLabel: guide.restLabel } : {}),
     deadlineIso: present(facts.deadlineIso) ? facts.deadlineIso : null,
     deadlineLabel: present(facts.deadlineLabel) ? facts.deadlineLabel : null,
     action,

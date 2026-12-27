@@ -298,10 +298,18 @@ describe('imported leagues', () => {
     }
     const member = resolveWhatsNext(importedFacts({ ...sleeper('in_season'), bestBall: true }, null, NOW), { isCommissioner: false })!
     expect(member.message).toBe('This is a best ball league, so Sleeper picks your best lineup each week. There is nothing to set.')
+    // Nobody is being waited for, so the chip does not say "Waiting" (WhatsNextPanel falls back to that word).
+    expect([member.status, member.restLabel, member.waitingOn]).toEqual(['wait', 'All set', null])
     // Sleeper calls the bracket weeks `post_season`, and picks the lineups then too.
     expect(importedFacts({ ...sleeper('post_season'), bestBall: true }, null, NOW).phase).toBe('in_season_best_ball')
     // Only the season is different: a best ball league drafts like any other.
     expect(importedFacts({ ...sleeper('drafting'), bestBall: true }, null, NOW).phase).toBe('drafting')
+  })
+
+  it('[control] only a phase that names its own chip has one', () => {
+    const over = resolveWhatsNext(importedFacts(sleeper('complete'), null, NOW), { isCommissioner: false })!
+    expect(over.status).toBe('wait')
+    expect(over).not.toHaveProperty('restLabel')
   })
 
   it('says the playoffs are on when Sleeper reports post_season, instead of the no-status message', () => {
