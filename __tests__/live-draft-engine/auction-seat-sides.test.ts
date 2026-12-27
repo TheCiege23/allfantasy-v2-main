@@ -18,6 +18,7 @@ import {
   auctionMarketOrder,
   auctionNominationRefusal,
   auctionPlayersToOffer,
+  auctionSeatSidesView,
   auctionSideLimits,
   auctionSideRefusal,
   auctionSideRoom,
@@ -99,6 +100,39 @@ describe('who may be put up', () => {
     ] as never)
     expect(slots.pro.map((x) => x.allowedPositions)).toEqual([['QB']])
     expect(slots.college.map((x) => [x.allowedPositions, x.count])).toEqual([[['*'], 2], [['QB'], 1]])
+  })
+})
+
+describe('what the draft room is told', () => {
+  const s = sides(2, 1)
+  const ids = ['A', 'B']
+  it('🛑 both counts for every team, and the side each fills next', () => {
+    const view = auctionSeatSidesView(s, board(3, [...wins('A', 2, 0), ...wins('B', 2, 1)]), ids, 'A', null)!
+    expect(view.teams).toEqual({ A: { pro: 0, college: 1, next: 'college' }, B: { pro: 0, college: 0, next: null } })
+    expect(view.lot).toBeNull()
+  })
+  it('🛑 blocks a nomination exactly when the engine refuses it, on every board', () => {
+    let blocked = 0
+    for (const aPro of [0, 1, 2]) for (const aCollege of [0, 1]) for (const bPro of [0, 1, 2]) for (const bCollege of [0, 1]) {
+      const b = board(3, [...wins('A', aPro, aCollege), ...wins('B', bPro, bCollege)])
+      const view = auctionSeatSidesView(s, b, ids, 'A', null)!
+      for (const side of ['pro', 'college'] as const) {
+        const refused = auctionNominationRefusal(s, b, ids, 'A', side)
+        expect([aPro, aCollege, bPro, bCollege, side, view.nominate[side] !== null]).toEqual([aPro, aCollege, bPro, bCollege, side, refused !== null])
+        expect(view.teams.A[side]).toBe(auctionSideRoom(s, b, 'A')[side])
+        if (refused) blocked += 1
+      }
+    }
+    expect(blocked).toBeGreaterThan(0)
+  })
+  it('names the side on the block, and does not guess one for a lot saved without it', () => {
+    const b = board(3, [])
+    expect(auctionSeatSidesView(s, b, ids, 'A', { assetType: 'c2c_college' })!.lot).toBe('college')
+    expect(auctionSeatSidesView(s, b, ids, 'A', { assetType: 'player' })!.lot).toBe('pro')
+    expect(auctionSeatSidesView(s, b, ids, 'A', {})!.lot).toBeNull()
+  })
+  it('control: an auction with one side, or none, is told nothing', () => {
+    for (const one of [null, sides(3, 0), sides(0, 3)]) expect(auctionSeatSidesView(one, board(3, []), ids, 'A', null)).toBeNull()
   })
 })
 

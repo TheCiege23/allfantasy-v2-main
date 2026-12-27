@@ -293,12 +293,27 @@ describe.runIf(enabled)('a Devy or C2C startup auction fills each side of the ro
         }
       }
 
+      /** What the draft room is told. Its two counts are the seats less the wins, for every team, whatever else is going on. */
+      const roomView = async () => {
+        const shown = (await sessions.buildSessionSnapshot(leagueId, new Date(), null, { skipRepair: true }))!
+        const view = shown.auction!.seatSides!
+        for (const id of teams) {
+          const have = sidesOf(shown.picks, id)
+          expect.soft(view.teams[id], `the counts shown for ${id}`).toMatchObject({ pro: seats.pro - have.pro, college: seats.college - have.college })
+        }
+        expect.soft(shown.picks.filter((p) => isCollege(p.playerName) !== (p.assetType === collegeTag)).map((p) => p.playerName), 'picks shown on the wrong side').toEqual([])
+        return view
+      }
+      const sideNamed = (player: Player) => (isCollege(player.playerName) ? 'college' : 'pro')
+
       // Somebody else's lot: a team with that side full cannot bid on it, and the lot is not lost.
       for (const [player, full] of [[pro.shift()!, proTeam], [college.shift()!, collegeTeam]] as const) {
         await passTurnTo(others)
         const by = await nominator(leagueId)
         expect(await engine.nominatePlayer(leagueId, player, by)).toMatchObject({ success: true })
         expect.soft(await engine.placeBid(leagueId, full, 2), `${player.playerName}: a bid from a team full on his side`).toMatchObject({ success: false, error: expect.stringMatching(/spots are full|seats are full/) })
+        const onBlock = await roomView()
+        expect.soft([onBlock.lot, onBlock.teams[full]![sideNamed(player)]], 'the room knows that bid is refused').toEqual([sideNamed(player), 0])
         // A high bid already standing when the side filled does not win him either.
         const draft = await current(leagueId)
         await prisma.draftSession.update({ where: { id: draft.id }, data: { auctionState: { ...(draft.auctionState as Obj), currentBid: 5, currentBidderRosterId: full } } })
@@ -315,6 +330,7 @@ describe.runIf(enabled)('a Devy or C2C startup auction fills each side of the ro
       // Their own turn: the full side is refused, the other side opens.
       for (const [full, refused, taken] of [[proTeam, pro.shift()!, college.shift()!], [collegeTeam, college.shift()!, pro.shift()!]] as const) {
         await passTurnTo([full])
+        expect.soft((await roomView()).nominate, 'the room blocks that nomination and no other').toEqual({ [sideNamed(refused)]: 'own_full', [sideNamed(taken)]: null })
         expect(await engine.nominatePlayer(leagueId, refused, full)).toMatchObject({ success: false, error: expect.stringMatching(/spots are full|seats are full/) })
         await sell(league, taken, full)
       }
@@ -342,6 +358,7 @@ describe.runIf(enabled)('a Devy or C2C startup auction fills each side of the ro
     const league = await createLeague(concept, sport, false)
     const { leagueId, seats } = league
     expect.soft(await engine.nominatePlayer(leagueId, colleges[sport]![0]!, await nominator(leagueId)), 'a college player in the pro auction').toMatchObject({ success: false })
+    expect.soft((await sessions.buildSessionSnapshot(leagueId, new Date(), null, { skipRepair: true }))!.auction, 'one side only, so the room shows one count').not.toHaveProperty('seatSides')
     await finishNow(league)
 
     const college = await current(leagueId)

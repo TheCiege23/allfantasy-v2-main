@@ -53,6 +53,8 @@ import { getDraftRoomDisplayHeadshot, getDraftRoomDisplayInjury } from '@/lib/pl
 import { NflRedraftPremiumPlayerCardShells } from '@/components/redraft-premium'
 import { draftRowIdentityKey, draftRowIdentitySet } from '@/lib/draft-room/draftPoolRenderHelpers'
 import type { LeftAtPick } from '@/lib/draft-room/draftPulse'
+import { poolPlayerSide } from '@/lib/draft-room/draftSides'
+import type { AuctionSide } from '@/lib/live-draft-engine/auction/auctionSeatSides'
 
 const DRAFT_WATCHLIST_STORAGE_KEY = 'af:draft-room-watchlist-v1'
 const AI_ADP_NOT_READY_COPY = 'Chimmy ADP data not ready'
@@ -156,6 +158,12 @@ export type DraftAiOverlaySignal = {
   reason?: string | null
 }
 
+/** Which side the pool opens on (null: both), and the sides the manager may not nominate now, each with its reason. */
+export type AuctionPoolSides = {
+  next: AuctionSide | null
+  blocked: Partial<Record<AuctionSide, { label: string; reason: string }>>
+}
+
 export type PlayerPanelProps = {
   players: PlayerEntry[]
   draftedNames: Set<string>
@@ -184,6 +192,8 @@ export type PlayerPanelProps = {
   canNominate?: boolean
   /** Auction: called when user clicks Nominate for a player */
   onNominate?: (player: PlayerEntry) => void
+  /** A Devy or C2C auction that fills pro spots and college seats. Absent in every other draft. */
+  auctionSides?: AuctionPoolSides | null
   /** Devy: when enabled, show Pro/Devy filter and devy round hint */
   devyConfig?: { enabled: boolean; devyRounds: number[] }
   /** Startup taxi rounds: taxi-eligible (rookie) picks only, which go to the taxi squad (lib/taxi/startupTaxiRounds.ts). */
@@ -263,6 +273,7 @@ function PlayerListCards({
   onDraftRequest,
   onAddToQueue,
   onNominateRequest,
+  auctionSides,
   onPlayerSelect,
   compareAnchor,
   onCompareTap,
@@ -288,6 +299,7 @@ function PlayerListCards({
   onDraftRequest: (player: PlayerEntry) => void
   onAddToQueue: (player: PlayerEntry) => void
   onNominateRequest?: (player: PlayerEntry) => void
+  auctionSides?: AuctionPoolSides | null
   onPlayerSelect: (player: PlayerEntry) => void
   compareAnchor: PlayerEntry | null
   onCompareTap: (player: PlayerEntry) => void
@@ -305,6 +317,7 @@ function PlayerListCards({
       renderItem={(p, index) => {
         const sel = selectedKey != null && rowKey(p) === selectedKey
         const queued = Boolean(isPlayerQueued?.(p))
+        const sideFull = auctionSides?.blocked[poolPlayerSide(p)]
         return (
           <div
             key={p.id ?? rowKey(p)}
@@ -360,14 +373,26 @@ function PlayerListCards({
               }
               primaryAction={
                 simpleRoom && auctionRoom && !canNominate ? null : canNominate && onNominateRequest ? (
-                  <button
-                    type="button"
-                    onClick={() => onNominateRequest(p)}
-                    data-testid={`draft-nominate-player-${index}`}
-                    className="inline-flex min-h-[44px] min-w-[44px] touch-manipulation items-center justify-center rounded-lg border border-amber-400/45 bg-gradient-to-br from-amber-500/18 to-amber-600/8 px-3 py-2 text-xs font-semibold text-amber-100 shadow-[0_4px_20px_rgba(245,158,11,0.15)] transition duration-150 hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/50 active:scale-95 sm:min-w-0 sm:px-2 sm:py-1"
-                  >
-                    Nominate
-                  </button>
+                  sideFull ? (
+                    <button
+                      type="button"
+                      disabled
+                      title={sideFull.reason}
+                      data-testid={`draft-nominate-full-${index}`}
+                      className="inline-flex min-h-[44px] min-w-[44px] cursor-not-allowed items-center justify-center rounded-lg border border-transparent bg-[#1d2236] px-3 py-2 text-xs font-semibold text-white/70 sm:px-2 sm:py-1"
+                    >
+                      {sideFull.label}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onNominateRequest(p)}
+                      data-testid={`draft-nominate-player-${index}`}
+                      className="inline-flex min-h-[44px] min-w-[44px] touch-manipulation items-center justify-center rounded-lg border border-amber-400/45 bg-gradient-to-br from-amber-500/18 to-amber-600/8 px-3 py-2 text-xs font-semibold text-amber-100 shadow-[0_4px_20px_rgba(245,158,11,0.15)] transition duration-150 hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/50 active:scale-95 sm:min-w-0 sm:px-2 sm:py-1"
+                    >
+                      Nominate
+                    </button>
+                  )
                 ) : (
                   <button
                     type="button"
@@ -438,6 +463,7 @@ function PlayerPanelInner({
   aiAdpLowSampleWarning = false,
   canNominate = false,
   onNominate,
+  auctionSides = null,
   devyConfig,
   taxiRounds,
   c2cConfig,
@@ -528,7 +554,8 @@ function PlayerPanelInner({
    * the desktop header is unchanged.
    */
   const [watchlistKeys, setWatchlistKeys] = useState<Set<string>>(new Set())
-  const isDevyRound = Boolean(devyConfig?.enabled && !c2cConfig?.enabled && currentRound != null && devyConfig.devyRounds?.includes(currentRound))
+  // An auction has no rounds to go by: which side to buy comes from what the manager has left, not from the pick number.
+  const isDevyRound = Boolean(!auctionSides && devyConfig?.enabled && !c2cConfig?.enabled && currentRound != null && devyConfig.devyRounds?.includes(currentRound))
   const isTaxiRound = Boolean(currentRound != null && taxiRounds?.includes(currentRound))
   /*
    * Entering a taxi round opens the pool on rookies, once per round: the pick check refuses anyone else there. The
@@ -541,8 +568,8 @@ function PlayerPanelInner({
     setRookiesOnly(true)
     setVetsOnly(false)
   }, [isTaxiRound, currentRound])
-  const isCollegeRound = Boolean(!combinedAnnualDraft && c2cConfig?.enabled && currentRound != null && c2cConfig.collegeRounds?.includes(currentRound))
-  const isProRound = Boolean(!combinedAnnualDraft && c2cConfig?.enabled && currentRound != null && !c2cConfig.collegeRounds?.includes(currentRound))
+  const isCollegeRound = Boolean(!auctionSides && !combinedAnnualDraft && c2cConfig?.enabled && currentRound != null && c2cConfig.collegeRounds?.includes(currentRound))
+  const isProRound = Boolean(!auctionSides && !combinedAnnualDraft && c2cConfig?.enabled && currentRound != null && !c2cConfig.collegeRounds?.includes(currentRound))
   const showPoolFilter = Boolean(devyConfig?.enabled || c2cConfig?.enabled)
   const hasAiOverlaySignals = Boolean(aiOverlaySignals && Object.keys(aiOverlaySignals).length > 0)
 
@@ -820,8 +847,15 @@ function PlayerPanelInner({
 
   const selectedIsWatchlisted = selectedPlayer ? watchlistKeys.has(watchKeyFor(selectedPlayer)) : false
 
+  // Opens on the side the manager fills next, and moves over when that side is full. Undefined outside such an auction.
+  const nextSide = auctionSides?.next
   useEffect(() => {
-    if (!showPoolFilter || currentRound == null || combinedAnnualDraft) return
+    if (!showPoolFilter || nextSide === undefined) return
+    setPoolFilter(nextSide === 'pro' ? 'Pro' : nextSide === null ? 'All' : c2cConfig?.enabled ? 'College' : 'Devy')
+  }, [showPoolFilter, nextSide, c2cConfig?.enabled])
+
+  useEffect(() => {
+    if (!showPoolFilter || currentRound == null || combinedAnnualDraft || nextSide !== undefined) return
     if (c2cConfig?.enabled) {
       setPoolFilter(isCollegeRound ? 'College' : 'Pro')
       return
@@ -829,7 +863,7 @@ function PlayerPanelInner({
     if (devyConfig?.enabled) {
       setPoolFilter(isDevyRound ? 'Devy' : 'Pro')
     }
-  }, [showPoolFilter, currentRound, combinedAnnualDraft, c2cConfig?.enabled, devyConfig?.enabled, isCollegeRound, isDevyRound])
+  }, [showPoolFilter, currentRound, combinedAnnualDraft, c2cConfig?.enabled, devyConfig?.enabled, isCollegeRound, isDevyRound, nextSide])
 
   useEffect(() => {
     if (!selectedPlayerTarget?.name) return
@@ -1616,6 +1650,7 @@ function PlayerPanelInner({
                   onDraftRequest={onMakePick}
                   onAddToQueue={onAddToQueue}
                   onNominateRequest={(player) => setPendingNomination(player)}
+                  auctionSides={auctionSides}
                   onPlayerSelect={setSelectedPlayer}
                   compareAnchor={compareAnchor}
                   onCompareTap={onCompareTap}
@@ -1643,6 +1678,7 @@ function PlayerPanelInner({
                   onDraftRequest={onMakePick}
                   onAddToQueue={onAddToQueue}
                   onNominateRequest={(player) => setPendingNomination(player)}
+                  auctionSides={auctionSides}
                   onPlayerSelect={setSelectedPlayer}
                   scrollRef={{ current: scrollElement }}
                   compareAnchor={compareAnchor}

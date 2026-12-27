@@ -10,6 +10,7 @@ export default function DraftRoomFixtureHarnessClient({
   poolCount,
   auction = false,
   salaryCap = false,
+  collegeLeague,
   linear = false,
   isCommissioner = false,
   sport = 'NFL',
@@ -18,6 +19,8 @@ export default function DraftRoomFixtureHarnessClient({
   sport?: FixtureSport
   auction?: boolean
   salaryCap?: boolean
+  /** A Devy or C2C startup auction (./auctionSidesFixture.ts). */
+  collegeLeague?: 'devy' | 'c2c'
   /** `?draft=linear`: the same redraft room (a linear draft routes as snake), every round 1 → N. */
   linear?: boolean
   isCommissioner?: boolean
@@ -25,7 +28,7 @@ export default function DraftRoomFixtureHarnessClient({
   initialSnapshot: DraftSessionSnapshot
   poolCount: number
 }) {
-  const isDynasty = Boolean(dynastyPhase)
+  const isDynasty = Boolean(dynastyPhase || collegeLeague)
   return (
     <div
       className="min-h-screen bg-[radial-gradient(ellipse_100%_60%_at_50%_0%,rgba(34,211,238,0.08),transparent_50%)]"
@@ -35,13 +38,13 @@ export default function DraftRoomFixtureHarnessClient({
         kind="live"
         draftId={FIXTURE_LEAGUE_ID}
         leagueId={FIXTURE_LEAGUE_ID}
-        leagueName={isDynasty ? 'Sample Dynasty League' : auction ? 'Sample Auction League' : linear ? 'Sample Linear League' : 'Sample Snake League'}
+        leagueName={collegeLeague ? (collegeLeague === 'c2c' ? 'Sample C2C League' : 'Sample Devy League') : isDynasty ? 'Sample Dynasty League' : auction ? 'Sample Auction League' : linear ? 'Sample Linear League' : 'Sample Snake League'}
         sport={sport}
         isDynasty={isDynasty}
         isCommissioner={isCommissioner}
         presentationVariant={auction || isDynasty ? 'default' : 'redraft_snake'}
         draftType={auction ? 'auction' : linear ? 'linear' : 'snake'}
-        leagueType={salaryCap ? 'salary_cap' : isDynasty ? 'dynasty' : 'redraft'}
+        leagueType={collegeLeague ? collegeLeague : salaryCap ? 'salary_cap' : isDynasty ? 'dynasty' : 'redraft'}
         initialSnapshot={initialSnapshot}
         initialPoolReadiness={{ ready: true, entryCount: poolCount, source: 'db-cache', syncedAt: initialSnapshot.updatedAt }}
       />

@@ -45,6 +45,8 @@ import type { DraftSessionSnapshot, DraftPickSnapshot, SlotOrderEntry, TradedPic
 import { auctionPickCost } from '@/lib/salary-cap/contractTerms'
 import { buildKeeperLocks } from './keeper/KeeperDraftOrder'
 import { auctionKeeperSpotsByRoster } from '@/lib/keeper/auctionKeeperCost'
+import { auctionBoardOf, auctionSeatSidesView } from './auction/auctionSeatSides'
+import { loadAuctionSeatSides } from './auction/auctionSeatSidesData'
 import type { KeeperConfig, KeeperSelection } from './keeper/types'
 import { buildRosterIdResolver, draftOrderSlotsToSlotOrder } from '@/lib/league/league-settings-draft-sync'
 import { pickTimerSecondsFromLeagueSettings } from '@/lib/league/league-settings-pick-timer'
@@ -566,11 +568,14 @@ export async function buildSessionSnapshot(
   // A drafted college prospect's school crest rides on his pick, so the board tile, the "picked"
   // banner and the roster lists show it (draftPickSchoolCrests.ts). Reads nothing unless this draft
   // holds a college pick, is cached per sport, and never fails the snapshot.
+  const collegeRounds = collegeRoundsOfSession(session)
   const schoolCrest = await loadSchoolCrestForPicks({
     sport: (session as { sportType?: string | null }).sportType ?? null,
     picks: session.picks,
-    collegeRounds: collegeRoundsOfSession(session),
+    collegeRounds,
   })
+  // A pick's side goes out where its round does not say it: the annual C2C draft, and a Devy or C2C auction.
+  const picksCarrySide = session.draftModeLabel === ANNUAL_C2C_DRAFT || (session.draftType === 'auction' && collegeRounds.rounds.size > 0)
 
   const picks: DraftPickSnapshot[] = session.picks.map((p) => {
     // Emit traded-pick metadata according to commissioner UI settings.
@@ -614,7 +619,7 @@ export async function buildSessionSnapshot(
     ...(pickEditorEmpty ? { pickEditorEmpty: true as const } : {}),
     tradedPickMeta: tradedMeta,
     source: p.source ?? 'user',
-    ...(session.draftModeLabel === ANNUAL_C2C_DRAFT ? { assetType: p.assetType } : {}),
+    ...(picksCarrySide ? { assetType: p.assetType } : {}),
     pickLabel: formatPickLabel(p.overall, teamCount),
     amount: (p as any).amount ?? undefined,
     ...(adpAtPickFromMetadata((p as { pickMetadata?: unknown }).pickMetadata) != null
@@ -665,6 +670,21 @@ export async function buildSessionSnapshot(
     const nominationOrder = auction.nominationOrder
     const auctionNominator =
       nominationOrder[((Math.max(0, auctionState.nominationOrderIndex) % Math.max(1, nominationOrder.length)) + Math.max(1, nominationOrder.length)) % Math.max(1, nominationOrder.length)]
+    /*
+     * A Devy or C2C startup that fills pro spots and college seats: the room shows both counts and offers no side the
+     * engine refuses. Every other auction returns null here before reading anything. A failed read shows no counts; the
+     * engine still refuses.
+     */
+    if (auctionNominator && session.status !== 'completed') {
+      const seatSides = auctionSeatSidesView(
+        await loadAuctionSeatSides(leagueId, session).catch(() => null),
+        auctionBoardOf(session),
+        slotOrder.map((entry) => entry.rosterId),
+        auctionNominator.rosterId,
+        auctionState.currentNomination,
+      )
+      if (seatSides) auction.seatSides = seatSides
+    }
     if (auctionNominator) {
       const overall = resolveNextOpenPickOverall(progressPicks, totalPicks) ?? picksCount + 1
       const round = Math.ceil(overall / teamCount)
