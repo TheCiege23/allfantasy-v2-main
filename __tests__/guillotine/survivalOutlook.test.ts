@@ -133,6 +133,28 @@ describe('a two-week period (owner, 2026-11-26)', () => {
     expect(s.weekProjection).toBeNull()
     expect(teamOutlook([s]).remainingProjection).toBeNull()
   })
+  it('🛑 a player in a live game adds only what he has not scored yet', async () => {
+    const { periodStarterGames, teamOutlook } = await import('@/lib/guillotine/survivalOutlook')
+    const left = (scored: number | undefined, w: { games: number; left: number } = { games: 1, left: 1 }) =>
+      teamOutlook([periodStarterGames([{ projection: 18, ...w, scored }])]).remainingProjection
+    expect(left(undefined)).toBe(18)
+    expect(left(5)).toBe(13)
+    // Past his projection: nothing more is expected, and nothing is taken away.
+    expect(left(25)).toBe(0)
+    // Below zero (an early interception) is not extra points to come.
+    expect(left(-2)).toBe(18)
+    // His one game is over: his points are on the board, and nothing is left either way.
+    expect(left(18, { games: 1, left: 0 })).toBe(0)
+    // Three games in the week, one played: the points came from that one, so the two left keep their share.
+    expect(left(9, { games: 3, left: 2 })).toBe(12)
+  })
+  it('🛑 a big live game does not eat into the other week of the period, or another starter', async () => {
+    const { periodStarterGames, teamOutlook } = await import('@/lib/guillotine/survivalOutlook')
+    const live = periodStarterGames([{ projection: 18, games: 1, left: 1, scored: 40 }, { projection: 20, games: 1, left: 1 }])
+    expect(teamOutlook([live]).remainingProjection).toBe(20)
+    const waiting = periodStarterGames([{ projection: 10, games: 1, left: 1 }])
+    expect(teamOutlook([periodStarterGames([{ projection: 18, games: 1, left: 1, scored: 40 }]), waiting])).toMatchObject({ playersLeft: 2, gamesLeft: 2, remainingProjection: 10 })
+  })
   it('[control] one week is exactly the old single-week shape', async () => {
     const { periodStarterGames } = await import('@/lib/guillotine/survivalOutlook')
     expect(periodStarterGames([{ projection: 60, games: 3, left: 2 }])).toEqual({ weekProjection: 60, gamesThisWeek: 3, gamesLeft: 2 })

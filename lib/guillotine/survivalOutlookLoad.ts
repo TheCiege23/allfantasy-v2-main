@@ -18,8 +18,10 @@ import 'server-only'
  * board then shows no odds rather than wrong ones.
  *
  * A BEST BALL league has no lineup to read — a stored starter there is only a player who has already played — so both
- * entry points hand its whole roster to ./bestBallOutlook.ts, with the points each player has scored this week
- * (`LeaguePlayerWeeklyScore`, the same table for an imported league and a native one).
+ * entry points hand its whole roster to ./bestBallOutlook.ts.
+ *
+ * Both kinds also read the points each player has this week (`LeaguePlayerWeeklyScore`, the same table for an imported
+ * league and a native one): a player in a live game has part of his projection on the board already.
  */
 import { prisma } from '@/lib/prisma'
 import { readWeekGames } from '@/lib/redraft/weekGames'
@@ -109,11 +111,25 @@ function playerWeek(sport: string, read: readonly WeekRead[], w: WeekRead, p: Li
 }
 
 /**
+ * Each player's points so far, by `week:playerId`. `scoreLeagueId` is what the table is keyed by: the provider's league
+ * id for an imported league, ours for a native one.
+ */
+async function readScored(args: { scoreLeagueId: string; season: number; weeks: readonly number[]; ids: string[] }): Promise<Map<string, number>> {
+  const rows = await prisma.leaguePlayerWeeklyScore.findMany({
+    where: { leagueId: args.scoreLeagueId, seasonYear: args.season, week: { in: [...args.weeks] }, playerId: { in: args.ids } },
+    select: { week: true, playerId: true, points: true },
+  })
+  return new Map(rows.map((r) => [`${r.week}:${r.playerId}`, r.points]))
+}
+
+/**
  * The shared core: each team's lineup → its outlook over `weeks` (one week, or both weeks of a two-week period,
  * ./eliminationPeriods.ts). Null when no week's slate can be read.
  */
 async function outlookForLineups(args: {
   leagueId: string
+  /** What `LeaguePlayerWeeklyScore` is keyed by: see `readScored`. */
+  scoreLeagueId: string
   sport: string
   season: number
   weeks: readonly number[]
@@ -123,13 +139,19 @@ async function outlookForLineups(args: {
 }): Promise<Record<string, TeamOutlook> | null> {
   const sport = args.sport.toUpperCase()
   const ids = [...new Set([...args.lineups.values()].flat().map((p) => p.playerId))]
-  const read = await Promise.all(args.weeks.map((week) => readWeek({ leagueId: args.leagueId, sport, season: args.season, week, ids, now: args.now, tonight: args.tonight })))
+  const [read, scored] = await Promise.all([
+    Promise.all(args.weeks.map((week) => readWeek({ leagueId: args.leagueId, sport, season: args.season, week, ids, now: args.now, tonight: args.tonight }))),
+    // Points only change what is still to come; without them the outlook is the one shown before a game starts.
+    readScored({ ...args, ids }).catch(() => new Map<string, number>()),
+  ])
   // A slate we cannot read would put every starter at "no games left" and every team at 100%.
   if (read.some((w) => !w.gamesRead)) return null
 
   const out: Record<string, TeamOutlook> = {}
   for (const [teamId, lineup] of args.lineups) {
-    const starters: StarterGames[] = lineup.map((p) => periodStarterGames(read.map((w) => playerWeek(sport, read, w, p))))
+    const starters: StarterGames[] = lineup.map((p) =>
+      periodStarterGames(read.map((w, i) => ({ ...playerWeek(sport, read, w, p), scored: scored.get(`${args.weeks[i]}:${p.playerId}`) }))),
+    )
     out[teamId] = teamOutlook(starters)
   }
   return out
@@ -141,7 +163,7 @@ type BestBallCandidate = Lineup & { position: string | null; weeks?: ReadonlySet
 /** The best ball core: every player who can count, what he has scored, and what he has left (./bestBallOutlook.ts). */
 async function outlookForBestBall(args: {
   leagueId: string
-  /** What `LeaguePlayerWeeklyScore` is keyed by: the provider's league id for an imported league, ours for a native one. */
+  /** What `LeaguePlayerWeeklyScore` is keyed by (`readScored`). */
   scoreLeagueId: string
   sport: string
   season: number
@@ -156,15 +178,11 @@ async function outlookForBestBall(args: {
   if (args.slots.length === 0) return null
   const sport = args.sport.toUpperCase()
   const ids = [...new Set([...args.teams.values()].flat().map((p) => p.playerId))]
-  const [read, scoreRows] = await Promise.all([
+  const [read, scored] = await Promise.all([
     Promise.all(args.weeks.map((week) => readWeek({ leagueId: args.leagueId, sport, season: args.season, week, ids, now: args.now, tonight: args.tonight }))),
-    prisma.leaguePlayerWeeklyScore.findMany({
-      where: { leagueId: args.scoreLeagueId, seasonYear: args.season, week: { in: [...args.weeks] }, playerId: { in: ids } },
-      select: { week: true, playerId: true, points: true },
-    }),
+    readScored({ ...args, ids }),
   ])
   if (read.some((w) => !w.gamesRead)) return null
-  const scored = new Map(scoreRows.map((r) => [`${r.week}:${r.playerId}`, r.points]))
 
   const out: Record<string, TeamOutlook> = {}
   for (const [teamId, players] of args.teams) {
@@ -258,7 +276,7 @@ export async function loadSurvivalOutlook(
       if (!isNflRedraftScoringStarterSlot(weekSlotType(p, weekLineups))) continue
       lineups.get(leagueRosterOf.get(p.rosterId)!)?.push({ playerId: p.playerId, team: p.team })
     }
-    return await outlookForLineups({ leagueId, sport: String(league.sport ?? 'NFL'), season: season.season, weeks, lineups, now, tonight })
+    return await outlookForLineups({ leagueId, scoreLeagueId: leagueId, sport: String(league.sport ?? 'NFL'), season: season.season, weeks, lineups, now, tonight })
   } catch {
     return null
   }
@@ -324,7 +342,7 @@ export async function loadImportedSurvivalOutlook(
     }
     // Odds need every team alive; a team we cannot join has no outlook, and the board then shows none.
     if (lineups.size === 0) return null
-    return await outlookForLineups({ leagueId, sport: String(league.sport ?? 'NFL'), season: league.season, weeks: [week], lineups, now })
+    return await outlookForLineups({ leagueId, scoreLeagueId: league.platformLeagueId, sport: String(league.sport ?? 'NFL'), season: league.season, weeks: [week], lineups, now })
   } catch {
     return null
   }
