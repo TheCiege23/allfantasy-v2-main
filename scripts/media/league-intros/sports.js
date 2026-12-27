@@ -1,5 +1,5 @@
 /*
- * What the sport intro films share (hockey, soccer, basketball and baseball.html): the arena, the robot, the
+ * What the sport intro films share (hockey, soccer, basketball, football and baseball.html): the arena, the robot, the
  * draft board, the shot and the cup. Each page brings its colours, its shot and its words, and calls sportFilm().
  *
  * EVERYTHING IN THE PICTURE IS OURS. The films these replaced carried league shields, sponsor boards and real
@@ -58,6 +58,21 @@ const FLOORS = {
     const r = rng(3); lanes(x, 60, 17, (i, at) => { x.fillStyle = `rgba(${r() < 0.5 ? '60,28,6' : '255,214,150'},${0.05 + r() * 0.13})`; x.beginPath(); x.moveTo(at(FLOOR), FLOOR); x.lineTo(at(FLOOR) + 17, FLOOR); x.lineTo(at(H) + 17 * (H - FLOOR + 90) / 90, H); x.lineTo(at(H), H); x.fill() })
     x.strokeStyle = 'rgba(50,24,6,.4)'; x.lineWidth = 1.2; lanes(x, 60, 17, (i, at) => { x.beginPath(); x.moveTo(at(FLOOR), FLOOR); x.lineTo(at(H), H); x.stroke() })
     board(x, FLOOR - 62, 62, 0.95)
+  },
+  /** The end of a football field. on() lays a point of it, feet across and feet from us, on the picture. */
+  gridiron(x) {
+    const on = (across, far) => [HERO + (3054 * across) / far, 560 + 33600 / far], END = 148.7, GOAL = END - 30
+    const strip = (a0, a1, f0, f1, color) => { x.fillStyle = color; x.beginPath(); [[a0, f0], [a1, f0], [a1, f1], [a0, f1]].forEach((p, i) => (i ? x.lineTo(...on(...p)) : x.moveTo(...on(...p)))); x.fill() }
+    const f = x.createLinearGradient(0, FLOOR, 0, H), chalk = 'rgba(255,255,255,.88)'; f.addColorStop(0, '#1b5a2c'); f.addColorStop(0.5, '#2f8238'); f.addColorStop(1, '#1f6529'); x.fillStyle = f; x.fillRect(0, FLOOR, W, H)
+    for (let far = GOAL; far > 30; far -= 30) strip(-900, 900, far, far - 15, 'rgba(190,255,150,.11)')
+    // The end zone, with our name lying flat on it: each row of the letters goes where that row of the grass is.
+    strip(-900, 900, END, GOAL, '#3c1f86')
+    const name = sprite(1400, 260, (n) => { n.font = '250px Anton'; n.textAlign = 'center'; n.textBaseline = 'middle'; n.fillStyle = '#f4ecff'; n.fillText('ALLFANTASY', 700, 140) })
+    for (let y = Math.ceil(on(0, END - 4)[1]); y < on(0, GOAL + 4)[1]; y++) { const far = 33600 / (y - 560), wide = (3054 * 58) / far; x.drawImage(name, 0, clamp((END - 4 - far) / 22) * 258, 1400, 2, HERO - wide / 2, y, wide, 1) }
+    const r = rng(9); for (let i = 0; i < 5200; i++) { const k = r(), y = FLOOR + k ** 1.4 * 440; x.fillStyle = r() < 0.5 ? 'rgba(10,40,16,.35)' : 'rgba(190,235,150,.18)'; x.fillRect(r() * W, y, 1.4, 2 + k * 9) }
+    strip(-900, 900, END + 4, END, chalk); for (let far = GOAL; far > 40; far -= 15) strip(-900, 900, far, far - 0.7, chalk) // a line every five yards
+    for (let far = GOAL - 3; far > 40; far -= 3) for (const s of [-1, 1]) strip(s * 9.2, s * 11.2, far, far - 0.4, chalk) // and a mark for every yard between
+    x.fillStyle = '#150b33'; x.fillRect(0, FLOOR - 66, W, 66); board(x, FLOOR - 62, 58, 0.95, '#120a2c')
   },
   /** A ballpark, from behind the plate. on() lays a point of the field, feet across and feet out, on the picture. */
   diamond(x) {
@@ -130,6 +145,7 @@ function robot(t, { x = HERO, y = 64, h = 1240, lit = 1, eyes = 1 } = {}) {
 // ── The draft board ──
 const KITS = [['#1d4fb8', '#ffcf4a'], ['#b3202c', '#ffffff'], ['#0f7a5a', '#d9fbe9'], ['#5b2a9b', '#e3d2ff'], ['#262b36', '#ff8a2b'], ['#0d8aa8', '#ffffff']]
 const CUTS = {
+  pads: [[-0.12, -0.42], [-0.33, -0.4], [-0.5, -0.12], [-0.38, 0], [-0.26, -0.12], [-0.24, 0.44]],
   long: [[-0.13, -0.42], [-0.29, -0.36], [-0.49, 0.2], [-0.35, 0.26], [-0.25, -0.02], [-0.27, 0.44]],
   short: [[-0.12, -0.43], [-0.28, -0.37], [-0.47, -0.1], [-0.35, 0], [-0.25, -0.1], [-0.25, 0.44]],
   button: [[-0.11, -0.43], [-0.28, -0.37], [-0.47, -0.08], [-0.35, 0.02], [-0.25, -0.1], [-0.25, 0.44]],
@@ -158,7 +174,7 @@ function card(x, y, h, turn, kit, { alpha = 1, shine = 0 } = {}) {
   const f = g.createLinearGradient(0, -h / 2, 0, h / 2); f.addColorStop(0, '#f6f8fc'); f.addColorStop(0.7, '#c3cddd'); f.addColorStop(1, '#8794ab'); g.fillStyle = f; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, h * 0.06); g.fill(); g.shadowColor = 'transparent'
   g.fillStyle = '#0c1630'; g.beginPath(); g.roundRect(-w / 2 + h * 0.035, -h / 2 + h * 0.035, w - h * 0.07, h * 0.8, h * 0.04); g.fill()
   g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha *= 0.5; g.drawImage(GLOW[LOOK.glow], -w * 0.6, -h * 0.55, w * 1.2, h * 0.95); g.restore()
-  g.save(); g.translate(0, -h * 0.055); shirt(h * { long: 0.61, short: 0.65, button: 0.65, tank: 0.76 }[LOOK.shirt], kit); g.restore()
+  g.save(); g.translate(0, -h * 0.055); shirt(h * { long: 0.61, short: 0.65, button: 0.65, tank: 0.76, pads: 0.61 }[LOOK.shirt], kit); g.restore()
   g.fillStyle = '#33415f'; g.beginPath(); g.roundRect(-w * 0.32, h * 0.385, w * 0.64, h * 0.045, h * 0.02); g.fill()
   g.lineWidth = h * 0.018; g.strokeStyle = shine > 0 ? `rgba(255,215,106,${clamp(shine)})` : LOOK.accent; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, h * 0.06); g.stroke(); g.restore()
 }
@@ -220,6 +236,32 @@ function ball(skin, x, y, r, a, b, alpha = 1) {
   }
   c.clearRect(0, 0, 320, 320); c.putImageData(px, 0, 0)
   g.save(); g.globalAlpha *= clamp(alpha); g.drawImage(round, 0, 0, n, n, x - r, y - r, r * 2, r * 2); g.restore()
+}
+const leather = sprite(420, 420, () => {})
+/** A football, r from its middle to its tip, tumbling end over end: a turns the tip away from us, roll turns the laces. */
+function football(x, y, r, a, roll) {
+  const n = clamp(Math.ceil(r * 2), 28, 420), c = leather.getContext('2d'), px = c.createImageData(n, n), d = px.data
+  const A = unit([0.2, -Math.cos(a), Math.sin(a)]), B = unit([1 - A[0] * A[0], -A[0] * A[1], -A[0] * A[2]]), C = [A[1] * B[2] - A[2] * B[1], A[2] * B[0] - A[0] * B[2], A[0] * B[1] - A[1] * B[0]]
+  const fat = 0.58, arc = (1 + fat * fat) / (2 * fat), dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2], half = (s) => Math.sqrt(arc * arc - s * s) - arc + fat
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const u = (i + 0.5) / n * 2 - 1, v = (j + 0.5) / n * 2 - 1, q = u * u + v * v, at = (j * n + i) * 4
+    if (q > 1) continue
+    // Walk in from the front until we are inside the ball, then close in on its skin.
+    const off = (w) => { const s = u * A[0] + v * A[1] + w * A[2]; return Math.sqrt(Math.max(0, q + w * w - s * s)) - half(clamp(s, -1, 1)) }
+    const deep = Math.sqrt(1 - q); let w = deep, near = 9, best = deep, out = deep
+    for (let k = 0; k <= 22; k++) { w = lerp(deep, -deep, k / 22); const o = off(w); if (o < near) { near = o; best = w } if (o < 0) break; out = w }
+    if (near < 0) { let inside = best; for (let k = 0; k < 7; k++) { const m = (out + inside) / 2; if (off(m) < 0) inside = m; else out = m } best = inside }
+    const cover = near < 0 ? 1 : clamp(1 - near * n * 0.5); if (!cover) continue
+    const p = [u, v, best], s = clamp(dot(p, A), -1, 1), b = dot(p, B), e = dot(p, C), R = Math.hypot(b, e) || 1, lean = s / Math.sqrt(arc * arc - s * s)
+    const N = unit([(b * B[0] + e * C[0]) / R + lean * A[0], (b * B[1] + e * C[1]) / R + lean * A[1], (b * B[2] + e * C[2]) / R + lean * A[2]])
+    let turn = Math.atan2(e, b) + roll; turn -= TAU * Math.round(turn / TAU); const side = Math.abs(turn) * R, along = Math.abs(s)
+    const lace = along < 0.31 && (side < 0.022 || (side < 0.095 && Math.abs(((along + 0.0375) % 0.075) - 0.0375) < 0.013)), stripe = along > 0.6 && along < 0.7
+    const seam = Math.min(Math.abs(Math.abs(turn) - Math.PI / 2), Math.PI - Math.abs(turn)) * R < 0.012, grain = 1 + 0.1 * Math.sin(s * 120) * Math.sin(turn * 46)
+    const [r0, g0, b0] = lace || stripe ? [246, 243, 236] : seam ? [58, 24, 10] : [158 * grain, 78 * grain, 36 * grain]
+    const light = 0.2 + 0.92 * clamp(-0.42 * N[0] - 0.62 * N[1] + 0.66 * N[2]), shine = clamp(-0.3 * N[0] - 0.5 * N[1] + 0.81 * N[2]) ** 22 * 62
+    d[at] = r0 * light + shine; d[at + 1] = g0 * light + shine; d[at + 2] = b0 * light + shine; d[at + 3] = 255 * cover
+  }
+  c.clearRect(0, 0, 420, 420); c.putImageData(px, 0, 0); g.drawImage(leather, 0, 0, n, n, x - r, y - r, r * 2, r * 2)
 }
 /** A puck, r across its half, tipped by lean (0 flat on the ice, 1 face on). */
 function puck(x, y, r, lean, turn) {

@@ -10,7 +10,7 @@ const publicFile = (url: string) => root(`public${decodeURIComponent(url)}`)
 const print = (url: string) => createHash('sha256').update(readFileSync(publicFile(url))).digest('hex')
 
 /** Every word on screen goes through headline(), line() or label(). */
-function wordsOf(film: 'hockey' | 'soccer' | 'basketball' | 'baseball'): string {
+function wordsOf(film: 'hockey' | 'soccer' | 'basketball' | 'baseball' | 'football'): string {
   const page = readFileSync(root(`scripts/media/league-intros/${film}.html`), 'utf8')
   return [...page.matchAll(/\b(?:headline|line|label)\('([^']+)'/g)].map((m) => m[1]).join(' | ')
 }
@@ -24,6 +24,7 @@ describe.each([
   ['soccer', 'SOCCER', '/media/league-intros/sports/Soccer.mp4', 'e16840134990b4bcbd2c9e78dd48a5775e9fac6fad9dbf32aaabad4de48cd2d3'],
   ['basketball', 'NBA', '/media/create-league/sports/videos/Basketball.mp4', '5d269c558da8c52dbdd7f8683a34993ab1341ef9cc0a605ae5cf7d13e5f9e915'],
   ['baseball', 'MLB', '/media/league-intros/sports/Baseball.mp4', OLD_BASEBALL_CLIP],
+  ['football', 'NFL', '/media/league-intros/sports/Football.mp4', '4510d689c62cfad60252a7a6e5fd3c7ab2056c009ca3617503053e7973be3674'],
 ] as const)('the %s film', (film, sport, url, old) => {
   const poster = `/media/league-intros/${film}-poster.jpg`
   const page = readFileSync(root(`scripts/media/league-intros/${film}.html`), 'utf8')
@@ -57,7 +58,7 @@ describe.each([
     expect(words).not.toMatch(/week|matchup|head.to.head|lineup|playoff|waiver|trade/i)
   })
 
-  it('draws its robot from a cut-out, never from the create-page still, which carries the marks', () => {
+  it('draws its robot from a cut-out, never from the create page still or clip', () => {
     expect(page).toContain(`robot: '/art/${film}.webp'`)
     expect(page).not.toMatch(/sports\/thumbnail|sports\/videos/)
   })
@@ -79,19 +80,34 @@ describe.each(['NBA', 'NCAAB'])('the %s create page tile', (sport) => {
   })
 })
 
-describe('the baseball create page tile', () => {
-  const { video, fallback, poster } = SPORT_MEDIA.MLB
+it('college football plays the football film too, with the same still', () => {
+  expect(resolveSportLeagueIntro({ sport: 'NCAAF', conceptKey: 'redraft' })).toEqual(resolveSportLeagueIntro({ sport: 'NFL', conceptKey: 'redraft' }))
+})
+
+describe.each([
+  // The clip and the picture each tile used to show, with league, team, sponsor and kit-maker marks in them.
+  ['Baseball', 'MLB', OLD_BASEBALL_CLIP, 'c450008d6b2e60f213acf37fc9dd23c9c0f98c4d49a4892adc6aeecd041faf99'],
+  ['Football', 'NFL', '1750b7ca5c15a63b9b7dacee1d8b4c2d392c2dd65d3b36e6bf4f268196c03cbd', '3b5e8f93011b7f2cc98b67367087423f624d98dcc01f1c19eb950e7ca42e1c9e'],
+  ['Hockey', 'NHL', '38725b4fd79acac60f500cbdb26a635208f2634dc5f5182acb877314937806f5', '86dec08b2a74148b4bc739e8b767a1c234215691628d8a27d753545120447f41'],
+  ['Soccer', 'SOCCER', '1f7a1480d06371986ee8ffc57fade95baf4dad1ee1b12d749b0bd4f5ca54526e', '434b2ad2355d3e8dddafcd438db3e05999e46da9745c3ca3e429639d1cfac67e'],
+] as const)('the %s create page tile', (name, sport, oldClip, oldPicture) => {
+  const { video, fallback, poster } = SPORT_MEDIA[sport]
 
   it('plays the wordless cut at both of its addresses, not the league intro and not the old clip', () => {
-    expect(readFileSync(root('scripts/media/league-intros/render.mjs'), 'utf8')).toContain(`'baseball-tile': { page: 'baseball', out: ['${video.slice(1)}', '${fallback!.slice(1)}']`)
+    expect(readFileSync(root('scripts/media/league-intros/render.mjs'), 'utf8')).toContain(`'${name.toLowerCase()}-tile': tile('${name}')`)
     expect(print(video)).toBe(print(fallback!))
-    expect(print(video)).not.toBe(print('/media/league-intros/sports/Baseball.mp4'))
-    expect(print(video)).not.toBe(OLD_BASEBALL_CLIP)
+    expect(print(video)).not.toBe(print(`/media/league-intros/sports/${name}.mp4`))
+    expect(print(video)).not.toBe(oldClip)
     expect(statSync(publicFile(video)).size).toBeLessThan(6_000_000)
   })
 
-  it('shows the picture without the MLB logo and the Nike marks, at both of its addresses', () => {
-    expect(print(poster!)).toBe(print('/Baseball.png'))
-    expect(print(poster!)).not.toBe('c450008d6b2e60f213acf37fc9dd23c9c0f98c4d49a4892adc6aeecd041faf99')
+  it('shows the picture without the marks, at both of its addresses', () => {
+    expect(print(poster!)).toBe(print(`/${name}.png`))
+    expect(print(poster!)).not.toBe(oldPicture)
   })
+})
+
+it('the basketball picture has lost its marks too, at both of its addresses', () => {
+  expect(print(SPORT_MEDIA.NBA.poster!)).toBe(print('/Basketball.png'))
+  expect(print('/Basketball.png')).not.toBe('236fde4961a558265f36b7973b280fd595b2d5e5deaec5285d858738df857038')
 })

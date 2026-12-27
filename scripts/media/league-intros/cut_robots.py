@@ -1,10 +1,10 @@
 """Cuts the robot out of a create-page sport still and takes every brand mark off its kit.
 
-    python scripts/media/league-intros/cut_robots.py hockey soccer basketball      (from the repo root)
+    python scripts/media/league-intros/cut_robots.py hockey soccer basketball football      (from the repo root)
 
 Reads public/media/create-league/sports/thumbnail/<Sport>.png and writes art/<sport>.webp here, from the head to the
-hips. The stills carry league, sponsor and kit-maker marks, so the films use these instead. The outlines and the marks
-are traced by hand, in the still's own pixels (832 x 1248). Needs numpy and Pillow.
+hips. The outlines and the marks are traced by hand, in the still's own pixels (832 x 1248). clean_stills.py has since
+taken the marks off the stills themselves, so football's has none to list. Needs numpy and Pillow.
 """
 import sys
 from pathlib import Path
@@ -110,6 +110,29 @@ ROBOTS = {
              [(350, 692.3), (354, 692.8), (358, 693.8), (362, 694.2), (368, 694.5), (377, 694.7), (387, 694.4), (395, 693.8), (402, 693), (406, 691.8),
               (410, 691), (420, 689.7), (426, 688.7), (432, 687.5), (440, 686)]),
         ],
+    },
+    "football": {
+        "still": "Football.png", "box": (248, 270, 648, 905),
+        "body": [
+            # The helmet, its bars and the neck.
+            [(418, 279), (429.3, 280.7), (440.7, 285), (453.6, 293.6), (464.3, 303.6), (472, 317), (477.9, 331.4), (482.9, 329.3), (484.3, 331.4), (480, 345.7), (481.4, 351.4),
+             (480, 362.9), (478.6, 381.4), (479, 394.3), (475.7, 405.7), (467.9, 415.7), (456.4, 424.3), (460.7, 431.4), (470, 440), (440, 480), (390, 470), (378, 438),
+             (393, 437), (390.7, 433.6), (376.4, 428.6), (366.4, 421.4), (360, 411.4), (357.9, 398.6), (358.6, 388.6), (356.4, 373), (353.6, 358.6), (352.9, 353), (356, 343),
+             (351.5, 331.5), (353.5, 330.5), (357, 341.4), (359.3, 331.4), (362.9, 317), (370.7, 302), (382, 290.7), (396.4, 283.6)],
+            # The shoulders, both arms, and the cape down to the frame.
+            [(380, 437.5), (400, 470), (440, 470), (460.7, 434), (469.3, 428.6), (479.3, 424.3), (490, 425), (504, 423), (520, 423.6), (536, 427), (550, 435), (562, 444), (572, 457),
+             (579, 472), (586, 488), (591, 502), (588, 510), (582, 515.6), (590, 526), (602, 542), (611, 553.6), (609, 557), (615, 568), (620, 566), (630, 573), (637, 586), (639, 598),
+             (637, 612), (630, 619), (623, 621), (619, 630), (608, 645), (594, 657), (582, 665), (580, 667), (570, 677), (573, 684), (576, 700), (579, 724), (583, 748.7),
+             (588.5, 785.7), (594, 822.6), (600.4, 859.6), (608, 906), (295, 906), (300.4, 874.8), (305.9, 831), (310, 792), (314.6, 751), (319, 724), (314, 724), (302, 721),
+             (294, 712), (285, 699), (281, 692), (277, 682), (273, 673), (269.6, 660), (270, 654), (265, 646), (261, 638), (260, 627), (256, 618), (255.6, 608), (258, 596),
+             (265, 587), (273, 585.6), (279, 579), (276, 575), (281, 560), (288, 547), (297, 537), (281, 526), (286, 510), (291, 496), (296, 486), (303, 469), (314, 456),
+             (328, 446), (344, 441), (362, 438.4)],
+        ],
+        "holes": [
+            [(334, 579), (326, 590), (317, 600), (310, 614), (309, 624), (308, 638), (305, 652), (304, 661), (314, 660), (325, 662), (326, 654), (329, 626), (332, 600)],
+            [(558, 584), (564, 588), (574, 591), (573, 599), (566, 612), (562.4, 620), (562, 610), (560, 594)],
+        ],
+        "marks": [],
     },
     "baseball": {
         "still": "Baseball.png", "box": (212, 266, 652, 836),
@@ -240,5 +263,6 @@ def cut(name):
     print(f"{name}: {x1 - x0} x {y1 - y0}")
 
 
-for name in sys.argv[1:] or ROBOTS:
-    cut(name)
+if __name__ == "__main__":
+    for name in sys.argv[1:] or ROBOTS:
+        cut(name)

@@ -22,14 +22,11 @@ const SPORT_INTRO_VIDEO: Partial<Record<SupportedSport, string>> = {
   SOCCER: '/media/league-intros/sports/Soccer.mp4',
 }
 
-/**
- * Shown until the film loads, and instead of it for a viewer with reduced motion. Football still
- * reuses its packaged create-league thumbnail (folder name is `thumbnail`); the rest have a still of their own film.
- */
+/** Shown until the film loads, and instead of it for a viewer with reduced motion: a still of the film itself. */
 const SPORT_INTRO_POSTER: Partial<Record<SupportedSport, string>> = {
   NBA: '/media/league-intros/basketball-poster.jpg',
-  NFL: '/media/create-league/sports/thumbnail/Football.png',
-  NCAAF: '/media/create-league/sports/thumbnail/Football.png',
+  NFL: '/media/league-intros/football-poster.jpg',
+  NCAAF: '/media/league-intros/football-poster.jpg',
   MLB: '/media/league-intros/baseball-poster.jpg',
   NHL: '/media/league-intros/hockey-poster.jpg',
   SOCCER: '/media/league-intros/soccer-poster.jpg',

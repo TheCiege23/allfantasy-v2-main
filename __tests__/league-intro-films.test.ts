@@ -15,7 +15,7 @@ const publicFile = (url: string) => root(`public${decodeURIComponent(url)}`)
 const print = (url: string) => createHash('sha256').update(readFileSync(publicFile(url))).digest('hex')
 
 /** Every word on screen goes through headline(), line() or label(). */
-function wordsOf(film: 'survivor' | 'survivor-guilly' | 'dynasty' | 'draft'): string {
+function wordsOf(film: 'survivor' | 'survivor-guilly' | 'dynasty' | 'draft' | 'concept'): string {
   const page = readFileSync(root(`scripts/media/league-intros/${film}.html`), 'utf8')
   return [...page.matchAll(/\b(?:headline|line|label)\('([^']+)'/g)].map((m) => m[1]).join(' | ')
 }
@@ -74,6 +74,46 @@ describe.each([
     expect(words.split(' | ').length).toBeGreaterThanOrEqual(14)
     expect(words).not.toMatch(/football|basketball|baseball|hockey|soccer|\bNFL\b|\bQB\b|touchdown/i)
     expect(words).not.toMatch(/\.(com|net|ai)\b|\bAI\b/i)
+  })
+})
+
+describe.each([
+  // What the picture and the two clips used to be: college and pro team logos, and kit-maker marks.
+  ['c2c', 'C2C', ['ec4287e94fa19084aa9e538e1068a565557517e33e0ccfda8b42d06038ba3b85', '42c899148b243e2bb9b33abc071e236720f8a4920585613179331eda8ba73671', '7dfcdfeca20466d5840cae06b64cc1dab3451c381ca3140447bbf3bebde5272b']],
+  ['idp', 'IDP', ['ba55c8c478d001a1b393420d1421b79888328c6ab8664f77f69fd1cf4a70ec37', 'ae93bff01fcfdc50aeecb194c55b7d53fcf7df2153c3ea1bdb722c3b766f4fbd', '7b9621c43a3c9c55d6ea9c3bd827faec68b92ad31e01aca921b81e45b1bb86da']],
+] as const)('the %s film, picture and tile', (concept, label, old) => {
+  const film = `/league-type-${concept}-intro.mp4`
+  const poster = `/media/league-intros/${concept}-poster.jpg`
+  const media = getLeagueTypeMedia(concept)
+
+  it('is the clip every register names, with its own still', () => {
+    const seed = LEAGUE_CREATE_OPTIONS_CATALOG_V1.concepts.find((c) => c.id === concept)
+    expect(seed?.introVideoUrl).toBe(film)
+    expect(seed?.introPosterUrl).toBe(poster)
+    expect(media.introVideo).toBe(film)
+    expect(getConceptIntroVideoUrl(concept)).toBe(film)
+    for (const url of [film, poster]) expect(statSync(publicFile(url)).size).toBeLessThan(6_000_000)
+  })
+
+  it('no longer ships the picture or the clips with the marks, at any address', () => {
+    const tile = LEAGUE_TYPE_MEDIA[concept]!
+    expect(tile.video).toBe(`/media/create-league/concept/videos/${label}.mp4`)
+    expect(print(tile.video!)).toBe(print(media.selectionVideo!))
+    expect(print(tile.poster!)).toBe(print(media.thumbnail))
+    for (const url of [media.thumbnail, media.selectionVideo!, film]) expect(old).not.toContain(print(url))
+  })
+})
+
+describe('the Campus to Canton and IDP films tell the real rules', () => {
+  const words = wordsOf('concept')
+
+  it('puts college players and pros on one roster, and scores a defense', () => {
+    expect(words).toContain('COLLEGE | AND PRO | Both on your roster')
+    expect(words).toContain('DEFENSE | SCORES TOO')
+  })
+
+  it('gives no number, no league, no web address and no "AI"', () => {
+    expect(words).not.toMatch(/\d|\bNFL\b|\bNCAA|\.(com|net|ai)\b|\bAI\b/i)
   })
 })
 
