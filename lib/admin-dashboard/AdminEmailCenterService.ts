@@ -7,6 +7,8 @@ import { isUndeliverableEmailDomain } from "@/lib/email/undeliverableDomains"
 import { maskAdminEmail } from "@/lib/admin-dashboard/format"
 import { sendMarketingEmail } from "@/lib/email/marketing-email"
 import { isPlausibleEmail } from "@/lib/admin-dashboard/parseManualRecipients"
+import { isInternalAccount } from "@/lib/analytics/realPeople"
+import { activationEmailEligible } from "@/lib/onboarding-retention/activationReminder"
 import { loadNeverImportedAudience } from "@/lib/onboarding-retention/neverImportedAudience"
 
 const ACTIVE_SUBSCRIPTION_STATUSES = ["active", "trialing", "past_due"]
@@ -84,6 +86,8 @@ export type AdminEmailAudiencePreview = {
   cappedAt: number
   sample: Array<{ username: string | null; emailMasked: string }>
   excludedOptOuts: number
+  /** Account audiences only: test and company accounts, and emails that were never confirmed. */
+  excludedAccounts?: number
   /** Manual mode only: entries dropped for not looking like an email at all. */
   invalidEntries?: number
 }
@@ -99,7 +103,7 @@ export type AdminEmailSendResult = {
 }
 
 export const EMAIL_AUDIENCES: AdminEmailStatus["audiences"] = [
-  { id: "all", label: "All signed-up users", description: "All AppUser rows with an email, excluding opt-outs." },
+  { id: "all", label: "All signed-up users", description: "Everyone with an account and a confirmed email. Test accounts and opt-outs are left out." },
   /*
    * The waitlist lives in EarlyAccessSignup, NOT AppUser -- these are people who
    * asked to hear from us and never became users, so "all" never reached them.
@@ -226,31 +230,57 @@ async function optOutEmailSet(emails: string[]): Promise<Set<string>> {
   if (emails.length === 0) return new Set()
   const rows = await prisma.emailPreference.findMany({
     where: {
-      email: { in: emails },
+      // A bounce is saved under the address as it was typed, capitals included, so match any case.
+      email: { in: emails, mode: "insensitive" },
       OR: [{ productUpdates: false }, { unsubscribedAt: { not: null } }],
     },
     select: { email: true },
   })
-  return new Set(rows.map((row) => row.email.toLowerCase()))
+  return new Set(rows.map((row) => row.email.trim().toLowerCase()))
+}
+
+/**
+ * The people with an account in one audience, minus everyone a broadcast must not reach: test and company
+ * accounts, emails that were never confirmed, placeholder addresses, and opt-outs.
+ *
+ * Mailing those is what bounces, and bounces are what send password resets to spam. About one in five
+ * copies of the first email to "all" bounced, nearly all of them from accounts this leaves out.
+ */
+async function accountRecipients(
+  audience: AdminEmailAudience,
+  limit: number
+): Promise<{ recipients: AdminEmailRecipient[]; excludedOptOuts: number; excludedAccounts: number }> {
+  const rows = await prisma.appUser.findMany({
+    where: { email: { contains: "@" }, ...audienceWhere(audience) },
+    select: { id: true, email: true, username: true, emailVerified: true },
+    orderBy: { createdAt: "desc" },
+  })
+  const reachable = rows.flatMap(({ id, email, username, emailVerified }) =>
+    emailVerified && activationEmailEligible(email) && !isInternalAccount({ email, username })
+      ? [{ userId: id, email, username }]
+      : []
+  )
+  const optOuts = await optOutEmailSet(reachable.map((row) => row.email.trim().toLowerCase()))
+  const allowed = reachable.filter((row) => !optOuts.has(row.email.trim().toLowerCase()))
+  return {
+    recipients: allowed.slice(0, limit),
+    excludedOptOuts: reachable.length - allowed.length,
+    excludedAccounts: rows.length - reachable.length,
+  }
 }
 
 /**
  * Live recipient counts for the curated segments a win-back or bracket-nudge
- * campaign would actually target. Each count is the same `audienceWhere()`
- * predicate the send path uses, so a number shown here can never disagree with
- * what a broadcast to that audience would actually reach.
+ * campaign would actually target. Each count comes from the same loader the
+ * send path uses, so a number shown here can never disagree with what a
+ * broadcast to that audience would actually reach.
  */
 async function getEmailSegmentCounts(): Promise<AdminEmailSegmentCount[]> {
   return Promise.all(
     SEGMENT_PANEL_AUDIENCES.map(async (id) => {
       const meta = EMAIL_AUDIENCES.find((audience) => audience.id === id)!
-      if (id === "never_imported") {
-        const count = await loadNeverImportedAudience(prisma).then((found) => found.recipients.length, () => 0)
-        return { id, label: meta.label, description: meta.description, count }
-      }
-      const count = await prisma.appUser
-        .count({ where: { email: { contains: "@" }, ...audienceWhere(id) } })
-        .catch(() => 0)
+      const found = id === "never_imported" ? loadNeverImportedAudience(prisma) : accountRecipients(id, MAX_BROADCAST_RECIPIENTS)
+      const count = await found.then((result) => result.recipients.length, () => 0)
       return { id, label: meta.label, description: meta.description, count }
     })
   )
@@ -438,24 +468,7 @@ export async function previewEmailAudience(
     }
   }
 
-  const rows = await prisma.appUser.findMany({
-    where: {
-      email: { contains: "@" },
-      ...audienceWhere(audience),
-    },
-    select: { id: true, email: true, username: true },
-    orderBy: { createdAt: "desc" },
-    take: Math.min(Math.max(limit * 2, 50), MAX_BROADCAST_RECIPIENTS * 2),
-  })
-  // `contains: "@"` already skips phone-only accounts (no email); narrowing makes that explicit.
-  const withEmail = rows.filter((row): row is typeof row & { email: string } => typeof row.email === "string")
-  const emailValues = withEmail.map((row) => row.email.toLowerCase())
-  const optOuts = await optOutEmailSet(emailValues)
-  const recipients = withEmail
-    .filter((row) => !optOuts.has(row.email.toLowerCase()))
-    .slice(0, limit)
-    .map((row) => ({ userId: row.id, email: row.email, username: row.username }))
-
+  const { recipients, excludedOptOuts, excludedAccounts } = await accountRecipients(audience, limit)
   return {
     recipients,
     preview: {
@@ -466,7 +479,8 @@ export async function previewEmailAudience(
         username: row.username,
         emailMasked: maskAdminEmail(row.email),
       })),
-      excludedOptOuts: optOuts.size,
+      excludedOptOuts,
+      excludedAccounts,
     },
   }
 }
