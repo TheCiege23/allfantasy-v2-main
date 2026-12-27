@@ -8,7 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   games: [] as Array<Record<string, unknown>>,
   board: null as null | { season: number; unit: string; rows: Array<{ rosterPlayerId: string; team: string | null; weekly: number | null }> },
-  scores: [] as Array<{ week: number; playerId: string; points: number }>,
+  scores: [] as Array<{ week: number; playerId: string; points: number; updatedAt?: Date }>,
+  boardReadAt: null as Date | null,
   bestBallRows: [] as Array<Record<string, unknown>>,
 }))
 
@@ -33,6 +34,7 @@ vi.mock('@/lib/prisma', () => ({
       ]),
     },
     leaguePlayerWeeklyScore: { findMany: vi.fn(async () => h.scores) },
+    weeklyMatchup: { aggregate: vi.fn(async () => ({ _max: { updatedAt: h.boardReadAt } })) },
   },
 }))
 vi.mock('@/lib/redraft/bestBallWeekRoster', () => ({ loadBestBallWeekRosterRows: vi.fn(async () => h.bestBallRows) }))
@@ -56,6 +58,7 @@ beforeEach(() => {
     { rosterPlayerId: 'p3', team: 'LAL', weekly: 30 },
   ] }
   h.scores = []
+  h.boardReadAt = null
   h.bestBallRows = []
 })
 
@@ -115,6 +118,35 @@ describe('a live game', () => {
     expect(o?.R1).toEqual({ playersLeft: 1, starters: 1, gamesLeft: 1, remainingProjection: 15, partial: false })
     const { prisma } = await import('@/lib/prisma')
     expect(vi.mocked(prisma.leaguePlayerWeeklyScore.findMany).mock.calls.at(-1)?.[0]).toMatchObject({ where: { leagueId: 'L', seasonYear: 2026, week: { in: [6] } } })
+  })
+
+  describe("imported: the board's score is older than the players' points", () => {
+    const READ = new Date('2026-12-27T20:00:00Z')
+    const at = (minutes: number) => new Date(READ.getTime() + minutes * 60_000)
+    /** Allen 20 and Kittle 8 make 28; the board was last read at `READ`. */
+    const load = async (onBoard: number, allenSavedAt: Date) => {
+      football()
+      h.boardReadAt = READ
+      h.scores = [{ week: 16, playerId: 'allen', points: 20, updatedAt: allenSavedAt }, { week: 16, playerId: 'kittle', points: 8, updatedAt: at(-60) }]
+      const { prisma } = await import('@/lib/prisma')
+      vi.mocked(prisma.league.findUnique).mockResolvedValueOnce({ sport: 'NFL', season: 2026, platformLeagueId: 'SLEEPER-2' } as never)
+      vi.mocked(prisma.roster.findMany).mockResolvedValueOnce([{ id: 'R1', platformUserId: 'u1', playerData: { starters: ['allen', 'taylor', 'kittle'] } }] as never)
+      return (await loadImportedSurvivalOutlook('L', 16, ['1'], new Date(), { current: new Map([['1', onBoard]]) }))?.['1']?.remainingProjection
+    }
+
+    it('🛑 points scored since the board was read are still to come, not lost', async () => {
+      // 22 on the board and 6 not on it yet: the finish is 28 + Allen's last 4 + Taylor's 16, whichever read is newer.
+      expect(await load(22, at(10))).toBe(26)
+      expect(await load(28, at(10))).toBe(20)
+    })
+
+    it('a score the commissioner lowered by hand stays lowered', async () => {
+      expect(await load(18, at(-5))).toBe(20)
+    })
+
+    it('a board read after the players never counts anything twice', async () => {
+      expect(await load(30, at(10))).toBe(20)
+    })
   })
 
   it('points it cannot read leave the outlook as it was before kickoff', async () => {

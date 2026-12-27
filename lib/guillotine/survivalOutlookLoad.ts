@@ -114,12 +114,31 @@ function playerWeek(sport: string, read: readonly WeekRead[], w: WeekRead, p: Li
  * Each player's points so far, by `week:playerId`. `scoreLeagueId` is what the table is keyed by: the provider's league
  * id for an imported league, ours for a native one.
  */
-async function readScored(args: { scoreLeagueId: string; season: number; weeks: readonly number[]; ids: string[] }): Promise<Map<string, number>> {
+async function readScored(args: { scoreLeagueId: string; season: number; weeks: readonly number[]; ids: string[] }): Promise<Scored> {
   const rows = await prisma.leaguePlayerWeeklyScore.findMany({
     where: { leagueId: args.scoreLeagueId, seasonYear: args.season, week: { in: [...args.weeks] }, playerId: { in: args.ids } },
-    select: { week: true, playerId: true, points: true },
+    select: { week: true, playerId: true, points: true, updatedAt: true },
   })
-  return new Map(rows.map((r) => [`${r.week}:${r.playerId}`, r.points]))
+  return {
+    points: new Map(rows.map((r) => [`${r.week}:${r.playerId}`, r.points])),
+    savedAt: new Map(rows.map((r) => [`${r.week}:${r.playerId}`, r.updatedAt])),
+  }
+}
+
+type Scored = { points: Map<string, number>; savedAt: Map<string, Date> }
+
+/** The scores on an imported league's board, and when they were last read from the platform. */
+type BoardTotals = { points: ReadonlyMap<string, number>; readAt: Date }
+
+/**
+ * Points a lineup has that its score on the board does not show yet. On a game day the platform's player points are
+ * saved more often than its team totals (2026-12-27: 18 minutes old against 30, at the median), and a point in between
+ * is off "still to come" and not on the score, so the team was projected to finish without it. Only player points saved
+ * after the totals count: a gap that outlives the next read is a score the commissioner set by hand.
+ */
+function aheadOfBoard(keys: readonly string[], scored: Scored, total: number | undefined, readAt: Date): number {
+  if (total == null || !keys.some((k) => (scored.savedAt.get(k)?.getTime() ?? 0) > readAt.getTime())) return 0
+  return Math.max(0, keys.reduce((sum, k) => sum + (scored.points.get(k) ?? 0), 0) - total)
 }
 
 /**
@@ -134,6 +153,8 @@ async function outlookForLineups(args: {
   season: number
   weeks: readonly number[]
   lineups: ReadonlyMap<string, readonly Lineup[]>
+  /** An imported league's board: see `aheadOfBoard`. A native league's score and its players' points are one read. */
+  board?: BoardTotals | null
   now: Date
   tonight?: boolean
 }): Promise<Record<string, TeamOutlook> | null> {
@@ -142,7 +163,7 @@ async function outlookForLineups(args: {
   const [read, scored] = await Promise.all([
     Promise.all(args.weeks.map((week) => readWeek({ leagueId: args.leagueId, sport, season: args.season, week, ids, now: args.now, tonight: args.tonight }))),
     // Points only change what is still to come; without them the outlook is the one shown before a game starts.
-    readScored({ ...args, ids }).catch(() => new Map<string, number>()),
+    readScored({ ...args, ids }).catch((): Scored => ({ points: new Map(), savedAt: new Map() })),
   ])
   // A slate we cannot read would put every starter at "no games left" and every team at 100%.
   if (read.some((w) => !w.gamesRead)) return null
@@ -150,9 +171,14 @@ async function outlookForLineups(args: {
   const out: Record<string, TeamOutlook> = {}
   for (const [teamId, lineup] of args.lineups) {
     const starters: StarterGames[] = lineup.map((p) =>
-      periodStarterGames(read.map((w, i) => ({ ...playerWeek(sport, read, w, p), scored: scored.get(`${args.weeks[i]}:${p.playerId}`) }))),
+      periodStarterGames(read.map((w, i) => ({ ...playerWeek(sport, read, w, p), scored: scored.points.get(`${args.weeks[i]}:${p.playerId}`) }))),
     )
-    out[teamId] = teamOutlook(starters)
+    const outlook = teamOutlook(starters)
+    const keys = lineup.flatMap((p) => args.weeks.map((week) => `${week}:${p.playerId}`))
+    const ahead = args.board ? aheadOfBoard(keys, scored, args.board.points.get(teamId), args.board.readAt) : 0
+    out[teamId] = ahead > 0 && outlook.remainingProjection != null
+      ? { ...outlook, remainingProjection: Math.round((outlook.remainingProjection + ahead) * 10) / 10 }
+      : outlook
   }
   return out
 }
@@ -194,13 +220,13 @@ async function outlookForBestBall(args: {
         weeks: args.weeks.map((week, i) =>
           p.weeks && !p.weeks.has(week)
             ? { banked: 0, projection: null, games: 0, left: 0 }
-            : { banked: scored.get(`${week}:${p.playerId}`) ?? 0, ...playerWeek(sport, read, read[i]!, p) }),
+            : { banked: scored.points.get(`${week}:${p.playerId}`) ?? 0, ...playerWeek(sport, read, read[i]!, p) }),
       })),
       args.slots,
       { current, tonight: read.some((w) => w.tonight) },
     )
     // Points on the board with no player's points behind them: who scored them is unknown, so is what a finish adds.
-    const unexplained = (current ?? 0) > 0 && !players.some((p) => args.weeks.some((week) => scored.has(`${week}:${p.playerId}`)))
+    const unexplained = (current ?? 0) > 0 && !players.some((p) => args.weeks.some((week) => scored.points.has(`${week}:${p.playerId}`)))
     out[teamId] = unexplained ? { ...outlook, remainingProjection: null } : outlook
   }
   return out
@@ -302,6 +328,14 @@ function storedBestBallCandidates(playerData: unknown): BestBallCandidate[] {
     .map((playerId) => ({ playerId, position: displayPosition(text(meta[playerId]?.position)), team: text(meta[playerId]?.team) }))
 }
 
+/** When the week's team totals were last read from the platform; null when that is not known. */
+async function boardReadAt(platformLeagueId: string, season: number, week: number): Promise<Date | null> {
+  return Promise.resolve()
+    .then(() => prisma.weeklyMatchup.aggregate({ where: { leagueId: platformLeagueId, seasonYear: season, week }, _max: { updatedAt: true } }))
+    .then((r) => r._max.updatedAt)
+    .catch(() => null)
+}
+
 /**
  * Imported Guilly league: keyed by provider roster id, for the teams in `aliveRosterIds` (the imported
  * view's standings). Null when the league has no season or no team can be joined to a stored roster.
@@ -342,7 +376,9 @@ export async function loadImportedSurvivalOutlook(
     }
     // Odds need every team alive; a team we cannot join has no outlook, and the board then shows none.
     if (lineups.size === 0) return null
-    return await outlookForLineups({ leagueId, scoreLeagueId: league.platformLeagueId, sport: String(league.sport ?? 'NFL'), season: league.season, weeks: [week], lineups, now })
+    const readAt = opts.current ? await boardReadAt(league.platformLeagueId, league.season, week) : null
+    const board = opts.current && readAt ? { points: opts.current, readAt } : null
+    return await outlookForLineups({ leagueId, scoreLeagueId: league.platformLeagueId, sport: String(league.sport ?? 'NFL'), season: league.season, weeks: [week], lineups, board, now })
   } catch {
     return null
   }
