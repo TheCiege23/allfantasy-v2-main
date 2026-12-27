@@ -124,14 +124,17 @@ export function SettingsLockPanel({ leagueId }: { leagueId: string }) {
                   <span className="lsh-help block">{area(g, lang).help}</span>
                 </span>
                 {view.canEdit ? (
-                  <input
-                    type="checkbox"
-                    className="h-6 w-6 shrink-0"
-                    checked={row.locked}
-                    disabled={busy || (row.locked && !removable)}
-                    onChange={(e) => toggle(g, e.target.checked)}
-                    aria-label={lockCopy(lang, 'lockAria', { area: area(g, lang).label.toLowerCase() })}
-                  />
+                  // Only the box is the target, not the row: a stray tap on the words must not lock the season.
+                  <label className="flex min-h-11 min-w-11 shrink-0 items-center justify-end">
+                    <input
+                      type="checkbox"
+                      className="h-6 w-6 shrink-0"
+                      checked={row.locked}
+                      disabled={busy || (row.locked && !removable)}
+                      onChange={(e) => toggle(g, e.target.checked)}
+                      aria-label={lockCopy(lang, 'lockAria', { area: area(g, lang).label.toLowerCase() })}
+                    />
+                  </label>
                 ) : (
                   <span className="lsh-help shrink-0">{lockCopy(lang, row.locked ? 'locked' : 'open')}</span>
                 )}

@@ -902,5 +902,6 @@ html[data-mode="light"] .af-lsh-pos { color: color-mix(in srgb, var(--lsh-pos) 4
   .af-lsh.af-lsh .af-lsh-btn.af-lsh-btn { min-height: 44px; }
   .af-lsh.af-lsh .af-lsh-tab.af-lsh-tab { min-height: 44px; }
   .af-lsh.af-lsh :is(.af-lsh-pill, .af-lsh-chips a, .af-lsh-jump a) { min-height: 44px; }
+  .af-lsh label:has(input:is([type='checkbox'], [type='radio'])) { min-height: 44px; align-content: center; }
   .af-lsh.af-lsh .af-lsh-sheet-actions .af-lsh-btn.af-lsh-btn, .af-lsh.af-lsh .af-lsh-sheet-confirm .af-lsh-btn.af-lsh-btn { min-height: 48px; }
 }

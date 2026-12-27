@@ -145,15 +145,17 @@ export function SharedScoringCard({ leagueId }: { leagueId: string }) {
                 const selectable = SELECTABLE.has(l.status)
                 return (
                   <li key={l.id} className="flex items-center gap-3 rounded-lg border border-white/10 px-3 py-2">
-                    <input
-                      type="checkbox"
-                      aria-label={l.name}
-                      data-testid={`shared-scoring-pick-${l.id}`}
-                      disabled={!selectable || busy}
-                      checked={picked.has(l.id)}
-                      onChange={() => toggle(l.id)}
-                      className="h-4 w-4 accent-cyan-500 disabled:opacity-40"
-                    />
+                    <label className="-my-2 -ml-3 flex min-h-11 min-w-11 shrink-0 items-center justify-center">
+                      <input
+                        type="checkbox"
+                        aria-label={l.name}
+                        data-testid={`shared-scoring-pick-${l.id}`}
+                        disabled={!selectable || busy}
+                        checked={picked.has(l.id)}
+                        onChange={() => toggle(l.id)}
+                        className="h-4 w-4 accent-cyan-500 disabled:opacity-40"
+                      />
+                    </label>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[12px] text-white/85">{l.name}</p>
                       {l.status !== 'ready' ? (
