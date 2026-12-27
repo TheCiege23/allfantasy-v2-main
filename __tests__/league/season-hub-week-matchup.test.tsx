@@ -180,12 +180,15 @@ describe('Season Hub week matchup, league played on another platform', () => {
   })
 
   it('🛑 shows no score while it waits, and none when the schedule cannot be read', async () => {
-    let answer: (r: Response) => void = () => {}
+    let answer: ((r: Response) => void) | null = null
     scheduleOverride = () => new Promise<Response>((resolve) => { answer = resolve })
     open()
     await waitFor(() => expect(text()).toContain("Getting this week's game"))
     expect(text()).not.toContain('0.00')
-    answer(json({ error: 'connection refused at 10.0.0.1' }, 500))
+    // The words are on screen before the schedule is asked for (the request is an effect), so wait for the request too:
+    // an answer given before it goes nowhere, and the card waits for good.
+    await waitFor(() => expect(answer).not.toBeNull())
+    answer!(json({ error: 'connection refused at 10.0.0.1' }, 500))
     await settled()
     expect(text()).toContain("We could not load this week's game.")
     expect(text()).not.toMatch(/10\.0\.0\.1|0\.00/)
