@@ -121,21 +121,20 @@ describe('loadSportPointsBase', () => {
     nbaPlayer('a', 'Scorer', 'PG', { points: 30, rebounds: 2 })
     nbaPlayer('b', 'Rebounder', 'C', { points: 10, rebounds: 14 })
     schedule(['T1', 'T2'], 40, null)
-    const board = async (rules: Record<string, number>) => {
+    const board = async (reb: number) => {
       const result = await loadSportPointsBase({ sport: 'NBA', now: NOW,
-        league: { id: 'L', settings: { scoringSettings: { rules } }, leagueType: 'redraft', leagueSize: 2 } })
+        league: { id: 'L', settings: { sportConfig: { categoryPoints: { reb } } }, leagueType: 'redraft', leagueSize: 2 } })
       if (!result.ok) throw new Error(result.reason)
-      return result.ctx.board.map((p) => [p.id, p.perGame])
+      return Object.fromEntries(result.ctx.board.map((p) => [p.id, p.perGame]))
     }
     const reads = vi.mocked(prisma.aFProjectionSnapshot.findMany)
-    const alone = [await board({ points: 1 }), await board({ points: 1, rebounds: 2 })]
+    const alone = [await board(0), await board(2)]
+    expect(alone).toEqual([{ a: 30, b: 10 }, { a: 34, b: 38 }])
     setSharedReadCacheForTests(true)
     try {
       reads.mockClear()
-      expect([await board({ points: 1 }), await board({ points: 1, rebounds: 2 })]).toEqual(alone)
-      expect(await board({ points: 1 })).toEqual(alone[0])
+      expect([await board(0), await board(2), await board(0)]).toEqual([...alone, alone[0]])
       expect(reads).toHaveBeenCalledTimes(1)
-      expect(alone[0]).not.toEqual(alone[1])
     } finally {
       setSharedReadCacheForTests(false)
     }
