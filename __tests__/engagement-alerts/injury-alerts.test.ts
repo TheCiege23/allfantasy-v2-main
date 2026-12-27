@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-const h = vi.hoisted(() => ({ impacts: vi.fn(), observation: vi.fn(), saveObservation: vi.fn(), injuries: vi.fn(), native: vi.fn(), rosters: vi.fn(), profile: vi.fn(), exists: vi.fn(), identity: vi.fn(), recipients: vi.fn(), dispatch: vi.fn() }))
-vi.mock('@/lib/prisma', () => ({ prisma: { sportsDataCache: { findUnique: h.observation, upsert: h.saveObservation }, sportsInjury: { findMany: h.injuries }, redraftRosterPlayer: { findMany: h.native }, roster: { findMany: h.rosters }, userProfile: { findUnique: h.profile }, platformNotification: { findUnique: h.exists } } }))
+const h = vi.hoisted(() => ({ told: vi.fn(), impacts: vi.fn(), observation: vi.fn(), saveObservation: vi.fn(), injuries: vi.fn(), native: vi.fn(), rosters: vi.fn(), profile: vi.fn(), exists: vi.fn(), identity: vi.fn(), recipients: vi.fn(), dispatch: vi.fn() }))
+vi.mock('@/lib/prisma', () => ({ prisma: { sportsDataCache: { findMany: h.told, findUnique: h.observation, upsert: h.saveObservation }, sportsInjury: { findMany: h.injuries }, redraftRosterPlayer: { findMany: h.native }, roster: { findMany: h.rosters }, userProfile: { findUnique: h.profile }, platformNotification: { findUnique: h.exists } } }))
 vi.mock('@/lib/notifications/playerNewsRecipients', async (original) => ({ importedRosterPlayerId: (await original<typeof import('@/lib/notifications/playerNewsRecipients')>()).importedRosterPlayerId, FINISHED_SEASON_STATUSES: ['completed'], resolvePlayerNewsIdentity: h.identity, resolvePlayerNewsRecipients: h.recipients }))
 vi.mock('@/lib/notifications/NotificationDispatcher', () => ({ dispatchNotification: h.dispatch }))
 /*
@@ -14,7 +14,7 @@ import { lineupImpactKind } from '@/lib/notifications/lineupImpactCopy'
 import { notifySyncedInjuries, importedPlayerIsStarting } from '@/lib/engagement-alerts/injuryAlerts'
 beforeEach(() => {
   vi.resetAllMocks()
-  h.observation.mockResolvedValue(null); h.saveObservation.mockResolvedValue({})
+  h.told.mockResolvedValue([]); h.observation.mockResolvedValue(null); h.saveObservation.mockResolvedValue({})
   h.rosters.mockResolvedValue([]); h.profile.mockResolvedValue(null); h.exists.mockResolvedValue(null)
   h.native.mockResolvedValue([{ roster: { leagueId: 'league' } }])
   h.identity.mockImplementation(async ({ playerName, sport }) => ({ status: 'resolved', identity: { identityId: playerName, sport, sleeperId: '1' } }))
@@ -149,6 +149,26 @@ it('bell-only updates are grouped per team and not repeated once delivered', asy
  h.observation.mockImplementation(async ({where})=>where.cacheKey.startsWith('injury-team-member:')?{data:{delivered:true}}:null)
  await notifySyncedInjuries('NFL')
  expect(h.dispatch).not.toHaveBeenCalled()
+})
+
+describe('managers already told today', () => {
+ const told = (userId: string) => h.told.mockImplementation(async ({ where }: { where: { cacheKey: { in: string[] } } }) =>
+  where.cacheKey.in.filter(k => k.startsWith('pn-told:') && k.includes(`:${userId}:`)).map(cacheKey => ({ cacheKey })))
+ beforeEach(() => {
+  h.recipients.mockResolvedValue({ byUser: new Map([['told', ['league']], ['waiting', ['league']]]), degraded: false })
+  h.injuries.mockResolvedValue([{ playerName: 'Player', team: 'Team', status: 'Out', source: 'espn', date: new Date() }])
+ })
+ it('does not work out the lineup again for a manager who already has this alert', async () => {
+  told('told')
+  await notifySyncedInjuries('NFL')
+  expect(h.impacts.mock.calls.map(c => c[0].userId)).toEqual(['waiting'])
+  expect(h.dispatch.mock.calls.map(c => c[0].userIds)).toEqual([['waiting']])
+ })
+ it('checks everyone when the record of who was told cannot be read', async () => {
+  h.told.mockRejectedValue(new Error('database busy'))
+  await notifySyncedInjuries('NFL')
+  expect(h.dispatch.mock.calls.map(c => c[0].userIds)).toEqual([['told'], ['waiting']])
+ })
 })
 
 it('names the player and says they are still in the starting lineup', async () => {

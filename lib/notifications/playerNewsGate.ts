@@ -65,6 +65,17 @@ async function readTold(keys: string[]): Promise<Set<string>> {
   return new Set(rows.map(r => r.cacheKey))
 }
 
+/**
+ * Which of these people already have this alert today. `planPlayerNews` suppresses them whatever else it
+ * finds, so a sender can leave them out before any expensive per-person work. Unreadable = nobody.
+ */
+export async function alreadyToldPlayerNews(userIds: string[], subject: PlayerNewsSubject, now: Date = new Date()): Promise<Set<string>> {
+  const ids = [...new Set(userIds.filter(Boolean))]
+  if (!ids.length) return new Set()
+  const told = await readTold(ids.map(id => toldKey(id, subject, now))).catch(() => new Set<string>())
+  return new Set(ids.filter(id => told.has(toldKey(id, subject, now))))
+}
+
 export async function planPlayerNews(
   userIds: string[],
   subject: PlayerNewsSubject,
