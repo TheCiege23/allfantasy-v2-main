@@ -29,4 +29,11 @@ describe('Survivor settings inside League Settings', () => {
     const phone = /@media \(max-width:760px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? ''
     expect(phone).toContain('.svt-side{grid-column:auto}')
   })
+
+  it('keeps each section name inside its own button on a phone', () => {
+    const phone = /@media \(max-width:760px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? ''
+    // The strip scrolls sideways. Left to shrink, all ten buttons were 6 to 10px narrower than their names (2026-12-27).
+    expect(phone).toMatch(/\.svt-nav\{[^}]*overflow-x:auto/)
+    expect(/\.svt-nav a\{([^}]*)\}/.exec(phone)?.[1]?.split(';')).toEqual(expect.arrayContaining(['white-space:nowrap', 'flex:none']))
+  })
 })
