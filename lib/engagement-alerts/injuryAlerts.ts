@@ -6,7 +6,7 @@ import { prisma } from '@/lib/prisma'
 import { dispatchNotification } from '@/lib/notifications/NotificationDispatcher'
 import { importedRosterPlayerId, resolvePlayerNewsIdentity, resolvePlayerNewsRecipients, FINISHED_SEASON_STATUSES, type ResolvedPlayerIdentity } from '@/lib/notifications/playerNewsRecipients'
 import { getNormalizedLineupSections } from '@/lib/roster/LineupTemplateValidation'
-import { planPlayerNews, markPlayerNewsTold, type PlayerNewsSubject } from '@/lib/notifications/playerNewsGate'
+import { alreadyToldPlayerNews, planPlayerNews, markPlayerNewsTold, type PlayerNewsSubject } from '@/lib/notifications/playerNewsGate'
 import { statusBucket, isMeaningfulStatusChange } from '@/lib/notifications/playerNewsStatus'
 import { resolveLineupImpacts } from '@/lib/notifications/lineupImpact'
 import { lineupImpactCopy, type LineupImpactKind } from '@/lib/notifications/lineupImpactCopy'
@@ -70,6 +70,9 @@ export async function notifySyncedInjuries(sport: string, now = new Date()): Pro
   const observations: Array<{ stateKey: string; status: string }> = []
   let delivered = 0
   let errors = 0
+  const startedAt = Date.now()
+  let managers = 0
+  let alreadyTold = 0
   for (const row of rows) {
     if (!row.status) continue
     try {
@@ -117,7 +120,15 @@ export async function notifySyncedInjuries(sport: string, now = new Date()): Pro
       if (!team) continue
       const subject: PlayerNewsSubject = { playerKey: identity.identityId, bucket: statusBucket(status) }
       const prior = previousStatus ? statusBucket(previousStatus) : null
+      /*
+       * Asked first, for everyone at once. The lineup work below can take seconds a manager, and one failed
+       * send leaves the change unrecorded, so every run for the next two hours comes back through here.
+       */
+      const told = await alreadyToldPlayerNews([...audience.byUser.keys()], subject)
+      managers += audience.byUser.size
+      alreadyTold += told.size
       for (const [userId, leagueIds] of audience.byUser) {
+        if (told.has(userId)) continue
         const starters = await startingLeagues(identity, userId, leagueIds)
         const starter = starters.length > 0
         /*
@@ -149,6 +160,7 @@ export async function notifySyncedInjuries(sport: string, now = new Date()): Pro
       if (!audience.degraded) observations.push({ stateKey, status })
     } catch (e) { errors++; console.error('[injury-alerts]', sport, row.externalId, e) }
   }
+  const sendingAt = Date.now()
   for (const batch of batches.values()) {
     try {
       const changes = batch.changes.sort((a, b) => a.key.localeCompare(b.key))
@@ -196,6 +208,10 @@ export async function notifySyncedInjuries(sport: string, now = new Date()): Pro
         create: { cacheKey: observation.stateKey, data: { status: observation.status }, expiresAt: new Date(now.getTime() + 30 * 86400_000) },
       })
     }
+  }
+  // Counts and times only. The sync itself is timed by its caller; this says how much of it was alerting.
+  if (managers) {
+    console.log(`[injury-alerts-timing] ${JSON.stringify({ sport, managers, alreadyTold, messages: batches.size, delivered, errors, checkMs: sendingAt - startedAt, sendMs: Date.now() - sendingAt })}`)
   }
   return { delivered, errors }
 }
