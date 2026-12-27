@@ -201,9 +201,10 @@
 .svo-steps li b{display:block;font-size:13px;color:var(--svk-text)}
 .svo-steps li span{font-size:12px;color:var(--svk-faint)}
 
+/* The preview goes under the settings, not under the section list too: that list stays pinned and would cover it. */
 @media (max-width:1180px){
   .svt-layout{grid-template-columns:200px minmax(0,1fr)}
-  .svt-side{grid-column:1 / -1;position:static}
+  .svt-side{grid-column:2;position:static}
 }
 @media (max-width:900px){
   .svs-lower{grid-template-columns:1fr}
@@ -214,11 +215,18 @@
   .svk-head{padding:16px}
   .svk-hero-in{padding:28px 20px;min-height:0}
   .svt-layout{grid-template-columns:1fr;padding:16px}
+  .svt-side{grid-column:auto}
   .svt-nav{position:static;flex-direction:row;overflow-x:auto}
   .svt-nav a{white-space:nowrap}
   .svm-top{padding:12px 16px}
   .svm-body{padding:16px 16px 40px}
   .svm-slip-hand{font-size:24px}
+}
+/* Inside League Settings the page is a panel of at most 1040px, however wide the window: beside both side columns the
+   settings themselves had 78px at 1280 and 296px at 1920. The preview goes under them, as it does on a tablet. */
+@media (min-width:1181px){
+  .af-lsh .svt-layout{grid-template-columns:200px minmax(0,1fr)}
+  .af-lsh .svt-side{grid-column:2;position:static}
 }
 @media (prefers-reduced-motion:reduce){
   .svk-skel,.svk-float,.svk-fade,.svr-crest,.svr-buff,.svr-up{animation:none}
