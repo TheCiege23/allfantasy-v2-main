@@ -74,6 +74,7 @@ describe.runIf(enabled)('Campus to Canton promotions', () => {
     const commish = `commish-${tag}`, ann = `ann-${tag}`, bob = `bob-${tag}`
     for (const id of [commish, ann, bob]) await prisma.appUser.create({ data: { id, username: id, email: `${id}@example.test`, updatedAt: new Date() } })
 
+    await prisma.tenant.upsert({ where: { id: 'allfantasy' }, create: { id: 'allfantasy', slug: 'allfantasy', name: 'Campus promotions' }, update: {} })
     const league = await prisma.league.create({ data: {
       userId: commish, platform: 'manual', platformLeagueId: `c2c-${tag}`, name: 'Campus Crew', sport, season: 2026,
       leagueType: 'c2c', leagueVariant: 'merged_devy_c2c', isDynasty: true, rosterSize: 3, updatedAt: new Date(),
@@ -138,7 +139,8 @@ describe.runIf(enabled)('Campus to Canton promotions', () => {
     h.notices.length = 0
     const first = await sweep()
     expect(first).toMatchObject({ drafted: 3, linked: 2, promoted: 0, errors: [], complete: true, waiting: { [S.noMatch]: 1 } })
-    const mine = () => h.notices.filter((n) => n.leagueId === leagueId)
+    // The promotion notices only: a trade sends its own.
+    const mine = () => h.notices.filter((n) => n.leagueId === leagueId && String(n.type).startsWith('devy_promotion'))
     expect(mine().map((n) => [n.userIds[0], n.type, n.actionHref])).toEqual([
       [ann, 'devy_promotion_ready', `/league/${leagueId}?view=team`],
       [ann, 'devy_promotion_ready', `/league/${leagueId}?view=team`],
@@ -167,6 +169,26 @@ describe.runIf(enabled)('Campus to Canton promotions', () => {
     expect((await as(ann, 'POST', { rightsId: (await rightOf(omar)).id, promotedProPlayerId: omar.pro })).status).toBe(403)
     expect(await rosterIds(annRoster.id)).toEqual(before)
 
+    // Traded before that: the right to promote him goes with him, Bob is told, and Ann can no longer do it.
+    const { finalizeAfLeagueTradeProcessing } = await import('@/lib/league-trade-engine/tradeService')
+    const { reverseGenericTrade } = await import('@/lib/league-trade-engine/tradeReversal')
+    const trade = await prisma.afLeagueTrade.create({ data: {
+      leagueId, proposedByUserId: ann, proposerRosterId: annRoster.id, receiverRosterId: bobRoster.id, processingDelayHours: 0,
+      items: { create: [{ itemType: 'player', itemReference: reggie.college, fromRosterId: annRoster.id, toRosterId: bobRoster.id }] },
+    } })
+    await finalizeAfLeagueTradeProcessing({ tradeId: trade.id, actorUserId: commish, commissionerOverride: true, commissionerApproved: true })
+    expect((await rosterIds(bobRoster.id)).devy, 'the trade went through').toContain(reggie.college)
+    expect(await rightOf(reggie)).toMatchObject({ id: reggieRights, rosterId: bobRoster.id, state: 'PROMOTION_ELIGIBLE', promotedProPlayerId: reggie.pro })
+    expect((await as(bob, 'GET')).body.eligible.map((e: any) => [e.college.name, e.mine])).toEqual([['Reggie Miles', true]])
+    expect((await as(ann, 'POST', { rightsId: reggieRights, promotedProPlayerId: reggie.pro })).status).toBe(403)
+    expect(await sweep()).toMatchObject({ errors: [] })
+    expect(mine().slice(2).map((n) => [n.userIds[0], n.type])).toEqual([[bob, 'devy_promotion_ready']])
+    // Reversed by the commissioner: he is back with Ann, and so is the right.
+    expect(await reverseGenericTrade({ tradeId: trade.id, actorUserId: commish, actorRole: 'commissioner', reason: 'test' })).toMatchObject({ ok: true })
+    expect(await rightOf(reggie)).toMatchObject({ id: reggieRights, rosterId: annRoster.id, state: 'PROMOTION_ELIGIBLE' })
+    expect(await rosterIds(annRoster.id)).toEqual(before)
+    expect((await as(bob, 'GET')).body.eligible).toEqual([])
+
     // Promoted: his pro self is on the roster and the season roster, and his college self is on neither.
     expect((await as(ann, 'POST', { rightsId: reggieRights, promotedProPlayerId: reggie.pro })).status).toBe(200)
     const after = await rosterIds(annRoster.id)
@@ -185,10 +207,10 @@ describe.runIf(enabled)('Campus to Canton promotions', () => {
     expect((await as(commish, 'PATCH', { rightsId: omarRights, proPlayerId: reggie.pro })).body.error).toMatch(/already/)
     expect(await rightOf(omar)).toMatchObject({ state: 'DRAFTED_RIGHTS_HELD', promotedProPlayerId: null })
     expect((await as(commish, 'PATCH', { rightsId: omarRights, proPlayerId: omar.pro })).status).toBe(200)
-    // The daily match leaves the commissioner's choice alone, and Ann is told about him now.
+    // The daily match leaves the commissioner's choice alone, and Ann is told about him now (Bob's one came before).
     expect(await sweep()).toMatchObject({ linked: 0, errors: [] })
     expect(await rightOf(omar)).toMatchObject({ state: 'PROMOTION_ELIGIBLE', promotedProPlayerId: omar.pro })
-    expect(mine()).toHaveLength(3)
+    expect(mine().slice(3).map((n) => n.userIds[0])).toEqual([ann])
 
     // The second fills the roster; a full roster and then the yearly limit are said before anyone presses Promote.
     expect((await as(ann, 'POST', { rightsId: omarRights, promotedProPlayerId: omar.pro })).status).toBe(200)

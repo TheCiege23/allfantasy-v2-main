@@ -22,6 +22,7 @@ export type DevyLifecycleEventType =
   | 'recalc_status'
   | 'regenerate_pool'
   | 'repair_duplicate_rights'
+  | 'rights_traded'
 
 export interface AppendDevyEventInput {
   leagueId: string
