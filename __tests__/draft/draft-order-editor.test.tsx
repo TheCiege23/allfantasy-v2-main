@@ -83,6 +83,23 @@ describe('setting the draft order by hand', () => {
     expect(text.indexOf('Bees')).toBeLessThan(text.indexOf('Aces'))
   })
 
+  it('only the order can be saved while it is being set, and the settings bar is back afterwards', async () => {
+    const { r, editor } = await openEditor()
+    // The bar pinned to the bottom of the screen is the order's own.
+    const pinned = () => r.getAllByTestId('settings-save-row').filter((el) => el.dataset.idle !== 'true')
+    expect(pinned()).toHaveLength(1)
+    expect(editor.contains(pinned()[0]!)).toBe(true)
+    expect(within(pinned()[0]!).getByRole('button', { name: 'Save order' })).toBeTruthy()
+    // A card that hides what runs over it (anything but `clip`) would hold the bar at the end of the list.
+    expect(editor.closest('section')!.className).not.toMatch(/overflow-(hidden|auto|scroll)/)
+    expect(r.queryByRole('button', { name: 'Save Draft Settings' })).toBeNull()
+    r.getByText('Save or cancel the draft order first. Then you can save these settings.')
+    fireEvent.click(within(editor).getByRole('button', { name: 'Cancel' }))
+    expect(pinned()).toHaveLength(1)
+    expect(within(pinned()[0]!).getByRole('button', { name: 'Save Draft Settings' })).toBeTruthy()
+    expect(r.queryByText(/Save or cancel the draft order first/)).toBeNull()
+  })
+
   it('moving a team back where it was leaves nothing to save', async () => {
     const { editor } = await openEditor()
     fireEvent.click(within(editor).getByRole('button', { name: 'Move Bees up' }))

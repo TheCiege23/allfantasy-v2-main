@@ -6,10 +6,14 @@
  * Two ways to move a team, neither of which needs a drag: choose its place from the number, or step it with the arrows.
  * The arrows are left out on the narrowest screens (a folded phone's cover), where the number does the same job and the
  * team's name needs the room.
+ *
+ * Its own Save stays at the bottom of the screen while the list is in view. The panel around it puts its "Save Draft
+ * Settings" bar away meanwhile: that one does not save the order, and two bars left the wrong one pinned over the list.
  */
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react'
 import { moveTeam } from '@/lib/draft-order/manualDraftOrder'
+import { SettingsSaveRow } from '@/components/league-settings/home/SettingsSaveRow'
 
 export interface DraftOrderRow {
   teamId?: string | null
@@ -80,7 +84,7 @@ export function DraftOrderEditor({ rows, saving, error, onSave, onCancel, t }: {
           const team = order[at]!
           const name = nameOf(team)
           return (
-            <li key={team.teamId} data-team-id={team.teamId} className="flex min-h-[52px] min-w-0 items-center gap-2 rounded-lg px-1.5 py-1">
+            <li key={team.teamId} data-team-id={team.teamId} className="flex min-h-[52px] min-w-0 scroll-mb-36 scroll-mt-20 items-center gap-2 rounded-lg px-1.5 py-1">
               <span className="relative w-[60px] shrink-0">
                 <select
                   data-control="place" value={at} disabled={saving}
@@ -118,17 +122,20 @@ export function DraftOrderEditor({ rows, saving, error, onSave, onCancel, t }: {
         })}
       </ol>
       <p className="sr-only" role="status">{moved}</p>
-      {error ? <p role="alert" className="rounded-lg border border-red-500/20 bg-red-950/20 px-3 py-2 text-[13px] text-red-300">{error}</p> : null}
-      <div className="flex min-w-0 flex-wrap gap-2">
-        <button type="button" disabled={saving || !changed} onClick={() => onSave(order.map((r) => r.teamId!))} style={{ minHeight: 44 }}
-          className="min-w-0 flex-1 basis-40 rounded-lg bg-cyan-600/80 px-3 py-2 text-sm font-semibold text-white transition hover:bg-cyan-600 disabled:opacity-50">
-          {saving ? t('scoring.saving') : t('lsEd.dr.hand.save')}
-        </button>
-        <button type="button" disabled={saving} onClick={onCancel} style={{ minHeight: 44 }}
-          className="min-w-0 flex-1 basis-28 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-2 text-sm font-semibold text-white transition hover:bg-white/[0.08] disabled:opacity-50">
-          {t('lsEd.dr.v2.cancel')}
-        </button>
-      </div>
+      {/* In line with the list. The right side stays clear of the chat bubble at every width. */}
+      <SettingsSaveRow className="space-y-2 !pl-0 !pr-11">
+        {error ? <p role="alert" className="rounded-lg border border-red-500/20 bg-red-950/20 px-3 py-2 text-[13px] text-red-300">{error}</p> : null}
+        <div className="flex min-w-0 flex-wrap gap-2">
+          <button type="button" disabled={saving || !changed} onClick={() => onSave(order.map((r) => r.teamId!))} style={{ minHeight: 44 }}
+            className="min-w-0 flex-auto rounded-lg bg-cyan-600/80 px-3 py-2 text-sm font-semibold text-white transition hover:bg-cyan-600 disabled:opacity-50">
+            {saving ? t('scoring.saving') : t('lsEd.dr.hand.save')}
+          </button>
+          <button type="button" disabled={saving} onClick={onCancel} style={{ minHeight: 44 }}
+            className="min-w-0 flex-auto rounded-lg border border-white/15 bg-white/[0.04] px-3 py-2 text-sm font-semibold text-white transition hover:bg-white/[0.08] disabled:opacity-50">
+            {t('lsEd.dr.v2.cancel')}
+          </button>
+        </div>
+      </SettingsSaveRow>
     </div>
   )
 }
