@@ -1389,15 +1389,15 @@ function TeamRow({
         {/* Under the whole row, not beside the avatar: in the name column each box was narrower than its label. */}
         <div className="mt-3 grid grid-cols-3 gap-2 text-center">
           <div className="rounded-xl border border-white/8 bg-white/[0.03] px-1 py-2">
-            <div className="truncate text-[10px] uppercase tracking-wide text-white/35">{t("powerRankingsPage.col.record")}</div>
+            <div className="truncate text-[11px] text-white/45">{t("powerRankingsPage.col.record")}</div>
             <div className="mt-1 text-sm font-bold text-white">{team.record}</div>
           </div>
           <div className="rounded-xl border border-white/8 bg-white/[0.03] px-1 py-2">
-            <div className="truncate text-[10px] uppercase tracking-wide text-white/35">{t("powerRankingsPage.col.score")}</div>
+            <div className="truncate text-[11px] text-white/45">{t("powerRankingsPage.col.score")}</div>
             <div className="mt-1 text-sm font-bold text-white">{team.score}</div>
           </div>
           <div className="rounded-xl border border-white/8 bg-white/[0.03] px-1 py-2">
-            <div className="truncate text-[10px] uppercase tracking-wide text-white/35">{t("powerRankingsPage.col.trend")}</div>
+            <div className="truncate text-[11px] text-white/45">{t("powerRankingsPage.col.trend")}</div>
             <div className={cx("mt-1 text-sm font-bold", trendClass(team.trend))}>
               {trendGlyph(team.trend)}
             </div>
