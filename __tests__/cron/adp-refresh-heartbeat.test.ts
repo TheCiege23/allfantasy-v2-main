@@ -82,6 +82,20 @@ describe('adp-refresh heartbeat', () => {
     expect(outcome.errors).toEqual(['ADP import read 0 provider rows'])
   })
 
+  it('fails when the NFL market board is missing or predates the newest draft class', async () => {
+    const coverage = { expectedClass: 2026, cohortSize: 35, present: 28, presentPct: 80, coversExpectedClass: true, indeterminate: false }
+    const errorsFor = async (nflMarketBoard: unknown) => {
+      h.recordSyncJobRun.mockClear()
+      h.runAdpImporter.mockResolvedValue({ ...importResult(3550, 0), nflMarketBoard })
+      await call()
+      return h.recordSyncJobRun.mock.calls[0]![1].errors
+    }
+    expect(await errorsFor({ season: 2026, players: 900, coverage })).toEqual([])
+    expect(await errorsFor(null)).toEqual(['NFL market board (Sleeper) unavailable'])
+    expect(await errorsFor({ season: 2025, players: 900, coverage: { ...coverage, present: 0, presentPct: 0, coversExpectedClass: false } }))
+      .toEqual(['NFL market board lists only 0% of the 2026 draft class'])
+  })
+
   it('records an old FFC sample as a WARNING in draft season, not an error', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-08-20T10:00:00Z'))

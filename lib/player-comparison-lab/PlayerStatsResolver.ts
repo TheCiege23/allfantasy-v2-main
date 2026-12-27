@@ -13,7 +13,7 @@ import { normalizeMatchName } from '@/lib/player-match/verifiedNameMatch';
 import { prisma } from '@/lib/prisma';
 import { loadRiSeasonRowsForName } from './riSeasonRowsByName';
 import { findLiveAdp } from '@/lib/adp/liveAdpFallback';
-import { findMultiADP, findUniqueMultiADP } from '@/lib/multi-platform-adp';
+import { findMultiADP, findUniqueMultiADP, primeMultiPlatformADP } from '@/lib/multi-platform-adp';
 import { normalizePlayerName } from '@/lib/team-abbrev';
 import { type FantasyCalcSettings } from '@/lib/fantasycalc';
 import { getPlayerValuesForNamesDbFirst } from '@/lib/fantasycalc-db';
@@ -151,6 +151,7 @@ export async function resolvePlayerStats(
     options?.scoringFormat,
     options?.leagueScoringSettings
   );
+  if (sport === 'NFL') await primeMultiPlatformADP();
 
   /*
    * The FantasyCalc entry is read FIRST because it is also evidence of WHO the name means: it
@@ -183,8 +184,8 @@ export async function resolvePlayerStats(
     ]);
 
   /*
-   * `marketAdp` sits LAST, after the CSV, on purpose: it is the fallback for the players the
-   * CSV predates, not a replacement for it. Its identity comes from an `adp_data` row keyed to
+   * `marketAdp` sits LAST, after the market board, on purpose: it is the fallback for the players
+   * the board does not price, not a replacement for it. Its identity comes from an `adp_data` row keyed to
    * a player id, so unlike the PlayerIdentityMap route it cannot hand back a name-twin's
    * position — which matters, because `resolveSleeperSignal` disambiguates with BOTH hints
    * null for any player with no history (every 2026 rookie), against 178 known NFL homonym
@@ -389,7 +390,7 @@ async function resolveInternalProjectionPoints(
 }
 
 /**
- * Draft cost from `adp_data`, for the players `findMultiADP`'s CSV predates.
+ * Draft cost from `adp_data`, for the players `findMultiADP`'s board does not price.
  *
  * ⚠ NFL ONLY, and that is not a stub — `lib/adp/liveAdpFallback.ts` defaults to the NFL
  * consensus board, and asking it for another sport would return an empty map and a null here

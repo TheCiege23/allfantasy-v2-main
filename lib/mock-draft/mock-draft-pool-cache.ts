@@ -4,7 +4,7 @@ import { fetchAllFFCFormats, fetchFFCADP, getLiveADP, type FFCScoringFormat } fr
 import { dbFirstMode } from '@/lib/db-first-mode'
 import { normalizePlayerList } from '@/lib/draft-asset-pipeline'
 import { injuryCoverageFor, resolveInjuryFacts } from '@/lib/injuries/injuryReadPort'
-import { findMultiADP, type ADPFormat } from '@/lib/multi-platform-adp'
+import { findMultiADP, primeMultiPlatformADP, type ADPFormat } from '@/lib/multi-platform-adp'
 import { normalizePlayerName } from '@/lib/team-abbrev'
 import { loadSportAwareDraftPlayerPool } from '@/lib/mock-draft/sport-player-pool'
 import { attachAfAdpToMockPool } from '@/lib/mock-draft/mockPoolAfAdp'
@@ -334,6 +334,7 @@ async function buildMockPoolPayload(params: MockDraftPoolRequest): Promise<MockD
   )
 
   const adpFormat: ADPFormat = type === 'dynasty' ? 'dynasty' : 'redraft'
+  await primeMultiPlatformADP()
   const rawNormalized = entries.map((entry, index) => ({
     name: entry.name,
     position: entry.position,
@@ -348,7 +349,7 @@ async function buildMockPoolPayload(params: MockDraftPoolRequest): Promise<MockD
    * 🛑 INJURIES COME FROM THE INJURY FEED, NOT FROM A CSV FROZEN IN MARCH.
    *
    * This used to read `findMultiADP(...)?.health`, i.e. the Health/Injury columns of
-   * `data/nfl-adp-multiplatform.csv` — a hand-placed export dated 2026-03-08. Two consequences,
+   * a hand-placed export dated 2026-03-08 (no longer read by the app). Two consequences,
    * both bad on a draft board two weeks before the season:
    *   - every badge was up to six months old, and a stale injury badge is a confident false
    *     statement rather than a missing one;

@@ -1,5 +1,4 @@
-import fs from 'fs'
-import path from 'path'
+import type { NflMarketBoard } from './adp/nflMarketBoard'
 import { normalizePlayerName } from './team-abbrev'
 
 export interface MultiPlatformADP {
@@ -57,168 +56,68 @@ export interface ADPConsensus {
   injury: string | null
 }
 
-let cache: MultiPlatformADP[] | null = null
+/*
+ * The board is the live Sleeper market saved in our database (`lib/adp/nflMarketBoard.ts`), not a file.
+ * The lookups below are synchronous, so an async caller loads it first with `primeMultiPlatformADP()`.
+ * Unloaded, every lookup answers "not ranked", which each caller already handles.
+ *
+ * The feed is one market, so `fantrax`, `espn`, `mfl` and `nffc` stay null, `platformCount` is 1 and
+ * there is no spread. It carries no auction values and no health: injuries come from the injury feed.
+ */
+let cache: MultiPlatformADP[] = []
+let loadedAt = 0
+let nextTryAt = 0
+let loading: Promise<void> | null = null
+const BOARD_TTL_MS = 60 * 60 * 1000
+const RETRY_MS = 60 * 1000
 
-function parseNum(val: string): number | null {
-  if (!val || val === '-' || val.trim() === '') return null
-  const num = parseFloat(val.replace(/[^\d.]/g, ''))
-  return isNaN(num) ? null : num
+export function toMultiPlatformADP(board: NflMarketBoard): MultiPlatformADP[] {
+  const priced = board.players.map((p) => {
+    const redraft = p.adp.ppr ?? p.adp.halfPPR ?? p.adp.standard
+    return { p, redraft }
+  })
+  priced.sort((a, b) => (a.redraft ?? Infinity) - (b.redraft ?? Infinity) || a.p.name.localeCompare(b.p.name))
+  return priced.map(({ p, redraft }, index) => ({
+    rank: redraft === null ? 9999 : index + 1,
+    name: p.name,
+    team: p.team,
+    position: p.position,
+    redraft: { fantrax: null, sleeper: redraft, espn: null, mfl: null, nffc: null },
+    twoQB: { sleeper: p.adp.twoQB },
+    dynasty: { sleeper: p.adp.dynastyPPR ?? p.adp.dynastyStandard },
+    dynasty2QB: { sleeper: p.adp.dynasty2QB },
+    aav: { mfl: null, espn: null },
+    health: { status: null, injury: null },
+    consensus: redraft,
+    platformCount: redraft === null ? 0 : 1,
+    adpSpread: null,
+  }))
 }
 
-function parseCSVLine(line: string): string[] {
-  const values: string[] = []
-  let current = ''
-  let inQuotes = false
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i]
-    if (char === '"' && !inQuotes) {
-      inQuotes = true
-    } else if (char === '"' && inQuotes) {
-      inQuotes = false
-    } else if (char === ',' && !inQuotes) {
-      values.push(current.trim())
-      current = ''
-    } else {
-      current += char
+/** Loads the board, at most once an hour per process. Never throws: a failed load keeps the last one. */
+export async function primeMultiPlatformADP(): Promise<void> {
+  const now = Date.now()
+  if (now - loadedAt < BOARD_TTL_MS || now < nextTryAt) return
+  loading ??= (async () => {
+    try {
+      const { loadNflMarketBoard } = await import('./adp/nflMarketBoard')
+      const board = await loadNflMarketBoard()
+      if (!board) throw new Error('no saved board')
+      cache = toMultiPlatformADP(board)
+      nameIndex.clear()
+      loadedAt = Date.now()
+    } catch (err) {
+      nextTryAt = Date.now() + RETRY_MS
+      console.warn('[MULTI-ADP] market board not loaded:', err instanceof Error ? err.message : err)
+    } finally {
+      loading = null
     }
-  }
-  values.push(current.trim())
-  return values
+  })()
+  await loading
 }
 
 export function loadMultiPlatformADP(): MultiPlatformADP[] {
-  if (cache) return cache
-
-  const candidates = [
-    path.join(process.cwd(), 'data', 'nfl-adp-multiplatform.csv'),
-    path.join(__dirname, '..', 'data', 'nfl-adp-multiplatform.csv'),
-    path.join(__dirname, '..', '..', 'data', 'nfl-adp-multiplatform.csv'),
-  ]
-  const csvPath = candidates.find(p => fs.existsSync(p)) || candidates[0]
-  if (!fs.existsSync(csvPath)) {
-    console.warn('[MULTI-ADP] CSV not found, tried:', candidates.join(', '))
-    return []
-  }
-
-  const content = fs.readFileSync(csvPath, 'utf-8')
-    .replace(/^\uFEFF/, '')
-  const lines = content.split('\n').filter(l => l.trim())
-
-  if (lines.length < 3) return []
-
-  const players: MultiPlatformADP[] = []
-
-  for (let i = 2; i < lines.length; i++) {
-    const vals = parseCSVLine(lines[i])
-    if (vals.length < 12) continue
-
-    const rankStr = vals[0]?.replace(/^T/, '') || ''
-    const rank = parseInt(rankStr) || 9999
-    const name = vals[1] || ''
-    const team = vals[2] || ''
-    const pos = vals[3] || ''
-
-    if (!name) continue
-
-    const fantrax = parseNum(vals[4])
-    const sleeperRedraft = parseNum(vals[5])
-    const espnRedraft = parseNum(vals[6])
-    const mflRedraft = parseNum(vals[7])
-    const nffc = parseNum(vals[8])
-    const sleeper2QB = parseNum(vals[9])
-    const sleeperDynasty = parseNum(vals[10])
-    const sleeperDynasty2QB = parseNum(vals[11])
-    const mflAAV = parseNum(vals[12])
-    const espnAAV = parseNum(vals[13])
-    const healthStatus = vals[14]?.trim() || null
-    const injury = vals[15]?.trim() || null
-
-    const redraftValues = [fantrax, sleeperRedraft, espnRedraft, mflRedraft, nffc].filter(v => v !== null) as number[]
-    const platformCount = redraftValues.length
-    const consensus = platformCount > 0 ? redraftValues.reduce((a, b) => a + b, 0) / platformCount : null
-    const spread = platformCount >= 2
-      ? Math.max(...redraftValues) - Math.min(...redraftValues)
-      : null
-
-    players.push({
-      rank,
-      name,
-      team,
-      position: pos,
-      redraft: { fantrax, sleeper: sleeperRedraft, espn: espnRedraft, mfl: mflRedraft, nffc },
-      twoQB: { sleeper: sleeper2QB },
-      dynasty: { sleeper: sleeperDynasty },
-      dynasty2QB: { sleeper: sleeperDynasty2QB },
-      aav: { mfl: mflAAV, espn: espnAAV },
-      health: { status: healthStatus, injury },
-      consensus,
-      platformCount,
-      adpSpread: spread,
-    })
-  }
-
-  /*
-   * 🛑 A COLUMN WITH ONE DISTINCT VALUE IS NOT A RANKING, AND AVERAGING IT RUINS THE BOARD.
-   *
-   * The CSV's `ESPN` column is the literal string "170.00" on all 2,544 rows that carry a
-   * value — Ja'Marr Chase, the consensus 1.01, is "170.00" like everyone else. It is a
-   * broken export, not a slow one.
-   *
-   * Because `consensus` is the MEAN of the five redraft columns, one constant at 170 drags
-   * every good player toward it. Measured against production before this guard:
-   *
-   *     Ja'Marr Chase     true 1.68  ->  35.34        Bijan Robinson  3.08 -> 36.47
-   *     Justin Jefferson  true 6.14  ->  38.91        every top player +32 to +34
-   *
-   *     11 of the true top 12 rendered outside round 1
-   *     37 players truly inside pick 48 rendered outside it
-   *
-   * and `adpSpread` became a constant ~168.9, so the confidence signal died with it. The
-   * stored rows carry the fingerprint: consensus 34.89-35.28 at providerCount 5.
-   *
-   * ⚠ THE READ-TIME SENTINEL FILTER CANNOT FIX THIS, which is why the guard belongs here.
-   * `sentinelValues` in lib/adp/resolveAdp.ts drops rows whose value IS the sentinel (170)
-   * and is right to exist — but a contaminated MEAN is 35.11, not 170, so it sails through
-   * every filter looking like an ordinary draft position.
-   *
-   * Detected rather than hardcoded, for the same reason SENTINEL_SHARE is derived: name the
-   * PROPERTY that makes a column useless, not the column that happens to have it today. If
-   * the export is repaired the source returns on its own; if a different column breaks the
-   * same way, it is caught without a code change.
-   */
-  const REDRAFT_SOURCES = ['fantrax', 'sleeper', 'espn', 'mfl', 'nffc'] as const
-  const degenerate = new Set<string>()
-  for (const src of REDRAFT_SOURCES) {
-    const seen = new Set<number>()
-    for (const p of players) {
-      const v = p.redraft[src]
-      if (v !== null) seen.add(v)
-      if (seen.size > 1) break
-    }
-    // One distinct value across the whole board (or none at all) carries no ordering.
-    if (seen.size <= 1) degenerate.add(src)
-  }
-
-  if (degenerate.size > 0) {
-    console.warn(
-      `[MULTI-ADP] Ignoring degenerate redraft column(s) — a single distinct value across ` +
-        `${players.length} players is a placeholder, not an ADP: ${[...degenerate].join(', ')}`,
-    )
-    for (const p of players) {
-      for (const src of degenerate) {
-        ;(p.redraft as Record<string, number | null>)[src] = null
-      }
-      // Recompute from the surviving columns so consensus and spread never saw the constant.
-      const vals = REDRAFT_SOURCES.map((s) => p.redraft[s]).filter((v): v is number => v !== null)
-      p.platformCount = vals.length
-      p.consensus = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null
-      p.adpSpread = vals.length >= 2 ? Math.max(...vals) - Math.min(...vals) : null
-    }
-  }
-
-  cache = players
-  console.log(`[MULTI-ADP] Loaded ${players.length} players from multi-platform CSV`)
-  return players
+  return cache
 }
 
 const nameIndex = new Map<string, MultiPlatformADP[]>()
@@ -387,6 +286,8 @@ export function getADPDisagreements(minSpread: number = 30): ADPConsensus[] {
 }
 
 export function clearMultiADPCache(): void {
-  cache = null
+  cache = []
+  loadedAt = 0
+  nextTryAt = 0
   nameIndex.clear()
 }
