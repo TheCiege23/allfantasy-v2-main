@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { summarizeSpecialistGames, teamDefenseWeekLine } from '@/lib/af-projections/nflSpecialistRatesModel'
-import { computeLeagueProjectedPoints, extractScoringSettings, scoreTeamDefenseRate } from '@/lib/projections/leagueScoring'
+import { computeLeagueProjectedPoints, extractScoringSettings, scoreTeamDefenseLine, scoreTeamDefenseRate } from '@/lib/projections/leagueScoring'
 
 const panel = {
   reception: 0.5, passing_td: 4,
@@ -79,6 +79,57 @@ describe('pricing a team defense in an imported league (stored rulebook)', () =>
     const rate = summarizeSpecialistGames(defenseGames)!
     expect(scoreTeamDefenseRate(rate.perGame, { scoring_settings: { rec: 1, pass_td: 4 } })).toBeNull()
     expect(scoreTeamDefenseRate(rate.perGame, null)).toBeNull()
+  })
+})
+
+/*
+ * Two played games from week 14 of 2026, as `player_game_stats` stores them, with the scoring rules of a real Sleeper
+ * league and the points Sleeper awarded. The six stats this used to read gave 23.0 and 15.0.
+ */
+describe('🛑 a played game comes out at the points Sleeper awarded', () => {
+  const pointsFor = (game: Record<string, number>, rules: Record<string, number>) =>
+    scoreTeamDefenseLine(teamDefenseWeekLine(summarizeSpecialistGames([game, game])!, 1)!, { scoring_settings: rules })
+
+  it('in a league that also pays for yards allowed, tackles, stops and punts', () => {
+    const rules = {
+      ff: 1, int: 4, tkl: 0.05, sack: 1, safe: 2, st_ff: 1, st_td: 6, def_td: 6, fum_rec: 2, blk_kick: 2, fum_lost: -2, tkl_loss: 0.3,
+      def_st_ff: 1, def_st_td: 10, fum_rec_td: 10, st_fum_rec: 1, def_3_and_out: 1, def_4_and_stop: 3, def_st_fum_rec: 1, def_forced_punts: 0.05,
+      pts_allow_0: 5, pts_allow_1_6: 4, pts_allow_7_13: 3, pts_allow_14_20: 1, pts_allow_28_34: -1, pts_allow_35p: -4,
+      yds_allow_0_100: 5, yds_allow_100_199: 3, yds_allow_200_299: 2, yds_allow_350_399: -1, yds_allow_400_449: -3,
+      yds_allow_450_499: -5, yds_allow_500_549: -6, yds_allow_550p: -7,
+    }
+    const shutout = {
+      ff: 1, td: 3, tkl: 47, def_kr: 1, def_pr: 3, fum_rec: 1, sack_yd: 24, tkl_ast: 22, dst_sack: 4, tkl_loss: 6, tkl_solo: 25,
+      def_kr_yd: 27, def_pr_yd: 68, pts_allow: 0, yds_allow: 168, idp_qb_hit: 6, int_ret_yd: 5, pts_allow_0: 1, def_pass_def: 4, def_3_and_out: 5,
+      def_4_and_stop: 3, def_st_tkl_solo: 4, def_forced_punts: 5, dst_interception: 1, yds_allow_100_199: 1,
+    }
+    expect(pointsFor(shutout, rules)).toBeCloseTo(37.4, 5)
+  })
+
+  it('in a league with individual defenders: their rules pay a team defense nothing', () => {
+    const rules = {
+      ff: 2, int: 5, sack: -2, safe: 5, def_td: 6, def_2pt: 25, fum_rec: 5, blk_kick: 10, def_st_ff: 2, def_st_td: 6, def_st_fum_rec: 2,
+      pts_allow: 0.5, yds_allow: 0.03, def_3_and_out: -3, def_4_and_stop: -5,
+      idp_ff: 10, idp_int: 6, idp_sack: 3, idp_safe: 10, idp_def_td: 6, idp_qb_hit: 2, idp_fum_rec: 10, idp_tkl_ast: 1, idp_tkl_loss: 2, idp_tkl_solo: 2,
+      pts_allow_0: -20, pts_allow_1_6: -20, pts_allow_7_13: -10, pts_allow_28_34: 3, pts_allow_35p: 5,
+      yds_allow_0_100: -20, yds_allow_100_199: -10, yds_allow_300_349: 2, yds_allow_350_399: 3, yds_allow_400_449: 5, yds_allow_450_499: 8,
+      yds_allow_500_549: 10, yds_allow_550p: 15,
+    }
+    const game = {
+      ff: 1, td: 5, tkl: 58, def_kr: 4, def_pr: 1, fum_rec: 1, tkl_ast: 16, tkl_loss: 4, tkl_solo: 42, def_kr_yd: 94, def_pr_yd: 17,
+      pts_allow: 40, yds_allow: 395, idp_qb_hit: 2, int_ret_yd: 23, def_pass_def: 1, pts_allow_35p: 1, def_st_tkl_solo: 3, def_forced_punts: 2,
+      dst_interception: 1, yds_allow_350_399: 1,
+    }
+    expect(pointsFor(game, rules)).toBeCloseTo(51.85, 5)
+  })
+
+  it("pays a defensive touchdown, which the log keeps under an individual defender's name", () => {
+    const touchdown = { gp: 1, pts_allow: 24, pts_allow_21_27: 1, idp_defensive_touchdown: 1 }
+    expect(pointsFor(touchdown, { sack: 1, def_td: 6 })).toBe(6)
+    const rate = summarizeSpecialistGames([touchdown, touchdown])!
+    const hostedWithTouchdowns = { scoringSettings: { rules: [] }, nfl_scoring_config: { rules: { ...panel, dst_td: 6 } } }
+    expect(scoreTeamDefenseRate(rate.perGame, hostedWithTouchdowns)).toBe(6)
+    expect(scoreTeamDefenseLine(teamDefenseWeekLine(rate, 1)!, hostedWithTouchdowns)).toBe(6)
   })
 })
 
