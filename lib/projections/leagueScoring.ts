@@ -648,6 +648,7 @@ const HOSTED_NFL_PANEL_TO_DEFENSE_RULE: Readonly<Record<string, string>> = {
   dst_fumble_recovery: 'fum_rec',
   dst_safety: 'safe',
   dst_blocked_kick: 'blk_kick',
+  dst_td: 'def_td',
   dst_kick_return_td: 'def_st_td',
   dst_pa_0: 'pts_allow_0',
   dst_pa_1_6: 'pts_allow_1_6',
@@ -656,6 +657,31 @@ const HOSTED_NFL_PANEL_TO_DEFENSE_RULE: Readonly<Record<string, string>> = {
   dst_pa_21_27: 'pts_allow_21_27',
   dst_pa_28_34: 'pts_allow_28_34',
   dst_pa_35_plus: 'pts_allow_35p',
+}
+
+/** The scoring panel's team-defense rules for a league AllFantasy hosts, or null when it holds none. */
+function hostedTeamDefenseRules(s: Record<string, unknown>): Record<string, unknown> | null {
+  const config = s.nfl_scoring_config
+  const panel = config && typeof config === 'object' && !Array.isArray(config) ? (config as Record<string, unknown>).rules : null
+  if (!panel || typeof panel !== 'object' || Array.isArray(panel)) return null
+  const out: Record<string, number> = {}
+  for (const [key, rule] of Object.entries(HOSTED_NFL_PANEL_TO_DEFENSE_RULE)) {
+    const weight = readNumber((panel as Record<string, unknown>)[key])
+    if (weight != null) out[rule] = weight
+  }
+  return hasScoringRules(out) ? out : null
+}
+
+/**
+ * A team defense's points for one week's line (`teamDefenseWeekLine`) in this league's scoring, or null when the
+ * league's rules cannot price it. The rules are picked as in `scoreTeamDefenseRate`; the raw points allowed stay on the
+ * line, because an ESPN range rule buckets them.
+ */
+export function scoreTeamDefenseLine(line: Record<string, number>, leagueSettings: unknown): number | null {
+  if (!leagueSettings || typeof leagueSettings !== 'object') return null
+  const rules = hostedTeamDefenseRules(leagueSettings as Record<string, unknown>) ?? extractScoringSettings(leagueSettings)
+  const scored = computeLeagueProjectedPoints(line, rules)
+  return scored && Number.isFinite(scored.points) ? scored.points : null
 }
 
 /**
@@ -669,18 +695,7 @@ const HOSTED_NFL_PANEL_TO_DEFENSE_RULE: Readonly<Record<string, string>> = {
 export function scoreTeamDefenseRate(perGame: Record<string, number>, leagueSettings: unknown): number | null {
   if (!leagueSettings || typeof leagueSettings !== 'object') return null
   const s = leagueSettings as Record<string, unknown>
-  const config = s.nfl_scoring_config
-  const panel = config && typeof config === 'object' && !Array.isArray(config) ? (config as Record<string, unknown>).rules : null
-  let rules: Record<string, unknown> | null = null
-  if (panel && typeof panel === 'object' && !Array.isArray(panel)) {
-    const out: Record<string, number> = {}
-    for (const [key, rule] of Object.entries(HOSTED_NFL_PANEL_TO_DEFENSE_RULE)) {
-      const weight = readNumber((panel as Record<string, unknown>)[key])
-      if (weight != null) out[rule] = weight
-    }
-    if (hasScoringRules(out)) rules = out
-  }
-  rules ??= storedScoringSettings(s)
+  const rules = hostedTeamDefenseRules(s) ?? storedScoringSettings(s)
   // The raw points allowed is not a scoring stat here: the buckets carry it, as how often each happens.
   const { pts_allow: _raw, ...line } = perGame
   const scored = computeLeagueProjectedPoints(line, rules)

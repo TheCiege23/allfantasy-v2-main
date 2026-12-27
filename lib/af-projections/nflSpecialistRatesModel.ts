@@ -26,7 +26,18 @@ const KICKER_STATS: Readonly<Record<string, readonly string[]>> = {
   xpmiss: ['pat_missed'],
 }
 
-/** The log holds no defensive-touchdown count for a team defense, so none is projected. */
+/**
+ * Every stat a league can pay a team defense for, as the log names it.
+ *
+ * 🛑 SIX OF THESE WERE THE WHOLE LIST, AND A DEFENSE CAME OUT 3.5 POINTS LOW (2026-12-27). Scoring 13,176 played defense
+ * games with their leagues' own rules gave 6.5 points on average where Sleeper had awarded 10.0: defensive touchdowns,
+ * forced fumbles, yards allowed and return yards were in the log and left out. With the list below, 6,370 of the 6,419
+ * defense games of weeks 13 and 14 come out at exactly Sleeper's points; 2,459 did before.
+ *
+ * ⚠ `def_td` IS STORED AS `idp_defensive_touchdown` AND `qb_hit` AS `idp_qb_hit` (`StatNormalizationService`). They go
+ * under the TEAM rule's name here and never under an `idp_` one: Sleeper pays a team defense nothing for an individual
+ * defender's rule, and counting `idp_qb_hit` added 4.8 points to the leagues that score it.
+ */
 const DEFENSE_STATS: Readonly<Record<string, readonly string[]>> = {
   sack: ['dst_sack'],
   int: ['dst_interception'],
@@ -34,6 +45,29 @@ const DEFENSE_STATS: Readonly<Record<string, readonly string[]>> = {
   safe: ['safe'],
   blk_kick: ['blk_kick'],
   def_st_td: ['def_st_td'],
+  def_td: ['idp_defensive_touchdown'],
+  def_2pt: ['def_2pt'],
+  ff: ['ff'],
+  def_st_ff: ['def_st_ff'],
+  def_st_fum_rec: ['def_st_fum_rec'],
+  tkl: ['tkl'],
+  tkl_solo: ['tkl_solo'],
+  tkl_ast: ['tkl_ast'],
+  tkl_loss: ['tkl_loss'],
+  def_st_tkl_solo: ['def_st_tkl_solo'],
+  sack_yd: ['sack_yd'],
+  qb_hit: ['idp_qb_hit'],
+  def_pass_def: ['def_pass_def'],
+  def_3_and_out: ['def_3_and_out'],
+  def_4_and_stop: ['def_4_and_stop'],
+  def_forced_punts: ['def_forced_punts'],
+  int_ret_yd: ['int_ret_yd'],
+  fum_ret_yd: ['fum_ret_yd'],
+  blk_kick_ret_yd: ['blk_kick_ret_yd'],
+  def_kr_yd: ['def_kr_yd'],
+  def_pr_yd: ['def_pr_yd'],
+  def_kr_td: ['def_kr_td'],
+  def_pr_td: ['def_pr_td'],
   pts_allow: ['pts_allow'],
   // Each game is flagged 1 in exactly one bucket, so the average is how often that bucket happens.
   pts_allow_0: ['pts_allow_0'],
@@ -43,6 +77,16 @@ const DEFENSE_STATS: Readonly<Record<string, readonly string[]>> = {
   pts_allow_21_27: ['pts_allow_21_27'],
   pts_allow_28_34: ['pts_allow_28_34'],
   pts_allow_35p: ['pts_allow_35p'],
+  yds_allow: ['yds_allow'],
+  yds_allow_0_100: ['yds_allow_0_100'],
+  yds_allow_100_199: ['yds_allow_100_199'],
+  yds_allow_200_299: ['yds_allow_200_299'],
+  yds_allow_300_349: ['yds_allow_300_349'],
+  yds_allow_350_399: ['yds_allow_350_399'],
+  yds_allow_400_449: ['yds_allow_400_449'],
+  yds_allow_450_499: ['yds_allow_450_499'],
+  yds_allow_500_549: ['yds_allow_500_549'],
+  yds_allow_550p: ['yds_allow_550p'],
 }
 
 const num = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)

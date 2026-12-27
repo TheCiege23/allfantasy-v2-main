@@ -3,6 +3,7 @@ import { nflWeeklyWithFactors } from './nflWeeklyFactors'
 import type { UnpricedReason } from '@/lib/trade-value/unpricedReason'
 
 import { loadAfNflWeek, nflComponentRates } from './nflLeagueWeek'
+import { teamDefenseMetrics } from './teamDefenseMetrics'
 import { liveFactorAdjustments, loadFactorTable } from './factors/factorTables'
 import { extractSeasonAggregate } from './core'
 import { prisma } from '@/lib/prisma'
@@ -249,6 +250,7 @@ export async function loadLeaguePlayerMetrics(args: {
   /**
    * For a caller that shows no ranking: score the `rosterIds` players only, not the whole season (NFL; ignored for
    * other sports). Their numbers are the same, but `rank`, `positionRank` and `positionCount` then count this roster.
+   * The roster's team defenses come with them, which the ranked season has none of (`teamDefenseMetrics`).
    */
   rosterOnly?: boolean
   limit?: number
@@ -492,8 +494,11 @@ export async function loadLeaguePlayerMetrics(args: {
       r.afFactors = { multiplier: adj.multiplier, reasons: adj.reasons, unadjusted }
     }
   }
+  const defenses = rosterOnly && week != null
+    ? await teamDefenseMetrics({ platform: league.platform, settings: league.settings, season, rosterIds: args.rosterIds!, schedule, ranked: rows.length })
+    : []
   const rosterTradeQuotes = independentQuotes ? Object.fromEntries([...nflRoster].map(([rosterId, id]) =>
     [rosterId, { value: nflValues?.get(id)?.marketValue ?? specialists?.bySleeperId?.get(id)?.value ?? null,
       reason: specialists?.unpricedReasonBySleeperId?.get(id), sleeperId: id }])) : undefined
-  return { leagueId, sport, season, week, unit, rows, ...(rosterTradeQuotes ? { rosterTradeQuotes } : {}) }
+  return { leagueId, sport, season, week, unit, rows: defenses.length ? [...rows, ...defenses] : rows, ...(rosterTradeQuotes ? { rosterTradeQuotes } : {}) }
 }
