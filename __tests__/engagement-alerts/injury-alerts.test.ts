@@ -75,7 +75,7 @@ it('reads only the columns it uses, and they are enough to alert', async () => {
   h.injuries.mockImplementation(async ({ select }: { select: Record<string, boolean> }) =>
     [Object.fromEntries(Object.keys(select).map((column) => [column, stored[column]]))])
   await notifySyncedInjuries('NFL')
-  expect(h.dispatch.mock.calls[0][0].body).toContain('Player')
+  expect(h.dispatch.mock.calls[0][0]).toMatchObject({ title: expect.stringContaining('Player is OUT'), category: 'lineup_alerts' })
   expect(Object.keys(h.injuries.mock.calls[0][0].select)).not.toContain('raw')
 })
 
