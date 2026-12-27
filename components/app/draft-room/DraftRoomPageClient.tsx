@@ -1204,6 +1204,7 @@ export function DraftRoomPageClient({
         rosterConfigurationIncomplete: rosterConfigBlocked,
         rosterConfigurationMessage: session?.rosterConfigurationMessage ?? null,
         snakeCanDraft: snakeCanDraftRaw,
+        commissionerEntersPicks: commissionerOfflinePick,
         auctionCanNominate: isMyTurnToNominateDraft,
         auctionCanBid: auctionCanBidRaw,
       }),
@@ -1218,6 +1219,7 @@ export function DraftRoomPageClient({
       rosterConfigBlocked,
       session?.rosterConfigurationMessage,
       snakeCanDraftRaw,
+      commissionerOfflinePick,
       isMyTurnToNominateDraft,
       auctionCanBidRaw,
     ],
@@ -3532,8 +3534,9 @@ export function DraftRoomPageClient({
 
   const orphanRosterIds = (session as any)?.orphanRosterIds as string[] | undefined
   const aiManagerEnabled = (session as any)?.aiManagerEnabled as boolean | undefined
+  // Never in an auction: Chimmy bids for these teams on the server, and the pick requested below would be a free player.
   const isOrphanOnClock = Boolean(
-    currentPick?.rosterId && Array.isArray(orphanRosterIds) && orphanRosterIds.includes(currentPick.rosterId) && aiManagerEnabled
+    !isAuctionDraft && currentPick?.rosterId && Array.isArray(orphanRosterIds) && orphanRosterIds.includes(currentPick.rosterId) && aiManagerEnabled
   )
   /*
    * Chimmy AI manager slot on the clock. Every open room asks the server for Chimmy's pick after

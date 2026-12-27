@@ -161,6 +161,7 @@ vi.mock('@/lib/live-draft-engine/slow-draft/SlowDraftRuntimeService', () => ({
   runSlowDraftAutomationTick: vi.fn(async () => ({})),
 }))
 vi.mock('@/lib/live-draft-engine/pickAuthorityCodes', () => ({
+  DRAFT_PICK_AUCTION_DRAFT: 'DRAFT_PICK_AUCTION_DRAFT',
   httpStatusForPickAuthorityCode: vi.fn(() => 400),
 }))
 vi.mock('@/lib/live-draft-engine/auth', () => ({
@@ -289,6 +290,18 @@ describe('POST /api/leagues/[leagueId]/draft/controls — force_autopick', () =>
    * forced pick with an empty queue took the first name in the alphabet. The expired clock never did that: it
    * asks the best-available chooser. A forced pick now asks the same chooser first.
    */
+  // The team on the clock in an auction is the nominator: forcing "its pick" gave it a player for nothing.
+  it('an auction has no pick to force, but still takes a player the commissioner names', async () => {
+    draftSessionFindUniqueMock.mockResolvedValue({ ...makeSession(), draftType: 'auction' })
+    const refused = await POST(makeRequest(forceAutopickBody()), makeCtx())
+    expect(refused.ok).toBe(false)
+    expect(await refused.json()).toMatchObject({ code: 'DRAFT_PICK_AUCTION_DRAFT', error: expect.stringMatching(/no automatic pick/) })
+    expect(submitPickMock).not.toHaveBeenCalled()
+
+    expect((await POST(makeRequest(forceAutopickBody({ playerName: 'Patrick Mahomes', position: 'QB' })), makeCtx())).status).toBe(200)
+    expect(submitPickMock).toHaveBeenCalledWith(expect.objectContaining({ playerName: 'Patrick Mahomes', source: 'commissioner' }))
+  })
+
   describe('a forced pick takes the player the clock would have taken', () => {
     const NBA_POOL = [
       { full_name: 'Aaron Aardvark', position: 'C', team_abbreviation: 'UTA', external_source_id: 'p-aa' },

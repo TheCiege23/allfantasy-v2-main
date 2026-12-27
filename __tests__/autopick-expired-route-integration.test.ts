@@ -172,6 +172,17 @@ describe('POST /api/leagues/[leagueId]/draft/autopick-expired (integration)', ()
     hm.sendDraftIntelDm.mockResolvedValue(null)
   })
 
+  it('an auction: refused before any player is chosen, because the clock there belongs to the bidding', async () => {
+    hm.draftSessionFindUnique.mockResolvedValue({ ...nflDraftSessionFixture(), draftType: 'auction' })
+    const { POST } = await import('@/app/api/leagues/[leagueId]/draft/autopick-expired/route')
+    const req = createMockNextRequest('http://localhost/api/leagues/league-1/draft/autopick-expired', { method: 'POST' })
+    const res = await POST(req as any, { params: Promise.resolve({ leagueId: 'league-1' }) })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toMatchObject({ code: 'DRAFT_PICK_AUCTION_DRAFT' })
+    expect(hm.tryAiOpponentAutopickForExpiredTimer).not.toHaveBeenCalled()
+    expect(hm.submitPick).not.toHaveBeenCalled()
+  })
+
   it('empty queue + BPA skips K when no K starter slot; submits next eligible RB and returns session', async () => {
     const { POST } = await import('@/app/api/leagues/[leagueId]/draft/autopick-expired/route')
     const req = createMockNextRequest('http://localhost/api/leagues/league-1/draft/autopick-expired', {

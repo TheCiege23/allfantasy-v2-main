@@ -9,7 +9,8 @@ import { getOrphanRosterIdsForLeague } from './orphanRosterResolver'
 import { buildSessionSnapshot } from '@/lib/live-draft-engine/DraftSessionService'
 import { submitPick } from '@/lib/live-draft-engine/PickSubmissionService'
 import type { SubmitPickResult } from '@/lib/live-draft-engine/PickSubmissionService'
-import { DRAFT_PICK_STALE_OVERALL } from '@/lib/live-draft-engine/pickAuthorityCodes'
+import { DRAFT_PICK_AUCTION_DRAFT, DRAFT_PICK_STALE_OVERALL } from '@/lib/live-draft-engine/pickAuthorityCodes'
+import { AUCTION_PICK_ERROR, refusesPickInAuction } from '@/lib/live-draft-engine/auction/auctionPickRule'
 import { appendPickToRosterDraftSnapshot } from '@/lib/live-draft-engine/RosterAssignmentService'
 import { getPlayerPoolForLeague } from '@/lib/sport-teams/SportPlayerPoolResolver'
 import { computeCPUPick } from '@/lib/automated-drafter/CPUDrafterService'
@@ -220,6 +221,10 @@ export async function executeDraftPickForOrphan(
   const snapshot = await buildSessionSnapshot(leagueId)
   if (!snapshot || snapshot.status !== 'in_progress' || !snapshot.currentPick) {
     return { success: false, error: 'No draft in progress or no current pick.' }
+  }
+  // A team with no manager nominates and bids through AuctionAutomationService.
+  if (refusesPickInAuction(snapshot.draftType, 'auto')) {
+    return { success: false, error: AUCTION_PICK_ERROR, code: DRAFT_PICK_AUCTION_DRAFT }
   }
 
   if (input.expectedOverall != null && snapshot.currentPick.overall !== input.expectedOverall) {

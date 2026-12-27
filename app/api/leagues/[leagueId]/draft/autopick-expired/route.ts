@@ -11,10 +11,12 @@ import { canAccessLeagueDraft, getCurrentUserRosterIdForLeague } from '@/lib/liv
 import { buildSessionSnapshot } from '@/lib/live-draft-engine/DraftSessionService'
 import { submitPick } from '@/lib/live-draft-engine/PickSubmissionService'
 import {
+  DRAFT_PICK_AUCTION_DRAFT,
   DRAFT_PICK_NOT_ON_CLOCK,
   httpStatusForPickAuthorityCode,
   type PickAuthorityCode,
 } from '@/lib/live-draft-engine/pickAuthorityCodes'
+import { AUCTION_PICK_ERROR, refusesPickInAuction } from '@/lib/live-draft-engine/auction/auctionPickRule'
 import { appendPickToRosterDraftSnapshot } from '@/lib/live-draft-engine/RosterAssignmentService'
 import { prisma } from '@/lib/prisma'
 import { getDraftUISettingsForLeague } from '@/lib/draft-defaults/DraftUISettingsResolver'
@@ -74,6 +76,13 @@ export async function POST(
   }
   if (uiSettings.executionMode === 'offline') {
     return NextResponse.json({ error: 'This is an offline draft: the commissioner enters every pick.', code: 'DRAFT_PICK_OFFLINE_DRAFT' }, { status: 409 })
+  }
+  // An auction's expired clock is the auction's own to settle (AuctionAutomationService).
+  if (refusesPickInAuction(draftSession.draftType, 'auto')) {
+    return NextResponse.json(
+      { error: AUCTION_PICK_ERROR, code: DRAFT_PICK_AUCTION_DRAFT },
+      { status: httpStatusForPickAuthorityCode(DRAFT_PICK_AUCTION_DRAFT) },
+    )
   }
 
   const { resolveCurrentOnTheClock } = await import('@/lib/live-draft-engine/CurrentOnTheClockResolver')

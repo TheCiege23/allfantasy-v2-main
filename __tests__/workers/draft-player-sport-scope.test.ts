@@ -26,7 +26,7 @@ const matches = (where: Record<string, any>) => (row: Row) =>
   && where.OR.some((c: Record<string, string>) => (c.id != null && row.id === c.id) || (c.externalId != null && row.externalId === c.externalId))
 
 const h = vi.hoisted(() => ({
-  nominate: vi.fn(), submitPick: vi.fn(), context: vi.fn(),
+  nominate: vi.fn(), submitPick: vi.fn(), context: vi.fn(), draftType: 'snake',
 }))
 
 vi.mock('@/lib/prisma', () => ({
@@ -49,7 +49,7 @@ vi.mock('@/lib/live-draft-engine/auction/AuctionEngine', () => ({
 vi.mock('@/lib/commissioner/permissions', () => ({ isCommissioner: async () => true }))
 vi.mock('@/lib/draft/draft-stream-store', () => ({ draftStreamStore: {} }))
 vi.mock('@/lib/live-draft-engine/DraftSessionService', () => ({
-  buildSessionSnapshot: async () => ({ currentPick: { rosterId: 'roster-1' } }),
+  buildSessionSnapshot: async () => ({ draftType: h.draftType, currentPick: { rosterId: 'roster-1' } }),
   completeDraftSession: vi.fn(), pauseDraftSession: vi.fn(), resetTimer: vi.fn(),
   resumeDraftSession: vi.fn(), startDraftSession: vi.fn(),
 }))
@@ -76,6 +76,7 @@ import { nominateDraftPlayer } from '@/lib/workers/auction-engine'
 import { DraftWorker } from '@/lib/workers/draft-worker'
 
 beforeEach(() => {
+  h.draftType = 'snake'
   h.nominate.mockReset(); h.nominate.mockResolvedValue({ success: true })
   // Stop `makePick` right after the player is resolved; the pick input is what is under test.
   h.submitPick.mockReset(); h.submitPick.mockResolvedValue({ success: false, error: 'stop-here' })
@@ -114,6 +115,22 @@ describe('auction nomination resolves a player in the league\'s sport only', () 
     h.context.mockResolvedValue({ leagueId: 'league-2', sport: 'NHL' })
     await nominateDraftPlayer('draft-1', 'team-1', '4017')
     expect(nominated()).toBe('nhl-4017')
+  })
+})
+
+// The user in this harness is the commissioner, on their own turn. That pick is sent on as a commissioner's, which an
+// auction takes from the commissioner, so it has to be refused here.
+describe('an auction takes no ordinary pick', () => {
+  beforeEach(() => { h.draftType = 'auction' })
+
+  it('refuses the commissioner drafting on their own turn', async () => {
+    await expect(new DraftWorker().makePick('draft-1', 'user-1', '6503')).rejects.toThrow(/won by bidding/)
+    expect(h.submitPick).not.toHaveBeenCalled()
+  })
+
+  it('still takes a pick the commissioner assigns', async () => {
+    await expect(new DraftWorker().assignPick('draft-1', 'pick-1', '6503', 'user-1')).rejects.toThrow('stop-here')
+    expect(h.submitPick).toHaveBeenCalledWith(expect.objectContaining({ playerId: 'nfl-bf-6503', source: 'commissioner' }))
   })
 })
 
