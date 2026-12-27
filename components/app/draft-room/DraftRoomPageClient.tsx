@@ -5567,15 +5567,17 @@ export function DraftRoomPageClient({
               role="status"
               aria-live="polite"
               data-testid="draft-soft-pause-banner"
-              className="draft-live-pause-banner flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-amber-400/35 bg-[linear-gradient(90deg,rgba(251,191,36,0.12),rgba(15,23,42,0.92))] px-3 py-1.5 text-xs text-amber-50"
+              className="draft-live-pause-banner flex items-center gap-3 border-b border-amber-400/35 bg-[linear-gradient(90deg,rgba(251,191,36,0.12),rgba(15,23,42,0.92))] px-3 py-1.5 text-xs text-amber-50"
             >
-              <span className="font-semibold uppercase tracking-[0.12em] text-amber-200/95">
-                {spanishRoom ? 'Reloj detenido' : 'Clock stopped'}
-              </span>
-              <span className="text-amber-50/95">
-                {spanishRoom
-                  ? 'Los managers pueden seguir eligiendo. No hay picks automáticos.'
-                  : 'Managers can still pick. Nobody is auto-picked.'}
+              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="font-semibold uppercase tracking-[0.12em] text-amber-200/95">
+                  {spanishRoom ? 'Reloj detenido' : 'Clock stopped'}
+                </span>
+                <span className="text-amber-50/95">
+                  {spanishRoom
+                    ? 'Los managers pueden seguir eligiendo. No hay picks automáticos.'
+                    : 'Managers can still pick. Nobody is auto-picked.'}
+                </span>
               </span>
               {isCommissioner ? (
                 <button
@@ -5583,7 +5585,7 @@ export function DraftRoomPageClient({
                   disabled={startingClock}
                   onClick={() => void handleStartClock()}
                   data-testid="draft-soft-pause-start-clock"
-                  className="ml-auto inline-flex min-h-[44px] shrink-0 items-center rounded-lg border border-amber-300/50 bg-amber-400/20 px-3.5 text-sm font-semibold text-amber-50 hover:bg-amber-400/30 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+                  className="inline-flex min-h-[44px] shrink-0 items-center rounded-lg border border-amber-300/50 bg-amber-400/20 px-3.5 text-sm font-semibold text-amber-50 hover:bg-amber-400/30 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
                 >
                   {startingClock ? (spanishRoom ? 'Iniciando…' : 'Starting…') : spanishRoom ? 'Iniciar el reloj' : 'Start the clock'}
                 </button>
