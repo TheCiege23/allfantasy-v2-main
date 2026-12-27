@@ -94,7 +94,8 @@ export function TaxiSquadSettingsSection({
   const taxiHeld = useTaxiHeld(leagueId, isDynastyLeague && canEdit)
 
   // Every sport may have a taxi squad, NHL and MLB included (owner 2026-11-30).
-  const maxTaxiSlots = 6
+  // A size set higher elsewhere stays on the list, so this never shows a smaller one than the league has.
+  const maxTaxiSlots = Math.max(6, taxiSlots)
 
   const header = (
     <header>

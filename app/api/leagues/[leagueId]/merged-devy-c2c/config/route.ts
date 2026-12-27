@@ -12,6 +12,7 @@ import { isC2CLeague, getC2CConfig, upsertC2CConfig } from '@/lib/merged-devy-c2
 import { mirrorRookieDraftToDynasty,
   variantRookieRoundsRefusal, publishVariantConfigChange, readVariantConfigRules } from '@/lib/league-rules-explainer/variantConfigChange'
 import { formatRulesLockedResponse, logFormatRulesChange } from '@/lib/league/formatRulesGuard'
+import { applyTaxiSizeToRosterLayout, syncTaxiSize } from '@/lib/taxi/taxiSlotsSync'
 import { faabBudgetRefusal, readFaabBudget } from '@/lib/waiver-wire/faabBudgetLimit'
 import { prisma } from '@/lib/prisma'
 import { campusSport } from '@/lib/c2c/campusLineup'
@@ -146,6 +147,9 @@ export async function PATCH(
   if (roundsRefusal) return NextResponse.json({ error: roundsRefusal, code: 'TRADED_PICKS_IN_REMOVED_ROUNDS' }, { status: 409 })
   // The popup's rookie-draft and taxi rules, before the write, for the "What changed" card.
   const rulesBefore = await readVariantConfigRules(leagueId)
+  // The taxi size lineups are checked against is the roster layout's (lib/taxi/taxiSlotsSync.ts). First: it can refuse.
+  const taxiRefusal = body.taxiSize !== undefined ? await applyTaxiSizeToRosterLayout(leagueId, body.taxiSize, userId) : null
+  if (taxiRefusal) return NextResponse.json({ error: taxiRefusal }, { status: 400 })
   const updated = await upsertC2CConfig(leagueId, {
     ...(body.startupFormat !== undefined && { startupFormat: String(body.startupFormat) }),
     ...(body.mergedStartupDraft !== undefined && { mergedStartupDraft: Boolean(body.mergedStartupDraft) }),
@@ -183,6 +187,7 @@ export async function PATCH(
     ...(body.collegeFAABBudget !== undefined && { collegeFAABBudget: collegeBudget?.ok ? collegeBudget.value : null }),
   })
   if (!updated) return NextResponse.json({ error: 'Update failed' }, { status: 500 })
+  if (body.taxiSize !== undefined) await syncTaxiSize(leagueId, body.taxiSize)
   // The rookie draft is built from the dynasty config: its rounds and type go there too.
   await mirrorRookieDraftToDynasty(leagueId, body)
   await publishVariantConfigChange({ leagueId, actorUserId: userId, section: 'c2c', before: rulesBefore })

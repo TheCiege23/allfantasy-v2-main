@@ -12,6 +12,7 @@ import { isDevyLeague, getDevyConfig, upsertDevyConfig } from '@/lib/devy/DevyLe
 import { mirrorRookieDraftToDynasty,
   variantRookieRoundsRefusal, publishVariantConfigChange, readVariantConfigRules } from '@/lib/league-rules-explainer/variantConfigChange'
 import { formatRulesLockedResponse, logFormatRulesChange } from '@/lib/league/formatRulesGuard'
+import { applyTaxiSizeToRosterLayout, syncTaxiSize } from '@/lib/taxi/taxiSlotsSync'
 
 export const dynamic = 'force-dynamic'
 
@@ -102,6 +103,9 @@ export async function PUT(
   if (roundsRefusal) return NextResponse.json({ error: roundsRefusal, code: 'TRADED_PICKS_IN_REMOVED_ROUNDS' }, { status: 409 })
   // The popup's rookie-draft and taxi rules, before the write, for the "What changed" card.
   const rulesBefore = await readVariantConfigRules(leagueId)
+  // The taxi size lineups are checked against is the roster layout's (lib/taxi/taxiSlotsSync.ts). First: it can refuse.
+  const taxiRefusal = body.taxiSize != null ? await applyTaxiSizeToRosterLayout(leagueId, body.taxiSize, userId) : null
+  if (taxiRefusal) return NextResponse.json({ error: taxiRefusal }, { status: 400 })
   const updated = await upsertDevyConfig(leagueId, {
     ...(body.devySlotCount != null && { devySlotCount: Number(body.devySlotCount) }),
     ...(body.taxiSize != null && { taxiSize: Number(body.taxiSize) }),
@@ -127,6 +131,7 @@ export async function PUT(
     ...(body.bestBallSuperflex != null && { bestBallSuperflex: Boolean(body.bestBallSuperflex) }),
   })
   if (!updated) return NextResponse.json({ error: 'Update failed' }, { status: 500 })
+  if (body.taxiSize != null) await syncTaxiSize(leagueId, body.taxiSize)
   // The rookie draft is built from the dynasty config: its rounds and type go there too.
   await mirrorRookieDraftToDynasty(leagueId, body)
   await publishVariantConfigChange({ leagueId, actorUserId: userId, section: 'devy', before: rulesBefore })

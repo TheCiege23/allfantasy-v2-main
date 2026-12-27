@@ -15,7 +15,7 @@
  *   eligibility 2 (rookies + 2nd year)  ↔ non-rookies on, at most 1 year of experience
  *   eligibility 3 (+ 3rd year)          ↔ non-rookies on, at most 2 years of experience
  * Each save now writes both. A league-column rule the dynasty page cannot show (no cap, or a cap of 3+) leaves the
- * config alone. Devy and C2C leagues set their taxi rules on their own config and are not touched here.
+ * config alone. Devy and C2C leagues follow the same rule: their own settings hold only a size (2026-12-27).
  */
 import { prisma } from '@/lib/prisma'
 

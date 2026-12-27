@@ -1275,13 +1275,13 @@ export async function createCanonicalLeagueInTransaction(
      * taxi placement read. Creation wrote only the config, so a new dynasty league said "4" in its
      * settings and 0 on the column: no lineup save could put a player on the taxi squad, and drafted
      * rookies stayed on the bench, until the commissioner re-saved the size (found re-walking a
-     * dynasty league, 2026-11-19). Plain dynasty only: devy and C2C size theirs on their own config.
+     * dynasty league, 2026-11-19). A Devy or C2C league takes its size from its roster layout, which is
+     * saved after this transaction (createDefaultLeagueRosterConfig).
      */
-    if (formatId === 'dynasty') {
-      // And the eligibility the league chose, in the columns the taxi checks read (lib/taxi/taxiEligibilitySync.ts).
-      const taxiRules = leagueTaxiRulesForEligibilityYears(num(ds.taxiEligibilityYears, 1))
-      await tx.league.update({ where: { id: league.id }, data: { taxiSlots: taxiSlotsForCreate, ...(taxiRules ?? {}) } })
-    }
+    // And the eligibility the league chose, in the columns the taxi checks read (lib/taxi/taxiEligibilitySync.ts).
+    const taxiRules = leagueTaxiRulesForEligibilityYears(num(ds.taxiEligibilityYears, 1))
+    if (formatId === 'dynasty') await tx.league.update({ where: { id: league.id }, data: { taxiSlots: taxiSlotsForCreate, ...(taxiRules ?? {}) } })
+    else if (taxiRules) await tx.league.update({ where: { id: league.id }, data: taxiRules })
   }
 
   /**

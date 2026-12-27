@@ -12,6 +12,7 @@ import { rosterTemplateTypeOf } from '@/lib/idp/idpLineup'
 import { stripProspectStashSlots } from '@/lib/league-creation/prospectStashPolicy'
 import { applyDynastyCreationChoices } from '@/lib/league-creation/canonical/dynastyCreationRoster'
 import { TAXI_DEFAULT_CORE_DYNASTY } from '@/lib/taxi/constants'
+import { syncTaxiSize, taxiSeatCount } from '@/lib/taxi/taxiSlotsSync'
 import { validateRosterConfig } from './RosterValidationEngine'
 import { syncSavedLayoutCopies } from './syncSavedLayoutCopies'
 import type {
@@ -260,6 +261,9 @@ export async function createDefaultLeagueRosterConfig(
       config = await service.getConfig(leagueId)
     }
   }
+  // A Devy or C2C league's taxi size is its layout's: the create form does not ask for one. Until 2026-12-27 the league
+  // was left with 0, so nobody could use the taxi squad its settings described (lib/taxi/taxiSlotsSync.ts).
+  if (leagueType === 'devy' || leagueType === 'c2c') await syncTaxiSize(leagueId, taxiSeatCount(config.slots))
   // saveConfig updates the sport-specific slots in League.settings. Reload before writing metadata.
   const latestLeague = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
   const latestSettings = (latestLeague?.settings as Record<string, unknown>) ?? settings

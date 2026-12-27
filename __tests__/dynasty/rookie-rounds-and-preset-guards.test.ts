@@ -54,8 +54,8 @@ describe('a Devy / C2C panel lowering the rookie rounds', () => {
 })
 
 describe('a dynasty sport preset', () => {
-  it('writes its taxi size and eligibility to the league columns too, for a plain dynasty league', () => {
+  it('writes its taxi size and eligibility to every copy too', () => {
     const src = readFileSync('lib/dynasty-core/applyDynastySportPreset.ts', 'utf8').replace(/\r\n/g, '\n')
-    expect(src).toMatch(/^\s*await syncTaxiSlotsToLeague\(leagueId, taxiSlots\)\n\s*await syncTaxiEligibilityToLeague\(leagueId, preset\.taxiEligibilityYears\)/m)
+    expect(src).toMatch(/^\s*await syncTaxiSize\(leagueId, taxiSlots\)\n\s*await syncTaxiEligibilityToLeague\(leagueId, preset\.taxiEligibilityYears\)/m)
   })
 })

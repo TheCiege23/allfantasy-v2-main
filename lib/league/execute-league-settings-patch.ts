@@ -83,7 +83,7 @@ import { LEAGUE_CUSTOM_SKIN_SETTINGS_KEY, isLeagueCustomSkin, readLeagueCustomSk
 import { POSITION_LIMITS_SETTINGS_KEY, parsePositionLimits } from '@/lib/league/positionLimits'
 import { positionLimitsInvalidMessage, positionLimitsProblem, positionLimitsProblemMessage } from '@/lib/league/positionLimitsFit'
 import { WAIVER_EXTRAS_SETTINGS_KEY, anyWaiverExtraOn, parseWaiverExtras, readWaiverExtras, type WaiverExtras } from '@/lib/waivers/waiverExtras'
-import { syncTaxiSlotsToDynastyConfig } from '@/lib/taxi/taxiSlotsSync'
+import { applyTaxiSizeToRosterLayout, syncTaxiSize } from '@/lib/taxi/taxiSlotsSync'
 import { syncTaxiEligibilityToDynastyConfig } from '@/lib/taxi/taxiEligibilitySync'
 import { parseWaiverEngineConfig } from '@/lib/waiver-wire/waiver-engine-config'
 import {
@@ -1241,6 +1241,11 @@ export async function executeLeagueSettingsPatch(
     const refused = await applyIrSlotsToRosterLayout(leagueId, Number(body.irSlots), actorUserId)
     if (refused) return jsonError(refused, 400)
   }
+  // Taxi spots the same way (lib/taxi/taxiSlotsSync.ts).
+  if (body.taxiSlots != null && Number.isFinite(Number(body.taxiSlots))) {
+    const refused = await applyTaxiSizeToRosterLayout(leagueId, body.taxiSlots, actorUserId)
+    if (refused) return jsonError(refused, 400)
+  }
 
   const { data: leaguePatch, keys: leagueKeys } = buildLeagueUpdateFromBody(body)
   if (typeof body.leagueType === 'string' && isNativePlatform(league.platform)) {
@@ -1644,8 +1649,8 @@ export async function executeLeagueSettingsPatch(
     // The hub's bench-drop toggle sets the waiver engine's enforced rule (commissioner-settings-derived-sync.ts).
     'preventBenchDrops',
   ])
-  // One taxi squad size: roster legality reads the column just saved, taxi moves read the dynasty config.
-  if (leagueKeys.includes('taxiSlots')) await syncTaxiSlotsToDynastyConfig(leagueId, body.taxiSlots)
+  // One taxi squad size: the layout has it (above), and every other copy gets it here.
+  if (leagueKeys.includes('taxiSlots')) await syncTaxiSize(leagueId, body.taxiSlots)
   // And the eligibility the dynasty settings page shows (lib/taxi/taxiEligibilitySync.ts).
   if (leagueKeys.includes('taxiAllowNonRookies') || leagueKeys.includes('taxiYearsLimit')) await syncTaxiEligibilityToDynastyConfig(leagueId)
 

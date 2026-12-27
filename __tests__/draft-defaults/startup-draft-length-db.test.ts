@@ -284,6 +284,51 @@ describe.runIf(enabled)('Devy and C2C startup drafts are as long as the roster t
     }, 900_000)
   })
 
+  // The size lineups are checked against is the roster layout's; four other places hold a copy (lib/taxi/taxiSlotsSync.ts).
+  // A new Devy or C2C league was left with 0 in the one that says whether the league has a taxi squad at all.
+  it.each([...TWO_SIDED.map((row) => [row.sport, row.concept] as const), ['NCAAF', 'devy'] as const])('%s %s: one taxi size, whichever screen saves it', async (sport, concept) => {
+    const leagueId = await createLeague(concept, sport)
+    const sizes = async () => {
+      const { league, slots } = await read(leagueId)
+      const own = concept === 'devy'
+        ? await prisma.devyLeagueConfig.findUniqueOrThrow({ where: { leagueId } })
+        : await prisma.c2CLeagueConfig.findUniqueOrThrow({ where: { leagueId } })
+      const dynasty = await prisma.dynastyLeagueConfig.findUniqueOrThrow({ where: { leagueId } })
+      return { lineups: slots.TAXI ?? 0, league: league.taxiSlots, dynasty: dynasty.taxiSlots, own: own.taxiSize }
+    }
+    const all = (n: number) => ({ lineups: n, league: n, dynasty: n, own: n })
+    const created = await sizes()
+    expect(created, 'created').toEqual(all(created.lineups))
+    // An NBA C2C roster starts with no taxi spots; its settings used to say 4 and 6. The commissioner can add them.
+    expect(created.lineups > 0, 'has a taxi squad').toBe(!(sport === 'NBA' && concept === 'c2c'))
+    // The form sends "rookies and second-year players", and the taxi checks read this.
+    expect(await prisma.league.findUniqueOrThrow({ where: { id: leagueId } })).toMatchObject({ taxiAllowNonRookies: true })
+
+    /** What the league's own settings screen posts. */
+    const own = async (taxiSize: number) => {
+      const { PUT } = await import('@/app/api/leagues/[leagueId]/devy/config/route')
+      const { PATCH } = await import('@/app/api/leagues/[leagueId]/merged-devy-c2c/config/route')
+      const [method, save] = concept === 'devy' ? (['PUT', PUT] as const) : (['PATCH', PATCH] as const)
+      return save(new NextRequest('http://127.0.0.1/x', { method, body: JSON.stringify({ taxiSize }) }), params(leagueId))
+    }
+    expect((await own(3)).status).toBe(200)
+    expect(await sizes(), 'saved in its own settings').toEqual(all(3))
+
+    await saveRoster(leagueId, { ...(await read(leagueId)).slots, TAXI: 5 })
+    expect(await sizes(), 'saved in the roster editor').toEqual(all(5))
+
+    const { executeLeagueSettingsPatch } = await import('@/lib/league/execute-league-settings-patch')
+    const window = await executeLeagueSettingsPatch(session.user!.id, { leagueId, taxiSlots: 2 })
+    expect(window.status, JSON.stringify(await window.clone().json())).toBe(200)
+    expect(await sizes(), 'saved in the settings window').toEqual(all(2))
+
+    // More than the sport allows is refused with a reason, and nothing moves.
+    const refused = await own(19)
+    expect(refused.status).toBe(400)
+    expect(((await refused.json()) as Obj).error).toMatch(/exceeds maximum/)
+    expect(await sizes(), 'refused').toEqual(all(2))
+  }, 900_000)
+
   it('college football Devy: its one draft fills the active roster, and the DEVY seats wait for the yearly devy draft', async () => {
     const leagueId = await createLeague('devy', 'NCAAF')
     const check = async (when: string) => {

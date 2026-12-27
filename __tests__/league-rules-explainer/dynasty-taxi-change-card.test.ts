@@ -12,7 +12,10 @@ const m = vi.hoisted(() => ({
   upsert: vi.fn(),
   taxi: vi.fn(),
   publish: vi.fn(async () => undefined),
+  layout: vi.fn(async (_l: string, _n: unknown, _u: string): Promise<string | null> => null),
+  copies: vi.fn(async (_l: string, _n: unknown) => undefined),
 }))
+vi.mock('@/lib/taxi/taxiSlotsSync', () => ({ applyTaxiSizeToRosterLayout: m.layout, syncTaxiSize: m.copies }))
 vi.mock('@/lib/league-rules-explainer/publishRuleChanges', () => ({ publishRuleChangesEvent: m.publish }))
 vi.mock('@/lib/taxi/TaxiSettingsService', () => ({ getEffectiveTaxiSettings: m.taxi }))
 vi.mock('next-auth', () => ({ getServerSession: vi.fn(async () => ({ user: { id: 'commish' } })) }))
@@ -74,10 +77,20 @@ describe('the dynasty settings save publishes taxi squad changes', () => {
     m.taxi.mockResolvedValueOnce(taxi(4)).mockResolvedValueOnce(taxi(6))
     expect((await put({ taxiSlots: 6 })).status).toBe(200)
     expect(m.upsert).toHaveBeenCalledWith('L1', { taxiSlots: 6 })
+    // The roster lineups are checked against, then every copy of the size (lib/taxi/taxiSlotsSync.ts).
+    expect(m.layout).toHaveBeenCalledWith('L1', 6, 'commish')
+    expect(m.copies).toHaveBeenCalledWith('L1', 6)
     const changes = published()
     expect(changes).toEqual([{ key: 'taxiSlots', before: 4, after: 6 }])
     expect(card(changes, 'en')).toContain('the taxi squad holds 2 more players.')
     expect(card(changes, 'es')).toContain('la escuadra taxi guarda 2 jugadores más.')
+  })
+
+  it('a size the roster refuses saves nothing, and says why', async () => {
+    m.layout.mockResolvedValueOnce('Taxi exceeds maximum (10).')
+    const res = await put({ taxiSlots: 19 })
+    expect([res.status, (await res.json()).error]).toEqual([400, 'Taxi exceeds maximum (10).'])
+    for (const write of [m.upsert, m.leagueUpdate, m.copies, m.publish]) expect(write).not.toHaveBeenCalled()
   })
 
   it('eligibility years and the deadline week are on the same card', async () => {
