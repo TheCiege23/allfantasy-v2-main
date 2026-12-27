@@ -67,7 +67,7 @@ describe('which links move', () => {
 })
 
 describe('writing the move', () => {
-  const rows = new Map<string, LinkRow>()
+  const rows = new Map<string, LinkRow & { sport: string }>()
   const updateMany = vi.fn(async ({ where, data }: { where: Partial<LinkRow>; data: Partial<LinkRow> }) => {
     const row = rows.get(where.id!)
     if (!row || Object.entries(where).some(([k, v]) => row[k as keyof LinkRow] !== v)) return { count: 0 }
@@ -86,7 +86,7 @@ describe('writing the move', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     rows.clear()
-    for (const l of KALEB.links) rows.set(l.id, { ...l })
+    for (const l of KALEB.links) rows.set(l.id, { ...l, sport: 'NFL' })
   })
 
   it('trades the stats side of the two rows and leaves the Sleeper id where it was', async () => {

@@ -158,13 +158,13 @@ export async function repairNflStatsLinks(
         // (sport, rollingInsightsId) is unique, so the other row lets go of its id first. Each write also
         // requires the ids this plan was made from, so a row another job moved is refused, not overwritten.
         const freed = await tx.playerIdentityMap.updateMany({
-          where: { id: other.id, rollingInsightsId: toRiId, sleeperId: null }, data: { rollingInsightsId: null },
+          where: { sport: 'NFL', id: other.id, rollingInsightsId: toRiId, sleeperId: null }, data: { rollingInsightsId: null },
         })
         const moved = await tx.playerIdentityMap.updateMany({
-          where: { id: row.id, rollingInsightsId: fromRiId, sleeperId }, data: { rollingInsightsId: toRiId, ...side(other) },
+          where: { sport: 'NFL', id: row.id, rollingInsightsId: fromRiId, sleeperId }, data: { rollingInsightsId: toRiId, ...side(other) },
         })
         const returned = await tx.playerIdentityMap.updateMany({
-          where: { id: other.id, rollingInsightsId: null, sleeperId: null }, data: { rollingInsightsId: fromRiId, ...side(row) },
+          where: { sport: 'NFL', id: other.id, rollingInsightsId: null, sleeperId: null }, data: { rollingInsightsId: fromRiId, ...side(row) },
         })
         if (freed.count !== 1 || moved.count !== 1 || returned.count !== 1) throw new Error('the row changed since it was read')
       })
