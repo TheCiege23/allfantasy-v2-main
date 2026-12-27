@@ -14,10 +14,19 @@ import { importedPlayoffStartWeek } from '@/lib/league/nativeLeagueNavigation'
 import { buildRosterIdMap } from '@/lib/core-app/rosterIdMatch'
 import { pairPlatformWeeks } from '@/lib/league/switching/takeOverSchedule'
 import { resolveEffectiveRedraftWeek } from '@/lib/season-week/effectiveRedraftWeek'
+import { storedFantraxPeriod } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
 import type { ScheduleRuntimeMatchupInput } from './canonicalScheduleRuntime'
 
 type ImportedSeason = { id: string; leagueId: string; season: number; status: string; currentWeek: number; playoffStartWeek: number }
-type ImportedLeague = { platform?: string | null; platformLeagueId?: string | null; playoffTeams?: number | null; playoffStartWeek?: number | null; settings?: unknown }
+type ImportedLeague = {
+  platform?: string | null
+  platformLeagueId?: string | null
+  playoffTeams?: number | null
+  playoffStartWeek?: number | null
+  /** With `settings`: which season they describe, and Fantrax's own week dates. */
+  season?: number | null
+  settings?: unknown
+}
 
 export type ImportedLeagueWeeks = {
   matchups: ScheduleRuntimeMatchupInput[]
@@ -64,9 +73,11 @@ export async function loadImportedLeagueWeeks(season: ImportedSeason, league: Im
     const rosterOf = buildRosterIdMap(links, (link) => sourceTeamId(link.playerData), (link) => link.redraftRosterId as string)
     if (paired.pairs.some((pair) => !rosterOf.has(pair.home.rosterId) || !rosterOf.has(pair.away.rosterId))) return null
 
-    // An imported season's stored week is never advanced, so the sport's calendar says which week it is.
+    // An imported season's stored week is never advanced, so a calendar says which week it is. These games are numbered by
+    // the platform, and Fantrax counts its own periods: a league that started late is behind the sport's week.
     const over = season.status === 'complete' || season.status === 'completed'
-    const currentWeek = over ? season.currentWeek : await resolveEffectiveRedraftWeek(season, league.platform)
+    const ownWeek = storedFantraxPeriod({ platform: league.platform ?? null, season: league.season ?? null, settings: league.settings }, season.season)
+    const currentWeek = over ? season.currentWeek : ownWeek ?? await resolveEffectiveRedraftWeek(season, league.platform)
     return {
       currentWeek,
       playoffStartWeek,
