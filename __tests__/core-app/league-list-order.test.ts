@@ -105,6 +105,18 @@ describe('the league list in playoff order', () => {
     expect(order([alive('mine', 40), ...later])[0]).toEqual(['hunt', ['mine']])
   })
 
+  /* The owner's account, 2026-12-27: the 2027 test league finished its draft, so it read "in season". */
+  it('🛑 is not held back when that league is already drafted, and does not call it a title race', () => {
+    const early = league('next-year', { season: 2027, stage: 'season', bracketed: true, alive: true, unplayed: true, keeps: 'dynasty', pick: 'none', pickSeason: 2028 })
+    const ranks = rankLeagueList([alive('mine', 40), early])
+    expect(ranks.started).toEqual(['NFL'])
+    expect(ranks.byLeague['next-year']!.group).toBe('picks')
+    // Once a game is played in it, that season is the one being played.
+    expect(rankLeagueList([alive('mine', 40), { ...early, unplayed: false }])).toBe(NO_LEAGUE_RANKS)
+    // On its own it is simply a league in season.
+    expect(rankLeagueList([early])).toBe(NO_LEAGUE_RANKS)
+  })
+
   it('ends once most of a sport has moved on to the next season', () => {
     const done = ['a', 'b', 'c'].map((id) => league(id, { stage: 'over' }))
     const renewed = (n: number) => Array.from({ length: n }, (_, i) => league(`new-${i}`, { season: 2027, stage: 'before' }))

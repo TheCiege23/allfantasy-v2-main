@@ -153,7 +153,7 @@ async function loadLeagueListRanks(userId: string, ids: string[], now: Date): Pr
       : importedStanding({ league: l, teams: league, userId, odds: oddsRows, weeks: weeksOf.get(`${l.platformLeagueId}:${l.season}`) ?? [], structure: structures.get(l.id) ?? {}, finished })
     const entry = tournaments.find((t) => t.league.leagueId === l.id)?.advancementStatus
     return {
-      ...base, ...facts,
+      ...base, ...facts, unplayed: unplayed(l, league, nativeOf.get(l.id) ?? null, now),
       ...(entry === 'eliminated' ? { alive: false } : entry === 'champion' ? { stage: 'over' as const, qualified: true, place: { best: 1, worst: 1, final: true } } : {}),
     }
   })
@@ -165,6 +165,17 @@ async function loadLeagueListRanks(userId: string, ids: string[], now: Date): Pr
   if (wanted.length === 0) return ranks
   const picks = await readNextPicks({ leagues: wanted, teamsOf, nativeOf, windows, userId }).catch(() => new Map<string, Pick<LeagueStanding, 'pick' | 'pickSeason'>>())
   return rankLeagueList(standings.map((s) => ({ ...s, ...picks.get(s.id) })))
+}
+
+/**
+ * Nobody has a result in it. Football of a given year starts that August, so from then on its status is believed
+ * and a new season's first week is not mistaken for a league made early.
+ */
+function unplayed(l: Row, teams: readonly TeamRow[], native: NativeSeason | null, now: Date): boolean {
+  const played = (t: { wins: number; losses: number; ties: number; pointsFor: number }) => t.wins + t.losses + t.ties > 0 || t.pointsFor > 0
+  if (teams.some(played) || native?.rosters.some(played)) return false
+  const sport = leagueSportKey(l.sport)
+  return !((sport === 'NFL' || sport === 'NCAAF') && l.season != null && now.getTime() >= Date.UTC(l.season, 7, 1))
 }
 
 /** A league played on AllFantasy: created here, or an import that made it official. */
