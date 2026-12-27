@@ -62,6 +62,15 @@ describe('resolveDynastyDraftKind', () => {
     expect(resolveDynastyDraftKind('supplemental', true)).toBe('supplemental')
     expect(resolveDynastyDraftKind('dispersal', true)).toBe('dispersal')
   })
+  it('names a draft of college players: devy in a Devy league, college in a C2C league, with its year', () => {
+    expect(resolveDynastyDraftKind('college', true)).toBe('devy')
+    expect(resolveDynastyDraftKind('college', true, true)).toBe('college')
+    expect(resolveDynastyDraftKind('college', false)).toBeNull()
+    expect(formatDynastyDraftKindLabel('devy', 2027, en)).toBe('Devy draft · 2027')
+    expect(formatDynastyDraftKindLabel('devy', 2027, es)).toBe('Draft devy · 2027')
+    expect(formatDynastyDraftKindLabel('college', null, en)).toBe('College draft')
+    expect(formatDynastyDraftKindLabel('college', 2027, es)).toBe('Draft universitario · 2027')
+  })
   it('says nothing for a redraft league, an imported snapshot, or an unknown label', () => {
     for (const v of ['rookie', 'standard', null]) expect(resolveDynastyDraftKind(v, false)).toBeNull()
     expect(resolveDynastyDraftKind('imported_rosters', true)).toBeNull()

@@ -191,6 +191,24 @@ describe('finishOpenRookieDraftAtKickoff', () => {
     expect(db.league.lifecycleMetadata).toEqual({})
   })
 
+  it('then finishes the devy draft the rookie draft opened, with no two days of its own', async () => {
+    const devyDraft = { ...session({ id: 'D2', createdAt: NOW, updatedAt: NOW }), draftModeLabel: 'college', devyConfig: { enabled: true, annualSeason: 2027 }, c2cConfig: null }
+    const d = deps({ fillBoard: vi.fn(async () => { db.session = db.session!.id === 'D1' ? devyDraft : { ...devyDraft, status: 'completed' }; return { picks: 24, completed: true, stopped: 'board_full' } }) })
+    expect(await finishOpenRookieDraftAtKickoff(input, d)).toEqual({ completed: true, detail: 'rookie_draft_autopicked' })
+    expect(d.fillBoard).toHaveBeenCalledTimes(2)
+    expect(db.league.lifecycleMetadata[ROOKIE_DRAFT_KICKOFF_AUTOFINISH_METADATA_KEY]).toMatchObject({ seasonId: 'y2', sessionId: 'D2' })
+    const titles = (d.announce as ReturnType<typeof vi.fn>).mock.calls.map(([e]) => e.title)
+    expect(titles).toEqual(['The 2027 rookie draft is being finished by Auto-pick', 'The 2027 devy draft is being finished by Auto-pick'])
+  })
+
+  it('a yearly college draft still open at week 1 is named for what it is, and gets its two days', async () => {
+    db.session = { ...session({ createdAt: new Date(NOW.getTime() - 60_000) }), draftModeLabel: 'college', devyConfig: null, c2cConfig: { enabled: true, annualSeason: 2027 } }
+    expect((await finishOpenRookieDraftAtKickoff(input, deps())).detail).toMatch(/^ROOKIE_DRAFT_GRACE_UNTIL:/)
+    const notify = vi.fn(async () => ({}))
+    expect(await warnOpenRookieDraftBeforeKickoff(input, { notify })).toBe(true)
+    expect(JSON.stringify(notify.mock.calls[0])).toContain('finish the 2027 college draft before week 1')
+  })
+
   it('a draft that completed in the meantime is reported complete', async () => {
     db.session = session({ status: 'completed' })
     const d = deps()

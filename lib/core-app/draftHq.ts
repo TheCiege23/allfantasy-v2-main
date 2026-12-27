@@ -25,6 +25,7 @@ import { composePlayerIdentities } from './playerIdentityCompose'
 import { loadDraftAfProjections, type DraftAfProjection } from './draftAfProjections'
 import { parseFormerSleeperKey } from '@/lib/league-import/sleeper/historicalTeamIdentity'
 import type { RookieDraftRoom } from './draftHqRookieRoom'
+import { c2cStartupDraftSide } from '@/lib/draft-defaults/startupCollegeDraft'
 import { loadRookieDraftRoom } from './draftHqRookieRoomLoad'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
 
@@ -996,6 +997,7 @@ export async function getDraftHqData(
         id: true, status: true, draftType: true, rounds: true, teamCount: true, slotOrder: true,
         thirdRoundReversal: true, reversalRound: true, tradedPicks: true, keeperConfig: true, keeperSelections: true,
         sleeperDraftId: true, startedAt: true, playerPool: true, draftModeLabel: true, customRankingsEnabled: true, auctionBudgetPerTeam: true,
+        devyConfig: true, c2cConfig: true,
       },
     }),
   ])
@@ -1239,6 +1241,7 @@ export async function getDraftHqData(
         teamCount: session.teamCount,
         thirdRoundReversal: Boolean(session.thirdRoundReversal), reversalRound: session?.reversalRound ?? null,
         modeLabel: session.draftModeLabel ?? null,
+        c2c: c2cStartupDraftSide(session) !== null,
         slotOrder,
         tradedPicks,
         myRosterId: mySlotEntry?.rosterId != null ? String(mySlotEntry.rosterId) : null,

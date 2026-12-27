@@ -15,6 +15,9 @@
  *   - started but nobody has picked for a day, or paused that long: resumed if paused, then filled the
  *     same way. A draft people are actively picking in is left to finish on its own clocks.
  *
+ * A Devy league's rookie draft opens its yearly devy draft when it ends (lib/draft-defaults/yearlyCollegeDraft.ts), so
+ * that draft is finished the same way. One opened by a rookie draft finished here gets no two days of its own.
+ *
  * A draft the commissioner scheduled is respected up to kickoff and never past it. A draft created in
  * the last two days gets that long first: the kickoff guard creates one AT week 1 for traded picks, and
  * its commissioner must have a chance to run it.
@@ -34,6 +37,8 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
+import { c2cStartupDraftSide, yearlyCollegeDraftSeason } from '@/lib/draft-defaults/startupCollegeDraft'
+import { yearlyCollegeDraftName } from '@/lib/draft-defaults/yearlyCollegeDraft'
 
 /** `League.lifecycleMetadata` key: the rookie draft the roller is finishing. Read by autoDraftFill.ts. */
 export const ROOKIE_DRAFT_KICKOFF_AUTOFINISH_METADATA_KEY = 'rookieDraftAutoFinishAtKickoff'
@@ -58,6 +63,8 @@ export type KickoffDraftSession = {
   updatedAt: Date
   lastPickAt: Date | null
   mirrored: boolean
+  /** What members call it. Absent: the rookie draft. */
+  name?: string
 }
 
 export type KickoffDraftDecision = { action: 'finish' } | { action: 'wait'; detail: string }
@@ -112,6 +119,11 @@ function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 }
 
+/** True once week 1 has arrived and this season's open draft is being finished by Auto-pick. */
+export function finishingSeasonAtKickoff(lifecycleMetadata: unknown, seasonId: string): boolean {
+  return record(record(lifecycleMetadata)[ROOKIE_DRAFT_KICKOFF_AUTOFINISH_METADATA_KEY]).seasonId === seasonId
+}
+
 async function writeMarker(leagueId: string, key: string, value: Record<string, unknown>): Promise<void> {
   const fresh = await prisma.league.findUnique({ where: { id: leagueId }, select: { lifecycleMetadata: true } })
   await prisma.league.update({
@@ -124,7 +136,7 @@ async function loadOpenSession(leagueId: string): Promise<KickoffDraftSession | 
   const s = await prisma.draftSession.findFirst({
     where: { leagueId },
     orderBy: CURRENT_DRAFT_SESSION_ORDER,
-    select: { id: true, status: true, draftType: true, createdAt: true, startedAt: true, updatedAt: true, sleeperDraftId: true, sessionKind: true },
+    select: { id: true, status: true, draftType: true, createdAt: true, startedAt: true, updatedAt: true, sleeperDraftId: true, sessionKind: true, draftModeLabel: true, devyConfig: true, c2cConfig: true },
   })
   if (!s) return null
   const lastPick = await prisma.draftPick.findFirst({ where: { sessionId: s.id }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } })
@@ -137,6 +149,7 @@ async function loadOpenSession(leagueId: string): Promise<KickoffDraftSession | 
     updatedAt: s.updatedAt,
     lastPickAt: lastPick?.createdAt ?? null,
     mirrored: Boolean(s.sleeperDraftId) || s.sessionKind === 'mock',
+    ...(yearlyCollegeDraftSeason(s) !== null ? { name: yearlyCollegeDraftName(c2cStartupDraftSide(s) ? 'c2c' : 'devy') } : {}),
   }
 }
 
@@ -164,10 +177,18 @@ export async function finishOpenRookieDraftAtKickoff(
   const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { lifecycleMetadata: true, userId: true, name: true } })
   const claim = record(record(league?.lifecycleMetadata)[ROOKIE_DRAFT_KICKOFF_AUTOFINISH_METADATA_KEY])
   const claimed = claim.sessionId === session.id
-  const decision = decideKickoffDraftFinish(session, now, claimed)
+  const decision = decideKickoffDraftFinish(session, now, claimed || finishingSeasonAtKickoff(league?.lifecycleMetadata, season.id))
   if (decision.action === 'wait') return { completed: false, detail: decision.detail }
 
   const deps = injected ?? (await defaultDeps())
+  const draftName = session.name ?? 'rookie draft'
+  // Finished. When it was the rookie draft of a league with a yearly devy draft, that one has just opened: finish it too.
+  const finished = async (detail: string): Promise<FinishRookieDraftResult> => {
+    const next = await loadOpenSession(leagueId)
+    return next && next.id !== session.id && next.status !== 'completed'
+      ? finishOpenRookieDraftAtKickoff(input, injected)
+      : { completed: true, detail }
+  }
   if (!claimed) {
     await writeMarker(leagueId, ROOKIE_DRAFT_KICKOFF_AUTOFINISH_METADATA_KEY, {
       seasonId: season.id,
@@ -185,9 +206,9 @@ export async function finishOpenRookieDraftAtKickoff(
       .announce({
         leagueId,
         eventType: 'rookie_draft_autopicked_at_kickoff',
-        title: `The ${season.season} rookie draft is being finished by Auto-pick`,
+        title: `The ${season.season} ${draftName} is being finished by Auto-pick`,
         message:
-          `Week 1 has started and the ${season.season} rookie draft was not finished, so AllFantasy is completing it now. ` +
+          `Week 1 has started and the ${season.season} ${draftName} was not finished, so AllFantasy is completing it now. ` +
           `${how} The season starts as soon as the draft is done.`,
         category: 'league_announcements',
         visibility: 'all_members',
@@ -203,8 +224,8 @@ export async function finishOpenRookieDraftAtKickoff(
           userIds: [league.userId],
           category: 'commissioner_alerts',
           type: 'rookie_draft_autopicked_at_kickoff',
-          title: `${name}: the ${season.season} rookie draft is being finished by Auto-pick`,
-          body: 'Week 1 has started and the rookie draft was still open, so AllFantasy is completing it and will start the season when it is done.',
+          title: `${name}: the ${season.season} ${draftName} is being finished by Auto-pick`,
+          body: `Week 1 has started and the ${draftName} was still open, so AllFantasy is completing it and will start the season when it is done.`,
           actionHref: `/league/${leagueId}/draft`,
           actionLabel: 'Open draft room',
           leagueId,
@@ -228,12 +249,12 @@ export async function finishOpenRookieDraftAtKickoff(
 
   if (session.draftType === 'auction') {
     const run = await deps.runAuction(leagueId, { deadlineAt: Date.now() + AUCTION_BUDGET_MS })
-    if (run.completed) return { completed: true, detail: 'rookie_draft_auction_autocompleted' }
+    if (run.completed) return finished('rookie_draft_auction_autocompleted')
     return { completed: false, detail: `ROOKIE_DRAFT_AUCTION:${run.stopped}:${run.lots}:${run.filled}/${run.total}` }
   }
 
   const fill = await deps.fillBoard(leagueId, { force: true, deadlineAt: Date.now() + FILL_BUDGET_MS })
-  if (fill.completed) return { completed: true, detail: 'rookie_draft_autopicked' }
+  if (fill.completed) return finished('rookie_draft_autopicked')
   return { completed: false, detail: `ROOKIE_DRAFT_AUTOPICK:${fill.stopped}:${fill.picks}` }
 }
 
@@ -253,14 +274,15 @@ export async function warnOpenRookieDraftBeforeKickoff(
   if (record(meta.rookieDraftAutoOpened).seasonId === input.season.id) return false
   const notify = injected?.notify ?? (await defaultDeps()).notify
   const name = league.name?.trim() || 'your league'
+  const draftName = (await loadOpenSession(input.leagueId))?.name ?? 'rookie draft'
   await writeMarker(input.leagueId, ROOKIE_DRAFT_KICKOFF_WARNING_METADATA_KEY, { seasonId: input.season.id, sentAt: input.now.toISOString() })
   await notify({
     userIds: [league.userId],
     category: 'commissioner_alerts',
     type: 'rookie_draft_kickoff_warning',
-    title: `${name}: finish the ${input.season.season} rookie draft before week 1`,
+    title: `${name}: finish the ${input.season.season} ${draftName} before week 1`,
     body:
-      'The season cannot start while the rookie draft is open. If it is not finished when week 1 starts, ' +
+      `The season cannot start while the ${draftName} is open. If it is not finished when week 1 starts, ` +
       'AllFantasy completes it with Auto-pick (each queue first, then best available) so the season starts on time.',
     actionHref: `/league/${input.leagueId}/draft`,
     actionLabel: 'Open draft room',

@@ -3546,7 +3546,7 @@ export function DraftRoomPageClient({
    * starter hints, the copilot insight card, and a Chimmy scope line that says "not dynasty
    * stash, devy, or multi-year planning". Dynasty gets a skin instead, never those semantics.
    */
-  const dynastyDraftKind = resolveDynastyDraftKind(session?.draftModeLabel, isDynasty)
+  const dynastyDraftKind = resolveDynastyDraftKind(session?.draftModeLabel, isDynasty, Boolean(session?.c2c?.enabled))
   const dynastyDraftKindLabel = useMemo(
     () => formatDynastyDraftKindLabel(dynastyDraftKind, leagueSeasonYear, tRoom),
     [dynastyDraftKind, leagueSeasonYear, tRoom],

@@ -6,6 +6,7 @@ import {
   STARTUP_COLLEGE_DRAFT_LABEL,
   STARTUP_COLLEGE_DRAFT_SETTINGS_KEY,
   STARTUP_PRO_DRAFT_LABEL,
+  yearlyCollegeDraftSeason,
   roundListsAfterLengthChange,
   startupDraftChoice,
   switchStartupDraftMode,
@@ -401,6 +402,9 @@ export async function updateSessionVariant(
     select: { id: true, status: true, rounds: true, keeperConfig: true, devyConfig: true, c2cConfig: true, auctionBudgetPerTeam: true, draftType: true, draftModeLabel: true },
   })
   if (!session || session.status !== 'pre_draft') return
+  // What makes a college draft the yearly one (yearlyCollegeDraftSeason). A save rebuilds the rest of this config.
+  const annualSeason = yearlyCollegeDraftSeason(session)
+  const yearly = annualSeason !== null ? { annualSeason } : {}
 
   const updatePayload: Record<string, unknown> = {
     version: { increment: 1 },
@@ -438,11 +442,11 @@ export async function updateSessionVariant(
     const { devyRounds: storedList, ...stored } = (session.devyConfig as Record<string, unknown> | null) ?? {}
     const noList = (patch.devyConfig != null && patch.devyConfig.devyRounds === undefined)
       || (enabled && devyRounds.length === 0 && !Array.isArray(storedList))
-    updatePayload.devyConfig = noList ? { ...stored, enabled } : { enabled, devyRounds }
+    updatePayload.devyConfig = noList ? { ...stored, enabled } : { enabled, devyRounds, ...yearly }
   }
   if (patch.c2cConfig !== undefined && session.draftModeLabel !== ANNUAL_C2C_DRAFT) {
     updatePayload.c2cConfig = patch.c2cConfig && patch.c2cConfig.enabled
-      ? { enabled: true, collegeRounds: sanitizeRoundList(patch.c2cConfig.collegeRounds, session.rounds) }
+      ? { enabled: true, collegeRounds: sanitizeRoundList(patch.c2cConfig.collegeRounds, session.rounds), ...yearly }
       : { enabled: false, collegeRounds: [] }
   }
   if (patch.auctionBudgetPerTeam !== undefined && session.draftType === 'auction') {
@@ -483,7 +487,9 @@ async function syncConfigToSession(leagueId: string, config: Partial<DraftRoomCo
 
   const data: Record<string, unknown> = { updatedAt: new Date() }
   const combined = session.draftModeLabel === ANNUAL_C2C_DRAFT
-  if (!combined && config.draft_type !== undefined) data.draftType = config.draft_type
+  // A yearly college draft runs in the rookie draft's order: snake or linear, never an auction.
+  const numberedOnly = yearlyCollegeDraftSeason(session) !== null && config.draft_type === 'auction'
+  if (!combined && !numberedOnly && config.draft_type !== undefined) data.draftType = config.draft_type
   if (!combined && config.rounds !== undefined) {
     const rounds = Math.max(1, Math.min(50, Math.round(config.rounds)))
     data.rounds = rounds

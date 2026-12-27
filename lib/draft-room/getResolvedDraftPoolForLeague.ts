@@ -1630,7 +1630,7 @@ async function buildResolvedDraftPoolForLeague(
 
   // Which college players the board reads (./collegeDraftPlayers.ts). Read once: a board can fill its college side twice.
   let collegeQuery: ReturnType<typeof collegeDraftPlayerQuery> | null = null
-  const collegePlayerQuery = () => (collegeQuery ??= collegeDraftPlayerQuery({ sport, settings: league?.settings }, draftSession))
+  const collegePlayerQuery = () => (collegeQuery ??= collegeDraftPlayerQuery({ id: leagueId, sport, settings: league?.settings }, draftSession))
 
   /*
    * A devy league's college draft is a draft of pro prospects, so its board follows national recruiting rank.

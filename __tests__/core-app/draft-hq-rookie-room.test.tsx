@@ -79,6 +79,13 @@ describe('buildRookieDraftRoom', () => {
     expect(buildRookieDraftRoom({ ...base, session: session({ modeLabel: 'Dispersal' }) }).kind).toBe('dispersal')
   })
 
+  it('a draft of college players is a devy draft, or a college draft in a C2C league, with no taxi room', () => {
+    const taxi = { count: 1, slots: 4 }
+    expect(buildRookieDraftRoom({ ...base, taxi, session: session({ modeLabel: 'college' }) })).toMatchObject({ kind: 'devy', taxi: null })
+    expect(buildRookieDraftRoom({ ...base, taxi, session: session({ modeLabel: 'college', c2c: true }) })).toMatchObject({ kind: 'college', taxi: null })
+    expect(buildRookieDraftRoom({ ...base, taxi, session: session({ modeLabel: 'rookie' }) }).taxi).toEqual(taxi)
+  })
+
   it('with no live session, reads the next draft from the pick inventory, round-level, and says it is partial', () => {
     const room = buildRookieDraftRoom({
       ...base,

@@ -39,7 +39,8 @@ describe('drafted prospects go to taxi', () => {
   it('finalization uses it', async () => {
     const { readFileSync } = await import('node:fs')
     const src = readFileSync('lib/redraft/finalizeDraftToRedraftSeason.ts', 'utf8')
-    expect(src).toMatch(/const toTaxi = rowsForTaxiPlacement\(session\.playerPool, draftedBenchRows\)/)
+    // A yearly devy or college draft finishes the season after the rookie draft: the rookie draft's own pool decides then.
+    expect(src).toMatch(/const toTaxi = rowsForTaxiPlacement\(afterRookies \? veteranDraft\?\.playerPool : session\.playerPool, draftedBenchRows\)/)
     expect(src).toMatch(/draftedBenchRows\.push\(\{ rowId: createdRow\.id, rosterId, playerId \}\)/)
   })
 })

@@ -15,7 +15,7 @@
  */
 import { getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
 import { loadDraftPositionRule } from '@/lib/live-draft-engine/draftPositionLimits'
-import { c2cStartupDraftSide, draftRoundSide, isDevyCollegeDraft, isDevyCollegeRound } from '@/lib/draft-defaults/startupCollegeDraft'
+import { c2cStartupDraftSide, draftRoundSide, isDevyCollegeDraft, isDevyCollegeRound, yearlyCollegeDraftSeason } from '@/lib/draft-defaults/startupCollegeDraft'
 import {
   fitsOpenStarterSlot,
   mustFillStarter,
@@ -87,6 +87,9 @@ export function starterGuardFor(
  * F slot (SF/PF). Only centers were allowed, so auto-pick took every center by name and a manager's
  * queued guard was skipped. That draft gets no guard.
  *
+ * Nor does a C2C league's yearly college draft: its teams already have a campus lineup, and counting only this draft's
+ * picks would call every campus spot open and force a position from the first pick.
+ *
  * 🛑 AND PASS THE TURN FOR A MERGED DRAFT. Its last rounds are college-only, so counting them as picks left for the pro
  * lineup meant the guard never bit until the pro rounds were over: a team could leave a merged draft with no quarterback.
  * With the turn, each side is guarded by its own rounds, its own picks and its own spots.
@@ -99,7 +102,7 @@ export async function loadStarterGuard(
   /** The round on the clock, and the round each of `ownPositions` was drafted in. */
   turn?: { round: number; ownRounds: readonly number[] },
 ): Promise<StarterGuard> {
-  if (isDevyCollegeDraft(session) || (turn && isDevyCollegeRound(session, turn.round))) return OPEN_GUARD
+  if (isDevyCollegeDraft(session) || yearlyCollegeDraftSeason(session) !== null || (turn && isDevyCollegeRound(session, turn.round))) return OPEN_GUARD
   const [payload, positionRule] = await Promise.all([
     getLeagueDraftTemplatePayload(leagueId).catch(() => null),
     loadDraftPositionRule(leagueId).catch(() => null),

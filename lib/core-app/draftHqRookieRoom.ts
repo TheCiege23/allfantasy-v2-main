@@ -40,6 +40,8 @@ export type RookieRoomSession = {
   reversalRound?: number | null
   /** `DraftSession.draftModeLabel` — `startup` / `dispersal` name drafts that are not the rookie draft. */
   modeLabel: string | null
+  /** A C2C league's draft: its college players fill a campus lineup, a Devy league's fill devy spots. */
+  c2c?: boolean
   slotOrder: RookieRoomSlot[]
   tradedPicks: TradedPickRecord[]
   /** The viewer's roster id in `slotOrder`; null when the viewer has no team in this draft. */
@@ -68,7 +70,7 @@ type RookieBoardPick = {
 }
 
 export type RookieDraftRoom = {
-  kind: 'rookie' | 'startup' | 'veteran_startup' | 'supplemental' | 'dispersal'
+  kind: 'rookie' | 'startup' | 'veteran_startup' | 'supplemental' | 'dispersal' | 'devy' | 'college'
   /** The season this draft seeds; null only when no season is stored at all. */
   season: number | null
   /** `DraftSession.status` when the room is that session's draft; null when it is read from the pick inventory. */
@@ -146,6 +148,8 @@ function kindOf(session: RookieRoomSession | null, nativeLeague: boolean): Rooki
    * A split startup's first draft (`startup_veteran`) is the veterans draft, with the rookie draft to follow.
    */
   if (label === 'startup_veteran') return 'veteran_startup'
+  // College players only: the second startup draft, or the yearly one after a rookie draft.
+  if (label === 'college') return session.c2c ? 'college' : 'devy'
   if (label === 'startup') return 'startup'
   // An imported league's synced draft carries no label either, and on Sleeper that is usually its ROOKIE draft
   // (3 open in production, 2026-12-01): only our own leagues read an unlabelled draft as the startup.
@@ -241,11 +245,14 @@ export function buildRookieDraftRoom(input: {
   const raw: RookieRoomSession | null = input.session
   const status = raw == null ? null : live || !DONE.has(raw.status.toLowerCase()) ? raw.status : null
   const showSessionFacts = live || (session != null && status != null)
-  const taxi = input.taxi && (input.taxi.slots > 0 || input.taxi.count > 0) ? input.taxi : null
+  const kind = kindOf(live || status != null ? session : null, input.nativeLeague === true)
+  // The taxi squad is where a drafted rookie can go. A drafted college player never does.
+  const usesTaxi = kind !== 'devy' && kind !== 'college'
+  const taxi = usesTaxi && input.taxi && (input.taxi.slots > 0 || input.taxi.count > 0) ? input.taxi : null
   const inDraft = status != null && ['in_progress', 'paused'].includes(status.toLowerCase())
 
   return {
-    kind: kindOf(live || status != null ? session : null, input.nativeLeague === true),
+    kind,
     season,
     status,
     rounds: showSessionFacts && session ? session.rounds : null,

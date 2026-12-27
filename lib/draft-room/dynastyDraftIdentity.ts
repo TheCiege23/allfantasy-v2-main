@@ -12,7 +12,7 @@
 
 import { ANNUAL_C2C_DRAFT } from '@/lib/live-draft-engine/annualC2CDraft'
 
-type DynastyDraftKind = 'combined' | 'rookie' | 'startup' | 'veteran_startup' | 'supplemental' | 'dispersal'
+type DynastyDraftKind = 'combined' | 'rookie' | 'startup' | 'veteran_startup' | 'supplemental' | 'dispersal' | 'devy' | 'college'
 
 /**
  * Which dynasty draft this is. `null` for a non-dynasty league and for an imported roster
@@ -25,12 +25,16 @@ type DynastyDraftKind = 'combined' | 'rookie' | 'startup' | 'veteran_startup' | 
 export function resolveDynastyDraftKind(
   draftModeLabel: string | null | undefined,
   isDynasty: boolean,
+  /** A C2C league drafts college players for its campus lineup, a Devy league for its devy spots. */
+  isC2C = false,
 ): DynastyDraftKind | null {
   if (!isDynasty) return null
   const mode = String(draftModeLabel ?? '').trim().toLowerCase()
   if (mode === 'imported_rosters') return null
   if (mode === ANNUAL_C2C_DRAFT) return 'combined'
   if (mode === 'rookie') return 'rookie'
+  // College players only: the second startup draft, or the yearly one after a rookie draft.
+  if (mode === 'college') return isC2C ? 'college' : 'devy'
   // A split startup's first draft (lib/draft-defaults/startupRookieDraft.ts): veterans only, the rookie draft
   // follows. It returned null, so the room named it nothing at all (owner's test, 2026-12-01).
   if (mode === 'startup_veteran') return 'veteran_startup'
@@ -48,8 +52,8 @@ export function normalizeDraftSeasonYear(season: unknown): number | null {
 }
 
 /**
- * "Rookie draft · 2027" / "Startup draft". The year is shown only for a rookie draft, and only
- * when the league's season is known — a startup has no class year to name.
+ * "Rookie draft · 2027" / "Startup draft". The year is shown for the drafts held every year (rookie, devy,
+ * college), and only when the league's season is known — a startup has no class year to name.
  */
 export function formatDynastyDraftKindLabel(
   kind: DynastyDraftKind | null,
@@ -57,7 +61,7 @@ export function formatDynastyDraftKindLabel(
   t: (key: string) => string,
 ): string | null {
   if (!kind) return null
-  if (kind === 'rookie' || kind === 'combined') {
+  if (kind === 'rookie' || kind === 'combined' || kind === 'devy' || kind === 'college') {
     return seasonYear != null
       ? t(`draftRoom.dynasty.kind.${kind}WithYear`).replace('{{year}}', String(seasonYear))
       : t(`draftRoom.dynasty.kind.${kind}`)

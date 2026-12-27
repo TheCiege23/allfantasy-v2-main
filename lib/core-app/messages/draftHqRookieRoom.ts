@@ -1,6 +1,6 @@
 import { defineMessages } from '@/lib/i18n/messages'
 
-type DraftRoomKind = 'rookie' | 'startup' | 'veteran_startup' | 'supplemental' | 'dispersal'
+type DraftRoomKind = 'rookie' | 'startup' | 'veteran_startup' | 'supplemental' | 'dispersal' | 'devy' | 'college'
 
 /** Draft HQ's dynasty draft room (components/core-app/screens/DraftHqRookieRoom.tsx). */
 export const draftHqRookieRoomMessages = defineMessages({
@@ -10,7 +10,7 @@ export const draftHqRookieRoomMessages = defineMessages({
     roomLabel: 'Rookie draft room',
     dynasty: 'Dynasty',
     title: (kind: DraftRoomKind, season: number | null): string => {
-      const name = ({ startup: 'Startup draft', veteran_startup: 'Veteran startup draft', supplemental: 'Supplemental draft', dispersal: 'Dispersal draft', rookie: 'Rookie draft' } as const)[kind]
+      const name = ({ startup: 'Startup draft', veteran_startup: 'Veteran startup draft', supplemental: 'Supplemental draft', dispersal: 'Dispersal draft', rookie: 'Rookie draft', devy: 'Devy draft', college: 'College draft' } as const)[kind]
       return season != null ? `${season} ${name}` : name
     },
     tagline: (kind: DraftRoomKind): string =>
@@ -20,6 +20,8 @@ export const draftHqRookieRoomMessages = defineMessages({
         supplemental: 'Players who joined the league after the draft, drafted in.',
         dispersal: 'Rosters without a manager, drafted back into the league.',
         rookie: 'A new class arrives. The picks you traded for are on the clock.',
+        devy: 'College prospects only. Each one you draft fills a devy spot.',
+        college: 'College players only. They join your campus roster.',
       } as const)[kind],
     rounds: 'Rounds',
     teams: 'Teams',
@@ -59,7 +61,7 @@ export const draftHqRookieRoomMessages = defineMessages({
     roomLabel: 'Sala del draft de novatos',
     dynasty: 'Dinastía',
     title: (kind, season) => {
-      const name = ({ startup: 'Draft inicial', veteran_startup: 'Draft inicial de veteranos', supplemental: 'Draft suplementario', dispersal: 'Draft de dispersión', rookie: 'Draft de novatos' } as const)[kind]
+      const name = ({ startup: 'Draft inicial', veteran_startup: 'Draft inicial de veteranos', supplemental: 'Draft suplementario', dispersal: 'Draft de dispersión', rookie: 'Draft de novatos', devy: 'Draft devy', college: 'Draft universitario' } as const)[kind]
       return season != null ? `${name} ${season}` : name
     },
     tagline: (kind) =>
@@ -69,6 +71,8 @@ export const draftHqRookieRoomMessages = defineMessages({
         supplemental: 'Jugadores que llegaron a la liga después del draft.',
         dispersal: 'Plantillas sin mánager, repartidas de nuevo en la liga.',
         rookie: 'Llega una nueva generación. Las selecciones que conseguiste ya están en el reloj.',
+        devy: 'Solo prospectos universitarios. Cada uno que elijas ocupa un puesto devy.',
+        college: 'Solo jugadores universitarios. Se unen a tu plantilla universitaria.',
       } as const)[kind],
     rounds: 'Rondas',
     teams: 'Equipos',

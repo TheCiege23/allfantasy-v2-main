@@ -12,7 +12,7 @@
 import { prisma } from '@/lib/prisma'
 import { availableNflRookies } from './availableNflRookies'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
-import { STARTUP_COLLEGE_DRAFT_LABEL, STARTUP_PRO_DRAFT_LABEL } from '@/lib/draft-defaults/startupCollegeDraft'
+import { STARTUP_COLLEGE_DRAFT_LABEL, STARTUP_PRO_DRAFT_LABEL, yearlyCollegeDraftSeason } from '@/lib/draft-defaults/startupCollegeDraft'
 import { createHash } from 'node:crypto'
 import { extractScoringSettings } from '@/lib/projections/leagueScoring'
 import { compactDraftPoolCacheKey } from './draftPoolCacheKey'
@@ -156,12 +156,13 @@ export async function resolveDraftPoolCacheContext(
   const draft = await prisma.draftSession?.findFirst({
     where: { leagueId },
     orderBy: CURRENT_DRAFT_SESSION_ORDER,
-    select: { id: true, draftModeLabel: true, playerPool: true },
+    select: { id: true, draftModeLabel: true, playerPool: true, devyConfig: true, c2cConfig: true },
   })
-  // An annual combined C2C draft gets its own pool per session; a two-draft Devy / C2C startup offers a
+  // An annual combined C2C draft and a yearly devy or college draft get their own pool per session, because each leaves
+  // out the players the teams hold that year; a two-draft Devy / C2C startup offers a
   // different pool in each draft, and this cache is per league: the college draft must not be served the
   // pro draft's board (lib/draft-defaults/startupCollegeDraft.ts).
-  const scope = draft?.draftModeLabel === ANNUAL_C2C_DRAFT ? `:${draft.id}`
+  const scope = draft && (draft.draftModeLabel === ANNUAL_C2C_DRAFT || yearlyCollegeDraftSeason(draft) !== null) ? `:${draft.id}`
     : draft?.playerPool === 'rookies_only' ? `:rookie-v3:${draft.id}` : ''
   // A college league's conference scope changes which players the board holds, so it is part of the
   // key: changing it must never serve the board cached for the old one.

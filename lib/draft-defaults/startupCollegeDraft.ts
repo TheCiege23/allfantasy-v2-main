@@ -266,6 +266,21 @@ export function isStartupCollegeDraft(session: { draftModeLabel?: string | null 
 }
 
 /**
+ * The season a yearly college draft belongs to (./yearlyCollegeDraft.ts), or null for a startup college draft and any
+ * other draft. Both carry the `college` label: only a yearly one has a year on its config.
+ */
+export function yearlyCollegeDraftSeason(
+  session: { draftModeLabel?: string | null; devyConfig?: unknown; c2cConfig?: unknown } | null | undefined,
+): number | null {
+  if (!isStartupCollegeDraft(session)) return null
+  for (const config of [session?.devyConfig, session?.c2cConfig]) {
+    const year = config && typeof config === 'object' ? (config as { annualSeason?: unknown }).annualSeason : null
+    if (typeof year === 'number' && Number.isInteger(year)) return year
+  }
+  return null
+}
+
+/**
  * Which of a C2C league's two lineups one of its two startup drafts fills: the pro draft fills the pro lineup,
  * the college draft the campus one. Null for any other draft, a merged C2C draft included: there `draftRoundSide`
  * says which lineup each round fills.
