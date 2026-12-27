@@ -51,8 +51,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import dynamic from 'next/dynamic'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { primeDeployBaseline, refreshInBackground } from '@/lib/core-app/deployGuard'
-import { routeRefreshClaimed } from '@/components/core-app/routeRefreshClaim'
+import { useLeaguePageRefresh } from '@/components/league/useLeaguePageRefresh'
 import type { LucideIcon } from 'lucide-react'
 import {
   Anchor,
@@ -484,58 +483,7 @@ export function LeagueShell({
     : undefined
   const router = useRouter()
   const pathname = usePathname()
-  // Server props own the league name, format and joined seats. Refresh after saves and when
-  // returning from an invite, rather than leaving the original page snapshot on screen.
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let pendingSave = false
-    let alive = true
-    void primeDeployBaseline()
-    const refresh = () => {
-      if (document.visibilityState === 'hidden') return
-      clearTimeout(timer)
-      timer = setTimeout(() => {
-        if (document.querySelector('input:focus, textarea:focus, select:focus')) return
-        // A save the reader just made refreshes unconditionally; focus, visibility and the
-        // timer go through the deploy guard, because after a deploy a refresh is a full
-        // page reload landing on the reader's next tap (lib/core-app/deployGuard).
-        if (pendingSave) {
-          pendingSave = false
-          router.refresh()
-          return
-        }
-        void refreshInBackground(() => {
-          if (alive) router.refresh()
-        })
-      }, 600)
-    }
-    const backgroundRefresh = () => refresh()
-    const saved = (event: Event) => {
-      if ((event as CustomEvent<{ leagueId?: string }>).detail?.leagueId === league.id) { pendingSave = true; refresh() }
-    }
-    const onBlur = () => { if (pendingSave) refresh() }
-    document.addEventListener('focusout', onBlur)
-    window.addEventListener('af:league-settings-saved', saved)
-    window.addEventListener('focus', backgroundRefresh)
-    document.addEventListener('visibilitychange', backgroundRefresh)
-    const interval = setInterval(() => {
-      // 🛑 The matchup screens poll their own scores every 30s during a game. While one is polling it
-      // claims the route (components/core-app/routeRefreshClaim), and this timer stands down: it
-      // re-rendered the whole league page on the server on the same beat, for nothing the screen
-      // showed (measured 2026-11-23 during MNF). Saves, focus and returning to the tab still refresh.
-      if (routeRefreshClaimed()) return
-      if (isNativePlatform(league.platform) && !document.querySelector('input:focus, textarea:focus, select:focus')) refresh()
-    }, 30000)
-    return () => {
-      alive = false
-      clearTimeout(timer)
-      clearInterval(interval)
-      window.removeEventListener('af:league-settings-saved', saved)
-      window.removeEventListener('focus', backgroundRefresh)
-      document.removeEventListener('visibilitychange', backgroundRefresh)
-      document.removeEventListener('focusout', onBlur)
-    }
-  }, [league.id, league.platform, router])
+  useLeaguePageRefresh({ leagueId: league.id, platform: league.platform, router })
   // Use a league-specific storage key so league and dashboard have independent collapse states.
   // Start with room for league controls; the league switcher remains one click away.
   const myLeaguesRail = useMyLeaguesRailCollapse({
