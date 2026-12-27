@@ -50,6 +50,8 @@ export type LeagueStanding = {
   keeps: 'dynasty' | 'keeper' | 'none'
   /** `over`: the title is decided. `unknown`: nothing on file says where the season is. */
   stage: 'before' | 'season' | 'playoffs' | 'over' | 'unknown'
+  /** No game has been played in it, and its status alone does not say its season has begun. */
+  unplayed?: boolean
   /** A league that plays a bracket. Only these say that a sport's playoffs have started. */
   bracketed: boolean
   /** You can still win it. Null when that cannot be told. */
@@ -158,7 +160,25 @@ function rankOne(r: LeagueStanding, started: boolean): LeagueListRank {
   return { group: 'redraft', score: 0, fact: missed }
 }
 
-export function rankLeagueList(rows: readonly LeagueStanding[]): LeagueListRanks {
+/**
+ * A league made early for next season reads "in season" as soon as its draft is done. It has not begun while an
+ * older season of that sport has been played and nobody has played in it. (One 2027 test league hid the playoffs
+ * of 60 others the moment its draft ended, 2026-12-27.)
+ */
+function withoutEarlyLeagues(rows: readonly LeagueStanding[]): LeagueStanding[] {
+  const playing = new Map<string, number>()
+  for (const r of rows) {
+    if (!r.sport || r.season == null || r.unplayed || r.stage === 'before' || r.stage === 'unknown') continue
+    playing.set(r.sport, Math.max(r.season, playing.get(r.sport) ?? r.season))
+  }
+  return rows.map((r) => {
+    const season = r.sport ? playing.get(r.sport) : undefined
+    return r.unplayed && r.season != null && season != null && r.season > season ? { ...r, stage: 'before', alive: null, qualified: false } : r
+  })
+}
+
+export function rankLeagueList(all: readonly LeagueStanding[]): LeagueListRanks {
+  const rows = withoutEarlyLeagues(all)
   const started = startedSports(rows)
   if (started.length === 0) return NO_LEAGUE_RANKS
   const on = new Set(started)

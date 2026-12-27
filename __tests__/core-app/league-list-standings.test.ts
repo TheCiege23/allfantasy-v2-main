@@ -126,3 +126,31 @@ describe('a survivor league that has not started', () => {
     expect((await ranks()).new).toMatchObject({ group: 'hunt', fact: { kind: 'alive', alive: 16 } })
   })
 })
+
+describe('a league made early for next season', () => {
+  const native = (wins: number) => ({
+    leagueId: 'early', season: 2027, status: 'active', currentWeek: 1, playoffStartWeek: 15, playoffSeeds: [], playoffMatchups: [],
+    rosters: ['me', 'them'].map((ownerId, i) => ({ id: `r${i}`, ownerId, managerUserId: null, wins, losses: 0, ties: 0, pointsFor: wins * 100, isEliminated: false })),
+  })
+  const early = () => add('early', {}, { platform: 'manual', platformLeagueId: 'manual-2', season: 2027, status: 'in_season', isDynasty: true, leagueType: 'dynasty' })
+
+  it('🛑 does not hide this season’s playoffs once its draft is done', async () => {
+    early()
+    db.native = [native(0)]
+    const ranks = await getLeagueListRanks('me', ['playoffs', 'early'], NOW)
+    expect(ranks.started).toEqual(['NFL'])
+    expect(ranks.byLeague.early!.group).toBe('picks')
+    // January: still a league for the season to come.
+    resetLeagueListRanksMemo()
+    expect((await getLeagueListRanks('me', ['playoffs', 'early'], new Date('2027-01-05T12:00:00Z'))).started).toEqual(['NFL'])
+  })
+
+  it('takes over when its own season begins', async () => {
+    early()
+    db.native = [native(1)]
+    expect((await getLeagueListRanks('me', ['playoffs', 'early'], NOW)).started).toEqual([])
+    resetLeagueListRanksMemo()
+    db.native = [native(0)]
+    expect((await getLeagueListRanks('me', ['playoffs', 'early'], new Date('2027-09-10T12:00:00Z'))).started).toEqual([])
+  })
+})
