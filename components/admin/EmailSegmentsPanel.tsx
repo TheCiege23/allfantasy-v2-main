@@ -34,6 +34,7 @@ type BroadcastResult = {
     cappedAt: number
     sample: PreviewSample[]
     excludedOptOuts: number
+    excludedAccounts?: number
     invalidEntries?: number
   }
   sent: number
@@ -305,6 +306,9 @@ export function EmailSegmentsPanel({ status }: { status: AdminEmailStatus }) {
                 {formatCount(result.preview.recipientCount)} recipients (capped at {formatCount(result.preview.cappedAt)}),
                 {" "}
                 {formatCount(result.preview.excludedOptOuts)} opt-outs excluded.
+                {result.preview.excludedAccounts ? (
+                  <span> {formatCount(result.preview.excludedAccounts)} test or unconfirmed accounts left out.</span>
+                ) : null}
                 {result.preview.invalidEntries ? (
                   <span> {formatCount(result.preview.invalidEntries)} entries did not look like an email and were dropped.</span>
                 ) : null}
