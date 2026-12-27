@@ -5,11 +5,13 @@ import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { z } from 'zod';
+import { reportLanguageRule } from '@/lib/legacy/shareCaptionLanguage';
 
 const openai = getOpenAIRouteClient()
 
 const requestSchema = z.object({
   leagueId: z.string().optional(),
+  language: z.string().optional(),
 });
 
 export async function POST(req: Request) {
@@ -23,10 +25,12 @@ export async function POST(req: Request) {
     }
 
     let leagueId: string | undefined;
+    let language: string | undefined;
     try {
       const body = await req.json();
       const parsed = requestSchema.parse(body);
       leagueId = parsed.leagueId;
+      language = parsed.language;
     } catch {
       leagueId = undefined;
     }
@@ -116,7 +120,7 @@ Output valid JSON only:
   "keyRecommendations": ["2-4 actionable dynasty moves or watches"],
   "windowStatus": "READY_TO_COMPETE|REBUILDING|OVEREXTENDED|AGING_CORE|DIRECTION_NEEDED",
   "shareText": "shareable summary under 280 chars"
-}`;
+}${reportLanguageRule(language)}`;
 
     // Owner, 2026-11-28: every model call is signed in and capped. The daily cap, immediately before the call.
     const gated = await aiCostGate(req, 'legacy_ai_report', session.user.id);

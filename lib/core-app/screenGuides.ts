@@ -455,7 +455,7 @@ const GUIDES: Record<ScreenGuideKey, Record<Lang, ScreenGuide>> = {
       can: [
         'Ve títulos, playoffs y tu récord total',
         'Sigue tu nivel y cómo ganar más',
-        'Comparte tu tarjeta de carrera',
+        'Comparte la tarjeta de tu trayectoria',
       ],
       start: 'Importa temporadas pasadas para que cuente todo tu historial.',
     },

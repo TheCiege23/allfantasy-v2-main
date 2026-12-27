@@ -8,6 +8,11 @@ import { useSession } from 'next-auth/react'
 import { ChevronDown, ChevronUp, Sparkles } from 'lucide-react'
 import { LandingToolVisitTracker } from '@/components/landing/LandingToolVisitTracker'
 import EngagementEventTracker from '@/components/engagement/EngagementEventTracker'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
+import { scoringFormatText } from '@/lib/core-app/scoringFormatText'
+import { careerShareToolMessages } from '@/lib/core-app/messages/careerShareTool'
+import { getIntlLocale } from '@/lib/i18n/constants'
 
 type ShareType = 'legacy' | 'trade' | 'rankings' | 'exposure' | 'waiver'
 type ShareStyle = 'clean' | 'funny' | 'hype' | 'balanced' | 'humble' | 'trash_talk'
@@ -68,29 +73,47 @@ interface RankResponse {
   legacyUsername?: string | null
 }
 
-const SHARE_TABS: Array<{ type: ShareType; icon: string; label: string }> = [
-  { type: 'legacy', icon: '🏆', label: 'My Ranking' },
-  { type: 'trade', icon: '⚔️', label: 'Trade' },
-  { type: 'rankings', icon: '📊', label: 'League Rank' },
-  { type: 'exposure', icon: '📈', label: 'Player Stock' },
-  { type: 'waiver', icon: '💧', label: 'Waiver Pick' },
+type Words = typeof careerShareToolMessages.en
+
+const SHARE_TABS: Array<{ type: ShareType; icon: string }> = [
+  { type: 'legacy', icon: '🏆' },
+  { type: 'trade', icon: '⚔️' },
+  { type: 'rankings', icon: '📊' },
+  { type: 'exposure', icon: '📈' },
+  { type: 'waiver', icon: '💧' },
 ]
 
-const STYLE_OPTIONS: Array<{ value: ShareStyle; label: string }> = [
-  { value: 'balanced', label: '⚖️ Balanced' },
-  { value: 'hype', label: '🔥 Hype' },
-  { value: 'funny', label: '😂 Funny' },
-  { value: 'humble', label: '🙏 Humble' },
-  { value: 'trash_talk', label: '💬 Trash Talk' },
-  { value: 'clean', label: '✨ Clean' },
+const STYLE_OPTIONS: Array<{ value: ShareStyle; icon: string }> = [
+  { value: 'balanced', icon: '⚖️' },
+  { value: 'hype', icon: '🔥' },
+  { value: 'funny', icon: '😂' },
+  { value: 'humble', icon: '🙏' },
+  { value: 'trash_talk', icon: '💬' },
+  { value: 'clean', icon: '✨' },
 ]
 
-const PLATFORM_OPTIONS: Array<{ value: SharePlatform; label: string; limit: string }> = [
-  { value: 'x', label: '𝕏 X / Twitter', limit: '280 chars' },
-  { value: 'instagram', label: '📸 Instagram', limit: '2200 chars' },
-  { value: 'tiktok', label: '🎵 TikTok', limit: '150 chars' },
-  { value: 'threads', label: '🧵 Threads', limit: '500 chars' },
+const PLATFORM_OPTIONS: Array<{ value: SharePlatform; label: string; limit: number }> = [
+  { value: 'x', label: '𝕏 X / Twitter', limit: 280 },
+  { value: 'instagram', label: '📸 Instagram', limit: 2200 },
+  { value: 'tiktok', label: '🎵 TikTok', limit: 150 },
+  { value: 'threads', label: '🧵 Threads', limit: 500 },
 ]
+
+/** The reader's word for a fixed English value (`signal_Buy`, `window_REBUILDING`), or the value itself. */
+function wordFor(m: Words, key: string, value: string): string {
+  const word = (m as Record<string, unknown>)[key]
+  return typeof word === 'string' ? word : value
+}
+
+const REFUSALS = ['refusal_wrongAccount', 'refusal_notLinked', 'refusal_signIn', 'refusal_noLeagues'] as const
+
+/** Why the server said no, when it is something the reader can act on. A technical failure says `fallback`. */
+function shownRefusal(m: Words, sent: string | undefined, fallback: string): string {
+  if (!sent) return fallback
+  if (sent.startsWith("You've reached today's limit")) return m === careerShareToolMessages.en ? sent : m.dailyLimit
+  const known = REFUSALS.find((key) => careerShareToolMessages.en[key] === sent)
+  return known ? m[known] : fallback
+}
 
 function formatWindowStatus(status: string | undefined) {
   return String(status ?? '')
@@ -99,20 +122,21 @@ function formatWindowStatus(status: string | undefined) {
 }
 
 function LoginRequiredState() {
+  const m = useMessages(careerShareToolMessages)
   return (
     <div className="min-h-screen bg-[#07071a] text-white">
       <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
         <div className="rounded-3xl border border-white/8 bg-[#0c0c1e] p-8 text-center">
-          <div className="text-xs font-bold uppercase tracking-[0.3em] text-violet-300">Career Share</div>
-          <h1 className="mt-4 text-3xl font-black">Sign in to build share-ready posts</h1>
+          <div className="text-xs font-bold uppercase tracking-[0.3em] text-violet-300">{m.title}</div>
+          <h1 className="mt-4 text-3xl font-black">{m.signInTitle}</h1>
           <p className="mt-3 text-sm leading-6 text-white/55">
-            Chimmy writes the caption, your career data loads itself, and sharing earns you a token once a day.
+            {m.signInBody}
           </p>
           <Link
             href="/login?callbackUrl=%2Fcareer-share"
             className="mt-6 inline-flex rounded-2xl border border-violet-500/30 bg-violet-500/10 px-5 py-3 text-sm font-bold text-violet-200 hover:bg-violet-500/20"
           >
-            Go to Login
+            {m.signIn}
           </Link>
         </div>
       </div>
@@ -122,11 +146,14 @@ function LoginRequiredState() {
 
 export default function CareerSharePage() {
   const { data: session, status } = useSession()
+  const m = useMessages(careerShareToolMessages)
+  const { language } = useOptionalLanguage()
 
   const [activeType, setActiveType] = useState<ShareType>('legacy')
   const [style, setStyle] = useState<ShareStyle>('balanced')
   const [platform, setPlatform] = useState<SharePlatform>('x')
   const [username, setUsername] = useState('')
+  const usernameTyped = useRef(false)
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<ShareResult | null>(null)
   const [activeCaption, setActiveCaption] = useState('')
@@ -134,7 +161,7 @@ export default function CareerSharePage() {
   const [reportLoading, setReportLoading] = useState(false)
   const [reportExpanded, setReportExpanded] = useState(true)
   const [rewards, setRewards] = useState<RewardStatus | null>(null)
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<'no' | 'copied' | 'token'>('no')
   const [error, setError] = useState<string | null>(null)
   const [rateLimitSecs, setRateLimitSecs] = useState(0)
 
@@ -225,11 +252,12 @@ export default function CareerSharePage() {
     }
   }, [])
 
-  const claimReward = useCallback(async () => {
-    if (!result) return
+  /** True when this share earned today's token; a second share the same day earns nothing. */
+  const claimReward = useCallback(async (): Promise<boolean> => {
+    if (!result) return false
 
     try {
-      await fetch('/api/legacy/share-reward', {
+      const res = await fetch('/api/legacy/share-reward', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -243,9 +271,12 @@ export default function CareerSharePage() {
           platform,
         }),
       })
+      const earned = ((await res.json().catch(() => ({}))) as { success?: boolean }).success === true
       await loadRewards()
+      return earned
     } catch {
       // Non-fatal. Sharing should still succeed even if token sync fails.
+      return false
     }
   }, [activeCaption, activeType, loadRewards, platform, result, selectedLeagueId])
 
@@ -258,13 +289,14 @@ export default function CareerSharePage() {
 
     try {
       await navigator.clipboard.writeText(text)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 2000)
-      await claimReward()
     } catch {
-      setError('Could not copy the caption to your clipboard.')
+      setError(m.clipboardFailed)
+      return
     }
-  }, [activeCaption, claimReward, result])
+    setCopied('copied')
+    if (await claimReward()) setCopied('token')
+    window.setTimeout(() => setCopied('no'), 2000)
+  }, [activeCaption, claimReward, m, result])
 
   const loadDynastyReport = useCallback(async () => {
     setReportLoading(true)
@@ -274,7 +306,7 @@ export default function CareerSharePage() {
       const res = await fetch('/api/legacy/ai-report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(selectedLeagueId ? { leagueId: selectedLeagueId } : {}),
+        body: JSON.stringify({ ...(selectedLeagueId ? { leagueId: selectedLeagueId } : {}), language }),
       })
       const data = (await res.json().catch(() => ({}))) as { success?: boolean; report?: DynastyReport; error?: string; message?: string }
       if (data.success && data.report) {
@@ -282,14 +314,14 @@ export default function CareerSharePage() {
         setReportExpanded(true)
       } else {
         // The daily cap (429) carries a sentence saying when it resets; prefer it to the bare error word.
-        throw new Error((res.status === 429 && data.message) || data.error || 'Report failed')
+        setError(shownRefusal(m, (res.status === 429 && data.message) || data.error, m.reportFailed))
       }
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Report failed')
+    } catch {
+      setError(m.reportFailed)
     } finally {
       setReportLoading(false)
     }
-  }, [selectedLeagueId])
+  }, [language, m, selectedLeagueId])
 
   const generate = useCallback(async () => {
     if (!username.trim() || loading) return
@@ -298,18 +330,18 @@ export default function CareerSharePage() {
       const giving = tradeGiveList.filter((entry) => entry.trim())
       const getting = tradeGetList.filter((entry) => entry.trim())
       if (giving.length === 0 || getting.length === 0) {
-        setError('Add at least one player on each side of the trade.')
+        setError(m.needBothSides)
         return
       }
     }
 
     if (activeType === 'exposure' && !playerName.trim()) {
-      setError('Add a player name for the Player Stock share.')
+      setError(m.needStockPlayer)
       return
     }
 
     if (activeType === 'waiver' && !waiverPlayer.trim()) {
-      setError('Add a player name for the Waiver Pick share.')
+      setError(m.needWaiverPlayer)
       return
     }
 
@@ -322,6 +354,7 @@ export default function CareerSharePage() {
       share_type: activeType,
       style,
       platform,
+      language,
     }
 
     if (activeType === 'legacy' && rankData) {
@@ -389,11 +422,13 @@ export default function CareerSharePage() {
       if (res.status === 429) {
         const secs = data.rate_limit?.retryAfterSec ?? 60
         startRateLimitCountdown(secs)
-        throw new Error(`Rate limited. Try again in ${secs}s.`)
+        setError(m.tooFastError(secs))
+        return
       }
 
       if (!res.ok || !data.ok || !data.caption || !Array.isArray(data.alt_captions) || !Array.isArray(data.hashtags) || !data.platform || !data.style || !data.share_text || !data.rate_limit) {
-        throw new Error(data.error ?? 'Generation failed')
+        setError(shownRefusal(m, data.error, m.captionFailed))
+        return
       }
 
       const nextResult: ShareResult = {
@@ -412,8 +447,8 @@ export default function CareerSharePage() {
 
       setResult(nextResult)
       setActiveCaption(nextResult.caption)
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Generation failed')
+    } catch {
+      setError(m.captionFailed)
     } finally {
       setLoading(false)
     }
@@ -421,7 +456,9 @@ export default function CareerSharePage() {
     activeType,
     currentLeague?.name,
     faabPct,
+    language,
     loading,
+    m,
     myRank,
     outlook,
     ownershipPct,
@@ -515,15 +552,17 @@ export default function CareerSharePage() {
     }
   }, [loadRewards, selectedLeagueId, status])
 
+  // Ours until the reader types: the linked Sleeper name arrives after the login's own name, and the
+  // server writes for that account only.
   useEffect(() => {
-    if (username.trim()) return
-    const fallback =
+    if (usernameTyped.current) return
+    const own =
       legacyUsername?.trim() ||
       session?.user?.name?.trim() ||
       session?.user?.email?.split('@')[0]?.trim() ||
       ''
-    if (fallback) setUsername(fallback)
-  }, [legacyUsername, session?.user?.email, session?.user?.name, username])
+    if (own) setUsername(own)
+  }, [legacyUsername, session?.user?.email, session?.user?.name])
 
   useEffect(() => {
     if (!currentLeague) return
@@ -531,10 +570,10 @@ export default function CareerSharePage() {
       setLeagueName(currentLeague.name)
       setTotalTeams(currentLeague.teamCount || 12)
       if (!outlook.trim() && currentLeague.isDynasty) {
-        setOutlook('Dynasty contender')
+        setOutlook(m.dynastyContender)
       }
     }
-  }, [activeType, currentLeague, leagueName, outlook])
+  }, [activeType, currentLeague, leagueName, m, outlook])
 
   if (status === 'loading') {
     return <div className="min-h-screen bg-[#07071a]" />
@@ -558,9 +597,9 @@ export default function CareerSharePage() {
           <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
             <div>
               <div className="mb-0.5 text-xs font-bold uppercase tracking-widest text-violet-400">Chimmy</div>
-              <h1 className="text-xl font-black text-white">Career Share</h1>
+              <h1 className="text-xl font-black text-white">{m.title}</h1>
               <p className="mt-0.5 text-xs text-white/40">
-                Captions for any fantasy moment. Sharing earns one token, once a day.
+                {m.intro}
               </p>
             </div>
 
@@ -569,15 +608,15 @@ export default function CareerSharePage() {
                 href="/tools-hub"
                 className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-bold text-white/60 hover:border-white/20 hover:text-white"
               >
-                Back to Tools Hub
+                {m.back}
               </Link>
               {rewards ? (
                 <div className="flex items-center gap-3">
                   <div className="rounded-2xl border border-yellow-500/30 bg-yellow-500/10 px-4 py-2 text-center">
                     <div className="text-lg font-black text-yellow-400">{rewards.unredeemedTokens}</div>
-                    <div className="text-[11px] uppercase tracking-wide text-yellow-400/60">Tokens</div>
+                    <div className="text-[11px] uppercase tracking-wide text-yellow-400/60">{m.tokens}</div>
                   </div>
-                  {!rewards.canShareToday ? <div className="text-[11px] text-white/30">✓ Token earned today</div> : null}
+                  {!rewards.canShareToday ? <div className="text-[11px] text-white/30">{m.tokenToday}</div> : null}
                 </div>
               ) : null}
             </div>
@@ -602,7 +641,7 @@ export default function CareerSharePage() {
                 }`}
               >
                 <span className="mr-2">{tab.icon}</span>
-                <span>{tab.label}</span>
+                <span>{wordFor(m, `tab_${tab.type}`, tab.type)}</span>
               </button>
             ))}
           </div>
@@ -614,14 +653,14 @@ export default function CareerSharePage() {
               {leagues.length > 0 ? (
                 <div className="rounded-2xl border border-white/8 bg-[#0c0c1e] p-5">
                   <label className="mb-2 block text-[11px] font-bold uppercase tracking-widest text-white/40">
-                    League Context
+                    {m.league}
                   </label>
                   <select
                     value={selectedLeagueId}
                     onChange={(event) => setSelectedLeagueId(event.target.value)}
                     className="w-full rounded-xl border border-white/8 bg-[#0a0a1a] px-3 py-2 text-sm text-white focus:border-cyan-500/40 focus:outline-none"
                   >
-                    <option value="">No specific league</option>
+                    <option value="">{m.noLeague}</option>
                     {leagues.map((league) => (
                       <option key={league.id} value={league.id}>
                         {league.name} · {league.platform} · {league.sport}
@@ -630,7 +669,7 @@ export default function CareerSharePage() {
                   </select>
                   {currentLeague ? (
                     <p className="mt-2 text-[11px] leading-relaxed text-white/35">
-                      {currentLeague.teamCount} teams · {currentLeague.scoring} · {currentLeague.isDynasty ? 'Dynasty' : 'Redraft'}
+                      {m.leagueLine(currentLeague.teamCount, scoringFormatText(currentLeague.scoring, language), currentLeague.isDynasty)}
                     </p>
                   ) : null}
                 </div>
@@ -638,40 +677,43 @@ export default function CareerSharePage() {
 
               <div className="rounded-2xl border border-white/8 bg-[#0c0c1e] p-5">
                 <label className="mb-2 block text-[11px] font-bold uppercase tracking-widest text-white/40">
-                  Sleeper Username
+                  {m.username}
                 </label>
                 <input
                   value={username}
-                  onChange={(event) => setUsername(event.target.value)}
-                  placeholder="your_username"
+                  onChange={(event) => {
+                    usernameTyped.current = true
+                    setUsername(event.target.value)
+                  }}
+                  placeholder={m.usernamePlaceholder}
                   className="w-full border-b border-white/10 bg-transparent pb-1 text-sm text-white placeholder:text-white/20 focus:outline-none"
                 />
                 <p className="mt-2 text-[11px] leading-relaxed text-white/30">
-                  This is used inside the generated caption prompt. You can overwrite the auto-filled value anytime.
+                  {m.usernameNote}
                 </p>
               </div>
 
               {activeType === 'legacy' ? (
                 <div className="space-y-4 rounded-2xl border border-white/8 bg-[#0c0c1e] p-5">
-                  <p className="text-[11px] font-bold uppercase tracking-widest text-white/40">Career Data (optional)</p>
+                  <p className="text-[11px] font-bold uppercase tracking-widest text-white/40">{m.careerData}</p>
                   <p className="text-[11px] leading-relaxed text-white/30">
-                    Pull in your dynasty report and ranking snapshot. If you skip this, Chimmy still writes a general career-share caption.
+                    {m.careerDataNote}
                   </p>
 
                   {rankImported && rankData ? (
                     <div className="rounded-xl bg-white/3 p-3 text-[11px] text-white/60">
                       <div className="mb-1 flex items-center justify-between gap-2">
                         <span className="font-bold text-white/80">{rankData.careerTierName}</span>
-                        <span className="text-violet-300">Level {rankData.careerLevel}</span>
+                        <span className="text-violet-300">{m.level(rankData.careerLevel)}</span>
                       </div>
                       <div>
-                        {Number(rankData.careerXp).toLocaleString()} XP
-                        {rankData.aiReportGrade ? ` · Chimmy Grade ${rankData.aiReportGrade}` : ''}
+                        {Number(rankData.careerXp).toLocaleString(getIntlLocale(language))} XP
+                        {rankData.aiReportGrade ? ` · ${m.chimmyGradeIs(rankData.aiReportGrade)}` : ''}
                       </div>
                     </div>
                   ) : (
                     <div className="rounded-xl bg-white/3 p-3 text-[11px] text-white/45">
-                      No imported legacy rank found yet. You can still generate a generic career-share caption.
+                      {m.noRank}
                     </div>
                   )}
 
@@ -681,12 +723,12 @@ export default function CareerSharePage() {
                     disabled={reportLoading}
                     className="w-full rounded-xl border border-violet-500/30 py-2 text-xs font-bold text-violet-400 transition-all hover:bg-violet-500/10 disabled:opacity-40"
                   >
-                    {reportLoading ? '⏳ Loading dynasty report...' : '⚡ Load My Dynasty Report'}
+                    {reportLoading ? m.loadingReport : m.loadReport}
                   </button>
 
                   {report ? (
                     <div className="rounded-xl bg-white/3 p-3 text-[11px] text-white/60">
-                      <div className="mb-1 font-bold text-white/80">{formatWindowStatus(report.windowStatus)}</div>
+                      <div className="mb-1 font-bold text-white/80">{wordFor(m, `window_${report.windowStatus}`, formatWindowStatus(report.windowStatus))}</div>
                       <div>{report.overallOutlook.slice(0, 120)}...</div>
                     </div>
                   ) : null}
@@ -695,10 +737,10 @@ export default function CareerSharePage() {
 
               {activeType === 'trade' ? (
                 <div className="space-y-4 rounded-2xl border border-white/8 bg-[#0c0c1e] p-5">
-                  <p className="text-[11px] font-bold uppercase tracking-widest text-white/40">Trade Details</p>
+                  <p className="text-[11px] font-bold uppercase tracking-widest text-white/40">{m.tradeDetails}</p>
 
                   <div>
-                    <label className="mb-1.5 block text-[11px] text-white/40">You Give</label>
+                    <label className="mb-1.5 block text-[11px] text-white/40">{m.youGive}</label>
                     {tradeGiveList.map((value, index) => (
                       <input
                         key={`give-${index}`}
@@ -706,7 +748,7 @@ export default function CareerSharePage() {
                         onChange={(event) =>
                           setTradeGiveList((current) => current.map((entry, entryIndex) => (entryIndex === index ? event.target.value : entry)))
                         }
-                        placeholder={`Player ${index + 1}`}
+                        placeholder={m.playerN(index + 1)}
                         className="mb-1.5 w-full rounded-xl border border-white/8 bg-white/4 px-3 py-2 text-xs text-white placeholder:text-white/20 focus:border-red-500/50 focus:outline-none"
                       />
                     ))}
@@ -715,12 +757,12 @@ export default function CareerSharePage() {
                       onClick={() => setTradeGiveList((current) => [...current, ''])}
                       className="text-[11px] text-white/30 hover:text-white/60"
                     >
-                      + Add player
+                      {m.addPlayer}
                     </button>
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-[11px] text-white/40">You Get</label>
+                    <label className="mb-1.5 block text-[11px] text-white/40">{m.youGet}</label>
                     {tradeGetList.map((value, index) => (
                       <input
                         key={`get-${index}`}
@@ -728,7 +770,7 @@ export default function CareerSharePage() {
                         onChange={(event) =>
                           setTradeGetList((current) => current.map((entry, entryIndex) => (entryIndex === index ? event.target.value : entry)))
                         }
-                        placeholder={`Player ${index + 1}`}
+                        placeholder={m.playerN(index + 1)}
                         className="mb-1.5 w-full rounded-xl border border-white/8 bg-white/4 px-3 py-2 text-xs text-white placeholder:text-white/20 focus:border-green-500/50 focus:outline-none"
                       />
                     ))}
@@ -737,22 +779,22 @@ export default function CareerSharePage() {
                       onClick={() => setTradeGetList((current) => [...current, ''])}
                       className="text-[11px] text-white/30 hover:text-white/60"
                     >
-                      + Add player
+                      {m.addPlayer}
                     </button>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="mb-1 block text-[11px] text-white/40">Chimmy Grade</label>
+                      <label className="mb-1 block text-[11px] text-white/40">{m.chimmyGrade}</label>
                       <input
                         value={tradeGrade}
                         onChange={(event) => setTradeGrade(event.target.value)}
-                        placeholder="A, B+, etc"
+                        placeholder={m.gradePlaceholder}
                         className="w-full rounded-xl border border-white/8 bg-white/4 px-3 py-2 text-xs text-white placeholder:text-white/20 focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] text-white/40">Format</label>
+                      <label className="mb-1 block text-[11px] text-white/40">{m.format}</label>
                       <select
                         value={tradeFormat}
                         onChange={(event) => setTradeFormat(event.target.value)}
@@ -768,11 +810,11 @@ export default function CareerSharePage() {
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-[11px] text-white/40">Verdict</label>
+                    <label className="mb-1 block text-[11px] text-white/40">{m.verdict}</label>
                     <input
                       value={tradeVerdict}
                       onChange={(event) => setTradeVerdict(event.target.value)}
-                      placeholder="Smash accept, fair deal, pass, etc."
+                      placeholder={m.verdictPlaceholder}
                       className="w-full rounded-xl border border-white/8 bg-white/4 px-3 py-2 text-xs text-white placeholder:text-white/20 focus:outline-none"
                     />
                   </div>
@@ -781,16 +823,16 @@ export default function CareerSharePage() {
 
               {activeType === 'rankings' ? (
                 <div className="space-y-3 rounded-2xl border border-white/8 bg-[#0c0c1e] p-5">
-                  <p className="text-[11px] font-bold uppercase tracking-widest text-white/40">League Standing</p>
+                  <p className="text-[11px] font-bold uppercase tracking-widest text-white/40">{m.leagueStanding}</p>
                   <input
                     value={leagueName}
                     onChange={(event) => setLeagueName(event.target.value)}
-                    placeholder="League name"
+                    placeholder={m.leagueName}
                     className="w-full rounded-xl border border-white/8 bg-white/4 px-3 py-2 text-xs text-white placeholder:text-white/20 focus:outline-none"
                   />
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="mb-1 block text-[11px] text-white/40">My Rank</label>
+                      <label className="mb-1 block text-[11px] text-white/40">{m.myRank}</label>
                       <input
                         type="number"
                         min={1}
@@ -800,7 +842,7 @@ export default function CareerSharePage() {
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] text-white/40">Total Teams</label>
+                      <label className="mb-1 block text-[11px] text-white/40">{m.totalTeams}</label>
                       <input
                         type="number"
                         min={2}
@@ -813,13 +855,13 @@ export default function CareerSharePage() {
                   <input
                     value={rosterValue}
                     onChange={(event) => setRosterValue(event.target.value)}
-                    placeholder="Roster value (e.g. 52,400)"
+                    placeholder={m.rosterValue}
                     className="w-full rounded-xl border border-white/8 bg-white/4 px-3 py-2 text-xs text-white placeholder:text-white/20 focus:outline-none"
                   />
                   <input
                     value={outlook}
                     onChange={(event) => setOutlook(event.target.value)}
-                    placeholder="Chimmy outlook (e.g. Contender)"
+                    placeholder={m.outlook}
                     className="w-full rounded-xl border border-white/8 bg-white/4 px-3 py-2 text-xs text-white placeholder:text-white/20 focus:outline-none"
                   />
                 </div>
@@ -827,16 +869,16 @@ export default function CareerSharePage() {
 
               {activeType === 'exposure' ? (
                 <div className="space-y-3 rounded-2xl border border-white/8 bg-[#0c0c1e] p-5">
-                  <p className="text-[11px] font-bold uppercase tracking-widest text-white/40">Player Stock</p>
+                  <p className="text-[11px] font-bold uppercase tracking-widest text-white/40">{m.playerStock}</p>
                   <input
                     value={playerName}
                     onChange={(event) => setPlayerName(event.target.value)}
-                    placeholder="Player name"
+                    placeholder={m.playerName}
                     className="w-full rounded-xl border border-white/8 bg-white/4 px-3 py-2 text-xs text-white placeholder:text-white/20 focus:outline-none"
                   />
                   <div className="grid grid-cols-3 gap-2">
                     <div>
-                      <label className="mb-1 block text-[11px] text-white/40">Owned %</label>
+                      <label className="mb-1 block text-[11px] text-white/40">{m.ownedPct}</label>
                       <input
                         type="number"
                         min={0}
@@ -847,7 +889,7 @@ export default function CareerSharePage() {
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] text-white/40">Owned in</label>
+                      <label className="mb-1 block text-[11px] text-white/40">{m.ownedIn}</label>
                       <input
                         type="number"
                         min={0}
@@ -857,7 +899,7 @@ export default function CareerSharePage() {
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] text-white/40">of</label>
+                      <label className="mb-1 block text-[11px] text-white/40">{m.ownedOf}</label>
                       <input
                         type="number"
                         min={1}
@@ -868,7 +910,7 @@ export default function CareerSharePage() {
                     </div>
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-[11px] text-white/40">Signal</label>
+                    <label className="mb-1.5 block text-[11px] text-white/40">{m.signal}</label>
                     <div className="flex flex-wrap gap-2">
                       {['Buy', 'Hold', 'Sell', 'Buy Low', 'Sell High'].map((option) => (
                         <button
@@ -879,7 +921,7 @@ export default function CareerSharePage() {
                             signal === option ? 'bg-cyan-500 text-black' : 'bg-white/6 text-white/50 hover:bg-white/10'
                           }`}
                         >
-                          {option}
+                          {wordFor(m, `signal_${option}`, option)}
                         </button>
                       ))}
                     </div>
@@ -889,16 +931,16 @@ export default function CareerSharePage() {
 
               {activeType === 'waiver' ? (
                 <div className="space-y-3 rounded-2xl border border-white/8 bg-[#0c0c1e] p-5">
-                  <p className="text-[11px] font-bold uppercase tracking-widest text-white/40">Waiver Pick</p>
+                  <p className="text-[11px] font-bold uppercase tracking-widest text-white/40">{m.waiverPick}</p>
                   <input
                     value={waiverPlayer}
                     onChange={(event) => setWaiverPlayer(event.target.value)}
-                    placeholder="Player name"
+                    placeholder={m.playerName}
                     className="w-full rounded-xl border border-white/8 bg-white/4 px-3 py-2 text-xs text-white placeholder:text-white/20 focus:outline-none"
                   />
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="mb-1 block text-[11px] text-white/40">Action</label>
+                      <label className="mb-1 block text-[11px] text-white/40">{m.action}</label>
                       <select
                         value={recommendation}
                         onChange={(event) => setRecommendation(event.target.value)}
@@ -906,13 +948,13 @@ export default function CareerSharePage() {
                       >
                         {['Add', 'Drop', 'Stream', 'Stash', 'Start', 'Sit'].map((action) => (
                           <option key={action} value={action}>
-                            {action}
+                            {wordFor(m, `action_${action}`, action)}
                           </option>
                         ))}
                       </select>
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] text-white/40">FAAB %</label>
+                      <label className="mb-1 block text-[11px] text-white/40">{m.faabPct}</label>
                       <input
                         type="number"
                         min={0}
@@ -927,14 +969,14 @@ export default function CareerSharePage() {
                     value={waiverReason}
                     onChange={(event) => setWaiverReason(event.target.value)}
                     rows={3}
-                    placeholder="Why pick up this player?"
+                    placeholder={m.waiverWhy}
                     className="w-full resize-none rounded-xl border border-white/8 bg-white/4 px-3 py-2 text-xs text-white placeholder:text-white/20 focus:outline-none"
                   />
                 </div>
               ) : null}
 
               <div className="rounded-2xl border border-white/8 bg-[#0c0c1e] p-5">
-                <p className="mb-3 text-[11px] font-bold uppercase tracking-widest text-white/40">Caption Style</p>
+                <p className="mb-3 text-[11px] font-bold uppercase tracking-widest text-white/40">{m.captionStyle}</p>
                 <div className="grid grid-cols-2 gap-2">
                   {STYLE_OPTIONS.map((option) => (
                     <button
@@ -947,14 +989,14 @@ export default function CareerSharePage() {
                           : 'bg-white/4 text-white/50 hover:bg-white/8'
                       }`}
                     >
-                      {option.label}
+                      {option.icon} {wordFor(m, `style_${option.value}`, option.value)}
                     </button>
                   ))}
                 </div>
               </div>
 
               <div className="rounded-2xl border border-white/8 bg-[#0c0c1e] p-5">
-                <p className="mb-3 text-[11px] font-bold uppercase tracking-widest text-white/40">Platform</p>
+                <p className="mb-3 text-[11px] font-bold uppercase tracking-widest text-white/40">{m.platform}</p>
                 <div className="grid grid-cols-2 gap-2">
                   {PLATFORM_OPTIONS.map((option) => (
                     <button
@@ -968,7 +1010,7 @@ export default function CareerSharePage() {
                       }`}
                     >
                       <div className="text-xs font-bold">{option.label}</div>
-                      <div className="mt-0.5 text-[11px] opacity-50">{option.limit}</div>
+                      <div className="mt-0.5 text-[11px] opacity-50">{m.chars(option.limit)}</div>
                     </button>
                   ))}
                 </div>
@@ -985,7 +1027,7 @@ export default function CareerSharePage() {
 
               {rateLimitSecs > 0 ? (
                 <div className="rounded-2xl border border-yellow-500/20 bg-yellow-500/10 p-4 text-center text-xs text-yellow-300">
-                  ⏱ Rate limited — try again in {rateLimitSecs}s
+                  ⏱ {m.tooFast(rateLimitSecs)}
                 </div>
               ) : null}
 
@@ -1004,10 +1046,10 @@ export default function CareerSharePage() {
                     <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
                       <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" strokeDasharray="40" strokeDashoffset="10" />
                     </svg>
-                    Chimmy is writing…
+                    {m.writing}
                   </span>
                 ) : (
-                  '✨ Generate Caption'
+                  m.generate
                 )}
               </button>
             </div>
@@ -1021,9 +1063,9 @@ export default function CareerSharePage() {
                     className="flex w-full items-center justify-between gap-3 p-5 text-left"
                   >
                     <div>
-                      <p className="text-[11px] font-bold uppercase tracking-widest text-cyan-400">🤖 Dynasty Chimmy Report</p>
+                      <p className="text-[11px] font-bold uppercase tracking-widest text-cyan-400">{m.reportTitle}</p>
                       <p className="mt-1 text-xs text-white/35">
-                        Loads separately from caption generation so your share flow stays fast.
+                        {m.reportNote}
                       </p>
                     </div>
                     {reportExpanded ? <ChevronUp className="h-4 w-4 text-white/45" /> : <ChevronDown className="h-4 w-4 text-white/45" />}
@@ -1033,13 +1075,13 @@ export default function CareerSharePage() {
                     <div className="border-t border-white/6 px-5 pb-5 pt-4">
                       {!report && !reportLoading ? (
                         <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] p-4 text-sm text-white/45">
-                          Load your dynasty report from the left panel to add a Chimmy-backed career snapshot here.
+                          {m.reportEmpty}
                         </div>
                       ) : null}
 
                       {reportLoading ? (
                         <div className="rounded-xl border border-white/8 bg-white/[0.03] p-5 text-sm text-white/50">
-                          Loading your dynasty report...
+                          {m.reportLoading}
                         </div>
                       ) : null}
 
@@ -1057,23 +1099,23 @@ export default function CareerSharePage() {
                                     : 'border-yellow-500/30 bg-yellow-500/20 text-yellow-300'
                               }`}
                             >
-                              {formatWindowStatus(report.windowStatus)}
+                              {wordFor(m, `window_${report.windowStatus}`, formatWindowStatus(report.windowStatus))}
                             </span>
-                            <span className="text-xs text-white/40">Confidence: {report.confidenceScore}/100</span>
+                            <span className="text-xs text-white/40">{m.confidence(report.confidenceScore)}</span>
                             {report.projected3YearRank ? (
-                              <span className="text-xs text-white/40">3-Year Outlook: {report.projected3YearRank}</span>
+                              <span className="text-xs text-white/40">{m.threeYear(report.projected3YearRank)}</span>
                             ) : null}
                           </div>
 
                           {report.topDynastyAssets.length > 0 ? (
                             <div>
-                              <p className="mb-2 text-[11px] uppercase tracking-widest text-white/30">Top Dynasty Assets</p>
+                              <p className="mb-2 text-[11px] uppercase tracking-widest text-white/30">{m.topAssets}</p>
                               <div className="space-y-2">
                                 {report.topDynastyAssets.slice(0, 3).map((asset) => (
                                   <div key={`${asset.name}-${asset.dynastyTier}`} className="rounded-xl bg-white/3 px-3 py-3">
                                     <div className="flex items-center gap-2">
                                       <span className="rounded-lg bg-cyan-500/10 px-2 py-0.5 text-[11px] font-black uppercase text-cyan-300">
-                                        {asset.dynastyTier}
+                                        {wordFor(m, `tier_${asset.dynastyTier}`, asset.dynastyTier)}
                                       </span>
                                       <span className="text-xs font-semibold text-white/85">{asset.name}</span>
                                     </div>
@@ -1086,7 +1128,7 @@ export default function CareerSharePage() {
 
                           {report.keyRecommendations.length > 0 ? (
                             <div>
-                              <p className="mb-2 text-[11px] uppercase tracking-widest text-white/30">Key Moves</p>
+                              <p className="mb-2 text-[11px] uppercase tracking-widest text-white/30">{m.keyMoves}</p>
                               <div className="space-y-2">
                                 {report.keyRecommendations.map((recommendationItem, index) => (
                                   <div key={`${recommendationItem}-${index}`} className="flex gap-2 text-xs text-white/60">
@@ -1107,26 +1149,26 @@ export default function CareerSharePage() {
               {!result && !loading ? (
                 <div className="rounded-3xl border border-dashed border-white/15 bg-transparent p-12 text-center">
                   <div className="mb-4 text-5xl">🚀</div>
-                  <h3 className="mb-2 text-lg font-bold text-white">Share Your Fantasy Story</h3>
+                  <h3 className="mb-2 text-lg font-bold text-white">{m.emptyTitle}</h3>
                   <p className="mx-auto max-w-sm text-sm text-white/40">
-                    Choose a share type, fill in your details, and let Chimmy write the caption for the platform you pick.
+                    {m.emptyBody}
                   </p>
                   <div className="mx-auto mt-6 grid max-w-xs grid-cols-2 gap-3 text-xs text-white/30">
                     <div className="flex items-center gap-2">
                       <span>🏆</span>
-                      <span>Career rank captions</span>
+                      <span>{m.emptyRank}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <span>⚔️</span>
-                      <span>Trade debate posts</span>
+                      <span>{m.emptyTrade}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <span>📊</span>
-                      <span>League standing flex</span>
+                      <span>{m.emptyStanding}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <span>📈</span>
-                      <span>Player stock takes</span>
+                      <span>{m.emptyPlayers}</span>
                     </div>
                   </div>
                 </div>
@@ -1143,7 +1185,7 @@ export default function CareerSharePage() {
                       />
                     ))}
                   </div>
-                  <p className="text-sm text-white/60">Chimmy is writing your caption…</p>
+                  <p className="text-sm text-white/60">{m.writingCaption}</p>
                 </div>
               ) : null}
 
@@ -1153,13 +1195,13 @@ export default function CareerSharePage() {
                     <div className="h-0.5 w-full bg-gradient-to-r from-violet-500 via-cyan-500 to-violet-500" />
                     <div className="p-6">
                       <div className="mb-4 flex items-center justify-between">
-                        <span className="text-[11px] font-bold uppercase tracking-widest text-violet-400">Generated Caption</span>
+                        <span className="text-[11px] font-bold uppercase tracking-widest text-violet-400">{m.generated}</span>
                         <div className="flex items-center gap-2">
                           <span className="text-[11px] text-white/30">
-                            {activeCaption.length}/{platformMeta.limit}
+                            {activeCaption.length}/{m.chars(platformMeta.limit)}
                           </span>
                           {result.rate_limit.remaining > 0 ? (
-                            <span className="text-[11px] text-white/25">{result.rate_limit.remaining} left</span>
+                            <span className="text-[11px] text-white/25">{m.left(result.rate_limit.remaining)}</span>
                           ) : null}
                         </div>
                       </div>
@@ -1190,11 +1232,11 @@ export default function CareerSharePage() {
                           onClick={() => void copyCaption()}
                           className="flex-1 rounded-xl py-3 text-sm font-bold transition-all"
                           style={{
-                            background: copied ? '#10b981' : 'linear-gradient(135deg, #7c3aed, #0891b2)',
+                            background: copied !== 'no' ? '#10b981' : 'linear-gradient(135deg, #7c3aed, #0891b2)',
                             color: 'white',
                           }}
                         >
-                          {copied ? '✓ Copied! Token earned 🎉' : '📋 Copy Caption'}
+                          {copied === 'token' ? m.copiedToken : copied === 'copied' ? m.copied : m.copy}
                         </button>
 
                         {platform === 'x' ? (
@@ -1205,11 +1247,11 @@ export default function CareerSharePage() {
                             onClick={() => void claimReward()}
                             className="rounded-xl bg-white/8 px-4 py-3 text-sm font-bold text-white/70 transition-all hover:bg-white/15 hover:text-white"
                           >
-                            Post to 𝕏
+                            {m.postToX}
                           </a>
                         ) : (
                           <div className="flex items-center rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-xs text-white/45">
-                            Copy first, then paste into {platformMeta.label}.
+                            {m.pasteInto(platformMeta.label)}
                           </div>
                         )}
                       </div>
@@ -1218,7 +1260,7 @@ export default function CareerSharePage() {
 
                   {result.alt_captions.length > 0 ? (
                     <div className="rounded-2xl border border-white/8 bg-[#0c0c1e] p-5">
-                      <p className="mb-3 text-[11px] font-bold uppercase tracking-widest text-white/30">Alternate Captions</p>
+                      <p className="mb-3 text-[11px] font-bold uppercase tracking-widest text-white/30">{m.alternates}</p>
                       <div className="space-y-3">
                         {result.alt_captions.map((caption, index) => (
                           <button
@@ -1235,7 +1277,7 @@ export default function CareerSharePage() {
                           </button>
                         ))}
                       </div>
-                      <p className="mt-2 text-[11px] text-white/25">Click any caption to switch to it</p>
+                      <p className="mt-2 text-[11px] text-white/25">{m.alternatesNote}</p>
                     </div>
                   ) : null}
 
@@ -1243,17 +1285,17 @@ export default function CareerSharePage() {
                     <div className="rounded-2xl border border-yellow-500/20 bg-yellow-500/5 p-5">
                       <div className="flex items-center justify-between">
                         <div>
-                          <p className="mb-0.5 text-[11px] font-bold uppercase tracking-widest text-yellow-400">🎁 Share Tokens</p>
-                          <p className="text-xs text-white/40">Copy or share your caption to earn 1 free Chimmy token per day</p>
+                          <p className="mb-0.5 text-[11px] font-bold uppercase tracking-widest text-yellow-400">{m.shareTokens}</p>
+                          <p className="text-xs text-white/40">{m.earnOnCopy}</p>
                         </div>
                         <div className="text-center">
                           <div className="text-2xl font-black text-yellow-400">{rewards.unredeemedTokens}</div>
-                          <div className="text-[11px] text-yellow-400/60">available</div>
+                          <div className="text-[11px] text-yellow-400/60">{m.available}</div>
                         </div>
                       </div>
                       {!rewards.canShareToday ? (
                         <p className="mt-3 flex items-center gap-1 text-[11px] text-green-400">
-                          ✓ You already earned your token for today — come back tomorrow!
+                          {m.alreadyEarned}
                         </p>
                       ) : null}
                     </div>
@@ -1265,17 +1307,17 @@ export default function CareerSharePage() {
                 <div className="rounded-2xl border border-yellow-500/20 bg-yellow-500/5 p-5">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="mb-0.5 text-[11px] font-bold uppercase tracking-widest text-yellow-400">🎁 Share Tokens</p>
-                      <p className="text-xs text-white/40">Generate and share a caption to add to your reward balance.</p>
+                      <p className="mb-0.5 text-[11px] font-bold uppercase tracking-widest text-yellow-400">{m.shareTokens}</p>
+                      <p className="text-xs text-white/40">{m.earnOnShare}</p>
                     </div>
                     <div className="text-right">
                       <div className="text-2xl font-black text-yellow-400">{rewards.unredeemedTokens}</div>
-                      <div className="text-[11px] text-yellow-400/60">available</div>
+                      <div className="text-[11px] text-yellow-400/60">{m.available}</div>
                     </div>
                   </div>
                   <div className="mt-3 flex items-center gap-2 text-[11px] text-white/35">
                     <Sparkles className="h-3.5 w-3.5 text-yellow-300" />
-                    <span>Total earned: {rewards.totalEarned}</span>
+                    <span>{m.totalEarned(rewards.totalEarned)}</span>
                   </div>
                 </div>
               ) : null}

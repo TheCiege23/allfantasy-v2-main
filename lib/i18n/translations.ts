@@ -625,7 +625,7 @@ export const translations: Record<string, Record<string, string>> = {
     "legacy.landing.title": "La experiencia original de AllFantasy.",
     "legacy.landing.subtitle": "Historial profundo de ligas, reportes legacy y herramientas clásicas.",
     "legacy.landing.body":
-      "AllFantasy Legacy es donde empezó todo: historial largo de ligas, análisis de carrera y herramientas pensadas para jugadores que llevan años compitiendo.",
+      "AllFantasy Legacy es donde empezó todo: historial largo de ligas, análisis de trayectoria y herramientas pensadas para jugadores que llevan años compitiendo.",
     "legacy.landing.primaryCta": "Ir a AllFantasy Legacy",
     "legacy.landing.secondaryCta": "Iniciar sesión en Legacy",
 

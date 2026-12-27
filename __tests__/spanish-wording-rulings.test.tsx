@@ -1081,7 +1081,7 @@ describe('a trade is «intercambio», app-wide', () => {
     'lib/core-app/commissionerHubCopy.ts': /Fantrax/,
     // Vietnamese and English lines the word count reads as Spanish.
     'components/landing/journey/copy.ts': /Chimmy là tùy chọn/,
-    'app/api/share/career-card/route.tsx': /TRADE RÉSUMÉ/,
+    'lib/core-app/messages/managerCareerCard.ts': /TRADE RÉSUMÉ/,
     'lib/intelligence/chimmy/portfolioGrounding.ts': /trade résumé net/,
   }
 

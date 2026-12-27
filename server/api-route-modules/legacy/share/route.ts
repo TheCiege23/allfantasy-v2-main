@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { trackLegacyToolUsage } from '@/lib/analytics-server'
 import { requireLegacySleeperIdentity } from '@/lib/legacy/requireLegacySleeperIdentity'
 import { isAiSpendEnabled } from '@/lib/ai/aiSpendGuard'
+import { captionLanguageRule } from '@/lib/legacy/shareCaptionLanguage'
 
 type ShareType = 'legacy' | 'trade' | 'rankings' | 'exposure' | 'waiver'
 
@@ -47,6 +48,8 @@ type ShareInput = {
   }
   style?: 'clean' | 'funny' | 'hype' | 'balanced' | 'humble' | 'trash_talk'
   platform?: 'x' | 'tiktok' | 'instagram' | 'threads'
+  /** The language the caption is written in. Absent is English. */
+  language?: string
 }
 
 type ShareOutput = { caption: string; alt_captions: string[]; hashtags: string[] }
@@ -221,15 +224,15 @@ Return ONLY valid JSON:
 
   // Default: legacy ranking share
   const career = body.ranking_preview?.career ?? {}
-  const projection = body.ranking_preview?.yearly_projection ?? {}
+  const projection = body.ranking_preview?.yearly_projection
   const tierName = career.tier_name || 'Practice Squad'
   const level = career.level ?? 0
   const tier = career.tier ?? 1
   const careerXp = career.xp ?? 0
-  const baselineXp = projection.baseline_year_xp ?? 0
-  const aiLow = projection.ai_low_year_xp ?? 0
-  const aiMid = projection.ai_mid_year_xp ?? 0
-  const aiHigh = projection.ai_high_year_xp ?? 0
+  const baselineXp = projection?.baseline_year_xp ?? 0
+  const aiLow = projection?.ai_low_year_xp ?? 0
+  const aiMid = projection?.ai_mid_year_xp ?? 0
+  const aiHigh = projection?.ai_high_year_xp ?? 0
 
   return `Generate social media captions for a fantasy sports player sharing their AllFantasy ranking.
 
@@ -237,21 +240,21 @@ Player Data:
 - Username: ${username}
 - Tier: ${tier} (${tierName})
 - Level: ${level}
-- Career XP: ${Number(careerXp).toLocaleString()}
+- Career XP: ${Number(careerXp).toLocaleString()}${projection ? `
 - Baseline Yearly XP: ${Number(baselineXp).toLocaleString()}
-- With AI Projected XP Range: ${Number(aiLow).toLocaleString()} - ${Number(aiHigh).toLocaleString()} (mid: ${Number(aiMid).toLocaleString()})
+- With AI Projected XP Range: ${Number(aiLow).toLocaleString()} - ${Number(aiHigh).toLocaleString()} (mid: ${Number(aiMid).toLocaleString()})` : ''}
 
 Platform: ${platformConfig.name} (max ${platformConfig.maxLen} characters per caption)
 Tone/Style: ${styleGuide}
 
 Requirements:
 1) Each caption MUST mention the tier name and level (e.g., "Tier ${tier} ${tierName}, Level ${level}")
-2) Each caption MUST include baseline yearly XP and the "with AI" projected range
+2) ${projection ? 'Each caption MUST include baseline yearly XP and the "with AI" projected range' : 'There is no projection for this player: do NOT mention one, and never state a number that is not listed above'}
 3) Each caption MUST include "allfantasy.ai"
 4) Captions must be under ${platformConfig.maxLen} characters
 5) Use 1-2 relevant emojis per caption
 6) Make it shareable and engaging
-7) If any ranking numbers look missing or zero, write around it without calling it "missing" (still mention tier/level and a general AI improvement range).
+7) If any ranking numbers look missing or zero, write around it without calling it "missing"${projection ? ' (still mention tier/level and a general AI improvement range)' : ''}.
 
 Return a JSON object with exactly these fields:
 {
@@ -318,7 +321,7 @@ export const POST = withApiUsage({ endpoint: "/api/legacy/share", tool: "LegacyS
     const platformConfig = getPlatformConfig(platform || 'x')
     const styleGuide = getStyleGuide(style || 'balanced')
 
-    const prompt = buildSharePrompt(shareType, body!, platformConfig, styleGuide)
+    const prompt = `${buildSharePrompt(shareType, body!, platformConfig, styleGuide)}${captionLanguageRule(body?.language)}`
 
     const response = await fetch('https://api.x.ai/v1/chat/completions', {
       method: 'POST',
@@ -378,6 +381,8 @@ export const POST = withApiUsage({ endpoint: "/api/legacy/share", tool: "LegacyS
       hashtags: parsed.hashtags,
       platform,
       style,
+      // /career-share refuses a reply without it, and AF Legacy's Share tab counts down from it.
+      rate_limit: gate.rateLimit ?? { remaining: 0, retryAfterSec: 0 },
     })
   } catch (error) {
     return NextResponse.json(

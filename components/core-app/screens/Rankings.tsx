@@ -147,7 +147,7 @@ const rankingMessages = defineMessages({
     legacy: 'Carrera e historial',
     how: 'Cómo se calcula',
     leagueView: 'Vista de liga',
-    portfolioView: 'Vista de carrera',
+    portfolioView: 'Vista de trayectoria',
     globalLabel: 'Comunidad',
     globalHint: 'Todos los managers en la clasificación',
     portfolioLabel: 'Mi carrera',
