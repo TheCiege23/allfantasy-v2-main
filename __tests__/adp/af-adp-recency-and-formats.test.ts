@@ -22,6 +22,18 @@ const pick = (overall: number, daysAgo: number | null): AggregatablePick => ({
   draftMode: 'real',
 })
 
+describe('player names', () => {
+  it('saves a readable name whatever the registry casing, on the same key', () => {
+    const named = (playerName: string): AggregatablePick => ({ ...pick(10, 1), playerName })
+    const [wrong] = aggregateAdp([named(' James Cook Iii ')])
+    const [right] = aggregateAdp([named('James Cook III')])
+    expect(wrong!.playerName).toBe('James Cook III')
+    expect(wrong!.playerKey).toBe(right!.playerKey)
+    // The two spellings are one player, not two rows.
+    expect(aggregateAdp([named('C.j. Stroud'), named('C.J. Stroud')]).map((r) => [r.playerName, r.sampleSize])).toEqual([['C.J. Stroud', 2]])
+  })
+})
+
 describe('recency', () => {
   it('a player sliding in recent drafts moves down at once — the old picks no longer hold him up', () => {
     // A month of drafts at pick 10, then this week's at 30.
