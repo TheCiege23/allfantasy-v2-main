@@ -214,7 +214,10 @@ describe.runIf(enabled)('the devy or college draft that follows a rookie draft',
 
     // ── It opens the devy draft ─────────────────────────────────────────────────────────────────────────
     const opened = await newestDraft(leagueId)
-    expect(opened).toMatchObject({ status: 'pre_draft', draftModeLabel: 'college', draftType: 'linear', rounds: 1, teamCount: TEAMS })
+    const draftType = concept === 'devy'
+      ? (await prisma.devyLeagueConfig.findUniqueOrThrow({ where: { leagueId } })).devyDraftType
+      : (await prisma.c2CLeagueConfig.findUniqueOrThrow({ where: { leagueId } })).collegeDraftType
+    expect(opened, 'with the league\'s own rounds and draft type').toMatchObject({ status: 'pre_draft', draftModeLabel: 'college', draftType, rounds: 1, teamCount: TEAMS })
     expect(concept === 'devy' ? opened.devyConfig : opened.c2cConfig).toMatchObject({ enabled: true, annualSeason: year + 1 })
     const slots = (value: unknown) => (value as Array<{ rosterId: string }>).map((s) => s.rosterId)
     expect(slots(opened.slotOrder), 'in the rookie draft\'s order').toEqual(slots(rookieDraft.slotOrder))
@@ -246,7 +249,9 @@ describe.runIf(enabled)('the devy or college draft that follows a rookie draft',
     const board = (pool.entries as Obj[]).map((e) => String(e.playerId ?? e.id))
     expect(board.filter((id) => heldNow.includes(id)), 'held prospects on the board').toEqual([])
     expect(board).toContain(free)
-    expect(board, 'college players only').toHaveLength(60 - heldNow.length)
+    // This league starts no tight end, so the board leaves them off, as it does in its first draft.
+    const prospects = await prisma.devyPlayer.findMany({ where: { sport: 'NCAAF', position: { in: ['QB', 'RB', 'WR'] } }, select: { id: true } })
+    expect([...board].sort(), 'every free prospect this league can play, and nobody else').toEqual(prospects.map((p) => p.id).filter((id) => !heldNow.includes(id)).sort())
 
     // ── The draft ───────────────────────────────────────────────────────────────────────────────────────
     const held = await prisma.devyPlayer.findUniqueOrThrow({ where: { id: startup.get(dropper)![1]! } })

@@ -46,6 +46,8 @@ const ctx = vi.hoisted(() => {
     nba: false,
     rights: [] as Array<{ id: string; leagueId: string; rosterId: string; devyPlayerId: string; state: string }>,
     failRightsWrite: false,
+    /** College players already on a team, by the id the roster stores. */
+    heldCollegeIds: [] as string[],
     /** When set, `tx.draftSession.findUnique` returns these picks (simulates race / inner lock view). */
     transactionLockedPicksOverride: null as PickRow[] | null,
     session: {
@@ -129,7 +131,12 @@ const ctx = vi.hoisted(() => {
           return { ...store.session }
         }),
       },
+      // What the "does a team still have him?" check reads (lib/devy/heldCollegePlayers.ts).
+      devyPlayer: { findUnique: vi.fn(async ({ where }: any) => ({ id: where.id, cfbdId: null })) },
+      roster: { findMany: vi.fn(async () => [{ playerData: { players: [...store.heldCollegeIds] } }]) },
       devyRights: {
+        findMany: vi.fn(async ({ where }: any) => store.rights.filter(r => r.leagueId === where.leagueId && r.devyPlayerId === where.devyPlayerId && r.state !== where.state.not)),
+        deleteMany: vi.fn(async ({ where }: any) => { store.rights = store.rights.filter(r => !where.id.in.includes(r.id)) }),
         findFirst: vi.fn(async ({ where }: any) => store.rights.find(r => r.leagueId === where.leagueId && r.devyPlayerId === where.devyPlayerId) ?? null),
         create: vi.fn(async ({ data }: any) => { if (store.failRightsWrite) throw new Error('rights write failed'); const row = { ...data, id: 'right-1' }; store.rights.push(row); return row }),
       },
@@ -189,7 +196,7 @@ const ctx = vi.hoisted(() => {
   function resetStore() {
     store.season = false; store.transactionVersionOverride = null; store.rejectVersionClaim = false
     store.picks = []
-    store.nba = false; store.rights = []; store.failRightsWrite = false; store.session.c2cConfig = null; store.session.devyConfig = null
+    store.nba = false; store.rights = []; store.failRightsWrite = false; store.heldCollegeIds = []; store.session.c2cConfig = null; store.session.devyConfig = null
     store.transactionLockedPicksOverride = null
     store.pickIdSeq = 0
     store.session.playerPool = 'all'
@@ -292,6 +299,14 @@ describe('PickSubmissionService.submitPick (mocked Prisma transaction)', () => {
     expect(ctx.store.picks).toHaveLength(0)
     ctx.store.failRightsWrite = true
     await expect(submitPick(pick)).rejects.toThrow('rights write failed')
+    expect(ctx.store.picks).toHaveLength(0)
+    expect(ctx.store.rights).toHaveLength(0)
+  })
+  it('refuses a college player another team still has', async () => {
+    ctx.store.nba = true
+    ctx.store.heldCollegeIds = ['espn:ncaab:1']
+    const result = await submitPick({ leagueId: 'league-1', playerName: 'College Guard', position: 'G', playerId: 'espn:ncaab:1', rosterId: 'roster-a', expectedOverall: 1 })
+    expect(result.success).toBe(false)
     expect(ctx.store.picks).toHaveLength(0)
     expect(ctx.store.rights).toHaveLength(0)
   })
