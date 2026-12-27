@@ -43,6 +43,7 @@ import {
   transferRedraftDraftPick,
 } from '@/lib/league-trade-engine/redraftDraftPicks'
 import { copyGenericFaabToRedraft } from '@/lib/league/faabMirror'
+import { collegeTradeMoves, moveCollegeRights } from '@/lib/devy/tradeRights'
 import { ensureSeasonRosterLinksBeforeMove } from '@/lib/league-runtime/reconcileRosterRedraftLinks'
 
 export type ReversalBlocker =
@@ -244,6 +245,7 @@ export async function reverseGenericTrade(
           id: true,
           leagueId: true,
           status: true,
+          league: { select: { sport: true } },
           items: { select: { itemReference: true, fromRosterId: true, toRosterId: true } },
         },
       })
@@ -275,6 +277,25 @@ export async function reverseGenericTrade(
           throw error
         }
       }
+      const after = readRosters(snapshot.afterState)
+      const afterIds = new Map(after.map((r) => [r.rosterId, new Set(getRosterPlayerIds(r.playerData))]))
+      const movesBack = before.flatMap((b) => getRosterPlayerIds(b.playerData)
+        .filter((pid) => !afterIds.get(b.rosterId)?.has(pid))
+        .map((pid) => ({
+          playerId: pid,
+          fromRosterId: after.find((r) => afterIds.get(r.rosterId)?.has(pid))?.rosterId ?? null,
+          toRosterId: b.rosterId,
+        })))
+      // The snapshot holds rosters only, so the right to promote a college player is moved back here.
+      await moveCollegeRights(tx, {
+        leagueId: trade.leagueId,
+        moves: collegeTradeMoves(movesBack, {
+          sport: trade.league?.sport,
+          holdingData: (move) => before.find((b) => b.rosterId === move.toRosterId)?.playerData,
+        }),
+        reason: 'trade_reversed',
+        tradeId: trade.id,
+      })
       for (const state of before) {
         await tx.roster.update({
           where: { id: state.rosterId },
@@ -286,18 +307,10 @@ export async function reverseGenericTrade(
       }
       await copyGenericFaabToRedraft(tx, before.map((state) => state.rosterId))
       // Native scoring reads `RedraftRosterPlayer`; move the players' rows back with their JSON.
-      const after = readRosters(snapshot.afterState)
-      const afterIds = new Map(after.map((r) => [r.rosterId, new Set(getRosterPlayerIds(r.playerData))]))
       await applyRedraftRosterMoves(tx, {
         leagueId: trade.leagueId,
         acquisitionType: 'trade',
-        moves: before.flatMap((b) => getRosterPlayerIds(b.playerData)
-          .filter((pid) => !afterIds.get(b.rosterId)?.has(pid))
-          .map((pid) => ({
-            playerId: pid,
-            fromRosterId: after.find((r) => afterIds.get(r.rosterId)?.has(pid))?.rosterId ?? null,
-            toRosterId: b.rosterId,
-          }))),
+        moves: movesBack,
         playerDataByRoster: new Map(before.map((b) => [b.rosterId, b.playerData])),
       })
       // The snapshot restores roster JSON only; a native future pick is moved back here, under

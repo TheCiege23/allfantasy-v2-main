@@ -11,7 +11,8 @@ import 'server-only'
  *   new_year  the league promotes at its new year, and that has not come yet
  *   joined    the league promotes automatically, and he is on the roster
  *
- * At most two notices for one player's rights, ever: one of the first four, and `joined`. Each is claimed before it is
+ * At most two notices for one team about one player: one of the first four, and `joined`. A trade starts over for his new
+ * team (../tradeRights.ts). Each is claimed before it is
  * sent (a `sportsDataCache` row, the pattern lib/league/collegePro/draftNotices.ts uses), so a second run, a retry or
  * two runs at once cannot send it again. The first four are read from the league's stored rights, so the next run makes
  * up for one that stopped before sending. `joined` goes only with the run that promoted him.
@@ -26,12 +27,12 @@ import { coOwnerTableMissing, isAcceptedCoOwnerForRoster } from '@/lib/team-coow
 import { checkPromotionEligibility } from '../promotion/DevyPromotionService'
 import { getPromotionRules } from '../promotion/promotionRules'
 import { DEVY_LIFECYCLE_STATE } from '../types'
+import { promotionNoticeKey } from './promotionNoticeKey'
 
 type Lang = 'en' | 'es'
 export type PromotionNoticeKind = 'ready' | 'full' | 'limit' | 'new_year' | 'joined'
 
 const CLAIM_MS = 2 * 365 * 24 * 60 * 60 * 1000
-const claimKey = (rightsId: string, kind: PromotionNoticeKind) => `devy-promotion-notice:${rightsId}:${kind === 'joined' ? 'joined' : 'waiting'}`
 
 export function promotionNoticeCopy(
   kind: PromotionNoticeKind,
@@ -139,7 +140,7 @@ export async function sendPromotionNotices(input: { leagueId: string; now: Date;
   if (!rights.length) return result
 
   const joined = (r: { state: string }) => r.state === DEVY_LIFECYCLE_STATE.PROMOTED_TO_PRO
-  const keyOf = (r: (typeof rights)[number]) => claimKey(r.id, joined(r) ? 'joined' : 'ready')
+  const keyOf = (r: (typeof rights)[number]) => promotionNoticeKey(r.id, joined(r) ? 'joined' : 'waiting')
   const said = new Set(
     (await prisma.sportsDataCache.findMany({ where: { cacheKey: { in: rights.map(keyOf) } }, select: { cacheKey: true } })).map((row) => row.cacheKey),
   )
