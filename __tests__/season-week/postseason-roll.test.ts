@@ -216,6 +216,45 @@ describe('rollSeasonWeeks — unsupported formats', () => {
     expect(out.outcomes[0].plan).toMatchObject({ reason: 'RUNTIME_REFUSED', detail: 'INCOMPLETE_WEEK' })
   })
 
+  describe('a college basketball week waiting for corrected box scores', () => {
+    // Week 8 of 2026 ends 2026-12-27; the provider then has seven days.
+    const SETTLES = new Date('2027-01-03T00:00:00.000Z')
+    const at = (ms: number) => new Date(SETTLES.getTime() + ms)
+    const league = (sport: string) => ({ id: 's1', leagueId: 'l1', sport, season: 2026, currentWeek: 8, totalWeeks: 19, playoffStartWeek: 17 })
+    beforeEach(() => {
+      findManySeasons.mockResolvedValue([league('NCAAB')])
+      resolveWeek.mockResolvedValue({ ...PLAYED_WEEK_1, fantasyWeek: 9, sportWeek: 9 })
+      advanceWeek.mockResolvedValue({ ok: false, code: 'INCOMPLETE_WEEK', message: 'x' })
+    })
+
+    it('is held, naming when the wait ends, and is not a failure', async () => {
+      const out = await rollSeasonWeeks({ now: at(-1) })
+      expect(out).toMatchObject({ failed: 0, held: 1, advanced: 0 })
+      expect(out.outcomes[0].plan).toEqual({ action: 'hold', reason: 'WEEK_SETTLING', detail: SETTLES.toISOString() })
+    })
+
+    it('is a failure again the moment the wait is over', async () => {
+      const out = await rollSeasonWeeks({ now: at(0) })
+      expect(out.failed).toBe(1)
+      expect(out.outcomes[0].plan).toMatchObject({ reason: 'RUNTIME_REFUSED', detail: 'INCOMPLETE_WEEK' })
+    })
+
+    it('excuses nothing but the unfinished week: another refusal still fails', async () => {
+      advanceWeek.mockResolvedValue({ ok: false, code: 'ROSTER_NOT_READY', message: 'x' })
+      expect((await rollSeasonWeeks({ now: at(-1) })).failed).toBe(1)
+    })
+
+    it('excuses no other sport', async () => {
+      findManySeasons.mockResolvedValue([league('NBA')])
+      expect((await rollSeasonWeeks({ now: at(-1) })).failed).toBe(1)
+    })
+
+    it('still advances during the wait when the week did finish', async () => {
+      advanceWeek.mockResolvedValue({ ok: true, status: 'active', currentWeek: 9 })
+      expect(await rollSeasonWeeks({ now: at(-1) })).toMatchObject({ failed: 0, held: 0, advanced: 1 })
+    })
+  })
+
   it('advances a supported league normally', async () => {
     advanceWeek.mockResolvedValue({ ok: true, status: 'active', currentWeek: 2 })
     const out = await rollSeasonWeeks()
