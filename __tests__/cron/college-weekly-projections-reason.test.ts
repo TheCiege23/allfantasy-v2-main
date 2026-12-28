@@ -52,6 +52,24 @@ describe('/api/cron/college-weekly-projections when a part throws', () => {
     expect(log.mock.calls.map((c: unknown[]) => c[0])).toEqual(['[college-weekly-projections] college failed: no cohort'])
   })
 
+  // A part can also come back with a warning, or an error it caught itself. Both make the route answer 503.
+  it('logs the warnings and the caught error that make it answer 503, without the credential', async () => {
+    h.college.mockResolvedValue([
+      { sport: 'NCAAF', warnings: ['QB One: official school https://feed.test/x?RSC_token=not-a-real-value timed out'] },
+      { sport: 'NCAAB', error: 'roster parity' },
+    ])
+    h.nba.mockResolvedValue({ ...NBA_OK, warnings: ['NBA AF projection board was unavailable'] })
+    const res = await call()
+    expect(res.status).toBe(503)
+    expect(JSON.stringify(await res.json())).not.toMatch(/official school|roster parity|unavailable/)
+    const lines = log.mock.calls.map((c: unknown[]) => String(c[0]))
+    expect(lines).toHaveLength(3)
+    expect(lines).toContain('[college-weekly-projections] NCAAB failed: roster parity')
+    expect(lines).toContain('[college-weekly-projections] NBA 1 warning(s): NBA AF projection board was unavailable')
+    expect(lines.find((l) => l.includes('NCAAF 1 warning(s): QB One: official school'))).toBeTruthy()
+    expect(lines.join()).not.toContain('not-a-real-value')
+  })
+
   it('logs nothing when both parts work', async () => {
     expect((await call()).status).toBe(200)
     expect(log).not.toHaveBeenCalled()
