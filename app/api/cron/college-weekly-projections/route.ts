@@ -28,6 +28,14 @@ function failedRecheck(cohort: string, sport: string, error: unknown) {
   return { ok: false, skipped: false, runs: [{ sport, failed: true }] as RunSummary[] }
 }
 
+/** A part can also finish with warnings, or an error it caught. Those answer 503 too, and the response only counts them. */
+function logProblems(sport: string, error: string | undefined, warnings: string[] = []) {
+  if (error) console.error(`[college-weekly-projections] ${sport} failed: ${redactAndCap(error, 500)}`)
+  if (warnings.length) {
+    console.error(`[college-weekly-projections] ${sport} ${warnings.length} warning(s): ${redactAndCap(warnings.join(' | '), 1000)}`)
+  }
+}
+
 /** Separate claims let the dispatcher retry one failed cohort without repeating a successful cohort. */
 async function recheckOnce(now: Date, cohort: string, run: () => Promise<RecheckResult>) {
   const cacheKey = `af:${cohort}-weekly-recheck:hour:${now.toISOString().slice(0, 13)}`
@@ -60,6 +68,7 @@ async function checkCollege(): Promise<RecheckResult> {
       metadata: { runs },
     }),
   )
+  for (const r of runs) logProblems(r.sport, r.error, r.warnings)
   return {
     // `blocked` is reported but not retried: the 503 only makes the dispatcher ask the same refused source again.
     ok: runs.every(r => !r.error && !r.warnings?.length),
@@ -82,6 +91,7 @@ async function checkNba(now: Date): Promise<RecheckResult> {
       metadata: { run },
     }),
   )
+  logProblems(run.sport, undefined, run.warnings)
   return {
     ok: !run.warnings.length,
     runs: [{
