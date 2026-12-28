@@ -159,6 +159,18 @@ async function mockKeeperDraftRoomApis(page: Page, leagueId: string) {
   await page.route(`**/api/leagues/${leagueId}/**`, async (route) => {
     await route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: 'Unauthorized' }) })
   })
+  /*
+   * The catch-all's `{ ok: true }` has no balance, so useTokenBalance logs an error. Under `next dev` that puts a
+   * "1 Issue" badge in the bottom-left corner, on top of the phone layout's Board tab, and the click below never lands
+   * (nightly run 52236741266, all three attempts).
+   */
+  await page.route('**/api/tokens/balance**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ balance: 0, updatedAt: new Date().toISOString() }),
+    })
+  })
   await page.route('**/api/auth/session', async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(null) })
   })
@@ -368,6 +380,7 @@ async function mockKeeperDraftRoomApis(page: Page, leagueId: string) {
       '/api/auth/session',
       '/api/auth/config-check',
       '/api/user/profile',
+      '/api/tokens/balance',
       '/api/draft/recommend',
       '/api/commissioner/leagues',
       '/api/commissioner/broadcast',
