@@ -70,7 +70,7 @@ vi.mock('@/lib/league/collegePro/dailyPoints', async (orig) => ({
   loadDailyPoints: vi.fn(async (a: { players: Array<{ id: string }> }) => ({ points: Object.fromEntries(a.players.map((p) => [p.id, 10])), statsOnFile: true })),
 }))
 
-import { findLinkCandidatesForSport, isCollegeSport, linkHalves, memberKeyFor, pairedSportFor } from '@/lib/league/collegePro/linkHalves'
+import { findLinkCandidates, findLinkCandidatesForSport, isCollegeSport, linkHalves, memberKeyFor, pairedSportFor } from '@/lib/league/collegePro/linkHalves'
 import { currentFantraxPeriod, loadDailyPoints } from '@/lib/league/collegePro/dailyPoints'
 import { buildFantraxLists } from '@/lib/league/collegePro/buildSides'
 import { loadCollegeProRoster } from '@/lib/league/collegePro/loadCollegeProRoster'
@@ -124,6 +124,18 @@ describe('linking two halves', () => {
     const found = await findLinkCandidatesForSport('u1', 'nba')
     expect(found.needRole).toBe('college')
     expect(found.candidates.map((c) => c.leagueId)).toEqual(['cbb'])
+  })
+
+  it('🛑 never asks a Guilly league for its college half, and never offers one as the other half', async () => {
+    expect((await findLinkCandidates('nba', 'u1'))?.candidates.map((c) => c.leagueId), '[control] a C2C league is asked').toEqual(['cbb'])
+    for (const as of [{ leagueType: 'guillotine' }, { leagueVariant: 'guillotine' }, { guillotineMode: true }]) {
+      const c2c = h.leagues.nba!
+      h.leagues.nba = { ...c2c, leagueType: 'redraft', ...as }
+      expect(await findLinkCandidates('nba', 'u1'), JSON.stringify(as)).toBeNull()
+      h.leagues.nba = c2c
+    }
+    h.leagues.cbb = { ...h.leagues.cbb, leagueType: 'guillotine' }
+    expect((await findLinkCandidates('nba', 'u1'))?.candidates).toEqual([])
   })
 
   it('has no other half for a sport no college + pro franchise is built from', async () => {

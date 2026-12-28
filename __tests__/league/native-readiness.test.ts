@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 // The registry loads each sport with a CommonJS require vitest cannot resolve; this is the same registry over ESM imports.
 vi.mock('@/lib/roster-engine/RosterEngineRegistry', async () => (await import('../dynasty-sim/rosterRegistryEsm')).buildEsmRosterRegistryModule())
 import { checkNativeReadiness } from '@/lib/league/nativeReadiness'
+import { readAdvanced } from '@/lib/guillotine/chopSchedule'
+import { planNativeGuillySetup } from '@/lib/guillotine/nativeGuillySetup'
 import { planImportedPlayerIdentity } from '@/lib/league-creation/canonical/importedIdentityPlan'
 
 const NOW = new Date('2027-02-01T12:00:00Z')
@@ -19,6 +21,7 @@ type Opts = {
   liveDraft?: boolean
   futurePicks?: Array<{ originalRosterId: string; currentOwnerId: string }>
   settings?: Record<string, unknown>
+  leagueType?: string
 }
 
 /** A plain Sleeper redraft layout, and scoring the commissioner already saved in AllFantasy (so it wins and is not re-checked). */
@@ -39,7 +42,7 @@ function db(o: Opts = {}) {
   const platform = o.platform ?? 'sleeper'
   const sport = o.sport ?? 'NFL'
   const league = {
-    id: 'L', platform, platformLeagueId: 'p-1', season: 2026, sport, settings: o.settings ?? SLEEPER_SETTINGS, leagueType: 'redraft', taxiSlots: 0, irSlots: 0,
+    id: 'L', platform, platformLeagueId: 'p-1', season: 2026, sport, settings: o.settings ?? SLEEPER_SETTINGS, leagueType: o.leagueType ?? 'redraft', taxiSlots: 0, irSlots: 0,
     status: o.status === undefined ? 'complete' : o.status, lifecycleState: o.lifecycleState ?? null,
     lastSyncedAt: o.lastSyncedAt === undefined ? new Date('2027-02-01T08:00:00Z') : o.lastSyncedAt,
   }
@@ -60,6 +63,39 @@ describe('checkNativeReadiness', () => {
     const report = await checkNativeReadiness(db() as never, 'L', NOW)
     expect(report).toMatchObject({ status: 'ready', platformLabel: 'Sleeper', teamCount: 2, playerCount: 2, items: [] })
     // Read-only by construction: the mock has no create/update/delete delegates, so any write would throw.
+  })
+
+  describe('a Guilly league', () => {
+    const teams = (n: number) => ({
+      teams: Array.from({ length: n }, (_, i) => team(i + 1)),
+      rosters: Array.from({ length: n }, (_, i) => roster(i + 1, [`p${i + 1}`])),
+      identities: Array.from({ length: n }, (_, i) => identity(`p${i + 1}`)),
+    })
+    const rules = async (o: Opts) => (await checkNativeReadiness(db({ leagueType: 'guillotine', ...o }) as never, 'L', NOW))!
+
+    it('🛑 is told its chop rules stay behind, and what it gets instead, without being stopped', async () => {
+      const report = await rules(teams(16))
+      expect(report.status).toBe('ready')
+      expect(report.items).toEqual([{
+        code: 'guilly_rules', severity: 'heads_up',
+        title: "Your chop rules on Sleeper won't carry over",
+        action: "16 teams will follow AllFantasy's chop schedule. From week 1: 1 team a week. If your league gives second chances or chops differently, change it in Settings after switching.",
+      }])
+    })
+
+    it('names the double chops a big league opens with, from the same plan the switch uses', async () => {
+      const [item] = (await rules(teams(20))).items
+      const plan = planNativeGuillySetup({ sport: 'NFL', leagueType: 'guillotine', settings: SLEEPER_SETTINGS }, 20)!
+      const steps = readAdvanced(plan.settings).steps
+      expect(steps[0]!.chops).toBeGreaterThan(1)
+      expect(item!.action).toContain(`From week 1: ${steps[0]!.chops} teams a week. From week ${steps[1]!.fromWeek}: 1 team a week.`)
+    })
+
+    it('[control] says nothing once the commissioner saved a schedule in AllFantasy, or in any other format', async () => {
+      const saved = { ...SLEEPER_SETTINGS, guillotine_advanced: { steps: [], overrides: { 5: 2 }, immunity: 'off' } }
+      expect((await rules({ ...teams(16), settings: saved })).items).toEqual([])
+      expect((await rules({ ...teams(16), leagueType: 'redraft' })).items).toEqual([])
+    })
   })
 
   it('says nothing for a native league', async () => {

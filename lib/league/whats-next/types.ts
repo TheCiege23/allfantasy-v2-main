@@ -72,6 +72,8 @@ export type PhaseGuide = {
   doneMessage?: string
   /** "Waiting on …" — omitted for `automatic` and `everyone` phases. */
   waitingOn?: string
+  /** The chip for a viewer with nothing to do, where "Waiting" would be wrong: nothing is being waited for. */
+  restLabel?: string
   /** The button for whoever acts. */
   action?: PhaseAction
   /** A separate button for the commissioner (BB command, settings) when they are not the actor. */
@@ -130,6 +132,8 @@ export type WhatsNextView = {
   /** A second line for a commissioner who is also the acting manager. */
   commissionerNote: string | null
   waitingOn: string | null
+  /** Replaces the "Waiting" chip while `status` is `wait`. */
+  restLabel?: string
   deadlineIso: string | null
   deadlineLabel: string | null
   action: PhaseAction | null

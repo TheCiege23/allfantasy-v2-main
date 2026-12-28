@@ -3,6 +3,10 @@ import { importedPlatformLabel, isNativePlatform } from '@/lib/dashboard/platfor
 import { canMoveToAllFantasy, cannotMoveCopy } from '@/lib/league/platformMovePolicy'
 import { readImportedPlayerMetadata } from '@/lib/league-import/importedPlayerMetadata'
 import { hostSeasonPhase } from '@/lib/league/hostSeasonPhase'
+import { ADVANCED_KEY, describeSchedule, readAdvanced } from '@/lib/guillotine/chopSchedule'
+import { readPeriodWeeks } from '@/lib/guillotine/eliminationPeriods'
+import { planNativeGuillySetup } from '@/lib/guillotine/nativeGuillySetup'
+import { readGuillotineMode } from '@/lib/guillotine/wipeout'
 import { planImportedRosterLayout, savedInAllFantasy, savedNativeRosterSlots, sportScoringStore } from '@/lib/league/nativeScaffolding'
 import {
   asRecord,
@@ -54,6 +58,7 @@ export type NativeReadinessCode =
   | 'reserve_capacity'
   | 'scoring_not_carried'
   | 'scoring_inexact'
+  | 'guilly_rules'
 
 export type NativeReadinessItem = {
   code: NativeReadinessCode
@@ -118,7 +123,7 @@ function refusalMessage(error: unknown): string | null {
 export async function checkNativeReadiness(db: Db, leagueId: string, now: Date = new Date()): Promise<NativeReadinessReport | null> {
   const league = await db.league.findUnique({
     where: { id: leagueId },
-    select: { id: true, platform: true, platformLeagueId: true, season: true, sport: true, status: true, lifecycleState: true, lastSyncedAt: true, leagueType: true, settings: true, taxiSlots: true, irSlots: true },
+    select: { id: true, platform: true, platformLeagueId: true, season: true, sport: true, status: true, lifecycleState: true, lastSyncedAt: true, leagueType: true, settings: true, taxiSlots: true, irSlots: true, leagueVariant: true, guillotineMode: true, bestBallMode: true, guillotineEndgame: true },
   })
   if (!league) return null
   const checkedAt = now.toISOString()
@@ -213,6 +218,18 @@ export async function checkNativeReadiness(db: Db, leagueId: string, now: Date =
         ...capped([...nfl.notScored, ...nfl.approximated].map(String)),
       })
     }
+  }
+
+  // The host's chop rules are not imported, so the switch sets AllFantasy's own (lib/guillotine/nativeGuillySetup.ts).
+  // Asked for from that same plan, so what the commissioner reads here is what the league gets.
+  const guilly = planNativeGuillySetup({ ...league, sport }, teams.length)
+  if (guilly && asRecord(league.settings)[ADVANCED_KEY] === undefined && readGuillotineMode(guilly.settings) === 'chop' && readPeriodWeeks(guilly.settings) === 1) {
+    const schedule = describeSchedule(readAdvanced(guilly.settings), guilly.config.teamsPerChop, guilly.config.eliminationStartWeek).join(' ')
+    items.push({
+      code: 'guilly_rules', severity: 'heads_up',
+      title: `Your chop rules on ${label} won't carry over`,
+      action: `${plural(teams.length, 'team')} will follow AllFantasy's chop schedule. ${schedule} If your league gives second chances or chops differently, change it in Settings after switching.`,
+    })
   }
 
   // Rosters, one team at a time, so every team that fails is named rather than only the first.

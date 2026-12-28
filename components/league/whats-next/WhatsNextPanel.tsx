@@ -166,7 +166,7 @@ export function WhatsNextPanel({
 
   const action = view.action
   const actionAvailable = action ? (action.href ? true : !availableTabIds || (action.tab != null && availableTabIds.includes(action.tab))) : false
-  const statusLabel = view.status === 'act' ? (view.shared ? 'To do' : 'Your turn') : view.status === 'done' ? 'Done' : 'Waiting'
+  const statusLabel = view.status === 'act' ? (view.shared ? 'To do' : 'Your turn') : view.status === 'done' ? 'Done' : view.restLabel ?? 'Waiting'
   // An imported league's commissioner can move it onto AllFantasy, in place, from the Commissioner tab's switch card.
   const mayOfferSwitch = Boolean(imported && isCommissioner && canMoveToAllFantasy(imported.platform))
   const makeNativeHref = mayOfferSwitch && !switchOnlyBy ? makeNativeLeagueHref(league.id) : null
