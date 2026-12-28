@@ -7,10 +7,35 @@ const headers = {
   'x-nba-stats-origin': 'stats',
   'x-nba-stats-token': 'true',
 }
+async function read(url: string, signal: AbortSignal) {
+  const response = await fetch(url, { headers, cache: 'no-store', redirect: 'error', signal })
+  // The status line is an answer, so a refusal is reported and never asked again.
+  return response.ok ? { body: await response.text() } : { status: response.status }
+}
+/**
+ * One dropped connection used to fail a whole recheck, so a call that got no answer is asked once more. Both tries share
+ * the same 20 seconds. The cause's code goes into the message, because "fetch failed" alone says nothing.
+ */
+async function readWithRetry(url: string) {
+  const signal = AbortSignal.timeout(20000)
+  try {
+    return await read(url, signal)
+  } catch (first) {
+    if (signal.aborted) throw first
+    await new Promise(resolve => setTimeout(resolve, 500))
+    try {
+      return await read(url, signal)
+    } catch (error) {
+      if (signal.aborted) throw error
+      const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code
+      throw new Error('OFFICIAL_NBA_NETWORK_' + (typeof code === 'string' ? code : 'UNKNOWN'), { cause: error })
+    }
+  }
+}
 async function json(url: string) {
-  const response = await fetch(url, { headers, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20000) })
-  if (!response.ok) throw Error('OFFICIAL_NBA_HTTP_' + response.status)
-  const body = await response.text()
+  const answer = await readWithRetry(url)
+  if (answer.body === undefined) throw Error('OFFICIAL_NBA_HTTP_' + answer.status)
+  const body = answer.body
   if (body.length > 16000000) throw Error('OFFICIAL_NBA_RESPONSE_TOO_LARGE')
   try { return JSON.parse(body) as unknown } catch { throw Error('OFFICIAL_NBA_INVALID_JSON') }
 }
