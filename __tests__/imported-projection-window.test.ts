@@ -15,3 +15,15 @@ it('covers 1,155 historical leagues in six four-hour passes and always includes 
   expect(seen).toEqual(new Set(['live', ...ids]))
   expect(importedProjectionWindow([], [], 0)).toEqual([])
 })
+
+it('starts a slice a quarter further in each time it comes round, so a cut-off run does not always drop the same leagues', () => {
+  const ids = Array.from({ length: 400 }, (_, i) => 'league-' + String(i).padStart(3, '0'))
+  const lapMs = 2 * 14_400_000 // 400 leagues are two slices
+  const firstQuarters = new Set<string>()
+  for (let lap = 0; lap < 4; lap++) {
+    const page = importedProjectionWindow(ids, [], lap * lapMs)
+    expect([...page].sort()).toEqual(ids.slice(0, 200))
+    page.slice(0, 50).forEach(id => firstQuarters.add(id))
+  }
+  expect(firstQuarters.size).toBe(200)
+})
