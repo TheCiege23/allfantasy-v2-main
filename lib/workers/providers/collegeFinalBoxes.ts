@@ -122,6 +122,7 @@ export async function ingestCollegeFinalBoxes(
   })
   const knownDates = historical.flatMap(row => row.gameDate ? [row.gameDate.toISOString().slice(0, 10)] : [])
   const dates = collegeBoxDates(players, now, knownDates)
+  const today = dates[0]
   const appearanceDates = new Set([...knownDates, ...players.flatMap(player => player.dates)])
   let seasonSchedule: ReturnType<typeof seasonScheduleForEmptyDates> | undefined
   const verified = new Map<string, Prisma.PlayerGameStatCreateManyInput>()
@@ -132,8 +133,10 @@ export async function ingestCollegeFinalBoxes(
     })))
     for (const { date, rows, error, notModified } of batch) {
       if (error) {
-        // A 304 or 404 alone says nothing about whether a game was played.
-        if ((notModified || /^HTTP 404 live\//.test(error)) && !appearanceDates.has(date)) {
+        // A 304 or 404 alone says nothing about whether a game was played. Neither does a 400 for today: the provider
+        // still calls the new Eastern day the future for about its first hour (production, 05:45 UTC on 2026-12-29).
+        const empty = notModified || /^HTTP 404 live\//.test(error) || (date === today && /^HTTP 400 live\//.test(error))
+        if (empty && !appearanceDates.has(date)) {
           seasonSchedule ??= seasonScheduleForEmptyDates(sport, season)
           const schedule = await seasonSchedule
           const reason = schedule && emptyDateReason(date, schedule, now)

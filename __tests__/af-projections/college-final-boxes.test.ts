@@ -116,6 +116,34 @@ describe('verified college box ingestion', () => {
     })
   })
 
+  describe('the first hour of an Eastern day, when the provider still calls that day the future', () => {
+    // Production, 05:45 UTC (00:45 Eastern) on 2026-12-29: HTTP 400 for that day, and an ordinary answer an hour later.
+    const game = (day: string, time: string) => ({ game_ID: day + '-2-1', season_type: 'Regular Season', game_time: time })
+    const season = [game('20260905', 'Sat, 05 Sep 2026 16:00:00 GMT'), game('20261212', 'Sat, 12 Dec 2026 17:00:00 GMT')]
+    const run = (at: string, refusedDate: string) => {
+      m.feed.mockImplementation(async (endpoint, { date }) => endpoint === 'schedule_season' ? { rows: season, error: null }
+        : date === refusedDate ? { rows: [], error: 'HTTP 400 live/NCAAFB' } : { rows: [] })
+      return ingestCollegeFinalBoxes('NCAAF', 2026, [roster], new Date(at))
+    }
+    const refused = (date: string) => ['NCAAF final box feed unavailable for ' + date + ' (HTTP 400 live/NCAAFB)']
+
+    it('waits when that day has a game later on', async () => {
+      expect(await run('2026-12-12T05:45:00Z', '2026-12-12')).toMatchObject({ warnings: [], waitingForDates: ['2026-12-12'], noGameDates: [] })
+    })
+
+    it('expects nothing when that day has no game', async () => {
+      expect(await run('2026-12-11T05:45:00Z', '2026-12-11')).toMatchObject({ warnings: [], waitingForDates: [], noGameDates: ['2026-12-11'] })
+    })
+
+    it('still reports a refusal once the first game has started', async () => {
+      expect((await run('2026-12-12T17:01:00Z', '2026-12-12')).warnings).toEqual(refused('2026-12-12'))
+    })
+
+    it('still reports a refusal of an earlier day', async () => {
+      expect((await run('2026-12-12T05:45:00Z', '2026-12-11')).warnings).toEqual(refused('2026-12-11'))
+    })
+  })
+
   it('rejects a live box, a namesake, a wrong school, and an unused player', async () => {
     m.feed.mockResolvedValue({ rows: [providerGame('In Progress'), providerGame('Final', { name: 'Another Player' }),
       providerGame('Final', { team: 'UVA' }), providerGame('Final', { attempts: 0, yards: 0 })] })

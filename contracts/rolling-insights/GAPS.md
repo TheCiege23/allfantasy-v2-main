@@ -475,6 +475,13 @@ Fixed by formatting the date in `America/New_York`, with the previous Eastern da
 fallback CANDIDATE — a late west-coast game runs past Eastern midnight and after the rollover
 belongs to yesterday's date.
 
+⚠ **UNRESOLVED (2026-12-29): the vendor's day seems to open about an hour after Eastern midnight.**
+The college box read asks for the Eastern date every hour. At 05:45 UTC (00:45 Eastern) on 2026-12-29
+both `/live/2026-12-29/NCAABB` and `/live/2026-12-29/NCAAFB` answered **HTTP 400**; one hour later the
+same job had no complaint. The job failed at 05:45 UTC on each of the seven days from 2026-12-23. Midnight
+Central (06:00 UTC) would fit. Read from production logs, not probed: the response body was not logged, so
+the reason is inferred from the future-date refusal above. Ask the vendor which time zone opens a date.
+
 ⚠ **The cache-buster was ruled out before the date was blamed.** Removing `_` left the 404
 unchanged, so this is not the buster and not `304_conflict`.
 
