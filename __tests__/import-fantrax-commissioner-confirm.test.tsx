@@ -91,6 +91,6 @@ describe('the finished import', () => {
   it.each([['fantrax', false], ['fleaflicker', true]] as const)('%s: offers to make the league native = %s', async (provider, offered) => {
     fireEvent.click(await openPreview(false, provider))
     await screen.findByText('Customize your AllFantasy copy')
-    expect(screen.queryByText('Make this league native to AllFantasy') != null).toBe(offered)
+    expect(screen.queryByText('Turn this into an AllFantasy league') != null).toBe(offered)
   })
 })
