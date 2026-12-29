@@ -20,14 +20,14 @@ const WHO = { names: ['Marcus', 'Dana'], platformLabel: 'Sleeper' }
 const READY = { leagueId: 'L1', status: 'ready', platformLabel: 'ESPN', sport: 'NFL', teamCount: 12, playerCount: 200, checkedAt: new Date().toISOString(), items: [] }
 
 let fetchMock: ReturnType<typeof vi.fn>
-const reload = vi.fn()
+const assign = vi.fn()
 const json = (status: number, body: unknown) => Promise.resolve({ ok: status < 300, status, json: async () => body })
 
 beforeEach(() => {
   lang.current = 'en'
   fetchMock = vi.fn()
   vi.stubGlobal('fetch', fetchMock)
-  Object.defineProperty(window, 'location', { value: { ...window.location, reload, hash: '' }, configurable: true })
+  Object.defineProperty(window, 'location', { value: { ...window.location, assign, hash: '' }, configurable: true })
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks() })
 
@@ -57,7 +57,7 @@ describe('the offseason card', () => {
     fireEvent.click(screen.getByLabelText(/I'm the commissioner of this league on ESPN/))
     expect(go.disabled).toBe(false)
     fireEvent.click(go)
-    await waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/league/L1?view=settings&settingsPanel=invite'))
     expect(fetchMock.mock.calls[1]![1]).toMatchObject({ body: JSON.stringify({ acceptWeeklyLineups: false, confirmCommissioner: true }) })
   })
 

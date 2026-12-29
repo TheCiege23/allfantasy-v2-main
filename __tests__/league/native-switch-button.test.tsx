@@ -21,19 +21,19 @@ const READY: NativeReadinessReport = {
 }
 
 let fetchMock: ReturnType<typeof vi.fn>
-const reload = vi.fn()
+const assign = vi.fn()
 
 beforeEach(() => {
   fetchMock = vi.fn()
   vi.stubGlobal('fetch', fetchMock)
-  Object.defineProperty(window, 'location', { value: { ...window.location, assign: reload, hash: '' }, configurable: true })
+  Object.defineProperty(window, 'location', { value: { ...window.location, assign, hash: '' }, configurable: true })
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks() })
 
 const json = (status: number, body: unknown) => Promise.resolve({ ok: status < 300, status, json: async () => body })
 
 describe('the Switch to AllFantasy card', () => {
-  it('asks first, then switches the league in place and reloads', async () => {
+  it('asks first, then switches the league in place and opens team invitations', async () => {
     fetchMock.mockImplementationOnce(() => json(200, READY)).mockImplementationOnce(() => json(200, { kind: 'converted' }))
     render(<NativeReadinessCard leagueId="L1" />)
     fireEvent.click(await screen.findByTestId('native-switch-start'))
@@ -41,7 +41,7 @@ describe('the Switch to AllFantasy card', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
     fireEvent.click(screen.getByTestId('native-switch-confirm-button'))
-    await waitFor(() => expect(reload).toHaveBeenCalledWith('/league/L1?view=settings&settingsPanel=invite'))
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/league/L1?view=settings&settingsPanel=invite'))
     expect(fetchMock).toHaveBeenLastCalledWith('/api/leagues/L1/convert-to-native', expect.objectContaining({ method: 'POST', body: JSON.stringify({ acceptWeeklyLineups: false }) }))
   })
 
@@ -67,7 +67,7 @@ describe('the Switch to AllFantasy card', () => {
     fireEvent.click(screen.getByTestId('native-switch-confirm-button'))
     expect(await screen.findByTestId('native-readiness-item-provider_draft_live')).toBeTruthy()
     expect(screen.queryByTestId('native-switch-start')).toBeNull()
-    expect(reload).not.toHaveBeenCalled()
+    expect(assign).not.toHaveBeenCalled()
   })
 
   it('offers no switch while something blocks it', async () => {
