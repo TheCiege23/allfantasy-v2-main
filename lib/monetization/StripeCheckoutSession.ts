@@ -1,3 +1,4 @@
+import { referral, referralMetadata } from "@/lib/gooby"
 import "server-only"
 import type Stripe from "stripe"
 import { normalizeEntrySource } from "@/lib/monetization/upgradeEntrySource"
@@ -121,6 +122,7 @@ export async function buildStripeCheckoutSessionForSku(input: {
   })
 
   const metadata: Record<string, string> = {
+    ...referralMetadata(await referral()),
     userId: input.userId,
     sku: input.sku,
     purchaseType,

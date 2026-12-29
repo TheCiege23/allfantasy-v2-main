@@ -1,3 +1,4 @@
+import { reportCheckout, reportInvoice } from "@/lib/gooby"
 import { onPartnerStripeEvent } from "@/lib/partner-codes/ledger"
 import { NextRequest, NextResponse } from "next/server"
 import { getStripeClient, getStripeWebhookSecret } from "@/lib/stripe-client"
@@ -735,6 +736,7 @@ export async function POST(req: NextRequest) {
         case "checkout.session.async_payment_succeeded": {
           const session = event.data.object as Stripe.Checkout.Session
           purchaseType = await routeCheckoutSessionCompleted(session)
+          void reportCheckout(session)
           break
         }
         case "customer.subscription.updated": {
@@ -798,6 +800,7 @@ export async function POST(req: NextRequest) {
         }
         case "invoice.payment_succeeded": {
           const invoice = event.data.object as Stripe.Invoice
+          void reportInvoice(invoice)
           const reason = invoice.billing_reason
           if (reason === "subscription_cycle" || reason === "subscription_create") {
             const customerId = typeof invoice.customer === "string" ? invoice.customer : null
