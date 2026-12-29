@@ -874,7 +874,7 @@ export function SettingsSubPanelBody({
            * On a native league `LeagueTeam.externalId` is the `Roster.id` the join route seats them on.
            */
           openSeats={
-            settings.nativeConversion && isNativePlatform(ctx.league.platform)
+            ctx.isCommissioner && settings.nativeConversion && isNativePlatform(ctx.league.platform)
               ? ctx.league.teams
                   .filter((team) => !team.claimedByUserId)
                   .map((team) => ({ rosterId: team.externalId, teamName: team.teamName, ownerName: team.ownerName }))
@@ -1201,14 +1201,21 @@ function NotificationsPanel({ leagueId }: { leagueId: string }) {
 export type OpenSeat = { rosterId: string; teamName: string; ownerName: string | null }
 
 /** One copyable link per open team: the league's invite link plus `team=<Roster.id>` (lib/league-join/joinLanding.ts). */
-export function OpenSeatLinks({ inviteUrl, seats }: { inviteUrl: string; seats: OpenSeat[] }) {
+export function OpenSeatLinks({ inviteUrl, seats, leagueName }: { inviteUrl: string; seats: OpenSeat[]; leagueName?: string | null }) {
   const { t } = useLanguage()
   const [copied, setCopied] = useState<string | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   if (!seats.length) return null
   // The invite share's own copy (it awaits the clipboard and says "Copied" only when it was); a refusal shows the link.
-  const copy = async (rosterId: string) => {
-    const outcome = await copyInviteText(seatInviteUrl(inviteUrl, rosterId))
+  const invitation = (seat: OpenSeat) => {
+    const link = seatInviteUrl(inviteUrl, seat.rosterId)
+    return leagueName
+      ? `This league has been switched over to AllFantasy. Join ${leagueName} and claim your team, ${seat.teamName}, using your personal link:\n${link}`
+      : link
+  }
+  const copy = async (seat: OpenSeat) => {
+    const rosterId = seat.rosterId
+    const outcome = await copyInviteText(invitation(seat))
     setCopied(outcome === 'copied' ? rosterId : null)
     setFailed(outcome === 'copied' ? null : rosterId)
   }
@@ -1225,18 +1232,18 @@ export function OpenSeatLinks({ inviteUrl, seats }: { inviteUrl: string; seats: 
             </span>
             <button
               type="button"
-              onClick={() => void copy(seat.rosterId)}
+              onClick={() => void copy(seat)}
               className="min-h-[44px] shrink-0 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-xs font-extrabold text-white/80"
               data-testid={`settings-invite-seat-copy-${seat.rosterId}`}
             >
-              {copied === seat.rosterId ? t('lsPanel.invite.copied') : t('lsPanel.invite.copy')}
+              {copied === seat.rosterId ? t('lsPanel.invite.copied') : leagueName ? 'Copy invite' : t('lsPanel.invite.copy')}
             </button>
           </li>
         ))}
       </ul>
       {failed ? (
         <p className="text-[12px] leading-5 text-white/60" data-testid="settings-invite-seat-copy-failed">
-          {t('lsPanel.invite.copyFailed')} <span className="break-all text-white/80">{seatInviteUrl(inviteUrl, failed)}</span>
+          {t('lsPanel.invite.copyFailed')} <span className="break-all text-white/80">{seats.filter(seat => seat.rosterId === failed).map(invitation).join('')}</span>
         </p>
       ) : null}
     </section>
@@ -1260,8 +1267,12 @@ function InvitePanel({ inviteUrl, filled, total, leagueName, openSeats = [] }: {
     <div className="space-y-4">
       <Row label={t('lsPanel.members')} value={membersValue} />
       {/* One invite component for every surface: QR, share sheet, text, WhatsApp, copy that can fail. */}
-      <LeagueInviteShare url={inviteUrl} leagueName={leagueName} testIdPrefix="settings-invite" />
-      <OpenSeatLinks inviteUrl={inviteUrl} seats={openSeats} />
+      {openSeats.length ? (
+        <>
+          <p className="text-sm leading-5">Review league settings, then send each manager their own invitation privately. Anyone with the link can request that team.</p>
+          <OpenSeatLinks inviteUrl={inviteUrl} seats={openSeats} leagueName={leagueName} />
+        </>
+      ) : <LeagueInviteShare url={inviteUrl} leagueName={leagueName} testIdPrefix="settings-invite" />}
       {inviteUrl.includes('sleeper.com') ? (
         <p className="text-[11px] text-white/35">{t('lsPanel.invite.sleeperNote')}</p>
       ) : null}

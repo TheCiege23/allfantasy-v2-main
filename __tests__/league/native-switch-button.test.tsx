@@ -26,7 +26,7 @@ const reload = vi.fn()
 beforeEach(() => {
   fetchMock = vi.fn()
   vi.stubGlobal('fetch', fetchMock)
-  Object.defineProperty(window, 'location', { value: { ...window.location, reload, hash: '' }, configurable: true })
+  Object.defineProperty(window, 'location', { value: { ...window.location, assign: reload, hash: '' }, configurable: true })
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks() })
 
@@ -41,7 +41,7 @@ describe('the Switch to AllFantasy card', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
     fireEvent.click(screen.getByTestId('native-switch-confirm-button'))
-    await waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    await waitFor(() => expect(reload).toHaveBeenCalledWith('/league/L1?view=settings&settingsPanel=invite'))
     expect(fetchMock).toHaveBeenLastCalledWith('/api/leagues/L1/convert-to-native', expect.objectContaining({ method: 'POST', body: JSON.stringify({ acceptWeeklyLineups: false }) }))
   })
 

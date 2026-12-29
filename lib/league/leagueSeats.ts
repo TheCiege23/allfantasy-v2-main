@@ -314,7 +314,8 @@ export async function assignLeagueSeat(
   const native = isNativePlatform(league.platform)
   const playerData = asRecord(roster.playerData)
   const foundation = asRecord(playerData.foundation)
-  const wasOpenTeam = foundation.openTeam === true
+  // Converted seats are open for claiming, but already have a team name and crest.
+  const wasOpenTeam = foundation.openTeam === true && foundation.convertedInPlace !== true
 
   const team = await tx.leagueTeam.findFirst({
     where: { leagueId, externalId: rosterId },

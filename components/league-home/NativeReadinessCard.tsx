@@ -175,7 +175,7 @@ export function NativeReadinessView({ report, onRecheck, rechecking = false, now
                 className="af-readiness-primary min-h-[44px] rounded-lg px-4 text-xs font-extrabold"
                 data-testid="native-switch-start"
               >
-                Switch to AllFantasy
+                Turn this into an AllFantasy league
               </button>
             ) : null}
           </div>
@@ -237,8 +237,8 @@ export function NativeReadinessCard({ leagueId }: { leagueId: string }) {
       })
       const body = (await res.json().catch(() => ({}))) as { error?: string; blockers?: NativeReadinessItem[] }
       if (res.ok) {
-        // The league is AllFantasy's now: reload so every tab reads it that way (the undo card replaces this one).
-        window.location.reload()
+        // A full navigation refreshes the platform and seats before the commissioner shares links.
+        window.location.assign(`/league/${encodeURIComponent(leagueId)}?view=settings&settingsPanel=invite`)
         return
       }
       if (res.status === 409 && body.blockers?.length && load.kind === 'ok') {
