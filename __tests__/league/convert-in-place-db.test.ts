@@ -384,7 +384,13 @@ describe.runIf(enabled)('switching an imported league to native in place, agains
     // added and another dropped, a pick changes hands, a trade is proposed and a waiver claim filed.
     const joiner = await prisma.appUser.create({ data: { email: `nc-${tag}-j@nativeconv.invalid`, username: `nc-${tag}-j` } })
     created.userIds.push(joiner.id)
+    const { validateFantasyInviteCode } = await import('@/lib/league-invite')
+    const invite = await prisma.leagueInvite.findFirstOrThrow({ where: { leagueId: league.id, isActive: true } })
+    expect(await validateFantasyInviteCode(invite.token, { userId: joiner.id })).toMatchObject({ valid: true, preview: { leagueId: league.id } })
     expect(await prisma.$transaction((tx) => assignLeagueSeat(tx, { leagueId: league.id, rosterId: seats[2]!.rosterId, userId: joiner.id }))).toMatchObject({ ok: true })
+    expect(await prisma.leagueTeam.findUnique({ where: { id: seats[2]!.teamId } })).toMatchObject({
+      teamName: 'Team 3', claimedByUserId: joiner.id, externalId: seats[2]!.rosterId,
+    })
     await prisma.redraftRosterPlayer.create({ data: { rosterId: seats[0]!.redraftId, playerId: 'af-free-agent', playerName: 'Free Agent', position: 'WR', sport: 'NFL', slotType: 'bench', acquisitionType: 'waiver' } })
     const dropped = await prisma.redraftRosterPlayer.findFirstOrThrow({ where: { rosterId: seats[1]!.redraftId } })
     await prisma.redraftRosterPlayer.update({ where: { id: dropped.id }, data: { droppedAt: new Date() } })

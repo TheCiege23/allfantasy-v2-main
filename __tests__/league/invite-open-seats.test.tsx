@@ -25,6 +25,16 @@ describe('OpenSeatLinks (invite panel, step 4b-3)', () => {
     expect(screen.getByTestId('settings-invite-seat-copy-cm4seat0000000000007').textContent).toBe('Copied')
   })
 
+  it('copies a private switch announcement for the chosen team', async () => {
+    const writeText = vi.fn(async () => undefined)
+    Object.assign(navigator, { clipboard: { writeText } })
+    render(<OpenSeatLinks leagueName="Sunday" inviteUrl="https://allfantasy.ai/join?code=TEST" seats={SEATS} />)
+    fireEvent.click(screen.getByTestId('settings-invite-seat-copy-cm4seat0000000000007'))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(
+      'This league has been switched over to AllFantasy. Join Sunday and claim your team, Gridiron Gang, using your personal link:\nhttps://allfantasy.ai/join?code=TEST&team=cm4seat0000000000007',
+    ))
+  })
+
   it('shows the link to copy by hand when the clipboard refuses', async () => {
     Object.assign(navigator, { clipboard: { writeText: vi.fn(async () => { throw new Error('denied') }) } })
     render(<OpenSeatLinks inviteUrl="https://allfantasy.ai/join?code=K7QX2M" seats={SEATS} />)

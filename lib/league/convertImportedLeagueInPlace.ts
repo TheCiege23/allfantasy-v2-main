@@ -645,12 +645,15 @@ async function convertInTransaction(
   for (const [key, value] of Object.entries(importedGamesPerWeekSettings(settings))) {
     if (settings[key] == null) settingsPatch[key] = value
   }
-  const activeInvite = await tx.leagueInvite.findFirst({ where: { leagueId, isActive: true }, select: { id: true } })
-  if (!activeInvite) {
+  // The settings panel sends /join?code=...&team=... . That route looks up settings.inviteCode,
+  // not LeagueInvite.token. Preserve a code the commissioner already issued and never
+  // promote an old personal or rank-exempt token to a league-wide invite.
+  if (typeof settings.inviteCode !== 'string' || !settings.inviteCode.trim()) {
     const invite = await tx.leagueInvite.create({
       data: { leagueId, createdBy: userId, createdByRole: 'commissioner', maxUses: inviteMaxUsesFor(seats.length) },
-      select: { id: true },
+      select: { id: true, token: true },
     })
+    settingsPatch.inviteCode = invite.token
     created.inviteIds = [invite.id]
   }
 
