@@ -106,7 +106,8 @@ export const MflAdapter: ILeagueImportAdapter<MflImportPayload> = {
     const rosterPositions = raw.settings?.rosterPositions ?? []
     const rosterSize =
       rosterPositions.length > 0
-        ? rosterPositions.reduce((total, slot) => total + Math.max(0, slot.count), 0)
+        ? rosterPositions.reduce((total, slot) =>
+            total + (['IR', 'TAXI'].includes(slot.position) ? 0 : Math.max(0, slot.count)), 0) || null
         : raw.teams.reduce((max, team) => Math.max(max, team.rosterPlayerIds.length), 0) || null
 
     const rosters = raw.teams.map((team) => ({
@@ -249,10 +250,7 @@ export const MflAdapter: ILeagueImportAdapter<MflImportPayload> = {
         rosterSize,
         scoring: scoringFormat,
         isDynasty,
-        // Same fix as Sleeper/ESPN/Yahoo: `League.status` has no DB default, so a
-        // missing value here leaves imported leagues invisible on Dashboard. MFL's
-        // real signal is coarser (season-year comparison, not a live in-season
-        // flag) but still real, not fabricated — `raw.league.isFinished`.
+        // The season closes only after the last week, including playoffs.
         status: raw.league.isFinished ? 'complete' : 'in_season',
         playoff_team_count: raw.league.playoffTeamCount ?? undefined,
         regular_season_length: raw.league.regularSeasonLength ?? undefined,
@@ -260,6 +258,8 @@ export const MflAdapter: ILeagueImportAdapter<MflImportPayload> = {
         matchup_frequency: 'head_to_head',
         waiver_type: raw.settings?.usesFaab ? 'faab' : raw.settings?.waiverType ?? undefined,
         faab_budget: raw.settings?.acquisitionBudget ?? null,
+        reserve_slots: rosterPositions.find(slot => slot.position === 'IR')?.count,
+        taxi_slots: rosterPositions.find(slot => slot.position === 'TAXI')?.count,
         roster_positions: rosterPositions.map((slot) => `${slot.position}:${slot.count}`),
         mfl_settings: raw.settings?.raw ?? null,
       },

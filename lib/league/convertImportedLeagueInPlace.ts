@@ -348,7 +348,7 @@ async function convertInTransaction(
   const read = await readImportedSource(tx, leagueId)
   const source = checkImportedSource(read.source, { sport, acceptWeeklyLineups: args.acceptWeeklyLineups })
   const teams = orderTeamsForSeats(read.teams, userId)
-  const plan = await planImportedPlayerIdentity(tx, { sport, platform: String(league.platform), teams, rosters: read.rosters })
+  const plan = await planImportedPlayerIdentity(tx, { leagueId, sport, platform: String(league.platform), teams, rosters: read.rosters })
   const seats = assignNativeSeats(leagueId, teams, plan.sourceRosters)
   const rosterIdByExternalId = new Map(teams.map((team, i) => [team.externalId, seats[i]!.rosterId]))
   const teamIdByExternalId = new Map(teams.map((team) => [team.externalId, team.id]))

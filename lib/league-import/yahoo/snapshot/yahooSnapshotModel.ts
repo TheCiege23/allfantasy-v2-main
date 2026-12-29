@@ -16,6 +16,7 @@
  * path: our player tables hold no Yahoo ids at all, so Yahoo players resolve by name, position and
  * NFL team either way, from the `playerMap` built here.
  */
+import { nflImportSeason } from '@/lib/league-import/nflImportSeason'
 import { normalizePlayerName } from '@/lib/team-abbrev'
 import type {
   YahooImportDraftPick,
@@ -228,7 +229,7 @@ export function yahooSnapshotChecklist(snapshot: YahooLeagueSnapshot): YahooSnap
 
 const BENCH_SLOTS = new Set(['BN', 'BE', 'BENCH'])
 function isReserveSlot(slot: string): boolean {
-  return /^(IR|IL|NA|DL)/.test(slot.toUpperCase())
+  return /^(IR|IL|NA)/.test(slot.toUpperCase())
 }
 
 /**
@@ -246,12 +247,6 @@ function snapshotPlayerId(playerName: string, position?: string | null, nflTeam?
   return `yahoo-paste:${normalizePlayerName(folded)}|${String(position ?? '').toUpperCase()}|${String(nflTeam ?? '').toUpperCase()}`
 }
 
-/** The NFL season a date belongs to: Jan–Feb still count as the previous season. */
-function currentNflSeason(now: Date): number {
-  const y = now.getUTCFullYear()
-  return now.getUTCMonth() < 2 ? y - 1 : y
-}
-
 /**
  * Which league a snapshot is, as it is stored. A `/f1/<id>` link is always this season's league, so the season
  * is known before the settings page that prints it is in.
@@ -259,7 +254,7 @@ function currentNflSeason(now: Date): number {
 export function yahooSnapshotLeague(snapshot: YahooLeagueSnapshot, now: Date = new Date()) {
   return {
     leagueKey: `nfl.l.${snapshot.leagueId}`,
-    season: snapshot.settings?.season ?? currentNflSeason(now),
+    season: snapshot.settings?.season ?? nflImportSeason(now),
     sport: 'NFL' as const,
   }
 }
@@ -431,7 +426,8 @@ export function buildYahooSnapshotPayload(snapshot: YahooLeagueSnapshot, now: Da
       currentWeek: null,
       startWeek: 1,
       endWeek: null,
-      isFinished: false,
+      // Pasted pages have no live final flag. Only an explicitly older season is over.
+      isFinished: season >= 2000 && season < nflImportSeason(now),
       url: yahooSnapshotPageUrl(snapshot.leagueId, 'standings'),
     },
     settings: importSettings,

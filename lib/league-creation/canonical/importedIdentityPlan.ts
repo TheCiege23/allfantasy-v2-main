@@ -1,3 +1,5 @@
+import { espnDefenseTeamAbbreviation } from '@/lib/league-import/espn/espnTeamDefenseIds'
+import { declaredSleeperId } from '@/lib/core-app/declaredSleeperId'
 import type { Prisma } from '@prisma/client'
 import { leagueIdentityColumns, rosterIdOfValue } from '@/lib/player-identity/externalIdNamespace'
 import { withImportedPlayerPositions } from '@/lib/league/importedLineupTemplate'
@@ -235,6 +237,7 @@ export type ImportedPlayerIdentityPlan = {
  * `teams` order is the caller's: the result is index-aligned with it.
  */
 export async function planImportedPlayerIdentity(tx: Tx, args: {
+  leagueId?: string
   sport: string
   platform: string
   teams: ImportedTeam[]
@@ -248,7 +251,7 @@ export async function planImportedPlayerIdentity(tx: Tx, args: {
   const sourceIds = [...new Set(sourcePlayerIdsByRoster.flat())]
   const totalPlayers = sourcePlayerIdsByRoster.reduce((count, ids) => count + ids.length, 0)
   if (totalPlayers !== sourceIds.length) refuse('The import has duplicate player ownership. Refresh it before carrying rosters over.')
-  const translated = await translateImportedPlayerIds(tx, { sport: args.sport, platform: args.platform, sourceIds })
+  const translated = await translateImportedPlayerIds(tx, { leagueId: args.leagueId, sport: args.sport, platform: args.platform, sourceIds })
   if (!translated.supported) {
     refuse(`Player identities from ${args.platform} cannot yet be translated to a native roster.`)
   }
@@ -282,12 +285,23 @@ export type ImportedPlayerTranslation = {
  * map has not caught yet. That fallback is skipped once an id is ambiguous: the result is a refusal
  * either way, and the carryover never queried it in that case.
  */
-export async function translateImportedPlayerIds(tx: Tx, args: { sport: string; platform: string; sourceIds: string[] }): Promise<ImportedPlayerTranslation> {
+export async function translateImportedPlayerIds(tx: Tx, args: { leagueId?: string; sport: string; platform: string; sourceIds: string[] }): Promise<ImportedPlayerTranslation> {
   const { sport, platform, sourceIds } = args
   const idMap = new Map<string, string>()
   const playerDetails = new Map<string, NativePlayerDetails>()
   const ambiguous: string[] = []
   const columns = leagueIdentityColumns(sourceIds, sport, platform)
+  // Both connected and pasted Yahoo NFL leagues save confirmed matches as
+  // sleeper:<id>. Bare Yahoo numbers and unresolved player keys must never
+  // be looked up as Sleeper players, even when they share the same digits.
+  if (platform === 'yahoo' && sport === 'NFL') {
+    const declared = new Map<string, string>()
+    for (const id of sourceIds) {
+      const value = declaredSleeperId(id)
+      if (value && id === 'sleeper:' + value) declared.set(value, id)
+    }
+    if (declared.size) columns.push({ column: 'sleeperId', ids: [...declared.keys()], rosterIdByValue: declared })
+  }
   if (sourceIds.length && !columns.length) {
     return { supported: false, idMap, playerDetails, ambiguous, unresolved: [...sourceIds], collisions: [] }
   }
@@ -310,6 +324,43 @@ export async function translateImportedPlayerIds(tx: Tx, args: { sport: string; 
       }
       idMap.set(sourceId, nativeId)
       playerDetails.set(nativeId, { name: identity.canonicalName, position: identity.position, team: identity.currentTeam })
+    }
+  }
+  if (platform === 'espn' && sport === 'NFL') {
+    for (const id of sourceIds) {
+      const club = espnDefenseTeamAbbreviation(id)
+      if (!club) continue
+      if (idMap.has(id) && idMap.get(id) !== club) ambiguous.push(id)
+      else {
+        idMap.set(id, club)
+        playerDetails.set(club, { name: club + ' D/ST', position: 'DEF', team: club })
+      }
+    }
+  }
+  if (platform === 'fleaflicker' && sport === 'NFL' && args.leagueId) {
+    // A retired player may no longer appear in the values feed that fills
+    // fleaflickerId. The import also records Sportradar UUIDs. Only use an
+    // exact match in this league's mappings, never a name or a bare provider id.
+    const missing = new Set(sourceIds.filter(id => !idMap.has(id)))
+    if (missing.size) {
+      const matches = await tx.$queryRaw<Array<{ sourceId: string; id: string; name: string; position: string; team: string | null }>>`
+        SELECT m."sourceId", p.id, p.name, p.position, p.team
+        FROM "external_entity_mappings" m
+        JOIN "Player" p ON p.provider_ids->>'sportradar' = m.metadata->'external_ids'->>'sportradar'
+        WHERE m."leagueId" = ${args.leagueId} AND m.provider = 'fleaflicker' AND m."entityType" = 'player'
+          AND p.sport = 'NFL' AND p.id ~ '^[0-9]+$'
+          AND COALESCE(p.provider_ids->>'sleeper', p.id) = p.id
+          AND length(p.provider_ids->>'sportradar') = 36
+      `
+      for (const row of matches) {
+        if (!missing.has(row.sourceId) || !row.position || !row.name) continue
+        if (idMap.has(row.sourceId) && idMap.get(row.sourceId) !== row.id) {
+          ambiguous.push(row.sourceId)
+          continue
+        }
+        idMap.set(row.sourceId, row.id)
+        playerDetails.set(row.id, { name: row.name, position: row.position, team: row.team })
+      }
     }
   }
   if (!ambiguous.length && String(platform).toLowerCase() === 'sleeper' && sport === 'NFL') {

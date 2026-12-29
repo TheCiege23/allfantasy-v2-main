@@ -64,7 +64,7 @@ export const NFL_ROSTER_SLOTS: RosterSlotDef[] = [
   { key: 'IDP_FLEX', label: 'Flex (IDP)', shortLabel: 'IDP', color: '#06b6d4', category: 'idp', eligiblePositions: ['DE', 'DT', 'DL', 'LB', 'CB', 'S', 'DB'], defaultCount: 0, minCount: 0, maxCount: 10 },
   // Bench / Reserve
   { key: 'BN', label: 'Bench', shortLabel: 'BN', color: '#4b5563', category: 'bench', eligiblePositions: [], defaultCount: 6, minCount: 0, maxCount: 30 },
-  { key: 'IR', label: 'Injured Reserve', shortLabel: 'IR', color: '#ef4444', category: 'reserve', eligiblePositions: [], defaultCount: 1, minCount: 0, maxCount: 5 },
+  { key: 'IR', label: 'Injured Reserve', shortLabel: 'IR', color: '#ef4444', category: 'reserve', eligiblePositions: [], defaultCount: 1, minCount: 0, maxCount: 25 },
   { key: 'TAXI', label: 'Taxi Squad', shortLabel: 'TAXI', color: '#8b5cf6', category: 'reserve', eligiblePositions: [], defaultCount: 0, minCount: 0, maxCount: 10 },
   { key: 'DEVY', label: 'Devy Stash', shortLabel: 'DEVY', color: '#7c3aed', category: 'reserve', eligiblePositions: [], defaultCount: 0, minCount: 0, maxCount: 10 },
   // C2C College

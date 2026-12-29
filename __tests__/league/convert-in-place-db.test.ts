@@ -280,6 +280,43 @@ describe.runIf(enabled)('switching an imported league to native in place, agains
     expect(await captureLeague(league.id)).toEqual(before)
   })
 
+  it.each(['espn', 'yahoo', 'mfl', 'fleaflicker'])('switches %s and gives the invited manager the right team and players', async (platform) => {
+    const { league, commish, seats, tag } = await seedImportedLeague()
+    const leagueId = league.id
+    await prisma.league.update({ where: { id: leagueId }, data: { platform, status: 'in_season' } })
+    for (const [index, seat] of seats.entries()) {
+      const native = ['a', 'b'].map(suffix => 'nc' + tag + (index + 1) + suffix)
+      const players = native.map(id => platform === 'yahoo' ? 'sleeper:' + id : platform + '-' + id)
+      if (platform !== 'yahoo') {
+        for (const [i, sleeperId] of native.entries()) {
+          await prisma.playerIdentityMap.updateMany({ where: { sleeperId }, data: { [platform + 'Id']: players[i] } })
+        }
+      }
+      await prisma.roster.update({ where: { id: seat.rosterId }, data: { playerData: {
+        source_provider: platform, source_team_id: String(index + 1), players, starters: [players[0]!],
+      } } })
+    }
+    const convert = () => convertImportedLeagueInPlace(prisma, { leagueId, userId: commish.id })
+    await expect(convert()).rejects.toBeInstanceOf(NativeConversionRefusal)
+    expect(await prisma.leagueInvite.count({ where: { leagueId } })).toBe(0)
+    await prisma.league.update({ where: { id: leagueId }, data: { status: 'complete' } })
+    expect(await convert()).toMatchObject({ kind: 'converted', seats: 3 })
+    const joiner = await prisma.appUser.create({ data: { email: 'invite-' + tag + '@nativeconv.invalid', username: 'invite-' + tag } })
+    created.userIds.push(joiner.id)
+    const seat = seats[2]!
+    const rosterId = seat.rosterId
+    const invite = await prisma.leagueInvite.findFirstOrThrow({ where: { leagueId, isActive: true } })
+    const { validateFantasyInviteCode } = await import('@/lib/league-invite')
+    expect(await validateFantasyInviteCode(invite.token, { userId: joiner.id })).toMatchObject({ valid: true, preview: { leagueId } })
+    expect(await prisma.$transaction(tx => assignLeagueSeat(tx, { leagueId, rosterId, userId: joiner.id }))).toMatchObject({ ok: true })
+    expect(await prisma.leagueTeam.findUniqueOrThrow({ where: { id: seat.teamId } })).toMatchObject({
+      claimedByUserId: joiner.id, teamName: 'Team 3', externalId: rosterId,
+    })
+    expect(await prisma.roster.findUniqueOrThrow({ where: { id: rosterId } })).toMatchObject({
+      platformUserId: joiner.id, playerData: { players: ['nc' + tag + '3a', 'nc' + tag + '3b'] },
+    })
+  })
+
   it('rewrites every id space on the same row and keeps names, logos, chat and history', async () => {
     const { league, commish, friend, seats, platformLeagueId, firstPlayer } = await seedImportedLeague()
     // Positive control: before the switch every native gate says imported.

@@ -62,6 +62,32 @@ describe('checkNativeReadiness', () => {
     // Read-only by construction: the mock has no create/update/delete delegates, so any write would throw.
   })
 
+  it('blocks partial Yahoo reads and never guesses a bare Yahoo player id', async () => {
+    const report = await checkNativeReadiness(db({
+      platform: 'yahoo', settings: { ...SLEEPER_SETTINGS, import_coverage: { currentRosters: { state: 'partial' } } },
+      rosters: [roster(1, ['sleeper:a']), roster(2, ['b'])],
+    }) as never, 'L', NOW)
+    expect(codes(report)).toEqual(['incomplete_rosters', 'unmatched_players'])
+    expect(report?.items[1]?.names).toEqual(['Player b'])
+  })
+
+  it('recognizes ESPN defenses without treating their negative ids as athletes', async () => {
+    expect((await checkNativeReadiness(db({
+      platform: 'espn', identities: [], rosters: [roster(1, ['-16012']), roster(2, ['-16002'])],
+    }) as never, 'L', NOW))?.status).toBe('ready')
+  })
+
+  it('uses league-scoped Fleaflicker mappings and rejects two matches for one player', async () => {
+    const first = { sourceId: 'a', id: '101', name: 'Player A', position: 'QB', team: 'KC' }
+    const second = { ...first, sourceId: 'b', id: '102' }
+    const client = { ...db({ platform: 'fleaflicker', identities: [] }), $queryRaw: vi.fn()
+      .mockResolvedValueOnce([first, second])
+      .mockResolvedValueOnce([first, second, { ...first, id: '103' }]) }
+    expect((await checkNativeReadiness(client as never, 'L', NOW))?.status).toBe('ready')
+    expect(client.$queryRaw.mock.calls[0]?.[1]).toBe('L')
+    expect(codes(await checkNativeReadiness(client as never, 'L', NOW))).toContain('ambiguous_players')
+  })
+
   it('says nothing for a native league', async () => {
     expect(await checkNativeReadiness(db({ platform: 'manual' }) as never, 'L', NOW)).toMatchObject({ status: 'native', items: [] })
   })

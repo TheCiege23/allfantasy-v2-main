@@ -98,6 +98,7 @@ export type FleaflickerRostersResponse = {
 }
 
 export type FleaflickerImportPayload = {
+  finalWeekComplete?: boolean
   sport: FleaflickerSport
   season: number
   standings: FleaflickerStandingsResponse

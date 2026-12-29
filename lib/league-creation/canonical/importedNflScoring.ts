@@ -201,6 +201,67 @@ function ruleLabel(key: string): string {
   return NFL_STAT_LABELS[key] ?? key.replace(/@/g, ' for ').replace(/_/g, ' ')
 }
 
+// Fleaflicker NFL category ids observed in contracts/fleaflicker/fixtures/rules.NFL.json.
+// The same label can name different stats (e.g. interceptions thrown and caught).
+const FLEA_NFL_KEYS: Record<string, string> = {
+  3: 'pass_yd', 4: 'pass_2pt', 5: 'pass_td', 7: 'pass_int',
+  22: 'rush_yd', 23: 'rush_2pt', 24: 'rush_td', 132: 'rush_fd',
+  41: 'rec', 42: 'rec_yd', 43: 'rec_2pt', 44: 'rec_td', 131: 'rec_fd',
+  26: 'fum', 27: 'fum_lost', 104: 'xpm', 105: 'xpmiss', 106: 'fgmiss',
+  62: 'kr_yd', 66: 'pr_yd', 82: 'idp_tkl_ast', 83: 'idp_tkl_solo',
+  124: 'idp_tkl_loss', 84: 'idp_int', 85: 'idp_sack', 86: 'idp_ff',
+  87: 'idp_fum_rec', 88: 'idp_safe', 89: 'idp_def_td', 96: 'idp_pass_def',
+}
+
+function fleaflickerRules(details: unknown[], gaps: string[]): Record<string, number> {
+  // The flat map keeps only the last tier of a banded rule. Use the detail list
+  // and leave unsupported conditions for the commissioner to review.
+  const groups = new Map<string, Record<string, unknown>[]>()
+  for (const raw of details) {
+    const row = record(raw)
+    const id = String(row.statKey)
+    groups.set(id, [...(groups.get(id) ?? []), row])
+  }
+  const out: Record<string, number> = {}
+  for (const [id, rows] of groups) {
+    const first = rows[0]!
+    const value = finite(first.pointsValue)
+    const key = FLEA_NFL_KEYS[id]
+    if (rows.length === 1 && value != null && !first.conditional && !first.positions) {
+      if (key) {
+        out[key] = value
+        continue
+      }
+      if (id === '101') {
+        for (const band of ['0_19', '20_29', '30_39', '40_49', '50p']) out['fgm_' + band] = value
+        continue
+      }
+    }
+    if (id === '41' && rows.length === 2 && rows.every(r => !r.conditional && Array.isArray(r.positions))) {
+      const rates = new Map<string, number>()
+      let overlap = false
+      for (const row of rows) {
+        const points = finite(row.pointsValue)
+        if (points == null) continue
+        for (const pos of row.positions as string[]) {
+          if (rates.has(pos)) overlap = true
+          rates.set(pos, points)
+        }
+      }
+      const base = rates.get('WR')
+      const te = rates.get('TE')
+      if (!overlap && base != null && te != null && rates.has('RB') && rates.has('QB') &&
+          [...rates].every(([pos, points]) => pos === 'TE' || points === base)) {
+        out.rec = base
+        out.bonus_rec_te = te - base
+        continue
+      }
+    }
+    if (rows.some(row => finite(row.pointsValue) !== 0)) gaps.push(String(first.statName || 'Fleaflicker ' + id))
+  }
+  return out
+}
+
 type ImportedNflScoring = {
   /** The full panel store: every panel key, plus `te_premium` when the source awards it. */
   rules: Record<string, number>
@@ -223,11 +284,13 @@ export function importedNflScoring(sourceSettings: unknown): ImportedNflScoring 
   const settings = record(sourceSettings)
   const scoring = record(settings.scoringSettings)
   if (/categor|roti/i.test(String(scoring.format ?? ''))) return null
-  const sourceRules = providerScoringRulesInSleeperKeys(settings) ?? record(scoring.rules)
+  const notScored: string[] = []
+  const sourceRules = record(settings.settings).fleaflicker && Array.isArray(scoring.rulesDetail)
+    ? fleaflickerRules(scoring.rulesDetail, notScored)
+    : providerScoringRulesInSleeperKeys(settings) ?? record(scoring.rules)
 
   const rules: Record<string, number> = Object.fromEntries(NFL_STAT_KEYS.map((key) => [key, 0]))
   const set = new Set<string>()
-  const notScored: string[] = []
   let convertedCount = 0
 
   for (const [key, raw] of Object.entries(sourceRules)) {

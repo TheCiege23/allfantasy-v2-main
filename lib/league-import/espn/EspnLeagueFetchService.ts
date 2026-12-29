@@ -1371,7 +1371,7 @@ export function parseEspnTransactions(
   return transactions
 }
 
-function inferEspnSeasonFinished(args: {
+export function inferEspnSeasonFinished(args: {
   season: number
   currentWeek: number | null
   raw: any
@@ -1384,11 +1384,13 @@ function inferEspnSeasonFinished(args: {
   if (args.season < espnCurrentFantasySeason()) return true
 
   const finalScoringPeriod = parseNumber(args.raw?.status?.finalScoringPeriod, null)
-  if (finalScoringPeriod != null && args.currentWeek != null) {
-    return args.currentWeek >= finalScoringPeriod
-  }
-
-  return false
+  if (!finalScoringPeriod || finalScoringPeriod < 1) return false
+  // A matchup can span multiple scoring periods. Reaching the final period still
+  // leaves the championship in progress until ESPN closes it.
+  const period = parseNumber(args.raw?.status?.latestScoringPeriod, null) ??
+    parseNumber(args.raw?.scoringPeriodId, null) ?? args.currentWeek
+  return period != null && (period > finalScoringPeriod ||
+    (period === finalScoringPeriod && args.raw?.status?.isActive === false))
 }
 
 async function discoverEspnPreviousSeasons(args: {
