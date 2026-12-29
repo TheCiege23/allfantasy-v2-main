@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 const h = vi.hoisted(() => ({ told: vi.fn(), impacts: vi.fn(), observation: vi.fn(), saveObservation: vi.fn(), injuries: vi.fn(), native: vi.fn(), rosters: vi.fn(), profile: vi.fn(), exists: vi.fn(), identity: vi.fn(), recipients: vi.fn(), dispatch: vi.fn() }))
 vi.mock('@/lib/prisma', () => ({ prisma: { sportsDataCache: { findMany: h.told, findUnique: h.observation, upsert: h.saveObservation }, sportsInjury: { findMany: h.injuries }, redraftRosterPlayer: { findMany: h.native }, roster: { findMany: h.rosters }, userProfile: { findUnique: h.profile }, platformNotification: { findUnique: h.exists } } }))
 vi.mock('@/lib/notifications/playerNewsRecipients', async (original) => ({ importedRosterPlayerId: (await original<typeof import('@/lib/notifications/playerNewsRecipients')>()).importedRosterPlayerId, FINISHED_SEASON_STATUSES: ['completed'], resolvePlayerNewsIdentity: h.identity, resolvePlayerNewsRecipients: h.recipients }))
@@ -168,6 +168,43 @@ describe('managers already told today', () => {
   h.told.mockRejectedValue(new Error('database busy'))
   await notifySyncedInjuries('NFL')
   expect(h.dispatch.mock.calls.map(c => c[0].userIds)).toEqual([['told'], ['waiting']])
+ })
+})
+
+describe('a change that reaches more managers than one run has time for', () => {
+ /** Each lineup check takes 40 seconds on the clock; a sent alert is remembered, as the real ledger does. */
+ const everyone = ['a', 'b', 'c', 'd', 'e']
+ let clock = 0
+ const toldNow = new Set<string>()
+ const alerted = () => h.dispatch.mock.calls.map(c => c[0].userIds[0])
+ const recorded = () => h.saveObservation.mock.calls.map(c => c[0].where.cacheKey as string).filter(k => k.startsWith('injury-observation:'))
+ beforeEach(() => {
+  const now = new Date()
+  clock = now.getTime(); toldNow.clear()
+  vi.spyOn(Date, 'now').mockImplementation(() => clock)
+  h.recipients.mockResolvedValue({ byUser: new Map(everyone.map(u => [u, ['league']])), degraded: false })
+  h.injuries.mockResolvedValue([{ playerName: 'Player', team: 'Team', status: 'Out', source: 'espn', date: now }])
+  h.told.mockImplementation(async ({ where }: { where: { cacheKey: { in: string[] } } }) =>
+   where.cacheKey.in.filter(k => [...toldNow].some(u => k.includes(`:${u}:`))).map(cacheKey => ({ cacheKey })))
+  h.impacts.mockImplementation(async () => { clock += 40_000; return [] })
+  h.dispatch.mockImplementation(async ({ userIds }: { userIds: string[] }) => { toldNow.add(userIds[0]!); return { delivered: 1, failed: 0 } })
+ })
+ afterEach(() => { vi.restoreAllMocks() })
+ it('sends what it has, leaves the change open, and the next run tells the rest', async () => {
+  await notifySyncedInjuries('NFL')
+  expect(alerted()).toEqual(['a', 'b', 'c'])
+  expect(recorded()).toEqual([])
+  await notifySyncedInjuries('NFL')
+  expect(alerted()).toEqual(everyone)
+  expect(recorded()).toEqual(['injury-observation:v1:NFL:Player:espn'])
+ })
+ it('records the players it finished and leaves the later ones for the next run', async () => {
+  const date = new Date(clock)
+  h.injuries.mockResolvedValue(['First', 'Second'].map(playerName => ({ playerName, team: 'Team', status: 'Out', source: 'espn', date })))
+  h.recipients.mockResolvedValue({ byUser: new Map([['a', ['league']], ['b', ['league']], ['c', ['league']]]), degraded: false })
+  await notifySyncedInjuries('NFL')
+  expect(recorded()).toEqual(['injury-observation:v1:NFL:First:espn'])
+  expect(h.recipients).toHaveBeenCalledTimes(1)
  })
 })
 

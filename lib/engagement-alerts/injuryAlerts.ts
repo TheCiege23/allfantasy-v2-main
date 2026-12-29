@@ -49,6 +49,13 @@ export function lineupAlertTitle(changes: Array<{ playerName: string; status: st
   return `🚨 ${changes.length} of your starters are out — fix your lineup`
 }
 
+/**
+ * How long one run may spend working out lineups before it sends what it has. The cron is cut off at 270 seconds.
+ * On 2026-12-28 one run had 10,493 managers to check and took 14 minutes before its first send, while the cron
+ * started more runs beside it that repeated the same work.
+ */
+const CHECK_BUDGET_MS = 90_000
+
 /** Run after a successful injury sync, including unchanged rows so failed sends can retry. */
 export async function notifySyncedInjuries(sport: string, now = new Date()): Promise<{ delivered: number; errors: number }> {
   const rows = await prisma.sportsInjury.findMany({
@@ -73,7 +80,11 @@ export async function notifySyncedInjuries(sport: string, now = new Date()): Pro
   const startedAt = Date.now()
   let managers = 0
   let alreadyTold = 0
+  // Out of time: the change being worked on stays unrecorded, so the next run comes back to it and skips whoever was told.
+  let cutShort = false
+  const outOfTime = () => (cutShort ||= Date.now() - startedAt >= CHECK_BUDGET_MS)
   for (const row of rows) {
+    if (outOfTime()) break
     if (!row.status) continue
     try {
       const resolved = await resolvePlayerNewsIdentity({ sport, playerName: row.playerName, team: row.team })
@@ -129,6 +140,7 @@ export async function notifySyncedInjuries(sport: string, now = new Date()): Pro
       alreadyTold += told.size
       for (const [userId, leagueIds] of audience.byUser) {
         if (told.has(userId)) continue
+        if (outOfTime()) break
         const starters = await startingLeagues(identity, userId, leagueIds)
         const starter = starters.length > 0
         /*
@@ -157,7 +169,7 @@ export async function notifySyncedInjuries(sport: string, now = new Date()): Pro
           href: finderPlayerHref({ sport, sleeperId: identity.sleeperId, name: row.playerName }) })
         batches.set(batchKey, batch)
       }
-      if (!audience.degraded) observations.push({ stateKey, status })
+      if (!audience.degraded && !cutShort) observations.push({ stateKey, status })
     } catch (e) { errors++; console.error('[injury-alerts]', sport, row.externalId, e) }
   }
   const sendingAt = Date.now()
@@ -211,7 +223,7 @@ export async function notifySyncedInjuries(sport: string, now = new Date()): Pro
   }
   // Counts and times only. The sync itself is timed by its caller; this says how much of it was alerting.
   if (managers) {
-    console.log(`[injury-alerts-timing] ${JSON.stringify({ sport, managers, alreadyTold, messages: batches.size, delivered, errors, checkMs: sendingAt - startedAt, sendMs: Date.now() - sendingAt })}`)
+    console.log(`[injury-alerts-timing] ${JSON.stringify({ sport, managers, alreadyTold, messages: batches.size, delivered, errors, cutShort, checkMs: sendingAt - startedAt, sendMs: Date.now() - sendingAt })}`)
   }
   return { delivered, errors }
 }
