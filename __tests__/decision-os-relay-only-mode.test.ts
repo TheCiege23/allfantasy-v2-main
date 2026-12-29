@@ -226,6 +226,51 @@ describe('decision-os-activity-ingest ?relayOnly=1', () => {
     expect(relayRunMock).toHaveBeenCalledTimes(1)
   })
 
+  it('stops projecting snapshots before the 300s edge limit and says how many leagues it left', async () => {
+    // 2026-12-22, 12-24, 12-26 and 12-29: the fire answered 502 at 300s, and this phase had no time check.
+    prismaMock.decisionOsImportedActivity.groupBy.mockResolvedValueOnce(
+      Array.from({ length: 200 }, (_, i) => ({ afLeagueId: `h-${String(i).padStart(3, '0')}` })),
+    )
+    const realNow = Date.now
+    let clockSkew = 0
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + clockSkew)
+    relayRunMock.mockImplementationOnce(async () => {
+      clockSkew = 240_000
+      return { fetched: 0, dispatched: 0, retried: 0, deadLettered: 0, failed: 0, dryRun: false, failures: [] }
+    })
+    // One second per league: 200 leagues need 200 s and only 30 s are left before the stop.
+    projectImportedManagerSnapshotsMock.mockImplementation(async (...args: unknown[]) => {
+      const n = (args[1] as { leagueIds: string[] }).leagueIds.length
+      clockSkew += n * 1000
+      return { managersWritten: n, leaguesConsidered: n, leaguesSkippedNative: 0 }
+    })
+    try {
+      const body = await (await GET(req('/api/cron/decision-os-activity-ingest?discover=1'))).json()
+      expect(clockSkew).toBeLessThan(300_000)
+      expect(body.projectionLeagues).toBe(200)
+      expect(body.managerProjection.leaguesConsidered).toBe(40)
+      expect(body.projectionsDeferred).toBe(160)
+      // The league half gets the same batches, rather than whatever time the manager half leaves.
+      expect(prismaMock.decisionOsImportedActivity.findMany).toHaveBeenCalledTimes(2)
+      expect((syncRuns[0]!.outcome as { warnings: string[] }).warnings.join()).toMatch(/160 league snapshots deferred/)
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
+
+  it('projects every league once when there is time', async () => {
+    prismaMock.decisionOsImportedActivity.groupBy.mockResolvedValueOnce(
+      Array.from({ length: 45 }, (_, i) => ({ afLeagueId: `h-${i}` })),
+    )
+    const body = await (await GET(req('/api/cron/decision-os-activity-ingest?discover=1'))).json()
+    const sent = projectImportedManagerSnapshotsMock.mock.calls.flatMap(
+      (c) => (c as unknown as [unknown, { leagueIds: string[] }])[1].leagueIds,
+    )
+    expect(sent).toHaveLength(45)
+    expect(new Set(sent).size).toBe(45)
+    expect(body.projectionsDeferred).toBe(0)
+  })
+
   it('gives the relay a live window rather than an already-closed one', async () => {
     const res = await GET(req('/api/cron/decision-os-activity-ingest?relayOnly=1'))
     const body = await res.json()

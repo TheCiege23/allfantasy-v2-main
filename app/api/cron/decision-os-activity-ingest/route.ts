@@ -191,6 +191,15 @@ const WEEK_FETCH_CONCURRENCY = 6
 const RELAY_BUDGET_MS = 60_000
 /** Small batches keep the per-batch overshoot past `relayDeadline` correspondingly small. */
 const RELAY_BATCH_SIZE = 100
+/**
+ * When the snapshot projections stop, measured from the start of the fire. They run after the relay
+ * and had no time check of their own, and on 2026-12-22, 12-24, 12-26 and 12-29 the fire passed the
+ * 300s edge limit and answered 502. The rest is left for a later fire; every write is an absolute
+ * tally, so stopping early leaves nothing half-counted.
+ */
+const PROJECTION_STOP_MS = 270_000
+/** Leagues projected between two looks at the clock. A batch cannot be interrupted, so keep it small. */
+const PROJECTION_BATCH = 20
 
 /**
  * Budget for a `?relayOnly=1` fire, which skips discovery and ingest entirely.
@@ -608,6 +617,7 @@ export async function GET(request: Request) {
           leagueProjection: { leaguesWritten: 0, leaguesConsidered: 0, leaguesSkippedNative: 0, error: null as string | null },
           rotation: { totalEligible: 0, fromStarved: 0, fromDemand: 0 },
           rotationPersistError: null as string | null,
+          projectionsDeferred: 0,
         }
       }
       const store = new PrismaImportedActivityStore(
@@ -765,6 +775,7 @@ export async function GET(request: Request) {
       // ── Outbox drain (see the header note). Bounded by RELAY_BUDGET_MS; whatever is left
       // stays `pending` and is picked up by the next fire, so a large backlog drains across
       // days rather than blowing this fire's `maxDuration`.
+      const ingestMs = Date.now() - startedAt
       const relayDeadline = startedAt + (relayOnly ? RELAY_ONLY_BUDGET_MS : INGEST_BUDGET_MS + RELAY_BUDGET_MS)
       const relay = { fetched: 0, dispatched: 0, retried: 0, deadLettered: 0, relayFailed: 0, relayError: null as string | null, starved: false }
       // Detected BEFORE run(), because run() breaks out silently: it checks shouldStop() ahead of
@@ -812,6 +823,7 @@ export async function GET(request: Request) {
         // Isolated: the ingest above already succeeded and must still be reported as such.
         relay.relayError = error instanceof Error ? error.message : "relay_failed"
       }
+      const relayMs = Date.now() - startedAt - ingestMs
 
       // A pair of full-history scans took discovery past the 300s proxy deadline.
       // Read the indexed league keys once and constrain BOTH projections. Never
@@ -845,14 +857,16 @@ export async function GET(request: Request) {
       const managerProjection = { managersWritten: 0, leaguesConsidered: 0, leaguesSkippedNative: 0, error: null as string | null }
       // Skipped on a relay-only fire: the drain above may legitimately consume the full 240s, and
       // this phase would then push the handler into the same 300s edge 502 the mode exists to avoid.
-      if (!relayOnly && projectionIds.length) try {
-        const r = await projectImportedManagerSnapshots(prisma as never, { leagueIds: projectionIds })
-        managerProjection.managersWritten = r.managersWritten
-        managerProjection.leaguesConsidered = r.leaguesConsidered
-        managerProjection.leaguesSkippedNative = r.leaguesSkippedNative
-      } catch (error) {
-        // Isolated for the same reason as the relay: ingest already succeeded.
-        managerProjection.error = error instanceof Error ? error.message : "manager_projection_failed"
+      const projectManagers = async (leagueIds: string[]) => {
+        try {
+          const r = await projectImportedManagerSnapshots(prisma as never, { leagueIds })
+          managerProjection.managersWritten += r.managersWritten
+          managerProjection.leaguesConsidered += r.leaguesConsidered
+          managerProjection.leaguesSkippedNative += r.leaguesSkippedNative
+        } catch (error) {
+          // Isolated for the same reason as the relay: ingest already succeeded.
+          managerProjection.error = error instanceof Error ? error.message : "manager_projection_failed"
+        }
       }
 
       /*
@@ -868,13 +882,35 @@ export async function GET(request: Request) {
        * Same isolation as the phases above: enrichment must never fail the ingest that fed it.
        */
       const leagueProjection = { leaguesWritten: 0, leaguesConsidered: 0, leaguesSkippedNative: 0, error: null as string | null }
-      if (!relayOnly && projectionIds.length) try {
-        const r = await projectImportedLeagueSnapshots(prisma as never, { leagueIds: projectionIds })
-        leagueProjection.leaguesWritten = r.leaguesWritten
-        leagueProjection.leaguesConsidered = r.leaguesConsidered
-        leagueProjection.leaguesSkippedNative = r.leaguesSkippedNative
-      } catch (error) {
-        leagueProjection.error = error instanceof Error ? error.message : "league_projection_failed"
+      const projectLeagues = async (leagueIds: string[]) => {
+        try {
+          const r = await projectImportedLeagueSnapshots(prisma as never, { leagueIds })
+          leagueProjection.leaguesWritten += r.leaguesWritten
+          leagueProjection.leaguesConsidered += r.leaguesConsidered
+          leagueProjection.leaguesSkippedNative += r.leaguesSkippedNative
+        } catch (error) {
+          leagueProjection.error = error instanceof Error ? error.message : "league_projection_failed"
+        }
+      }
+
+      // Both halves take each batch in turn, so a fire that runs out of time cannot starve the second.
+      // A half that failed is not tried again this fire. A batch is never empty: to the projectors an
+      // empty list means "all leagues".
+      let projectionsDeferred = 0
+      if (!relayOnly) {
+        for (let i = 0; i < projectionIds.length; i += PROJECTION_BATCH) {
+          if (Date.now() - startedAt >= PROJECTION_STOP_MS) {
+            projectionsDeferred = projectionIds.length - i
+            break
+          }
+          const batch = projectionIds.slice(i, i + PROJECTION_BATCH)
+          if (!managerProjection.error) await projectManagers(batch)
+          if (!leagueProjection.error) await projectLeagues(batch)
+        }
+        console.log(`[activity-ingest-timing] ${JSON.stringify({
+          ingestMs, relayMs, projectionMs: Date.now() - startedAt - ingestMs - relayMs,
+          projectionLeagues: projectionIds.length, projectionsDeferred,
+        })}`)
       }
 
       return {
@@ -882,6 +918,7 @@ export async function GET(request: Request) {
         storeUnavailable: false, discovered: leagues.length, processed, failed, skippedForTime, created, updated, errors, platform, relay, managerProjection, leagueProjection,
         rotation: { totalEligible: eligible.length, fromStarved: rotation.fromStarved, fromDemand: rotation.fromDemand },
         rotationPersistError,
+        projectionsDeferred,
       }
     },
     (s) => ({
@@ -921,6 +958,7 @@ export async function GET(request: Request) {
         // ⚠ This said "ESPN/Yahoo". Only the ESPN and MFL branches can report `fetched: false`; Yahoo's
         // is hard-coded true. Update the parenthetical if another branch starts reporting it.
         ...((s.platform?.unfetched ?? 0) > 0 ? [`${s.platform!.unfetched} external-provider leagues (ESPN/MFL) served no activity feed`] : []),
+        ...(s.projectionsDeferred > 0 ? [`${s.projectionsDeferred} league snapshots deferred at the ${PROJECTION_STOP_MS / 1000}s mark`] : []),
         // A relay whose window closed before its first batch reports 0/0 with no error, which reads
         // as "nothing to do". Name it -- this is the failure that hid 7,645 rows for three days.
         ...(s.relay.starved ? ["outbox relay skipped: its window closed before the first batch"] : []),
@@ -946,6 +984,7 @@ export async function GET(request: Request) {
     platform: summary.platform ?? null,
     relay: summary.relay,
     projectionLeagues: summary.projectionLeagues,
+    projectionsDeferred: summary.projectionsDeferred,
     projectionIndexError: summary.projectionIndexError,
     managerProjection: summary.managerProjection,
     leagueProjection: summary.leagueProjection,
