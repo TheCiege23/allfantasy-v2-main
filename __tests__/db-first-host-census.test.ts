@@ -205,6 +205,7 @@ const CATEGORIES: Array<{ name: string; why: string; test: RegExp }> = [
    */
   { name: 'platform-infra', why: 'App Store sales reports for admin download counts (api.), and the console link beside them; not a fantasy data feed', test: /^(api\.)?appstoreconnect\.apple\.com$/i },
   { name: 'platform-infra', why: 'email, push delivery, analytics, media generation, translation, search and publishing', test: /^(api\.resend\.com|api\.push\.apple\.com|api\.sandbox\.push\.apple\.com|www\.googletagmanager\.com|api\.elevenlabs\.io|api\.heygen\.com|api-free\.deepl\.com|translation\.googleapis\.com|api\.spotify\.com|api\.deezer\.com|itunes\.apple\.com|api\.cloudinary\.com|www\.googleapis\.com)$/i },
+  { name: 'platform-infra', why: 'Gooby conversion reporting sends opaque signup and paid checkout events to our referral dashboard', test: /^www\.gogooby\.com$/i },
   /*
    * PostHog's asset CDN. app/api/ph-assets proxies the browser SDK's lazy-loaded
    * extensions and remote config from it for /ingest/static and /ingest/array (an
