@@ -1,0 +1,278 @@
+// @vitest-environment node
+/**
+ * Instant injury alerts in leagues hosted here: NBA, NHL and men's college basketball.
+ *
+ * Their rosters hold Rolling Insights numbers, and the alert looked only for Sleeper, CFBD and Fantrax ids,
+ * so no hosted manager in these sports was ever told by the instant path. One number is a different person in
+ * every sport, and again in a Sleeper-imported league, so the roster table below holds the same number in all
+ * of them. The fake database applies the real `where`, so these tests fail on the wrong rows, not on wording.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+type Row = Record<string, unknown>
+
+const h = vi.hoisted(() => ({
+  spots: [] as Array<Record<string, unknown>>,
+  identities: [] as Array<Record<string, unknown>>,
+  injuries: [] as Array<Record<string, unknown>>,
+  news: [] as Array<Record<string, unknown>>,
+  cache: new Map<string, { data: unknown }>(),
+  spotQueries: [] as unknown[],
+  dispatch: vi.fn(),
+  duringLineupCheck: null as null | (() => Promise<void>),
+}))
+
+/** Enough of Prisma's `where` for these queries: equals, in, notIn, contains, OR, NOT and nested relations. */
+function matches(row: unknown, where: Row): boolean {
+  return Object.entries(where).every(([field, want]) => {
+    if (field === 'OR') return (want as Row[]).some((w) => matches(row, w))
+    if (field === 'NOT') return !matches(row, want as Row)
+    const have = (row as Row | null)?.[field]
+    if (want === null || typeof want !== 'object') return have === want
+    const w = want as Row
+    const fold = (v: unknown) => (w.mode === 'insensitive' ? String(v).toLowerCase() : v)
+    if ('equals' in w) return fold(have) === fold(w.equals)
+    if ('in' in w) return (w.in as unknown[]).map(fold).includes(fold(have))
+    if ('notIn' in w) return !(w.notIn as unknown[]).includes(have)
+    if ('contains' in w) return String(fold(have)).includes(String(fold(w.contains)))
+    return matches(have, w)
+  })
+}
+
+vi.mock('@/lib/prisma', () => {
+  const put = (cacheKey: string, data: unknown) => { h.cache.set(cacheKey, { data }) }
+  return {
+    prisma: {
+      redraftRosterPlayer: {
+        findMany: async ({ where }: { where: Row }) => { h.spotQueries.push(where); return h.spots.filter((s) => matches(s, where)) },
+      },
+      playerIdentityMap: { findMany: async ({ where }: { where: Row }) => h.identities.filter((p) => matches(p, where)) },
+      sportsInjury: { findMany: async ({ where }: { where: { sport: string } }) => h.injuries.filter((i) => i.sport === where.sport), findFirst: async () => null },
+      playerNewsRecord: { findMany: async () => h.news.filter((n) => !n.sent), updateMany: async ({ where }: { where: { id: { in: string[] } } }) => { for (const n of h.news) if (where.id.in.includes(n.id as string)) n.sent = true } },
+      roster: { findMany: async () => [] },
+      userProfile: { findMany: async () => [], findUnique: async () => null },
+      $queryRawUnsafe: async () => [],
+      sportsDataCache: {
+        findMany: async ({ where }: { where: { cacheKey: { in: string[] } } }) =>
+          where.cacheKey.in.filter((k) => h.cache.has(k)).map((cacheKey) => ({ cacheKey, data: h.cache.get(cacheKey)!.data })),
+        findUnique: async ({ where }: { where: { cacheKey: string } }) => h.cache.get(where.cacheKey) ?? null,
+        upsert: async ({ where, create }: { where: { cacheKey: string }; create: { data: unknown } }) => put(where.cacheKey, create.data),
+        createMany: async ({ data }: { data: Array<{ cacheKey: string; data: unknown }> }) => {
+          const fresh = data.filter((d) => !h.cache.has(d.cacheKey))
+          for (const d of fresh) put(d.cacheKey, d.data)
+          return { count: fresh.length }
+        },
+        deleteMany: async ({ where }: { where: { cacheKey: string | { in: string[] }; expiresAt?: unknown } }) => {
+          if (typeof where.cacheKey === 'string') h.cache.delete(where.cacheKey)
+        },
+      },
+    },
+  }
+})
+vi.mock('@/lib/notifications/NotificationDispatcher', () => ({ dispatchNotification: h.dispatch }))
+vi.mock('@/lib/notifications/lineupImpact', () => ({
+  resolveLineupImpacts: async (a: { leagueIds: string[]; startingLeagueIds: string[]; bucket: never; prior: never }) => {
+    const other = h.duringLineupCheck
+    h.duringLineupCheck = null
+    await other?.()
+    const { lineupImpactKind } = await import('@/lib/notifications/lineupImpactCopy')
+    return a.leagueIds.map((leagueId) => ({ leagueId, leagueName: 'League', kind: lineupImpactKind({ bucket: a.bucket, prior: a.prior, isStarting: a.startingLeagueIds.includes(leagueId), call: null }),
+      startName: null, benchName: null, delta: null, freeAgent: null, fixHref: null }))
+  },
+}))
+// The 15-minute check binds a headline to a player by name; that is its own tested module. Same person, same id here.
+vi.mock('@/lib/notifications/newsPlayerBinding', () => ({
+  resolveNewsPlayerBinding: async (sport: string, playerName: string) => {
+    const p = h.identities.find((i) => i.sport === sport && i.canonicalName === playerName)!
+    return { kind: 'resolved', identity: { id: p.id, name: p.canonicalName, position: 'G', team: p.currentTeam, currentTeam: p.currentTeam, sleeperId: null }, candidates: [], via: 'unique_name', teamRoutable: false }
+  },
+  rosterRowIsBoundPlayer: (_b: unknown, row: { sport: string }, sport: string) => row.sport === sport,
+  currentTeamForBinding: async () => 'MIN',
+  teamNewsSubject: () => null,
+}))
+vi.mock('@/lib/news/player-news-category', () => ({ classifyPlayerNewsCategory: () => 'injury' }))
+vi.mock('@/lib/follows/playerFollows', () => ({ listFollowerIdsForPlayerIdentity: async () => [] }))
+vi.mock('@/lib/follows/teamFollows', () => ({ listFollowerIdsForTeam: async () => [] }))
+vi.mock('@/lib/follows/teamFollowAlerts', () => ({ resolveNewsTeam: async () => null, withinTeamFollowDailyCap: async (ids: string[]) => ids }))
+
+import { notifySyncedInjuries } from '@/lib/engagement-alerts/injuryAlerts'
+import { hostedRosterSpotWhere } from '@/lib/notifications/hostedRosterAlerts'
+import { claimPlayerNews, releasePlayerNews } from '@/lib/notifications/playerNewsGate'
+import { dispatchPendingPlayerNewsNotifications } from '@/lib/notifications/PlayerNewsNotificationService'
+import { resolvePlayerNewsIdentity, resolvePlayerNewsRecipients } from '@/lib/notifications/playerNewsRecipients'
+
+const NUMBER = '2133'
+const NAME = 'Same Number'
+
+function spot(sport: string, platform: string, over: Row & { status?: string } = {}): Row {
+  const { status = 'active', ownerId = `${platform}-${sport}`, ...rest } = over
+  const leagueId = `league-${ownerId}`
+  return { playerId: NUMBER, playerName: NAME, team: 'MIN', sport, slotType: 'UTIL', droppedAt: null,
+    roster: { ownerId, leagueId, season: { status, league: { platform } } }, ...rest }
+}
+function identity(sport: string, ids: Row): Row {
+  return { id: `person-${sport}`, sport, canonicalName: NAME, normalizedName: 'same number', currentTeam: 'MIN', ...ids }
+}
+async function told(sport: string): Promise<string[]> {
+  const r = await resolvePlayerNewsIdentity({ sport, playerName: NAME, team: 'MIN' })
+  if (r.status !== 'resolved') throw new Error(r.reason)
+  return [...(await resolvePlayerNewsRecipients(r.identity)).byUser.keys()].sort()
+}
+const sent = () => h.dispatch.mock.calls.map((c) => c[0] as { userIds: string[]; title: string; category: string; skipChannels: Row; meta: Row })
+const sentTo = (user: string) => sent().filter((s) => s.userIds.includes(user))
+const injured = (sport: string, status = 'Out') => { h.injuries = [{ sport, playerName: NAME, team: 'MIN', status, source: 'espn', externalId: '1', date: new Date() }] }
+const story = (sport: string, headline: string) => { h.news = [{ id: `news-${headline}`, sport, playerName: NAME, team: 'MIN', headline, body: null, impact: 'medium', publishedAt: new Date() }] }
+
+beforeEach(() => {
+  h.dispatch.mockReset()
+  h.dispatch.mockResolvedValue({ requested: 1, delivered: 1, suppressed: 0, failed: 0 })
+  h.cache.clear()
+  h.spotQueries.length = 0
+  h.injuries = []
+  h.news = []
+  h.duringLineupCheck = null
+  // One number, eight different people: five hosted sports, and three more in Sleeper-imported leagues.
+  h.identities = [
+    identity('NFL', { sleeperId: NUMBER, rollingInsightsId: '900' }),
+    ...['NBA', 'NHL', 'NCAAB', 'MLB'].map((s) => identity(s, { sleeperId: null, rollingInsightsId: NUMBER })),
+  ]
+  h.spots = [
+    ...['NFL', 'NBA', 'NHL', 'NCAAB', 'MLB'].map((s) => spot(s, 'manual')),
+    ...['NBA', 'NHL', 'NCAAB'].map((s) => spot(s, 'sleeper')),
+  ]
+})
+
+describe('who is told', () => {
+  it.each(['NBA', 'NHL', 'NCAAB'])('🛑 a hosted %s manager is told, and nobody in another sport or in an imported league with the same number', async (sport) => {
+    expect(await told(sport)).toEqual([`manual-${sport}`])
+  })
+  it.each(['NBA', 'NHL', 'NCAAB'])('a dropped %s player and a finished season tell nobody', async (sport) => {
+    h.spots = [spot(sport, 'manual', { droppedAt: new Date() }), spot(sport, 'manual', { status: 'complete', ownerId: 'last-year' })]
+    expect(await told(sport)).toEqual([])
+  })
+  it('NFL still matches the Sleeper id only, with the same query as before', async () => {
+    // A hosted NFL roster holding this man's Rolling Insights number holds somebody else.
+    h.spots.push(spot('NFL', 'manual', { playerId: '900', ownerId: 'stranger' }))
+    expect(await told('NFL')).toEqual(['manual-NFL'])
+    expect(h.spotQueries).toEqual([{
+      playerId: { in: [NUMBER] }, droppedAt: null, sport: { equals: 'NFL', mode: 'insensitive' },
+      roster: { season: { status: { notIn: ['complete', 'completed', 'archived'] } } },
+    }])
+  })
+  it('the hosted match exists for these three sports only, and never without a number', () => {
+    for (const sport of ['NBA', 'nhl', 'NCAAB']) expect(hostedRosterSpotWhere({ sport, rollingInsightsId: NUMBER }), sport).not.toBeNull()
+    for (const sport of ['NFL', 'NCAAF', 'MLB', 'SOCCER', '']) expect(hostedRosterSpotWhere({ sport, rollingInsightsId: NUMBER }), sport).toBeNull()
+    expect(hostedRosterSpotWhere({ sport: 'NBA', rollingInsightsId: null })).toBeNull()
+    expect(hostedRosterSpotWhere({ sport: 'NBA', rollingInsightsId: ' ' })).toBeNull()
+  })
+})
+
+describe('what a hosted manager gets', () => {
+  it.each(['NBA', 'NHL', 'NCAAB'])('%s: a starter ruled out is a lineup alert, a bench player is the bell only', async (sport) => {
+    h.spots.push(spot(sport, 'manual', { ownerId: 'bench', slotType: 'bench' }))
+    injured(sport)
+    await notifySyncedInjuries(sport)
+    expect(sentTo(`manual-${sport}`)).toMatchObject([{ category: 'lineup_alerts', title: `🚨 ${NAME} is OUT — your lineup options`, skipChannels: { sms: true } }])
+    expect(sentTo('bench')).toMatchObject([{ category: 'injury_alerts', skipChannels: { sms: true, email: true } }])
+    expect(sent()).toHaveLength(2)
+  })
+})
+
+describe('the instant path and the 15-minute check never tell one manager the same thing twice', () => {
+  const instant = (sport: string) => notifySyncedInjuries(sport)
+  const check = () => dispatchPendingPlayerNewsNotifications()
+
+  it.each(['NBA', 'NHL', 'NCAAB'])('%s: whichever runs first, one alert', async (sport) => {
+    for (const order of [[() => instant(sport), check], [check, () => instant(sport)]]) {
+      h.dispatch.mockClear(); h.cache.clear()
+      injured(sport); story(sport, `${NAME} ruled out Wednesday`)
+      for (const run of order) await run()
+      expect(sentTo(`manual-${sport}`)).toHaveLength(1)
+    }
+  })
+  it('🛑 the instant path sends while the check is between deciding and sending', async () => {
+    injured('NBA'); story('NBA', `${NAME} ruled out Wednesday`)
+    h.duringLineupCheck = async () => { await instant('NBA') }
+    const out = await check()
+    expect(sentTo('manual-NBA')).toHaveLength(1)
+    expect(sentTo('manual-NBA')[0]!.category).toBe('lineup_alerts')
+    expect(out.repeatsSuppressed).toBeGreaterThan(0)
+  })
+  it('🛑 a headline with no clear status adds nothing after the instant alert, but a clear status after it is news', async () => {
+    injured('NBA'); story('NBA', `${NAME} to miss Wednesday's game`)
+    await instant('NBA'); await check()
+    expect(sentTo('manual-NBA')).toHaveLength(1)
+
+    h.dispatch.mockClear(); h.cache.clear()
+    injured('NBA'); story('NBA', `${NAME} dealing with a sore ankle`)
+    await check(); await instant('NBA')
+    expect(sentTo('manual-NBA')).toHaveLength(2)
+  })
+  it('a real change of status is still a second alert', async () => {
+    injured('NBA', 'Questionable'); await instant('NBA')
+    story('NBA', `${NAME} ruled out Wednesday`); await check()
+    expect(sentTo('manual-NBA')).toHaveLength(2)
+  })
+  it('a failed send is given back, and the next run tells them once', async () => {
+    injured('NBA')
+    h.dispatch.mockResolvedValueOnce({ requested: 1, delivered: 0, suppressed: 0, failed: 1 })
+    await instant('NBA'); await instant('NBA'); await instant('NBA')
+    expect(sentTo('manual-NBA')).toHaveLength(2) // the failure, then the one that arrived
+
+    h.dispatch.mockClear(); h.cache.clear(); h.injuries = []
+    story('NBA', `${NAME} ruled out Wednesday`)
+    h.dispatch.mockRejectedValueOnce(new Error('push service down'))
+    await check(); await check(); await check()
+    expect(sentTo('manual-NBA')).toHaveLength(2)
+  })
+  it('an alert that arrived is not given back when its receipt cannot be saved', async () => {
+    injured('NBA')
+    const { prisma } = await import('@/lib/prisma')
+    const upsert = vi.spyOn(prisma.sportsDataCache, 'upsert').mockRejectedValueOnce(new Error('database busy'))
+    await instant('NBA'); await instant('NBA')
+    upsert.mockRestore()
+    expect(sentTo('manual-NBA')).toHaveLength(1)
+  })
+  it('NFL takes nothing in advance: it plans, sends, then records, as before', async () => {
+    injured('NFL'); story('NFL', `${NAME} to miss Sunday's game`)
+    await instant('NFL'); await check()
+    expect(sentTo('manual-NFL')).toHaveLength(2)
+    const records = [...h.cache].filter(([k]) => k.startsWith('pn-told:'))
+    expect(records).toHaveLength(2)
+    for (const [, row] of records) expect(row.data).not.toHaveProperty('by')
+  })
+})
+
+describe('taking an alert', () => {
+  const out = { playerKey: 'person-NBA', bucket: 'out' as const }
+  const late = new Date('2026-12-31T04:50:00Z') // 11:50 PM Eastern
+  const early = new Date('2026-12-31T05:10:00Z') // 12:10 AM Eastern, the next day
+
+  it('two senders at the same moment: exactly one wins', async () => {
+    const won = await Promise.all([claimPlayerNews('u', out, 'injury_sync'), claimPlayerNews('u', out, 'news_check')])
+    expect(won.filter(Boolean)).toHaveLength(1)
+  })
+  it('a status told just before midnight is not told again by the other sender just after', async () => {
+    expect(await claimPlayerNews('u', out, 'injury_sync', late)).toBe(true)
+    expect(await claimPlayerNews('u', out, 'news_check', early)).toBe(false)
+    // Another person, another player and another status are untouched.
+    expect(await claimPlayerNews('v', out, 'news_check', early)).toBe(true)
+    expect(await claimPlayerNews('u', { ...out, playerKey: 'person-NHL' }, 'news_check', early)).toBe(true)
+    expect(await claimPlayerNews('u', { ...out, bucket: 'questionable' }, 'news_check', early)).toBe(true)
+  })
+  it('by the next afternoon it is a new day', async () => {
+    await claimPlayerNews('u', out, 'injury_sync', late)
+    expect(await claimPlayerNews('u', out, 'news_check', new Date('2026-12-31T20:00:00Z'))).toBe(true)
+  })
+  it('given back, it can be taken again', async () => {
+    await claimPlayerNews('u', out, 'news_check')
+    await releasePlayerNews('u', out)
+    expect(await claimPlayerNews('u', out, 'injury_sync')).toBe(true)
+  })
+  it('an unreadable record reads as not told, so nobody misses an injury', async () => {
+    const { prisma } = await import('@/lib/prisma')
+    const read = vi.spyOn(prisma.sportsDataCache, 'findMany').mockRejectedValueOnce(new Error('database busy'))
+    expect(await claimPlayerNews('u', out, 'news_check')).toBe(true)
+    read.mockRestore()
+  })
+})

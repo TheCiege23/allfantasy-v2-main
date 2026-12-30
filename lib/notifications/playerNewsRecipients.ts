@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma'
 import { normalizePlayerName } from '@/lib/team-abbrev'
 import { yahooRosterPlayerId } from '@/lib/league-import/yahoo/yahooRosterPlayerId'
+import { hostedRosterSpotWhere } from '@/lib/notifications/hostedRosterAlerts'
 
 /**
  * Who should hear about a piece of player news — resolved from IDENTITY, never from a name
@@ -440,12 +441,18 @@ export async function resolvePlayerNewsRecipients(
    * pool never uses re-opens the collision this module exists to close. Measured context: 0 of
    * 73,883 NCAAF `SportsPlayer` rows carry a `sleeperId`, which is why the college ids are here
    * at all.
+   *
+   * Hosted NBA, NHL and college basketball rosters hold Rolling Insights numbers instead. That id is
+   * asked for only inside leagues hosted here (`hostedRosterSpotWhere`), never in the list below: this
+   * table holds imported leagues too, where the same number is somebody else.
    */
   const nativeIds = [identity.sleeperId, identity.cfbdId, identity.fantraxId].filter(
     (v): v is string => typeof v === 'string' && v.trim() !== '',
   )
 
-  if (nativeIds.length > 0) {
+  const hostedSpot = hostedRosterSpotWhere(identity)
+
+  if (nativeIds.length > 0 || hostedSpot) {
     searchedAnything = true
     /*
      * Extracted so the row type comes from Prisma's own inference over the `select`. Annotating
@@ -455,7 +462,7 @@ export async function resolvePlayerNewsRecipients(
     const fetchNativeOwners = () =>
       prisma.redraftRosterPlayer.findMany({
         where: {
-          playerId: { in: nativeIds },
+          ...(hostedSpot ? { OR: [{ playerId: { in: nativeIds } }, hostedSpot] } : { playerId: { in: nativeIds } }),
           droppedAt: null,
           sport: { equals: identity.sport, mode: 'insensitive' },
           roster: { season: { status: { notIn: [...FINISHED_SEASON_STATUSES] } } },
