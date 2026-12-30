@@ -6,7 +6,8 @@ import { prisma } from '@/lib/prisma'
 import { dispatchNotification } from '@/lib/notifications/NotificationDispatcher'
 import { importedRosterPlayerId, resolvePlayerNewsIdentity, resolvePlayerNewsRecipients, FINISHED_SEASON_STATUSES, type ResolvedPlayerIdentity } from '@/lib/notifications/playerNewsRecipients'
 import { getNormalizedLineupSections } from '@/lib/roster/LineupTemplateValidation'
-import { alreadyToldPlayerNews, planPlayerNews, markPlayerNewsTold, type PlayerNewsSubject } from '@/lib/notifications/playerNewsGate'
+import { alreadyToldPlayerNews, claimPlayerNews, planPlayerNews, markPlayerNewsTold, releasePlayerNews, type PlayerNewsSubject } from '@/lib/notifications/playerNewsGate'
+import { hostedRosterSpotWhere, isHostedAlertSport } from '@/lib/notifications/hostedRosterAlerts'
 import { statusBucket, isMeaningfulStatusChange } from '@/lib/notifications/playerNewsStatus'
 import { resolveLineupImpacts } from '@/lib/notifications/lineupImpact'
 import { lineupImpactCopy, type LineupImpactKind } from '@/lib/notifications/lineupImpactCopy'
@@ -21,8 +22,11 @@ export function importedPlayerIsStarting(data: unknown, playerId: string): boole
 
 async function startingLeagues(identity: ResolvedPlayerIdentity, userId: string, leagueIds: string[]): Promise<string[]> {
   const ids = [identity.sleeperId, identity.cfbdId, identity.fantraxId].filter((id): id is string => !!id)
+  // The same match that found the manager, or a hosted starter would be told as if he were on the bench.
+  const hostedSpot = hostedRosterSpotWhere(identity)
   const [native, imported, profile] = await Promise.all([
-    prisma.redraftRosterPlayer.findMany({ where: { sport: { equals: identity.sport, mode: 'insensitive' }, playerId: { in: ids }, droppedAt: null,
+    prisma.redraftRosterPlayer.findMany({ where: { sport: { equals: identity.sport, mode: 'insensitive' }, droppedAt: null,
+      ...(hostedSpot ? { OR: [{ playerId: { in: ids } }, hostedSpot] } : { playerId: { in: ids } }),
       NOT: { slotType: { in: ['bench', 'BENCH', 'Bench', 'ir', 'IR', 'taxi', 'TAXI', 'devy', 'DEVY', 'pro_bench', 'pro_ir', 'college', 'free_agent'] } },
       roster: { ownerId: userId, leagueId: { in: leagueIds }, season: { status: { notIn: [...FINISHED_SEASON_STATUSES] } } } },
       select: { roster: { select: { leagueId: true } } } }),
@@ -173,8 +177,18 @@ export async function notifySyncedInjuries(sport: string, now = new Date()): Pro
     } catch (e) { errors++; console.error('[injury-alerts]', sport, row.externalId, e) }
   }
   const sendingAt = Date.now()
+  // The 15-minute news check runs beside this one and reaches the same hosted managers: take each alert before sending it.
+  const claims = isHostedAlertSport(sport)
   for (const batch of batches.values()) {
+    let sent = false
+    const giveBack = async () => { if (claims && !sent) for (const change of batch.changes) await releasePlayerNews(batch.userId, change.subject, now) }
     try {
+      if (claims) {
+        const mine: typeof batch.changes = []
+        for (const change of batch.changes) if (await claimPlayerNews(batch.userId, change.subject, 'injury_sync', now)) mine.push(change)
+        batch.changes = mine
+        if (!mine.length) continue
+      }
       const changes = batch.changes.sort((a, b) => a.key.localeCompare(b.key))
       const digest = createHash('sha256').update(JSON.stringify([sport, batch.team.toUpperCase(), batch.leagueIds, changes.map(c => c.key)])).digest('hex')
       const sourceKey = 'injury-team:' + digest + ':' + (batch.lineup ? 'lineup' : 'update')
@@ -202,6 +216,7 @@ export async function notifySyncedInjuries(sport: string, now = new Date()): Pro
       })
       delivered += result.delivered
       errors += result.failed
+      sent = !result.failed
       if (!result.failed) {
         for (const change of changes) await markPlayerNewsTold([batch.userId], change.subject, now)
         for (const change of changes) {
@@ -210,8 +225,8 @@ export async function notifySyncedInjuries(sport: string, now = new Date()): Pro
             create: { cacheKey: change.receiptKey, data: { delivered: true }, expiresAt: new Date(now.getTime() + 7 * 86400_000) },
           })
         }
-      }
-    } catch (e) { errors++; console.error('[injury-team-alerts]', sport, batch.team, e) }
+      } else await giveBack()
+    } catch (e) { errors++; await giveBack(); console.error('[injury-team-alerts]', sport, batch.team, e) }
   }
   if (!errors) {
     for (const observation of observations) {

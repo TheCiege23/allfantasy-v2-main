@@ -1,8 +1,9 @@
-import { planPlayerNews, markPlayerNewsTold, playerNewsDispatches, type PlayerNewsPlan, type PlayerNewsSubject } from './playerNewsGate'
+import { claimPlayerNews, planPlayerNews, markPlayerNewsTold, playerNewsDispatches, releasePlayerNews, type PlayerNewsPlan, type PlayerNewsSubject } from './playerNewsGate'
 import { statusBucket } from './playerNewsStatus'
 import { finderPlayerHref } from '@/lib/core-app/finderGuide'
 import type { PlayerNewsRelation } from '@/lib/notification-settings/playerNewsLevel'
 import { createTeamInjuryNewsBatch } from './teamInjuryNewsBatch'
+import { isHostedAlertSport } from './hostedRosterAlerts'
 import { resolveLineupImpacts } from './lineupImpact'
 import { lineupImpactCopy } from './lineupImpactCopy'
 import type { DispatchNotificationParams } from './NotificationDispatcher'
@@ -857,7 +858,10 @@ export async function dispatchPendingPlayerNewsNotifications(input?: {
           notified++
         }
         await settle(row,failed?'dispatch-failed':toldNow.length?'delivered':'all-suppressed')
-      })
+      }, isHostedAlertSport(row.sport) ? {
+        take: user => claimPlayerNews(user, subject, 'news_check'),
+        release: user => releasePlayerNews(user, subject),
+      } : undefined)
       continue
     }
 

@@ -115,6 +115,60 @@ export async function markPlayerNewsTold(userIds: string[], subject: PlayerNewsS
   }
 }
 
+/** Every status a story can state clearly. A headline that states none of them is 'other'. */
+const CLEAR_STATUSES: readonly StatusBucket[] = ['ir', 'suspended', 'out', 'doubtful', 'questionable', 'active']
+
+/** The two senders that can reach the same manager about the same injury. */
+export type InjuryNewsSender = 'injury_sync' | 'news_check'
+
+/** The told record starts over at midnight Eastern, while west coast games are still being played. */
+const OVERNIGHT_MS = 3 * 3_600_000
+
+/**
+ * Take this alert for one person, right before sending it. False = they already have it; send nothing.
+ *
+ * `planPlayerNews` reads the told record well before the news check sends, and the injury sync runs every
+ * two minutes beside it, so both could find a manager untold and both send. Here the record is written
+ * first, and the row's primary key lets exactly one sender win. A failed send must give it back
+ * (`releasePlayerNews`), or the retry finds it taken.
+ *
+ * It also refuses what the OTHER sender already covered under a different key:
+ *   - the same status, told just before midnight;
+ *   - a headline that states no clear status, about a player whose status they were told today ("Out" from
+ *     the sync, then "Smith to miss Wednesday's game" from the feed).
+ *
+ * Used for the sports in ./hostedRosterAlerts.ts only; NFL keeps plan-then-mark. An unreadable record
+ * reads as "not told", as everywhere in this file.
+ */
+export async function claimPlayerNews(userId: string, subject: PlayerNewsSubject, sender: InjuryNewsSender, now: Date = new Date()): Promise<boolean> {
+  const buckets = subject.bucket === 'other' ? [subject.bucket, ...CLEAR_STATUSES] : [subject.bucket]
+  const covering = [now, new Date(now.getTime() - OVERNIGHT_MS)].flatMap(at => buckets.map(bucket => toldKey(userId, { ...subject, bucket }, at)))
+  try {
+    const rows = await prisma.sportsDataCache.findMany({ where: { cacheKey: { in: [...new Set(covering)] } }, select: { data: true } })
+    const toldByOther = rows.some(row => {
+      const by = (row.data as { by?: unknown } | null)?.by
+      return typeof by === 'string' && by !== sender
+    })
+    if (toldByOther) return false
+    const taken = await prisma.sportsDataCache.createMany({
+      data: [{ cacheKey: toldKey(userId, subject, now), expiresAt: new Date(now.getTime() + TOLD_TTL_MS), data: { at: now.toISOString(), by: sender } as Prisma.InputJsonValue }],
+      skipDuplicates: true,
+    })
+    return taken.count > 0
+  } catch {
+    return true
+  }
+}
+
+/** Give a claim back after a failed send, so the next run can try again. */
+export async function releasePlayerNews(userId: string, subject: PlayerNewsSubject, now: Date = new Date()): Promise<void> {
+  try {
+    await prisma.sportsDataCache.deleteMany({ where: { cacheKey: toldKey(userId, subject, now) } })
+  } catch {
+    // Best effort: a claim that cannot be given back costs this alert, never a repeat.
+  }
+}
+
 /** What the daily digest needs to group a bell row by league, team and position. */
 type PlayerNewsDigestInfo = { playerName: string; team?: string | null; position?: string | null; status?: string | null; starter?: boolean }
 

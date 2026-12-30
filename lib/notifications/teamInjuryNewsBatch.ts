@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto'
 import { dispatchNotification, type DispatchNotificationParams } from './NotificationDispatcher'
 
+/** Take one item's alert for a person right before it is sent, and give it back when the send fails. */
+export type InjuryNewsClaim = { take(user: string): Promise<boolean>; release(user: string): Promise<void> }
+
 /** Group only matching recipient/preference scopes; never expose another league's players. */
 export function createTeamInjuryNewsBatch(budget?: { exhausted(): boolean }) {
- const items: Array<{requests: DispatchNotificationParams[]; complete: (users: Set<string>, failed: boolean) => Promise<void>}> = []
+ const items: Array<{requests: DispatchNotificationParams[]; complete: (users: Set<string>, failed: boolean) => Promise<void>; claim?: InjuryNewsClaim}> = []
  return {
-  add(requests: DispatchNotificationParams[], complete: (users: Set<string>, failed: boolean) => Promise<void>) { items.push({requests,complete}) },
+  add(requests: DispatchNotificationParams[], complete: (users: Set<string>, failed: boolean) => Promise<void>, claim?: InjuryNewsClaim) { items.push({requests,complete,claim}) },
   async flush() {
    let repeatsSuppressed=0
    const outcomes=items.map(()=>({users:new Set<string>(),failed:false}))
@@ -36,15 +39,22 @@ export function createTeamInjuryNewsBatch(budget?: { exhausted(): boolean }) {
     if(storyKey)headlineGroups.set(storyKey,key)
     const entries=groups.get(key)??[];entries.push({index,request,user});groups.set(key,entries)
    }))
-   for(const entries of groups.values()) {
-    if(budget?.exhausted()){for(const entry of entries)outcomes[entry.index].failed=true;continue}
+   for(const planned of groups.values()) {
+    if(budget?.exhausted()){for(const entry of planned)outcomes[entry.index].failed=true;continue}
+    // Anyone the injury sync told since this run looked is left out here. No claim = send as planned.
+    const entries: typeof planned=[]
+    for(const entry of planned){const claim=items[entry.index].claim;if(!claim||await claim.take(entry.user))entries.push(entry)}
+    repeatsSuppressed+=planned.length-entries.length
+    if(!entries.length)continue
+    const fail=async()=>{for(const entry of entries){outcomes[entry.index].failed=true;await items[entry.index].claim?.release(entry.user)}}
     const first=entries[0]
     if(first.request.meta?.lineupImpact){
      repeatsSuppressed+=entries.length-1
      try {
       const result=await dispatchNotification({...first.request,userIds:[first.user]})
-      for(const entry of entries) { if(result.failed) outcomes[entry.index].failed=true; else outcomes[entry.index].users.add(entry.user) }
-     } catch { for(const entry of entries)outcomes[entry.index].failed=true }
+      if(result.failed)await fail()
+      else for(const entry of entries)outcomes[entry.index].users.add(entry.user)
+     } catch { await fail() }
      continue
     }
     const members=[...new Map(entries.map(e=>[e.request.meta?.injuryHeadline??e.request.dedupePrefix??e.request.body,e.request])).values()]
@@ -59,8 +69,9 @@ export function createTeamInjuryNewsBatch(budget?: { exhausted(): boolean }) {
        // The digest lists every player the batched message names.
        ...(first.request.meta?.playerNews?{playerNews:{...(first.request.meta.playerNews as object),playerName:members.map(m=>(m.meta?.playerNews as {playerName?:string}|undefined)?.playerName??m.title).join(', ')}}:{})},
      })
-     for(const entry of entries) { if(result.failed) outcomes[entry.index].failed=true; else outcomes[entry.index].users.add(entry.user) }
-    } catch { for(const entry of entries)outcomes[entry.index].failed=true }
+     if(result.failed)await fail()
+     else for(const entry of entries)outcomes[entry.index].users.add(entry.user)
+    } catch { await fail() }
    }
    for(let index=0;index<items.length;index++)await items[index].complete(outcomes[index].users,outcomes[index].failed)
    return repeatsSuppressed
