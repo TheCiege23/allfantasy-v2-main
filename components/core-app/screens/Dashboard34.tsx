@@ -61,6 +61,12 @@ export type Dash34League = {
    * row from an older payload simply shows no standing.
    */
   survival?: { guillotine: boolean; eliminated: boolean; inSeason: boolean }
+  /** Where its season is: still to be drafted, being drafted, being played, or finished. */
+  stage?: 'before' | 'drafting' | 'season' | 'over'
+  /** Every starting spot that scores nothing as it stands, most urgent first (lib/core-app/lineupFixes.ts). */
+  fixes?: import('@/lib/core-app/lineupFixes').LineupFix[]
+  /** Where the lineup is changed: the platform's own lineup screen, or our team page in an AllFantasy league. */
+  fixHref?: string | null
   /** Null until live scoring exists for this league. */
   score?: { you: number; opponent: number; opponentName: string } | null
   /** Kickoff/opponent line shown when there is no live score yet. */

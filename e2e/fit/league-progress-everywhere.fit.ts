@@ -201,15 +201,6 @@ function boards(pill: string) {
 
 function home(pill: string) {
   return `
-    <section class="af-hgl"><div class="af-hgl-block"><ul class="af-hgl-list"><li>
-      <a class="af-hgl-row" data-tone="bad" data-league-id="l1" ${at('home/HomeGlance.tsx:434')}>
-        <span class="af-hgl-mark">A</span>
-        <span class="af-hgl-body"><b><span class="af-hgl-name" data-league-name>${name}</span>${pill}<span class="af-commish-c"></span></b>
-          <em>NFL · Dynasty · Sleeper</em>
-          <span class="af-hgl-reasons"><span class="af-hgl-reason" data-tone="bad">2 starters are out</span></span></span>
-        <span class="af-hgl-score" data-winning="true"><strong>112.5</strong><small>110.4</small></span>
-      </a>
-    </li></ul></div></section>
     <div class="af-core af-ml af-directory"><div class="af-directory-focus">
       <section class="af-hgl-block af-mlr-tier" data-tier="playing">
         <div class="af-hgl-block-head af-mlr-tier-head"><h2>Playing now <span class="af-num">2</span></h2></div>
@@ -640,8 +631,8 @@ function shell(pill: string) {
 const html = `<meta name="viewport" content="width=device-width, initial-scale=1">
   ${css}<style>body{margin:0;font-size:18px;line-height:1.6}</style>
   ${results.map(render).map(pill => content(pill) + shell(pill)).join('')}`
-// 69 places for each league, and the kickoff row in WeekGuide names two leagues.
-const perLeague = 70
+// 68 places for each league, and the kickoff row in WeekGuide names two leagues.
+const perLeague = 69
 
 // Runs in the page. One line per failing pill: its place, its title and [format], then everything wrong with it.
 function inspect() {

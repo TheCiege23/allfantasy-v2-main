@@ -58,7 +58,7 @@ function erf(x: number): number {
   return sign * y
 }
 
-function normalCdf(z: number): number {
+export function normalCdf(z: number): number {
   return 0.5 * (1 + erf(z / Math.SQRT2))
 }
 

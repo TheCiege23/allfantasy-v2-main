@@ -1,7 +1,8 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { COMMS_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
-import { HomeGlance } from '@/components/core-app/home/HomeGlance'
+import { HomeStart } from '@/components/core-app/home/HomeStart'
+import { HomeToday } from '@/components/core-app/home/HomeToday'
+import { HomeTools } from '@/components/core-app/home/HomeMore'
 import type { GlanceRow } from '@/lib/core-app/homeGlance'
 
 vi.mock('next/link', () => ({
@@ -17,33 +18,28 @@ const league: GlanceRow = {
 
 describe('Core discovery', () => {
   it('keeps onboarding useful without implying any owned teams', () => {
-    render(<HomeGlance glance={empty} leagueCount={0} streakDays={null} />)
-    expect(screen.getByTestId('home-glance-primary')).toHaveAttribute('href', '/import')
-    expect(screen.getByRole('link', { name: /Find a league/ })).toHaveAttribute('href', '/find-league')
+    render(<HomeStart />)
+    expect(screen.getByTestId('home-glance-primary').closest('form')).toHaveAttribute('action', '/import')
+    expect(screen.getByRole('link', { name: /No league yet/ })).toHaveAttribute('href', '/find-league')
     expect(screen.queryByText('Portfolio')).toBeNull()
+    cleanup()
   })
 
-  it('shows cross-league tools and opens Chimmy even when all teams are set', () => {
-    const open = vi.fn()
-    window.addEventListener(COMMS_OPEN_EVENT, open, { once: true })
-    render(<HomeGlance glance={{ ...empty, set: [{ league, islands: [] }] }} leagueCount={1} streakDays={null} />)
-    expect(screen.getByText('Leading 0')).toBeVisible()
-    expect(screen.getByText('Tied 1')).toBeVisible()
-    expect(screen.getByText('Trailing 0')).toBeVisible()
-    expect(screen.getByText('Scores available · 1 of 1')).toBeVisible()
-    expect(screen.getByRole('link', { name: /Portfolio/ })).toHaveAttribute('href', '/core/portfolio')
-    fireEvent.click(screen.getByRole('button', { name: 'Ask Chimmy' }))
-    expect(open.mock.calls[0][0].detail).toEqual({ tab: 'chimmy' })
+  it('keeps the cross-league tools one tap away even when all teams are set', () => {
+    render(<HomeTools glance={{ ...empty, set: [{ league, islands: [] }] }} nowMs={Date.now()} briefing={null} streakDays={null} />)
+    for (const [name, href] of [['Live scores', '/core/live'], ['Player finder', '/core/players'], ['Portfolio', '/core/portfolio'], ['Career', '/core/career']]) {
+      expect(screen.getByRole('link', { name: new RegExp(name) })).toHaveAttribute('href', href)
+    }
+    cleanup()
   })
 
-  it('retains the direct lineup link and omits unavailable scores', () => {
+  it('retains the direct lineup link', () => {
     const href = '/core/my-team?league=a'
-    render(<HomeGlance leagueCount={1} streakDays={null} glance={{
+    render(<HomeToday leagueCount={1} nowMs={Date.now()} glance={{
       needs: [{ league: { ...league, href, reasons: [{ kind: 'out', count: 1 }], score: null }, islands: [] }],
       set: [], needCount: 1, primary: { kind: 'lineup', leagueName: league.name, href },
     }} />)
     expect(screen.getByTestId('home-glance-primary')).toHaveAttribute('href', href)
-    expect(screen.queryByText(/^Scores available/)).toBeNull()
-    expect(screen.queryByText(/^(Leading|Tied|Trailing) \d+$/)).toBeNull()
+    cleanup()
   })
 })

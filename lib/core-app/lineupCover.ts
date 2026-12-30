@@ -51,6 +51,8 @@ type CoverChain = {
   fill: string | null
   /** `fill`'s projection this week, when known. */
   fillPoints?: number | null
+  /** `fill`'s id, for a caller that says more about him than his name. */
+  fillId?: string
   /**
    * Points this chain adds over the best direct swap — the reason it is shown at all. Null when
    * there is no direct swap to compare with, or either side has no projection.
@@ -147,7 +149,7 @@ export function coverOptions(input: {
     if (gain != null && gain <= 0) return { direct, chain: null }
     return {
       direct,
-      chain: { move: b.pivot.name, toSlot: injuredSlot, fromSlot: b.fromSlot, fill: b.fill.name, fillPoints, gain },
+      chain: { move: b.pivot.name, toSlot: injuredSlot, fromSlot: b.fromSlot, fill: b.fill.name, fillPoints, gain, fillId: b.fill.id },
     }
   }
   // Nothing on the bench fits either way: the wider flex seat is still the better hole to take to

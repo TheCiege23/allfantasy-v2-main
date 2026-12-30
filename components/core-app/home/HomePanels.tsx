@@ -7,6 +7,7 @@ import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
 import { homePanelsMessages } from '@/lib/core-app/messages/homePanels'
 import { scopeLabelText } from '@/lib/core-app/shellCopy'
+import './af-home-today.css'
 
 /**
  * HomeCards' own words, in the reader's language (2026-10-04): the filtered home's note, the panel for
@@ -15,23 +16,22 @@ import { scopeLabelText } from '@/lib/core-app/shellCopy'
  * scope label ("NFL leagues") goes through shellCopy's `scopeLabelText`, as it does in the switcher.
  */
 
-/** Shell facts only. A sync timestamp is not a lineup evaluation. */
-export function HomeLoading({ count, scoped, managed, stale, paused }: {
+/** The home while today's lineups are read: how many leagues, and the shape of what is coming. */
+export function HomeLoading({ count, scoped, stale, paused }: {
   count: number
   scoped: boolean
-  managed?: number
   stale: boolean
   paused: boolean
 }) {
   const m = useMessages(homePanelsMessages)
   return (
-    <div className="af-home-loading" role="status" aria-atomic="true">
-      <strong>{!scoped && count > 0 ? m.homeCount(count) : m.loading}</strong>
-      {managed != null && managed > 0 && managed <= count && <span>{m.runCount(managed)}</span>}
-      {count > 0 && <p>{m.checking}</p>}
+    <div className="af-td af-home-loading" role="status" aria-atomic="true">
+      {!scoped && count > 0 && <p className="af-td-kicker">{m.homeCount(count)}</p>}
+      <p className="af-td-big">{count > 0 ? m.checking : m.loading}</p>
       {count > 0 && (stale || paused) && (
-        <p className="af-home-loading-warning">{stale && m.delayed}{stale && paused && ' '}{paused && m.paused}</p>
+        <p className="af-td-note">{stale && m.delayed}{stale && paused && ' '}{paused && m.paused}</p>
       )}
+      <div className="af-td-wait" aria-hidden="true"><i /><i /><i /></div>
     </div>
   )
 }
@@ -80,13 +80,9 @@ export function HomeScopeEmpty({ label, scopeKey }: { label: string; scopeKey: s
 export function HomeReadFailure() {
   const m = useMessages(homePanelsMessages)
   return (
-    <div className="af-frame" style={{ padding: 24, maxWidth: 720 }}>
-      <h1 className="af-display" style={{ margin: 0, fontSize: 22, letterSpacing: '-0.03em' }}>
-        {m.yourLeagues}
-      </h1>
-      <p style={{ marginTop: 8, fontSize: 13, lineHeight: 1.5, color: 'var(--muted)' }}>
-        {m.readFailure}
-      </p>
+    <div className="af-td">
+      <header className="af-td-top"><h1>{m.yourLeagues}</h1><p className="af-td-sub">{m.readFailure}</p></header>
+      <button type="button" className="af-td-go af-td-retry" onClick={() => window.location.reload()}>{m.tryAgain}</button>
     </div>
   )
 }

@@ -5507,6 +5507,28 @@ button.af-rail-sport:focus-visible {
 }
 
 /*
+ * ── The all-leagues home has one side menu, not two (2026-12-30) ──────────────────────────────
+ *
+ * The page names every league that needs you, and "Leagues" in the menu lists them all, so the league column beside it
+ * said the same thing twice. Phones keep the tray (More, then Leagues), and a tablet in portrait still opens the column
+ * from there: only a reader who asked for it gets it. Its own top-level blocks,
+ * above the dual-screen ones, which stay last in the file.
+ */
+@media (min-width: 721px) {
+  .af-core.af-shell[data-home-today='true']:not([data-rail-open='true']) .af-rail { display: none; }
+  .af-core.af-shell[data-home-today='true']:not([data-rail-open='true']) .af-topbar-crest { display: inline-flex; }
+  .af-core.af-shell[data-home-today='true'][data-home-view='home']:not([data-rail-open='true']) { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 901px) {
+  .af-core.af-shell[data-home-today='true'][data-home-today='true'] .af-rail { display: none; }
+  .af-core.af-shell[data-home-today='true'][data-home-today='true'] .af-topbar-crest { display: inline-flex; }
+  .af-core.af-shell.af-shell[data-home-today='true'][data-home-view='home'] { grid-template-columns: 104px minmax(0, 1fr); }
+}
+@media (min-width: 1081px) {
+  .af-core.af-shell.af-shell[data-home-today='true'][data-home-view='home'] { grid-template-columns: 208px minmax(0, 1fr); }
+}
+
+/*
  * ── Dual-screen phones, spanned: menus on the left screen, the page on the right (2026-12-03) ──
  *
  * A Surface Duo / Duo 2 spanned across both screens reports a ~1114×720 viewport, so it gets the
@@ -5576,6 +5598,8 @@ button.af-rail-sport:focus-visible {
   .af-core.af-shell .af-topbar .af-search-wrap {
     flex: 1 1 100%;
   }
+  /* The all-leagues home has no league column: its menu fills the left screen alone. */
+  .af-core.af-shell.af-shell[data-home-today='true'][data-home-view='home'] { grid-template-columns: var(--af-seg-left) minmax(0, 1fr); }
 }
 
 @media (horizontal-viewport-segments: 2) and (min-width: 1281px) {

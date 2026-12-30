@@ -22,6 +22,9 @@ import { loadBestBallField, type BestBallFieldRoster } from './bestBallField'
 import { isBestBallLeagueRow } from './leagueBestBall'
 import { viewerHasAfIntelligence } from '@/lib/core-app/afIntelligenceViewer'
 import { chopTimeline } from '@/lib/guillotine/importedChopTimeline'
+import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
+import { weekGameStates } from './matchupGameState'
+import { sideSpread, type SideSpread, type StarterState } from './winChance'
 
 /**
  * This week's head-to-head for every league, for the expanded league rail.
@@ -135,6 +138,8 @@ export type RailSideProjection = {
   /** Starters we could price, of starters in the lineup. Never hidden. */
   pricedFrom: number
   starterCount: number
+  /** What a win chance needs (winChance.ts). Only when the caller asked for `chances`; null when a starter has no projection. */
+  spread?: SideSpread | null
 }
 
 /**
@@ -299,9 +304,14 @@ type RailLeagueInput = {
  * so every AllFantasy-hosted league fell through to "no head-to-head on file this week" — including
  * native guillotine leagues, which have no head-to-head by design (2026-10-18).
  */
-export async function getRailMatchups(userId: string, leagues: RailLeagueInput[]): Promise<RailMatchups> {
+export async function getRailMatchups(
+  userId: string,
+  leagues: RailLeagueInput[],
+  /** `chances`: each side also carries the spread its win chance is worked out from. Football only. */
+  opts: { chances?: boolean } = {},
+): Promise<RailMatchups> {
   const [imported, native] = await Promise.all([
-    getImportedRailMatchups(userId, leagues),
+    getImportedRailMatchups(userId, leagues, opts.chances),
     getNativeRailMatchups(userId, leagues.map((l) => l.id)).catch(() => ({ byLeague: {} as Record<string, RailMatchup> })),
   ])
   const nativeEntries = Object.entries(native.byLeague).filter(([id]) => !imported.byLeague[id])
@@ -309,7 +319,7 @@ export async function getRailMatchups(userId: string, leagues: RailLeagueInput[]
   return { ...imported, byLeague: { ...imported.byLeague, ...Object.fromEntries(nativeEntries) } }
 }
 
-async function getImportedRailMatchups(userId: string, leagues: RailLeagueInput[]): Promise<RailMatchups> {
+async function getImportedRailMatchups(userId: string, leagues: RailLeagueInput[], chances = false): Promise<RailMatchups> {
   const platformIds = leagues
     .map((l) => l.platformLeagueId)
     .filter((v): v is string => typeof v === 'string' && v.length > 0)
@@ -778,6 +788,7 @@ async function getImportedRailMatchups(userId: string, leagues: RailLeagueInput[
   }
 
   const projections = await loadListProjections({
+    chances,
     afIntelligence: await viewerHasAfIntelligence(userId),
     fixtures: fixtures.map((f) => ({
       dbLeagueId: f.you.leagueId,
@@ -1025,8 +1036,50 @@ export async function loadListProjections(args: Omit<Parameters<typeof loadRailP
   return { byLeague, byCategory: shared.byCategory, projectionWeek: only ? { season: String(only.season), week: only.week } : null }
 }
 
+const isFootball = (l: LeagueMetaRow) => String(l.sport ?? 'NFL').toUpperCase() === 'NFL'
+
+type WeekGame = Parameters<typeof weekGameStates>[1][number] & { season: number | null; week: number | null }
+
+/** The NFL games of the weeks these leagues are playing: who has kicked off, and who has finished. */
+async function readWeekGames(periods: ReadonlyArray<{ season: number; week: number }>): Promise<WeekGame[]> {
+  const weeks = [...new Map(periods.map((p) => [`${p.season}:${p.week}`, p])).values()]
+  if (weeks.length === 0) return []
+  return prisma.sportsGame
+    .findMany({
+      where: {
+        sport: 'NFL',
+        AND: [
+          { OR: weeks.map(({ season, week }) => ({ season, week })) },
+          { OR: [{ seasonType: 'regular' }, { seasonType: null }] },
+        ],
+      },
+      select: { season: true, week: true, homeTeam: true, awayTeam: true, status: true, startTime: true, fetchedAt: true, seasonType: true },
+      take: 400 * weeks.length,
+    })
+    .catch(() => [])
+}
+
+/** Each starter's own game that week. A club with no game on a schedule we do hold is on a bye. */
+function statesIn(
+  players: ReadonlyMap<string, { team: string | null }>,
+  games: readonly WeekGame[],
+  period: { season: number; week: number },
+): Map<string, StarterState> {
+  const week = games.filter((g) => g.season === period.season && g.week === period.week)
+  const playing = new Set(week.filter((g) => g.seasonType === 'regular').flatMap((g) => [normalizeTeamAbbrev(g.homeTeam), normalizeTeamAbbrev(g.awayTeam)]))
+  const states: Map<string, StarterState> = new Map(weekGameStates(players, week, new Date()))
+  if (playing.size === 0) return states
+  for (const [id, { team }] of players) {
+    const club = normalizeTeamAbbrev(team)
+    if (club && !playing.has(club)) states.set(id, 'bye')
+  }
+  return states
+}
+
 export async function loadRailProjections(args: {
   sharedAf?: boolean
+  /** Also add up each side's spread, for a win chance. */
+  chances?: boolean
   /** The viewer's AF Intelligence (lib/core-app/afIntelligenceViewer.ts): false prices the boards without AF's factors. */
   afIntelligence?: boolean
   /** `sportWeek`: the sport's week that covers `week`, when the league counts differently. Players are priced on it. */
@@ -1130,17 +1183,22 @@ export async function loadRailProjections(args: {
       ids: entries.flatMap(side => side.starters),
     }))
     const boards = await loadLeagueRosterWeeks(requests.map(r => ({ ...r, week: fixtures.get(r.leagueId)?.sportWeek ?? r.week })), { afIntelligence: args.afIntelligence })
+    const periods = requests.map((r) => ({ season: r.season, week: fixtures.get(r.leagueId)?.sportWeek ?? r.week }))
+    const games = args.chances ? await readWeekGames(periods) : []
     const byLeague = new Map<string, SidesForLeague>()
     for (const meta of leagueMeta) {
       const players = boards.get(meta.id)
       if (!players?.size) continue
+      const period = periods[requests.findIndex((r) => r.leagueId === meta.id)]
+      const states = args.chances && period && isFootball(meta) ? statesIn(players, games, period) : null
       const totals = new Map<string, RailSideProjection>()
       for (const side of grouped.get(meta.id) ?? []) {
         const starters = side.starters.filter(id => id && id !== '0')
         const amounts = starters.flatMap(id => players.get(id)?.points ?? [])
         const total = amounts.length ? Math.round(amounts.reduce((a, b) => a + b, 0) * 100) / 100 : null
         totals.set(side.externalId, { projected: null, afProjected: total, afEngine: total,
-          afEngineFrom: amounts.length, pricedFrom: amounts.length, starterCount: starters.length })
+          afEngineFrom: amounts.length, pricedFrom: amounts.length, starterCount: starters.length,
+          ...(states ? { spread: sideSpread(starters.map((id) => ({ points: players.get(id)?.points ?? null, state: states.get(id) ?? 'unknown' }))) } : {}) })
       }
       byLeague.set(meta.id, { sides: totals, elimination: eliminationFormat(meta) != null })
     }
@@ -1256,6 +1314,8 @@ export async function loadRailProjections(args: {
        `engineFrom`, but a side whose only "AF" figures are those zeros has no AF projection at
        all — it must render `—`, not a confident 0.0. */
     let engineRows = 0
+    /* Priced the way the row's own number is: this league's rules, else the standard line. No clubs here, so no `left`. */
+    const prices: Array<number | null> = []
     for (const id of side.starters) {
       if (!isPriceableId(id)) continue
       if (unavailableBySport.get(sportByLeague.get(side.dbLeagueId) ?? 'NFL')?.has(id)) {
@@ -1263,11 +1323,13 @@ export async function loadRailProjections(args: {
         vendorFrom += 1
         if (hasScoringRules(scoring)) afFrom += 1
         engineFrom += 1
+        prices.push(0)
         continue
       }
       const p = feed.get(id)
       const engineRow = afEngineRows.get(id)
       if (!p) {
+        prices.push(null)
         // No provider row, so no ratio to carry the AF number into this league: it stands as PPR.
         const raw = afEngineForLeague(engineRow?.projectedPoints, null, null)
         if (raw != null) {
@@ -1287,6 +1349,8 @@ export async function loadRailProjections(args: {
        * none and got a confident 0.00 the last time that distinction was lost.
        */
       const league = scoring && p.componentStats ? computeLeagueProjectedPoints(p.componentStats, scoring) : null
+      const price = league?.points ?? p.projectedPoints
+      prices.push(Number.isFinite(price) ? price : null)
       if (league?.points != null && Number.isFinite(league.points)) {
         af += league.points
         afFrom += 1
@@ -1316,6 +1380,7 @@ export async function loadRailProjections(args: {
        */
       pricedFrom: vendorFrom,
       starterCount: side.starters.filter(isPriceableId).length,
+      ...(args.chances ? { spread: sideSpread(prices.map((points) => ({ points, state: 'unknown' }))) } : {}),
     })
     byLeague.set(side.dbLeagueId, entry)
   }

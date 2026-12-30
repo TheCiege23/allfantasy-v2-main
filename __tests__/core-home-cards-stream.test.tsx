@@ -3,7 +3,7 @@ import { Suspense, isValidElement, type ReactElement } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { HomeReadFailure } from '@/components/core-app/home/HomePanels'
-import { HomeAround } from '@/components/core-app/home/HomeGlance'
+import { HomeFoot } from '@/components/core-app/home/HomeMore'
 
 /**
  * The /core home streams each card on its own.
@@ -335,9 +335,9 @@ describe('/core home cards stream independently', () => {
      * reader it does not apply to.
      */
     expect([...cards.keys()]).toEqual([
-      // 2026-12-03: the headline carries every league ("Needs you" / "All set"), so the five-league
-      // card is gone; everything after it sits behind "Around your leagues", in the same order.
-      'connect', 'headline', 'issues', 'triage', 'trade-band', 'commish',
+      // The headline carries every league, so the five-league card is gone (2026-12-03); everything after it sits
+      // behind "More" (2026-12-30), the briefing and shortcuts first.
+      'connect', 'headline', 'tools', 'issues', 'triage', 'trade-band', 'commish',
       'following', 'season-pulse', 'calendar', 'formats', 'coverage',
     ])
   })
@@ -362,10 +362,10 @@ describe('/core home cards stream independently', () => {
       // "Connect your league" (2026-09-25) — above everything, and renders nothing once a team is
       // claimed; see components/core-app/home/ConnectLeagueCard.tsx.
       'connect',
-      // The headline (2026-11-12) — the page explained and the open count said once; the daily
-      // streak (2026-10-08) is a pill inside it rather than a strip of its own.
+      // What needs you today (2026-12-30).
       'headline',
-      // The decision queue leads the home (2026-09-16) — ahead of every band.
+      // Inside "More" from here on: the briefing, the streak and the shortcuts, then the decision queue.
+      'tools',
       'issues',
       'since-last-visit',
       'game-day',
@@ -584,7 +584,6 @@ describe('/core home cards stream independently', () => {
     const tree = (home.type as (props: unknown) => AnyElement)(home.props)
     const headline = findAll(tree, el => el.props.card === 'headline')[0]!.props.children as AnyElement
     const pending = renderToStaticMarkup(headline.props.fallback as AnyElement)
-    expect(pending).toContain('You run 1 league in this view')
     expect(pending).toContain('Checking which teams need attention')
     expect(called('commish')).toBe(1)
     const request = g.fns.get('commish')!.mock.calls[0][0] as { candidateLeagueIds: string[]; issues: Promise<unknown> }
@@ -719,13 +718,13 @@ describe('/core home cards stream independently', () => {
 
     g.gate('savedPortfolio').open({ data: { ...SUMMARY, allLeagues: list(1) }, savedAt: new Date(Date.now() - 20 * 60_000).toISOString() })
     await vi.waitFor(() => expect(html).toContain('Checking lineups…'), { timeout: 20_000 })
-    expect(html).toContain('1 league needs you')
+    expect(html).toContain('1 lineup to fix')
     expect(called('dash34')).toBe(0)
     const sentWhileChecking = html.length
 
     // The check comes back with that starter healthy again.
     g.gate('portfolio').open({ ...SUMMARY, allLeagues: list(0), summary: { builtAt: 'x', source: 'live' } })
-    await vi.waitFor(() => expect(html.slice(sentWhileChecking)).toContain('No lineup or draft alerts'), { timeout: 20_000 })
+    await vi.waitFor(() => expect(html.slice(sentWhileChecking)).toContain('All set'), { timeout: 20_000 })
     expect(html.slice(sentWhileChecking)).not.toContain('Checking lineups…')
     expect(failures).toEqual([])
     // Not `await` the end: later reads (the briefing's) start only once these settle, and stay held here.
@@ -847,34 +846,40 @@ describe('/core home cards stream independently', () => {
   })
 })
 
-describe('/core home — "Around your leagues" and pinned cards (2026-12-03)', () => {
+describe('/core home — "More" and pinned cards', () => {
   async function homeTree() {
     const bodyTree = await render(await homeBody())
     const home = findAll(bodyTree, (el) => typeof el.props?.loads === 'object' && el.props?.resetKey !== undefined)[0]
     const tree = (home.type as (props: unknown) => AnyElement)(home.props)
     const names = (node: unknown) =>
       findAll(node, (el) => typeof el.props?.card === 'string' && typeof el.props?.resetKey === 'string').map((b) => String(b.props.card))
-    const around = findAll(tree, (el) => el.type === HomeAround)
-    return { all: names(tree), folded: around.length === 1 ? names(around[0]) : null, aroundCount: around.length }
+    const foot = findAll(tree, (el) => el.type === HomeFoot)
+    return {
+      all: names(tree), foot: foot.length,
+      folded: names(foot[0]?.props.children), pinned: names(foot[0]?.props.pinned),
+    }
   }
 
   it('does not gate the league summary on a pending streak and drops failed streaks', async () => {
     const { cards } = await homeCards()
-    const card = cards.get('headline')!
+    const card = cards.get('tools')!
     let fail!: () => void
     const streak = new Promise<never>((_, reject) => { fail = () => reject(new Error('offline')) })
     const loads = { ...(card.props.loads as object), dash34: Promise.resolve(SUMMARY), streak }
-    const headline = await render({ ...card, props: { ...card.props, loads, showStreak: true } })
-    expect(headline!.props.streakDays).toBeInstanceOf(Promise)
+    const tools = await render({ ...card, props: { ...card.props, loads, showStreak: true } })
+    expect(tools!.props.streakDays).toBeInstanceOf(Promise)
     fail()
-    await expect(headline!.props.streakDays).resolves.toBeNull()
+    await expect(tools!.props.streakDays).resolves.toBeNull()
+    // The headline never even asks for it.
+    expect((await render(cards.get('headline')!.props.loads ? { ...cards.get('headline')!, props: { ...cards.get('headline')!.props, loads } } : null))!.props).not.toHaveProperty('streakDays')
   })
 
   it('leads with the headline and folds every other card', { timeout: 180_000 }, async () => {
-    const { all, folded, aroundCount } = await homeTree()
-    expect(aroundCount).toBe(1)
-    const top = all.filter((n) => !folded!.includes(n))
-    expect(top).toEqual(['connect', 'headline'])
+    const { all, folded, pinned, foot } = await homeTree()
+    expect(foot).toBe(1)
+    expect(pinned).toEqual([])
+    expect(all.filter((n) => !folded.includes(n))).toEqual(['connect', 'headline'])
+    expect(folded[0]).toBe('tools')
     expect(folded).toContain('issues')
     expect(folded).toContain('commish')
     expect(folded).toContain('matchups')
@@ -882,9 +887,8 @@ describe('/core home — "Around your leagues" and pinned cards (2026-12-03)', (
 
   it('keeps a pinned section on top, outside the fold', { timeout: 180_000 }, async () => {
     g.account.preferences = { homeLayoutHiddenSections: [], pinnedHomeSections: ['commish', 'matchups', 'not-a-section'] }
-    const { all, folded } = await homeTree()
-    const top = all.filter((n) => !folded!.includes(n))
-    expect(top).toEqual(['connect', 'headline', 'commish', 'matchups'])
+    const { folded, pinned } = await homeTree()
+    expect(pinned).toEqual(['commish', 'matchups'])
     expect(folded).toContain('issues')
     expect(folded).not.toContain('commish')
     expect(folded).not.toContain('matchups')
@@ -894,6 +898,34 @@ describe('/core home — "Around your leagues" and pinned cards (2026-12-03)', (
     g.account.preferences = { homeLayoutHiddenSections: ['commish'], pinnedHomeSections: ['commish'] }
     const { all } = await homeTree()
     expect(all).not.toContain('commish')
+  })
+
+  it('someone with no league gets the one question, and none of the cards', { timeout: 180_000 }, async () => {
+    g.account.leagues = []
+    const { HomeStartCard } = await import('@/components/core-app/home/HomeStartCard')
+    const bodyTree = await render(await homeBody())
+    const home = findAll(bodyTree, (el) => typeof el.props?.loads === 'object' && el.props?.resetKey !== undefined)[0]
+    const tree = (home.type as (props: unknown) => AnyElement)(home.props)
+    expect(findAll(tree, (el) => el.type === HomeStartCard)).toHaveLength(1)
+    expect(findAll(tree, (el) => el.type === HomeFoot || el.props?.card === 'headline')).toHaveLength(0)
+  })
+
+  it('reads the chance to win only for the lineups to fix, at most five, without waiting for the league list', { timeout: 180_000 }, async () => {
+    const { getRailMatchups } = await import('@/lib/core-app/railMatchups')
+    const rail = vi.mocked(getRailMatchups).mockClear()
+    const ids = Array.from({ length: 9 }, (_, i) => `L${i + 1}`)
+    g.account.leagues = ids.map((id) => ({ ...LEAGUE, id, platformLeagueId: `p-${id}` }))
+    await render(await homeBody())
+    await tick()
+    expect(rail).not.toHaveBeenCalled()
+    const start = { name: 'Bench', position: 'TE', team: 'PIT', imageUrl: null, points: 9 }
+    g.gate('dash34').open({ ...SUMMARY, allLeagues: ids.map((id, i) => ({
+      id, name: id, platform: 'sleeper', sport: 'NFL', href: '/', stage: 'season', hurtStarters: i < 7 ? 1 : 0,
+      ...(i < 7 ? { fixes: [{ kind: 'out', slot: 'TE', sit: null, start, slide: null, benchEmpty: false, lockAt: null }] } : {}),
+    })) })
+    await vi.waitFor(() => expect(rail).toHaveBeenCalledTimes(1))
+    expect(rail.mock.calls[0]![1].map((l) => l.id)).toEqual(['L1', 'L2', 'L3', 'L4', 'L5'])
+    expect(rail.mock.calls[0]![2]).toEqual({ chances: true })
   })
 })
 
@@ -924,9 +956,10 @@ describe('Core route with a saved filter and the commissioner section disabled',
     g.gate('dash34').open({ ...SUMMARY, leagues: list, allLeagues: list, totalLeagues: 2 })
     const headline = await render(cards.get('headline')!)
     expect(headline!.props.leagueCount).toBe(2)
-    expect(headline!.props.viewerId).toBe(viewerId)
-    expect(headline!.props.streakDays).toBeNull()
-    const brief = await render(headline!.props.briefing as AnyElement)
+    const tools = await render(cards.get('tools')!)
+    expect(tools!.props.viewerId).toBe(viewerId)
+    expect(tools!.props.streakDays).toBeNull()
+    const brief = await render(tools!.props.briefing as AnyElement)
     const { HomeRunSignals } = await import('@/components/core-app/home/ChimmyBriefing')
     const fallback = findAll(brief, el => el.type === HomeRunSignals)
     expect(fallback).toHaveLength(1)
@@ -945,8 +978,10 @@ describe('Core route with a saved filter and the commissioner section disabled',
     const { createRoot } = await import('react-dom/client')
     const { act } = await import('react')
     const { LeagueTaskContext } = await import('@/components/core-app/RoleOverview')
-    const { HomeGlance } = await import('@/components/core-app/home/HomeGlance')
-    expect(headline!.type).toBe(HomeGlance)
+    const { HomeToday } = await import('@/components/core-app/home/HomeToday')
+    const { HomeTools } = await import('@/components/core-app/home/HomeMore')
+    expect(headline!.type).toBe(HomeToday)
+    expect(tools!.type).toBe(HomeTools)
     const win = new JSDOM('<main></main>', { url: 'https://example.test/core' }).window
     const target = win.document.querySelector('main')!
     const key = 'af-league-view:' + viewerId
@@ -961,23 +996,19 @@ describe('Core route with a saved filter and the commissioner section disabled',
       for (const [k, value] of Object.entries(globals)) Object.defineProperty(globalThis, k, { configurable: true, writable: true, value })
       const root = createRoot(target)
       try {
-        const props = headline!.props as unknown as React.ComponentProps<typeof HomeGlance>
+        const today = headline!.props as unknown as React.ComponentProps<typeof HomeToday>
+        const props = tools!.props as unknown as React.ComponentProps<typeof HomeTools>
         await act(async () => root.render(<LeagueTaskContext.Provider value={publish}>
-          <HomeGlance {...props} briefing={signal} />
+          <HomeToday {...today} /><HomeTools {...props} briefing={signal} />
         </LeagueTaskContext.Provider>))
-        const rows = () => Array.from(target.querySelectorAll('.af-hgl-row'), row => row.getAttribute('data-league-id')).sort()
-        expect(rows()).toEqual(role === 'commissioner' ? ['L1', 'L2'] : ['L1'])
+        // A filter saved for another list never hides a league here: the home shows every one it covers.
+        const text = target.querySelector('[data-testid=home-today]')!.textContent!
+        for (const l of leagues) expect(text).toContain(l.name)
+        expect(target.querySelector('h1')!.textContent).toBe('1 lineup to fix')
         expect(target.querySelector('.af-week-checks')!.textContent).toContain('1 read in 24h')
-        expect(target.querySelector('.af-hgl-score')).toBeNull()
+        expect(target.querySelector('.af-week-checks')!.textContent).toContain('1 unknown')
         if (run) expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ leagueId: 'L1', fallback: true }))
         else expect(publish).not.toHaveBeenCalled()
-        const clear = target.querySelector<HTMLButtonElement>('.home-match-count + button')
-        expect(clear).toBeTruthy()
-        await act(async () => clear!.click())
-        expect(rows()).toEqual(['L1', 'L2'])
-        expect(target.querySelector('.home-match-count')).toBeNull()
-        expect(target.querySelector('.af-week-checks')!.textContent).toContain('1 unknown')
-        expect(JSON.parse(win.localStorage.getItem(key)!).pending).toMatchObject({ rail: 'all', sport: null })
       } finally {
         await act(async () => root.unmount())
       }

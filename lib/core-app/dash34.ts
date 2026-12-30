@@ -23,7 +23,7 @@ import { prisma } from '@/lib/prisma'
 import { loadLatestPlayerValueSnapshots } from '@/lib/player-values/latestPlayerValueSnapshots'
 import { createInjuryRowMatcher } from '@/lib/injuries/matchInjuryRows'
 import { composePlayerIdentities } from './playerIdentityCompose'
-import { getTeamInfo } from '@/lib/team-abbrev'
+import { getTeamInfo, normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import { leagueDisplayName } from './leagueHome'
 import { selectKickoffLeague } from './kickoffContext'
 import { isBestBallLeagueRow } from './leagueBestBall'
@@ -37,6 +37,7 @@ import { coverOptions, type CoverCandidate, type CoverOptions } from './lineupCo
 import { lookupProjections } from './playerProjections'
 import { computeLeagueProjectedPoints, extractScoringSettings, hasScoringRules } from '@/lib/projections/leagueScoring'
 import { lineupFixLink } from './platformLinks'
+import { buildLineupFixes, pickWatchGame, type OpenSpot, type WatchGame } from './lineupFixes'
 import { recordAdvice } from '@/lib/chimmy-advice/adviceStore'
 import { AF_TIP_SURFACE } from '@/lib/chimmy-advice/adviceSurfaces'
 import { mapWithConcurrency } from '@/lib/concurrency/mapWithConcurrency'
@@ -158,6 +159,8 @@ export type Dash34DepthAlert = DepthAlert & {
 export type Dash34Result = Dash34Data & {
   /** Best ball depth checks — positions where the healthy room has thinned. Empty most weeks. */
   depthAlerts?: Dash34DepthAlert[]
+  /** The next slate's game with the most of your starters in it (lineupFixes.ts). Football only. */
+  watch?: WatchGame | null
   injuryCheckedAt?: string | null
   /** Rows excluded from the list because they are historical, not played. */
   legacyCount: number
@@ -1532,6 +1535,9 @@ async function loadDash34Data(
         eliminated,
         inSeason: !['drafting', 'pre_draft', 'setup', 'upcoming', 'complete', 'completed'].includes(String(stage ?? '')),
       },
+      stage: stage === 'drafting' ? 'drafting'
+        : ['pre_draft', 'setup', 'upcoming'].includes(String(stage ?? '')) ? 'before'
+        : ['complete', 'completed', 'offseason', 'renewal_pending'].includes(String(stage ?? '')) ? 'over' : 'season',
       isCommissioner: commish,
       // No `LeagueTeam` row on production carries a result, so there is no score
       // to show and no projection to show it against.
@@ -1733,7 +1739,13 @@ async function loadDash34Data(
    * not be followed. `starterWeek(...) === 'done'` (already played, in progress, or on bye) removes
    * him; `unknown` keeps him, the same fail-open the injured-starter alerts use.
    */
-  function coverFor(leagueId: string, injuredId: string, position: string | null): CoverOptions {
+  function coverFor(
+    leagueId: string,
+    injuredId: string,
+    position: string | null,
+    /** The lineup to fit into when it is not the roster's own (an empty spot gets a stand-in id), and who is already used. */
+    { ordered, used }: { ordered?: string[]; used?: ReadonlySet<string> } = {},
+  ): CoverOptions {
     const none: CoverOptions = { direct: [], chain: null }
     const roster = rosterByLeague.get(leagueId)
     if (!roster) return none
@@ -1758,7 +1770,7 @@ async function loadDash34Data(
     const bench: CoverCandidate[] = []
     const starters = new Map<string, CoverCandidate>()
     for (const pid of roster.all) {
-      if (pid === injuredId || roster.reserve.has(pid) || roster.taxi.has(pid)) continue
+      if (pid === injuredId || used?.has(pid) || roster.reserve.has(pid) || roster.taxi.has(pid)) continue
       if (roster.starters.has(pid)) {
         // A starter can slide over unless he is ruled out himself; a mild flag does not pin him.
         const c = candidate(pid, () => {
@@ -1775,7 +1787,7 @@ async function loadDash34Data(
 
     return coverOptions({
       slots: roster.verification?.slots ?? null,
-      orderedStarters: roster.orderedStarters,
+      orderedStarters: ordered ?? roster.orderedStarters,
       injuredId,
       injuredPosition: position,
       bench,
@@ -1813,6 +1825,12 @@ async function loadDash34Data(
       for (const pid of r.all) if (!r.starters.has(pid) && !r.reserve.has(pid) && !r.taxi.has(pid)) coverIds.add(pid)
     }
   }
+  // An empty spot has nobody in the book, so its league's bench is priced here too.
+  for (const l of leagues) {
+    const r = (l.emptyStarters ?? 0) > 0 ? rosterByLeague.get(l.id) : undefined
+    if (!r || r.bestBall) continue
+    for (const pid of r.all) if (!r.starters.has(pid) && !r.reserve.has(pid) && !r.taxi.has(pid)) coverIds.add(pid)
+  }
   const valueBySleeperId = await timing.read('values', () => readPlayerValues(
     [...new Set([...bookEntries.map((b) => b.sleeperId), ...coverIds])].filter(Boolean),
     valueFormat,
@@ -1844,6 +1862,63 @@ async function loadDash34Data(
     const pts = scored ?? proj.projectedPoints
     return typeof pts === 'number' && Number.isFinite(pts) ? Math.round(pts * 10) / 10 : null
   }
+
+  /* ── What to change in each lineup ─────────────────────────────────────── */
+
+  const rowById = new Map(active.map((row) => [row.id, row]))
+  for (const l of leagues) {
+    const roster = rosterByLeague.get(l.id)
+    const row = rowById.get(l.id)
+    if (!roster || !row || roster.bestBall || ((l.hurtStarters ?? 0) === 0 && (l.emptyStarters ?? 0) === 0)) continue
+    const slots = roster.verification?.slots ?? null
+    const empty = roster.orderedStarters.flatMap((pid, index) => (!pid || pid === '0' ? [index] : []))
+    const spots: OpenSpot[] = [
+      ...((l.hurtStarters ?? 0) > 0 ? l.flaggedStarters ?? [] : []).map((f) => ({
+        index: f.index, slot: slots?.[f.index] ?? null, out: { id: f.playerId, status: f.status },
+      })),
+      ...empty.slice(0, l.emptyStarters ?? 0).map((index) => ({ index, slot: slots?.[index] ?? null, out: null })),
+    ]
+    l.fixes = buildLineupFixes({
+      spots,
+      canName: !isKnownNonNflSport(row.sport),
+      coverOf: (spot, used) => {
+        const id = spot.out?.id ?? 'empty-spot'
+        const ordered = roster.orderedStarters.map((pid, i) => (i === spot.index ? id : pid))
+        return coverFor(l.id, id, spot.out ? playerById.get(spot.out.id)?.position ?? null : null, { ordered, used })
+      },
+      player: (id) => {
+        const p = playerById.get(id)
+        if (!p) return null
+        const game = starterWeek(p.sport, p.team, roster.verification?.week)
+        return {
+          name: p.name, position: p.position, team: p.team, imageUrl: p.imageUrl,
+          kickoff: game.verdict === 'plays' ? game.kickoff : game.verdict === 'done' ? null : kickoffFor(p.sport, p.team),
+        }
+      },
+    })
+    l.fixHref = lineupFixLink({
+      id: row.id,
+      platform: row.platform,
+      sport: row.sport ? String(row.sport) : null,
+      platformLeagueId: row.platformLeagueId ?? row.sleeperLeagueId ?? null,
+      season: row.season ?? null,
+      teamId: teamByLeague.get(row.id)?.externalId ?? null,
+    })?.href ?? null
+  }
+
+  const clubCode = (name: string | null | undefined) => normalizeTeamAbbrev(name) ?? null
+  const watch = pickWatchGame(
+    leagues.filter((l) => l.stage === 'season' && !l.survival?.eliminated).flatMap((l) =>
+      [...(rosterByLeague.get(l.id)?.starters ?? [])].flatMap((pid) => {
+        const p = playerById.get(pid)
+        const hurt = designationOf(pid)
+        return p && String(p.sport ?? '').toUpperCase() === 'NFL' && !(hurt && isUnavailable(hurt.status))
+          ? [{ leagueId: l.id, playerId: pid, club: clubCode(p.team) }]
+          : []
+      })),
+    nflFixtures.map((g) => ({ away: clubCode(g.awayTeam), home: clubCode(g.homeTeam), startsAt: g.startTime })),
+    now,
+  )
 
   /*
    * The card's top "swap in X" for a RULED-OUT starter, written as a tip so the Receipts card can
@@ -2295,6 +2370,7 @@ async function loadDash34Data(
     brief: null,
     chimmyBrief,
     book: bookRows.length > 0 ? bookRows : null,
+    watch,
     depthAlerts: depthAlerts
       .sort((a, b) => (a.tone === b.tone ? 0 : a.tone === 'bad' ? -1 : 1))
       .slice(0, 8),

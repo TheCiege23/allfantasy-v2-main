@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
-import { HomeGlance } from '@/components/core-app/home/HomeGlance'
+import { HomeToday } from '@/components/core-app/home/HomeToday'
+import { HomeTools } from '@/components/core-app/home/HomeMore'
 import { BriefActions } from '@/components/core-app/home/BriefActions'
 import { buildHomeGlance } from '@/lib/core-app/homeGlance'
 import type { Dash34League } from '@/components/core-app/screens/Dashboard34'
@@ -13,8 +14,11 @@ describe('Home activity streaming', () => {
   it('renders actions without waiting on provider data and clears the old scope on navigation', async () => {
     const now = Date.now()
     const view = buildHomeGlance([{ id: 'x', name: 'Coast', platform: 'manual', href: '/league/x' } as Dash34League], now)
-    const card = (feed: ActivityFeed) => <HomeGlance glance={view} feed={feed} nowMs={now} leagueCount={1} streakDays={null}
-      briefing={<div data-testid="brief"><BriefActions showTrades showWaivers recent={null} /></div>} />
+    const card = (feed: ActivityFeed) => <>
+      <HomeToday glance={view} feed={feed} nowMs={now} leagueCount={1} />
+      <HomeTools glance={view} feed={feed} nowMs={now} streakDays={null}
+        briefing={<div data-testid="brief"><BriefActions showTrades showWaivers recent={null} /></div>} />
+    </>
     const { rerender } = render(card({
       pendingOffers: new Promise(() => {}),
       nativeActivity: Promise.resolve({ offers: [{ id: 'x', count: 1, expiresAt: now + 60_000 }],

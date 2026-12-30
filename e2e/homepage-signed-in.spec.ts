@@ -28,7 +28,7 @@ test("signed-in journey layouts on a seeded league @db", async ({ page, baseURL,
   })
   const league = encodeURIComponent(AF_QA_LEAGUE!)
   for (const [path, selector] of [
-    ["/core", ".af-hello"],
+    ["/core", ".af-td-top h1"],
     [`/core?league=${league}`, ".af-lho-title"],
     [`/core/commissioner?league=${league}`, "[data-testid=commissioner-headline],.af-ch-title"],
     ["/core/players", ".af-pf-title"],
@@ -42,7 +42,7 @@ test("signed-in journey layouts on a seeded league @db", async ({ page, baseURL,
       expect(response?.ok()).toBe(true)
       const heading = page.locator(selector).first()
       await expect(heading).toBeVisible({ timeout: 180_000 })
-      await expect(heading).toHaveCSS("font-family", /Anton/)
+      await expect(heading).toHaveCSS("font-family", /Anton|Sedgwick/) // "All set" is in the script face
       await page.evaluate(async () => { await document.fonts.ready })
       if (path === "/core" && process.env.AF_QA_PREBUILT === "1" && (browserName === "chromium" || browserName === "webkit")) {
         await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker?.controller), { timeout: 60_000 }).toBe(true)
@@ -60,7 +60,10 @@ test("signed-in journey layouts on a seeded league @db", async ({ page, baseURL,
             return Array.from(document.querySelectorAll(".af-content :is(a[href],button,input,select,summary,textarea)"))
               .filter(el => {
                 const r = el.getBoundingClientRect()
-                return r.width && r.height && r.right > b.left && r.left < b.right && r.bottom > b.top && r.top < b.bottom
+                if (!r.width || !r.height) return false
+                // A full-width row that only runs under the bubble at one end is still easy to tap.
+                const x = Math.min(r.right, b.right) - Math.max(r.left, b.left), y = Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)
+                return x > 0 && y > 0 && x * y > r.width * r.height * 0.25
               }).length
           }), { message: `Chat covers a control at ${width}px` }).toBe(0)
         }

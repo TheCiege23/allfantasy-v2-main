@@ -9,8 +9,7 @@ import { defineMessages } from '@/lib/i18n/messages'
 export const homePanelsMessages = defineMessages({
   en: {
     loading: 'Loading your Home summary…',
-    homeCount: (n: number) => n === 1 ? '1 league on Home' : `${n} leagues on Home`,
-    runCount: (n: number) => n === 1 ? 'You run 1 league in this view' : `You run ${n} leagues in this view`,
+    homeCount: (n: number) => n === 1 ? '1 league' : `${n} leagues`,
     checking: 'Checking which teams need attention…',
     delayed: 'Some league data is delayed or missing.',
     paused: 'Some league connections are paused.',
@@ -22,7 +21,8 @@ export const homePanelsMessages = defineMessages({
     noneMatch: (label: string) => `None of your leagues match “${label}”`,
     favHint: ' — star a league in the league picker at the top to add it here',
     yourLeagues: 'Your leagues',
-    readFailure: 'We could not read your leagues just now. This is a read failure on our side, not a sign that you have none.',
+    readFailure: 'We could not read your leagues just now. The problem is on our side, and your leagues are safe.',
+    tryAgain: 'Try again',
     sectionsHidden: (n: number) => `${n} ${n === 1 ? 'section' : 'sections'} hidden · Choose what shows here →`,
     tooMuch: 'Too much? Choose what shows here →',
     /* The home's "More detail" fold (2026-11-20) — what is inside, in a few words. */
@@ -30,8 +30,7 @@ export const homePanelsMessages = defineMessages({
   },
   es: {
     loading: 'Cargando tu resumen de Inicio…',
-    homeCount: (n) => n === 1 ? '1 liga en Inicio' : `${n} ligas en Inicio`,
-    runCount: (n) => n === 1 ? 'Administras 1 liga en esta vista' : `Administras ${n} ligas en esta vista`,
+    homeCount: (n) => n === 1 ? '1 liga' : `${n} ligas`,
     checking: 'Comprobando qué equipos necesitan atención…',
     delayed: 'Faltan datos de algunas ligas o están desactualizados.',
     paused: 'Algunas conexiones de ligas están en pausa.',
@@ -42,7 +41,8 @@ export const homePanelsMessages = defineMessages({
     noneMatch: (label) => `Ninguna de tus ligas coincide con «${label}»`,
     favHint: ': marca una liga con una estrella en el selector de ligas de arriba para añadirla aquí',
     yourLeagues: 'Tus ligas',
-    readFailure: 'No pudimos leer tus ligas en este momento. Es un fallo de lectura de nuestra parte, no una señal de que no tengas ninguna.',
+    readFailure: 'No pudimos leer tus ligas en este momento. El problema es nuestro y tus ligas están a salvo.',
+    tryAgain: 'Intentar de nuevo',
     sectionsHidden: (n) => `${n} ${n === 1 ? 'sección oculta' : 'secciones ocultas'} · Elegir qué se muestra aquí →`,
     tooMuch: '¿Demasiado? Elige qué se muestra aquí →',
     moreNote: 'Tu temporada hasta ahora · cuándo pasa cada cosa · formatos de liga · evaluar un intercambio · qué podemos ver',

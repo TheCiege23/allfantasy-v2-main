@@ -327,7 +327,10 @@ import { PublishNoRailScores, PublishRailScores } from '@/components/core-app/ra
 import { createRailGate, openRailGate, screenNeedsLineups } from '@/lib/core-app/railAfterCards'
 import { recordCompletedSpan, recordRootDuration, recordRootNumber } from '@/lib/observability/rootTiming'
 import { loopBusyPctSince, markLoop } from '@/lib/observability/loopBusy'
-import { CoreHomeCards, emptyHomeLoads, type HomeLoads } from '@/components/core-app/home/HomeCards'
+import { CoreHomeCards, emptyHomeLoads, type HomeExtras, type HomeLoads } from '@/components/core-app/home/HomeCards'
+import { HomeStartCard } from '@/components/core-app/home/HomeStartCard'
+import { buildHomeGlance } from '@/lib/core-app/homeGlance'
+import { buildHomeToday, homeGames } from '@/lib/core-app/homeToday'
 import { ConnectLeagueCard } from '@/components/core-app/home/ConnectLeagueCard'
 import { traceCard } from '@/lib/observability/cardTelemetry'
 import {
@@ -1251,26 +1254,16 @@ export default async function AfCorePage({
    * rail's boards beside the cards held the server at 90–95% busy and slowed every card; see railAfterCards.ts.
    * Every other screen, and the league-first landing, starts it at once, as before.
    */
+  const homeToday = activeKey === 'home' && segment !== 'dashboard-v2' && !selectedLeagueId
   const railGate =
     activeKey === 'home' && segment !== 'dashboard-v2' && !selectedLeagueId && !leagueFirstLanding
       ? createRailGate()
       : openRailGate()
   const railMatchupsRead = railGate.opened.then(() => timeShell('railMatchups', getRailMatchups(
     userId,
-    playedLeagues.map((l) => ({
-      id: l.id,
-      platformLeagueId: (l as { platformLeagueId?: string | null }).platformLeagueId ?? null,
-      /* The rail must know this before it pairs a schedule. Some providers
-         publish matchup ids even for a guillotine field; those ids do not turn
-         an elimination race into head-to-head. */
-      elimination:
-        resolveLeagueCardTypeKey({
-          leagueType: l.leagueType,
-          leagueVariant: l.leagueVariant,
-          settings: l.settings ?? undefined,
-          isDynasty: l.isDynasty,
-        }) === 'guillotine',
-    })),
+    playedLeagues.map(railLeagueInput),
+    // The all-leagues home also draws your chance to win each one.
+    { chances: homeToday },
   ).catch(() => null)))
   /* Your projected total in the leagues with no game on file. Only the list waits for it. */
   const railLineupsRead = railMatchupsRead.then((rail) => timeShell('railLineups', getRailLineups(userId, playedLeagues.map((l) => l.id), rail))).catch(() => ({}))
@@ -1863,6 +1856,9 @@ export default async function AfCorePage({
         favoriteIds,
         weekLineups: null,
         releaseRailAfter: railGate.releaseAfter,
+        homeExtras: homeToday
+          ? { games: railMatchupsRead.then(homeGames, () => ({})), ranks: leagueRanks, championshipWeek: inNflChampionshipWeek(now) }
+          : {},
         weekLineupsRead: railMatchupsRead.then((railMatchups) =>
           railMatchups ? { byLeague: railMatchups.byLeague, projectionWeek: railMatchups.projectionWeek } : null,
         ),
@@ -1918,6 +1914,7 @@ export default async function AfCorePage({
       /* Dynasty Era identity for a dynasty ?league=, native or imported (lib/core-app/coreShellDynasty.ts). */
       dynastyEra={dynastyEra}
       active={activeKey}
+      homeToday={homeToday}
       leagueFirst={leagueFirst}
       leagueChatPreview={leagueChatPreview}
       leagues={rail}
@@ -2318,11 +2315,30 @@ type CoreScreenContext = {
    * home holds a closed gate; everywhere else this is a no-op.
    */
   releaseRailAfter: (cards: Promise<unknown>) => void
+  /** What the all-leagues home shows beside its own reads. Empty on every other screen. */
+  homeExtras: HomeExtras
   /** Home sections switched off in Settings → Home page — lib/core-app/homeSections.ts. */
   hiddenHomeSections: ReadonlySet<HomeSectionId>
   /** Home sections pinned on top in Settings → Home page. */
   pinnedHomeSections: ReadonlySet<HomeSectionId>
   hiddenLeagueSections: LeagueSectionId[]
+}
+
+/** One league, as the rail's matchup read wants it. */
+function railLeagueInput(l: UserLeague) {
+  return {
+    id: l.id,
+    platformLeagueId: (l as { platformLeagueId?: string | null }).platformLeagueId ?? null,
+    /* The rail must know this before it pairs a schedule. Some providers publish matchup ids even for a guillotine
+       field; those ids do not turn an elimination race into head-to-head. */
+    elimination:
+      resolveLeagueCardTypeKey({
+        leagueType: l.leagueType,
+        leagueVariant: l.leagueVariant,
+        settings: l.settings ?? undefined,
+        isDynasty: l.isDynasty,
+      }) === 'guillotine',
+  }
 }
 
 /**
@@ -4882,6 +4898,24 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
             ).catch(() => null)
           })(),
           /*
+           * Your chance in the few lineups the page asks you to fix first. The rail's read covers every league, but it
+           * starts only after all of these cards, so the one number that says why the swap matters would come last.
+           */
+          fixGames: summary.then(async (data) => {
+            if (!data) return {}
+            const { todo } = buildHomeToday({
+              glance: buildHomeGlance(data.allLeagues ?? data.leagues ?? [], now.getTime()),
+              leagueCount: homePlayed.length,
+              now: now.getTime(),
+              ranks: ctx.homeExtras.ranks,
+            })
+            const first = new Set(todo.filter((r) => r.fixes?.length).slice(0, 5).map((r) => r.id))
+            const rows = homePlayed.filter((l) => first.has(l.id))
+            return rows.length
+              ? homeGames(await traceCard('fix-games', () => getRailMatchups(userId, rows.map(railLeagueInput), { chances: true })))
+              : {}
+          }).catch(() => ({})),
+          /*
            * The format guide (2026-11-12): which formats the leagues in view are. Read from `League`
            * itself in one set query, because the league list does not carry the guillotine, best ball
            * and variant columns for every source.
@@ -6331,7 +6365,9 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
             prefetch={{ unreadNotifications, gameDayActive: coreActivity.gameDayActive }}
             hiddenSections={hiddenHomeSections}
             pinnedSections={pinnedHomeSections}
-            lead={<ConnectLeagueCard userId={userId} leagueCount={playedLeagues.length} />}
+            extras={ctx.homeExtras}
+            lead={playedLeagues.length > 0 ? <ConnectLeagueCard userId={userId} leagueCount={playedLeagues.length} /> : null}
+            start={<HomeStartCard userId={userId} />}
             /*
              * The ONE upgrade ask (owner, 2026-12-03): the holiday sale while it runs, else the launch
              * offer, else Pro — or the Commissioner plan for someone who runs a league. Only for a viewer
