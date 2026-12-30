@@ -189,7 +189,7 @@ export async function GET() {
       distinct: ['sport', 'sleeperId'],
       orderBy: [{ sport: 'asc' }, { sleeperId: 'asc' }, { fetchedAt: 'desc' }],
       take: MAX_PLAYER_URLS,
-      select: { name: true, sport: true, sleeperId: true, position: true },
+      select: { name: true, sport: true, sleeperId: true, position: true, team: true },
     })
 
     playerUrls = [...(await withSomethingToSay(players)), ...(await dailySportSitemapPlayers())]

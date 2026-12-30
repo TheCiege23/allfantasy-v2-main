@@ -54,6 +54,11 @@ const STILL_LISTED_HOURS = 36
 /** A "not certain" status older than this describes a game that has been played. */
 const SHORT_LIVED_HOURS = 7 * 24
 
+const HURT: ReadonlySet<StandingKind> = new Set(['out', 'ir', 'suspended', 'doubtful', 'questionable'])
+
+/** The report says he will miss the game, or may. */
+export const isHurt = (standing: Standing): boolean => HURT.has(standing.kind)
+
 const bare = (kind: StandingKind): Standing => ({ kind, wording: null, reason: { kind: 'none' }, reportedAt: null })
 
 export function standingFor(args: {

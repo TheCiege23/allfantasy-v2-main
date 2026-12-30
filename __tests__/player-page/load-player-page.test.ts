@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({
   games: vi.fn(),
   roster: vi.fn(),
   boxes: vi.fn(),
+  everGotIn: vi.fn(),
   playedBy: vi.fn(),
   detail: vi.fn(),
   related: vi.fn(),
@@ -16,7 +17,7 @@ vi.mock('@/lib/prisma', () => ({
   prisma: {
     sportsGame: { findMany: h.games },
     sportsPlayer: { findFirst: h.roster, findMany: vi.fn(async () => []) },
-    playerGameStat: { findMany: h.boxes, groupBy: h.playedBy },
+    playerGameStat: { findMany: h.boxes, findFirst: h.everGotIn, groupBy: h.playedBy },
     playerSeasonStats: { findMany: vi.fn(async () => []) },
   },
 }))
@@ -50,6 +51,7 @@ beforeEach(() => {
   h.projections.mockResolvedValue(new Map([['4034', { projectedPoints: 20.8 }], ['13414', { projectedPoints: 6.1 }]]))
   h.boxes.mockResolvedValue([{ gameDate: new Date('2026-12-27T00:00:00Z'), weekOrRound: 16, normalizedStatMap: { gp: 1 } }])
   h.roster.mockResolvedValue({ status: 'Active' })
+  h.everGotIn.mockResolvedValue(null)
 })
 afterEach(() => vi.useRealTimers())
 
@@ -81,15 +83,46 @@ describe('the facts behind the answer', () => {
   it('says we looked and found no game only when we did look', async () => {
     h.projections.mockResolvedValue(new Map())
     h.boxes.mockResolvedValue([])
-    expect(await loadPlayerPage(mccaffrey())).toMatchObject({ noGames: true, facts: { hasPlayed: false } })
+    expect(await loadPlayerPage(mccaffrey())).toMatchObject({ nothingToSay: true, facts: { hasPlayed: false } })
     h.boxes.mockRejectedValue(new Error('db down'))
-    expect(await loadPlayerPage(mccaffrey())).toMatchObject({ noGames: false, facts: { hasPlayed: null } })
+    expect(await loadPlayerPage(mccaffrey())).toMatchObject({ nothingToSay: false, facts: { hasPlayed: null } })
   })
 
-  it('counts a man who dressed but never got in as listed, the way the sitemap does', async () => {
-    h.projections.mockResolvedValue(new Map())
-    h.boxes.mockResolvedValue([{ gameDate: new Date('2026-12-27T00:00:00Z'), weekOrRound: 16, normalizedStatMap: { gms_active: 1, pos_rank_ppr: 999 } }])
-    expect(await loadPlayerPage(mccaffrey())).toMatchObject({ noGames: false, facts: { hasPlayed: false } })
+  describe('a man with a row for every week and nothing in them', () => {
+    const satOut = (week: number) => ({ gameDate: new Date(Date.UTC(2026, 8, 13 + (week - 1) * 7)), weekOrRound: week, normalizedStatMap: { gms_active: 1, pos_rank_ppr: 999 } as object })
+    const season = Array.from({ length: 16 }, (_, i) => satOut(16 - i))
+    /** As the database would: newest first, no more than were asked for. */
+    const answerWith = (rows: object[]) => h.boxes.mockImplementation(async ({ take }: { take: number }) => rows.slice(0, take))
+    beforeEach(() => h.projections.mockResolvedValue(new Map()))
+
+    it('has never played, whatever the row count says', async () => {
+      answerWith(season)
+      expect(await loadPlayerPage(mccaffrey())).toMatchObject({ nothingToSay: true, facts: { hasPlayed: false, lastPlayedOn: null } })
+    })
+
+    it('is not "never played" when he got in some other season, or when that could not be read', async () => {
+      answerWith(season)
+      h.everGotIn.mockResolvedValue({ id: 'a-game-in-2025' })
+      expect(await loadPlayerPage(mccaffrey())).toMatchObject({ nothingToSay: false, facts: { hasPlayed: false } })
+      expect(h.everGotIn).toHaveBeenLastCalledWith({ where: { playerId: '4034', sportType: 'NFL', normalizedStatMap: { path: ['gp'], gt: 0 } }, select: { id: true } })
+      h.everGotIn.mockRejectedValue(new Error('db down'))
+      expect((await loadPlayerPage(mccaffrey()))?.nothingToSay).toBe(false)
+    })
+
+    it('has something to say when he is hurt, or when the injury report could not be read', async () => {
+      answerWith(season)
+      const fact = { status: 'IR', type: 'Knee', reportedAt: NOW, fetchedAt: NOW, ageHours: 1, stale: false }
+      const report = { byPlayer: new Map([['christian mccaffrey', fact]]), ambiguous: [], newestFetchedAt: NOW, feedStale: false, coverage: { sourceAvailable: true, reason: null } }
+      h.injuries.mockResolvedValue(report)
+      expect(await loadPlayerPage(mccaffrey())).toMatchObject({ nothingToSay: false, facts: { standing: { kind: 'ir' } } })
+      h.injuries.mockRejectedValue(new Error('db down'))
+      expect(await loadPlayerPage(mccaffrey())).toMatchObject({ nothingToSay: false, facts: { standing: { kind: 'unsure' } } })
+    })
+
+    it('has played if he got in once, back in September', async () => {
+      answerWith(season.map((r) => (r.weekOrRound === 1 ? { ...r, normalizedStatMap: { gp: 1, gms_active: 1 } } : r)))
+      expect(await loadPlayerPage(mccaffrey())).toMatchObject({ nothingToSay: false, facts: { hasPlayed: true, lastPlayedOn: '2026-09-13' } })
+    })
   })
 
   it('shares one read between the title and the page, and never serves yesterday’s answer', async () => {

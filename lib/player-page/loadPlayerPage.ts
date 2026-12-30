@@ -18,7 +18,7 @@ import { isTeamDefense } from './positions'
 import { UNKNOWN_SCHEDULE, clubFixtures, resolvePageSchedule, type GameRow, type PageSchedule } from './schedule'
 import { currentSeason, gamesPlayed, seasonLines, seasonUnderway, type SeasonLine } from './seasonLine'
 import { PLAYER_PAGE_GAME_SPORTS } from './sports'
-import { standingFor, type Standing } from './standing'
+import { isHurt, standingFor, type Standing } from './standing'
 import { clubKey, clubName } from './teams'
 
 /**
@@ -44,10 +44,11 @@ export type PlayerPageData = {
   detail: PlayerDetail
   facts: PlayerPageFacts
   /**
-   * Late enough in the season to expect one, no feed holds a single game row for him. Not `hasPlayed === false`:
-   * a man who dressed for every game and never got in has rows with nothing in them.
+   * Well into the season he is not on the injury report, and he has no game row this season or, in football, has
+   * never got into a game in any season. Not `hasPlayed === false`, which is about this season alone: a lineman
+   * who started all last year and has sat out this one has played. False when we could not tell.
    */
-  noGames: boolean
+  nothingToSay: boolean
   season: { season: string; current: boolean; lines: SeasonLine[] } | null
   /** `injured`: clubmates on the injury report. `position`: clubmates at his position. */
   teammates: { kind: 'injured' | 'position'; rows: PlayerPageTeammate[] }
@@ -133,9 +134,16 @@ function didSomething(map: unknown): boolean {
   return Object.entries(stats).some(([key, value]) => key !== 'player_id' && !/percentage/.test(key) && Number(value) !== 0 && Number.isFinite(Number(value)))
 }
 
-type BoxScores = { latest: { day: string; week: number }[]; any: boolean; rows: number } | null
+type BoxScores = { latest: { day: string; week: number }[]; any: boolean; neverPlayed: boolean } | null
 
-/** His last few games this season, newest first. Null when we could not look. */
+/**
+ * His games this season, newest first: all of them in football, the last few in the daily sports. Null when
+ * we could not look.
+ *
+ * ⚠ NOT "THE LAST TWELVE" IN FOOTBALL. A man who played in September and has watched since has twelve newer
+ * rows with nothing in them, and his page could say we had no game on record for him. 38 were in that spot
+ * on 2026-12-30.
+ */
 async function loadBoxScores(identity: PlayerPageIdentity, position: string | null, now: Date): Promise<BoxScores> {
   const { sport } = identity
   const playerId =
@@ -146,13 +154,23 @@ async function loadBoxScores(identity: PlayerPageIdentity, position: string | nu
   const rows = await prisma.playerGameStat.findMany({
     where: { playerId, sportType: sport, season: currentSeason(sport, now), gameDate: { not: null } },
     orderBy: { gameDate: 'desc' },
-    take: 12,
+    take: sport === 'NFL' ? 30 : 12,
     select: { gameDate: true, weekOrRound: true, normalizedStatMap: true },
   })
   const latest = rows
     .filter((r) => r.gameDate && didSomething(r.normalizedStatMap))
     .map((r) => ({ day: r.gameDate!.toISOString().slice(0, 10), week: r.weekOrRound }))
-  return { latest, any: latest.length > 0, rows: rows.length }
+  const any = latest.length > 0
+  const neverPlayed = !any && (rows.length === 0 || (sport === 'NFL' && !(await everGotIn(playerId))))
+  return { latest, any, neverPlayed }
+}
+
+/** Has he got into an NFL game in any season we hold? "We could not look" is a yes: unknown is not empty. */
+async function everGotIn(playerId: string): Promise<boolean> {
+  return prisma.playerGameStat
+    .findFirst({ where: { playerId, sportType: 'NFL', normalizedStatMap: { path: ['gp'], gt: 0 } }, select: { id: true } })
+    .then(Boolean)
+    .catch(() => true)
 }
 
 /** Sleeper's own word for a football player: Active or Inactive. */
@@ -218,7 +236,6 @@ async function gamesByMate(sport: string, mates: readonly Candidate[], now: Date
   return out
 }
 
-const HURT: ReadonlySet<Standing['kind']> = new Set(['out', 'ir', 'suspended', 'doubtful', 'questionable'])
 /** Worst news first, then the ones to watch. */
 const BY_WEIGHT: Standing['kind'][] = ['questionable', 'doubtful', 'out', 'suspended', 'ir']
 
@@ -312,7 +329,7 @@ async function build(identity: PlayerPageIdentity): Promise<PlayerPageData | nul
   const injured =
     sport === 'NFL'
       ? []
-      : mates.filter((c) => HURT.has(c.standing.kind)).sort((a, b) => BY_WEIGHT.indexOf(a.standing.kind) - BY_WEIGHT.indexOf(b.standing.kind))
+      : mates.filter((c) => isHurt(c.standing)).sort((a, b) => BY_WEIGHT.indexOf(a.standing.kind) - BY_WEIGHT.indexOf(b.standing.kind))
   // The ones expected to do the most come first: by projection in football, then by games played.
   const atPosition = mates.filter((c) => c.position === position && c.games !== null).sort((a, b) => (b.points ?? -1) - (a.points ?? -1) || b.games! - a.games!)
   const chosen = injured.length > 0 ? injured : atPosition
@@ -321,7 +338,7 @@ async function build(identity: PlayerPageIdentity): Promise<PlayerPageData | nul
     // Sleeper has no headshot for a club, only an address that leads nowhere.
     detail: isTeam ? { ...detail, player: { ...detail.player, imageUrl: null } } : detail,
     facts,
-    noGames: !isTeam && boxes?.rows === 0 && seasonUnderway(sport, now),
+    nothingToSay: !isTeam && !played && boxes?.neverPlayed === true && seasonUnderway(sport, now) && !isHurt(standing) && standing.kind !== 'unsure',
     season: newest && lines.length > 0 ? { season: newest.season, current: newest.season === String(season), lines } : null,
     teammates: {
       kind: injured.length > 0 ? 'injured' : 'position',

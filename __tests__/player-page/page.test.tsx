@@ -72,7 +72,6 @@ function barkley(): PlayerPageData {
       lastPlayedOn: null,
       checkedAt: null,
     },
-    noGames: false,
     season: null,
     teammates: { kind: 'position', rows: [{ name: 'Tank Bigsby', href: '/players/tank-bigsby-nfl-9225', standing: { kind: 'clear', wording: null, reason: { kind: 'none' }, reportedAt: null } }] },
   } as unknown as PlayerPageData
@@ -163,12 +162,13 @@ describe('the address and what Google reads', () => {
     expect(es.alternates?.canonical).toBe(`${canonical}?lang=es`)
   })
 
-  it('asks not to be listed when no game holds a row for him, the line the sitemap draws', async () => {
+  it('asks not to be listed when there is nothing to say about him, the line the sitemap draws', async () => {
     const { generateMetadata } = await import('@/app/players/[slug]/page')
-    const unused = { ...barkley().facts, hasPlayed: false }
-    h.page = { ...barkley(), facts: unused, noGames: true }
+    const facts = { ...barkley().facts, hasPlayed: false }
+    h.page = { ...barkley(), facts, nothingToSay: true }
     expect((await generateMetadata(params())).robots).toEqual({ index: false, follow: true })
-    h.page = { ...barkley(), facts: unused, noGames: false }
+    // Sat out this season, played before: his page stays.
+    h.page = { ...barkley(), facts, nothingToSay: false }
     expect((await generateMetadata(params())).robots).toBeUndefined()
   })
 

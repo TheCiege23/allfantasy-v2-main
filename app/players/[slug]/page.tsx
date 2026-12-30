@@ -122,7 +122,7 @@ export async function generateMetadata({ params, searchParams }: Params): Promis
     team: player?.team,
     hasSeasonStats: Boolean(detail?.seasonStats.available && detail.seasonStats.data.length > 0),
     hasProjection: Boolean(detail?.projection.available),
-    neverPlayed: page?.noGames,
+    nothingToSay: page?.nothingToSay,
   })
 
   return {
