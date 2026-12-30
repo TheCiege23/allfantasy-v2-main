@@ -20,7 +20,8 @@ vi.mock('@/lib/production-health/syncJobRunTelemetry', () => ({
 }))
 vi.mock('@/lib/sport-scope', () => ({ SUPPORTED_SPORTS: ['NCAAF', 'NBA', 'NFL'] }))
 /* The rotation puts NFL last, and the budget lets exactly one sport run: the shape of Oct 19 and 20. */
-vi.mock('@/lib/cron/runBudget', () => ({
+vi.mock('@/lib/cron/runBudget', async (original) => ({
+  ...(await original<typeof import('@/lib/cron/runBudget')>()),
   createRunBudget: () => {
     let used = 0
     return { exhausted: () => used++ >= budget.allowed }

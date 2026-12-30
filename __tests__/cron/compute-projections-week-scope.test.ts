@@ -40,7 +40,8 @@ vi.mock('@/lib/production-health/syncJobRunTelemetry', () => ({
 /* One sport in the rotation keeps the test about week scoping rather than about the budget. */
 vi.mock('@/lib/sport-scope', () => ({ SUPPORTED_SPORTS: ['NCAAF'] }))
 
-vi.mock('@/lib/cron/runBudget', () => ({
+vi.mock('@/lib/cron/runBudget', async (original) => ({
+  ...(await original<typeof import('@/lib/cron/runBudget')>()),
   createRunBudget: () => ({ exhausted: () => false }),
   rotateForFairness: (xs: string[]) => xs,
 }))
