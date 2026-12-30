@@ -405,8 +405,7 @@ details[open] > summary .af-hgl-when-closed { display: none; }
 }
 .af-core .af-hgl[data-focus] .af-hgl-row { padding: 10px 2px; }
 .af-core .af-hgl[data-focus] .af-hgl-totals a { display: none; }
-.af-core .af-hgl[data-focus] > .af-optional-info,
-.af-core .af-hgl[data-focus] .af-optional-info > .af-hgl-head {
+.af-core .af-hgl[data-focus] > .af-hgl-head {
   background: none;
   border: 0;
   padding: 0;

@@ -85,7 +85,7 @@ describe('when to ask', () => {
 
 describe('the sheet', () => {
   it('keeps keyboard focus in the alert prompt and supports Escape to reveal the guide', async () => {
-    render(<><HomePromptSlot enabled><CoreWelcomeTour leagueCount={1} /></HomePromptSlot><SignInPushSheet /></>)
+    render(<><HomePromptSlot enabled><CoreWelcomeTour leagueCount={0} /></HomePromptSlot><SignInPushSheet /></>)
     const sheet = await screen.findByTestId('signin-push-sheet')
     const enable = screen.getByRole('button', { name: 'Turn on alerts' })
     const later = screen.getByRole('button', { name: 'Not now' })
@@ -95,26 +95,26 @@ describe('the sheet', () => {
     fireEvent.keyDown(sheet, { key: 'Tab' })
     expect(document.activeElement).toBe(enable)
     fireEvent.keyDown(sheet, { key: 'Escape' })
-    expect(await screen.findByRole('region', { name: '1 league ready' })).toBeTruthy()
+    expect(await screen.findByRole('region', { name: 'Bring your leagues together' })).toBeTruthy()
     expect(screen.queryByTestId('signin-push-sheet')).toBeNull()
   })
 
-  it('closes the welcome guide just for this visit when the box is unchecked', async () => {
-    render(<CoreWelcomeTour leagueCount={1} />)
+  it('closes the welcome guide for good, with no box to tick', async () => {
+    render(<CoreWelcomeTour leagueCount={0} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Close guide' }))
-    expect(screen.queryByRole('region', { name: '1 league ready' })).toBeNull()
-    expect(localStorage.getItem('af-core-welcome-v1')).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Bring your leagues together' })).toBeNull()
+    expect(localStorage.getItem('af-core-welcome-v1')).toBe('done')
   })
 
   it('defers the welcome guide until alerts are dismissed, then shows readable guide actions', async () => {
-    render(<><HomePromptSlot enabled><CoreWelcomeTour leagueCount={1} /></HomePromptSlot><SignInPushSheet /></>)
+    render(<><HomePromptSlot enabled><CoreWelcomeTour leagueCount={0} /></HomePromptSlot><SignInPushSheet /></>)
     await screen.findByTestId('signin-push-sheet')
-    expect(screen.queryByRole('region', { name: '1 league ready' })).toBeNull()
-    fireEvent.click(screen.getByText('Not now'))
-    expect(await screen.findByRole('region', { name: '1 league ready' })).toBeTruthy()
-    expect(screen.getByText(/league switcher at the top/)).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Bring your leagues together' })).toBeNull()
+    // Waiting behind the alerts sheet is not being shown: the one showing is still owed.
     expect(localStorage.getItem('af-core-welcome-v1')).toBeNull()
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Don’t show again' }))
+    fireEvent.click(screen.getByText('Not now'))
+    expect(await screen.findByRole('region', { name: 'Bring your leagues together' })).toBeTruthy()
+    expect(screen.getByText(/leaves the original platform unchanged/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Close guide' }))
     expect(localStorage.getItem('af-core-welcome-v1')).toBe('done')
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -129,7 +129,7 @@ describe('the sheet', () => {
       if (document.querySelector('[data-testid="signin-push-sheet"]')) both.push(Boolean(document.querySelector('.af-welcome')))
     })
     seen.observe(document.body, { childList: true, subtree: true })
-    render(<><HomePromptSlot enabled><CoreWelcomeTour leagueCount={1} /></HomePromptSlot><SignInPushSheet /></>)
+    render(<><HomePromptSlot enabled><CoreWelcomeTour leagueCount={0} /></HomePromptSlot><SignInPushSheet /></>)
     await screen.findByTestId('signin-push-sheet')
     await new Promise((r) => setTimeout(r, 0))
     seen.disconnect()

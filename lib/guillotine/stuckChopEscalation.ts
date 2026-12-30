@@ -22,7 +22,8 @@
 import { prisma } from '@/lib/prisma'
 import type { DispatchNotificationParams } from '@/lib/notifications/NotificationDispatcher'
 import { DATE_WINDOWED_SPORTS } from '@/lib/redraft/weekGames'
-import { estimateDailySportSeasonStart, resolveDailySportSeasonStart, resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
+import { resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
+import { seasonCouldHaveStarted } from '@/lib/season-week/seasonCouldHaveStarted'
 import { seasonSportToLeagueSport } from '@/lib/season-week/standardSeasonScope'
 import { easternCalendarDay } from '@/lib/sports-data/easternGameDay'
 
@@ -232,31 +233,7 @@ export async function trackStuckChop(result: DriverResult, deps: TrackDeps = {})
   }
 }
 
-/** Month (0-based) and day a sport's season has never started before. Only gates an alert; never a week anchor. */
-const EARLIEST_SEASON_START: Record<string, [number, number]> = {
-  MLB: [2, 15],
-  SOCCER: [7, 1],
-  NCAAF: [7, 20],
-  NFL: [8, 1],
-  NHL: [8, 25],
-  NBA: [9, 10],
-  NCAAB: [10, 1],
-}
-
-/**
- * Pure. Whether `now` is late enough that this season's games could be under way: its recorded opener when there is
- * one, else the rough opener for a later season, else the sport's earliest usual start in the season's year. An
- * unknown sport or year answers yes, so an alert is never lost to a value this cannot read.
- */
-export function seasonCouldHaveStarted(sportRaw: string | null | undefined, seasonYear: number | null | undefined, now: Date): boolean {
-  const sport = seasonSportToLeagueSport(String(sportRaw ?? '')) || String(sportRaw ?? '').toUpperCase()
-  const year = Number(seasonYear)
-  if (!Number.isInteger(year)) return true
-  const recorded = resolveDailySportSeasonStart(sport, year) ?? estimateDailySportSeasonStart(sport, year)
-  if (recorded && Number.isFinite(Date.parse(recorded))) return now.getTime() >= Date.parse(recorded)
-  const usual = EARLIEST_SEASON_START[sport]
-  return usual ? now.getTime() >= Date.UTC(year, usual[0], usual[1]) : true
-}
+export { seasonCouldHaveStarted }
 
 /**
  * 🛑 A LEAGUE WHOSE SPORT WEEK COULD NOT BE READ WAS SKIPPED BEFORE THE DRIVER RAN, SO NOTHING ABOVE EVER SAW IT

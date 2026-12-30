@@ -30,7 +30,7 @@ const issues = [
   { leagueId: 'run/b', parts: { kind: 'draft-upcoming', at: '2026-12-17T18:00:00Z' } },
 ] as CoreIssue[]
 const loads = { issues: Promise.resolve(issues), dash34: Promise.resolve({ allLeagues: leagues }) } as HomeLoads
-afterEach(() => { cleanup(); localStorage.clear(); sessionStorage.clear(); vi.useRealTimers(); get.mockReset() })
+afterEach(() => { cleanup(); localStorage.clear(); sessionStorage.clear(); vi.useRealTimers(); vi.restoreAllMocks(); get.mockReset() })
 
 it('card off streams the fallback even for an eliminated commissioner, card on leaves the queue in charge', () => {
   const renderBrief = (off: boolean) => ChimmyBriefing({ loads, names: new Map(), language: 'en', now: new Date(now), isHidden: k => off && k === 'commish' })
@@ -39,6 +39,10 @@ it('card off streams the fallback even for an eliminated commissioner, card on l
 })
 it('applies saved filters and publishes only run leagues with the card off, never personal alerts', async () => {
   const publish = vi.fn()
+  // The viewer's own zone, not the test machine's (CI runs in UTC).
+  const real = Intl.DateTimeFormat.prototype.resolvedOptions
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+    .mockImplementation(function (this: Intl.DateTimeFormat) { return { ...real.call(this), timeZone: 'America/Chicago' } })
   localStorage.setItem('af-league-view:qa', JSON.stringify({ current: { rail: 'commissioner' } }))
   render(<LeagueTaskContext.Provider value={publish}>
     <HomeGlance glance={buildHomeGlance(leagues)} viewerId="qa" nowMs={now} leagueCount={3}
@@ -52,6 +56,7 @@ it('applies saved filters and publishes only run leagues with the card off, neve
   expect(screen.getByText(/Week 14 · Over 24h old/)).toBeTruthy()
   expect(screen.getByText(/Week 15 · Read/)).toBeTruthy()
   expect(screen.queryByText(/Scores available/)).toBeNull()
+  expect(document.body.textContent).toMatch(/Week 15 · Read Dec 17, 7:00.AM CST/)
   cleanup()
   expect(publish).toHaveBeenLastCalledWith(null)
 })

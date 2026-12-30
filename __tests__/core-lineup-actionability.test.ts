@@ -4,7 +4,7 @@ import { bestBallCoverage, lineupActionability } from '../lib/core-app/lineupAct
 describe('league-aware lineup alerts', () => {
   const normal = { stage: 'in_season', emptyStarters: 5, hurtStarters: 2 }
   it('never urges lineup changes before the draft or after elimination', () => {
-    for (const stage of ['pre_draft', 'setup', 'drafting', 'completed']) {
+    for (const stage of ['pre_draft', 'setup', 'drafting', 'upcoming', 'completed']) {
       expect(lineupActionability({ ...normal, stage }).emptyStarters).toBe(0)
       expect(lineupActionability({ ...normal, stage }).hurtStarters).toBe(0)
     }

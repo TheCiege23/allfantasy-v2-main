@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -22,12 +22,45 @@ function lastStepLink(): HTMLAnchorElement | null {
 describe('CoreWelcomeTour', () => {
   beforeEach(() => window.localStorage.clear())
 
-  it('ends on the lineup check for a manager with leagues, never the commissioner hubs', () => {
-    render(<CoreWelcomeTour leagueCount={3} />)
-    const link = lastStepLink()
-    expect(link?.getAttribute('href')).toBe('/core/my-team')
-    expect(link?.textContent).toBe('Check my lineups')
-    expect(document.body.innerHTML).not.toContain('/core/hubs')
+  it('never opens for someone who already has a league', () => {
+    const { rerender } = render(<CoreWelcomeTour leagueCount={3} />)
+    expect(screen.queryByRole('region')).toBeNull()
+    rerender(<CoreWelcomeTour leagueCount={1} />)
+    expect(screen.queryByRole('region')).toBeNull()
+  })
+
+  it('shows once: seeing it is enough, no box to tick', () => {
+    vi.useFakeTimers()
+    try {
+      // Covered an instant after opening (the phone-alerts sheet does this) is not seen.
+      render(<CoreWelcomeTour leagueCount={0} />).unmount()
+      const first = render(<CoreWelcomeTour leagueCount={0} />)
+      expect(screen.getByRole('region')).toBeTruthy()
+      expect(screen.queryByRole('checkbox')).toBeNull()
+      act(() => { vi.advanceTimersByTime(2100) })
+      expect(screen.getByRole('region')).toBeTruthy()
+      first.unmount()
+      render(<CoreWelcomeTour leagueCount={0} />)
+      expect(screen.queryByRole('region')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stays closed once closed', () => {
+    const first = render(<CoreWelcomeTour leagueCount={0} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Close guide' }))
+    expect(screen.queryByRole('region')).toBeNull()
+    first.unmount()
+    render(<CoreWelcomeTour leagueCount={0} />)
+    expect(screen.queryByRole('region')).toBeNull()
+  })
+
+  it('goes away the moment a first league arrives', () => {
+    const { rerender } = render(<CoreWelcomeTour leagueCount={0} />)
+    expect(screen.getByRole('region')).toBeTruthy()
+    rerender(<CoreWelcomeTour leagueCount={1} />)
+    expect(screen.queryByRole('region')).toBeNull()
   })
 
   it('ends on the import for a manager with no leagues', () => {
@@ -35,21 +68,21 @@ describe('CoreWelcomeTour', () => {
     expect(lastStepLink()?.getAttribute('href')).toBe('/import')
   })
 
-  it('names a control that exists, and finishes without internal jargon', () => {
-    render(<CoreWelcomeTour leagueCount={2} />)
-    expect(screen.getByText(/league switcher at the top/)).toBeTruthy()
+  it('finishes without internal jargon, and never on the commissioner hubs', () => {
+    render(<CoreWelcomeTour leagueCount={0} />)
     expect(document.body.textContent).not.toContain('Open Leagues')
+    expect(document.body.innerHTML).not.toContain('/core/hubs')
     for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     expect(screen.getByRole('button', { name: 'Get started' })).toBeTruthy()
     expect(document.body.textContent).not.toContain('Start using Core')
   })
 
   it('exposes progress as a progressbar, and is a region rather than a non-modal dialog', () => {
-    render(<CoreWelcomeTour leagueCount={1} />)
+    render(<CoreWelcomeTour leagueCount={0} />)
     const bar = screen.getByRole('progressbar', { name: 'Step 1 of 4' })
     expect(bar.getAttribute('aria-valuenow')).toBe('1')
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(screen.getByRole('region', { name: '1 league ready' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Bring your leagues together' })).toBeTruthy()
   })
 
   it('is mounted on the home screen only', () => {

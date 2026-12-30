@@ -84,6 +84,9 @@ export const coreShellMessages = defineMessages({
     cfpTitle: 'Who makes the 12? Pick your playoff bracket.',
     cfpBody: "See the projected 12-team bracket from this week's rankings, then start a challenge with your league.",
     cfpPreview: 'See the projected bracket',
+    // From the day the committee names the field until the first game kicks off (cfpPromoPhase).
+    cfpPicksTitle: 'The 12 are set. Pick who wins it all.',
+    cfpPicksBody: 'Fill out a bracket with your league before the first game kicks off.',
     cfpStart: 'Start a CFP challenge',
 
     // Phone tab bar and More sheet
@@ -155,6 +158,8 @@ export const coreShellMessages = defineMessages({
     cfpTitle: '¿Quiénes son los 12? Elige tu bracket del playoff.',
     cfpBody: 'Mira el bracket proyectado de 12 equipos con el ranking de esta semana y luego crea un reto con tu liga.',
     cfpPreview: 'Ver el bracket proyectado',
+    cfpPicksTitle: 'Ya están los 12. Elige al campeón.',
+    cfpPicksBody: 'Llena un bracket con tu liga antes de que empiece el primer partido.',
     cfpStart: 'Crear un reto del CFP',
 
     mainNavAria: 'Principal',

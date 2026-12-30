@@ -22,7 +22,8 @@ it('distinguishes closing once from remembering a specific panel', () => {
   expect(screen.getByText('Other')).toBeTruthy()
 })
 
-it('retains the urgent row and commissioner route after a manager dismisses the summary', () => {
+it('never lets the league to fix be hidden, even for someone who once ticked the old box', () => {
+  localStorage.setItem('af-home-summary:one', '1')
   const league: GlanceRow = {
     id: 'L', name: 'Sunday', href: '/core/my-team?league=L', platform: 'sleeper', sport: 'NFL',
     formatLabel: null, imageUrl: null, island: false, isCommissioner: true, score: null, standing: null,
@@ -31,14 +32,10 @@ it('retains the urgent row and commissioner route after a manager dismisses the 
   const glance = { needs: [{ league, islands: [] }], set: [], needCount: 1,
     primary: { kind: 'lineup' as const, leagueName: 'Sunday', href: league.href } }
   const view = (id: string) => <HomeGlance viewerId={id} glance={glance} leagueCount={1} streakDays={null} />
-  const first = render(view('one'))
-  fireEvent.click(screen.getByRole('checkbox'))
-  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-  first.unmount()
-  const second = render(view('one'))
-  expect(screen.queryByTestId('home-glance-primary')).toBeNull()
+  render(view('one'))
+  expect(screen.getByTestId('home-glance-primary')).toBeTruthy()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
   expect(screen.getByRole('link', { name: 'Commissioner Open hub →' })).toHaveAttribute('href', '/core/commissioner')
   expect(screen.getByText('1 starter out')).toBeTruthy()
-  second.rerender(view('two'))
-  expect(screen.getByTestId('home-glance-primary')).toBeTruthy()
 })

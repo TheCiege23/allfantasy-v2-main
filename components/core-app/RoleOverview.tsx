@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { playoffActions, type PlayoffData, type PlayoffLeague } from '@/lib/core-app/playoffActions'
-import { playoffCounts } from '@/lib/core-app/playoffFilter'
+import { matchesPlayoffFilter, playoffCounts } from '@/lib/core-app/playoffFilter'
 import type { PlayoffBracketStatus } from '@/lib/core-app/playoffBracketStatus'
 import { railRowMessages } from '@/lib/core-app/messages/railRow'
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
@@ -50,9 +50,11 @@ type League = PlayoffLeague
 
 type Brackets = Readonly<Record<string, PlayoffBracketStatus>>
 
-export function PlayoffSummary({ leagues, brackets, managing, scope }: {
+export function PlayoffSummary({ leagues, brackets, managing, scope, championshipWeek }: {
   leagues: League[]
   brackets?: Brackets
+  /** Named only while one of these football leagues is still in play. */
+  championshipWeek?: boolean
   managing: boolean
   scope?: string | null
 }) {
@@ -60,9 +62,11 @@ export function PlayoffSummary({ leagues, brackets, managing, scope }: {
   if (!brackets) return null
   const counts = playoffCounts(leagues.map(l => ({ bracket: brackets[l.id] })))
   if (!counts.active && !counts.champion && !counts.eliminated) return null
-  const label = <><span>{m.playoffs}</span>
-    <strong>{counts.active ? m.playoffRace(counts.active) : m.playoffFinished}</strong>
-    {counts.contention > 0 && <small>{m.playoffFinals(counts.contention)}</small>}
+  const named = championshipWeek && leagues.some(l => l.sport === 'NFL' && matchesPlayoffFilter('active', null, brackets[l.id]))
+  const finals = counts.contention
+  const label = <><span>{named ? m.championshipWeek : m.playoffs}</span>
+    <strong>{finals ? m.titleGames(finals) : counts.active ? m.playoffRace(counts.active) : m.playoffFinished}</strong>
+    {finals > 0 && counts.active > finals && <small>{m.playoffMore(counts.active - finals)}</small>}
   </>
   if (!counts.active) return <div className="af-title-race">{label}</div>
   const params = new URLSearchParams({ playoffs: 'active' })
@@ -121,10 +125,11 @@ function PlayoffActions({ leagues, brackets, lineup, playoff, managing }: {
   </section>
 }
 
-export function RoleOverview({ viewer, selected, leagues, task, children, hasReviews, feature, brackets, homeScope, lineup, playoff }: {
+export function RoleOverview({ viewer, selected, leagues, task, children, hasReviews, feature, brackets, championshipWeek, homeScope, lineup, playoff }: {
   lineup?: string[] | null
   playoff?: PlayoffData
   brackets?: Brackets
+  championshipWeek?: boolean
   homeScope?: string | null
   viewer: string
   selected?: string | null
@@ -152,7 +157,7 @@ export function RoleOverview({ viewer, selected, leagues, task, children, hasRev
     if (selected || !brackets) return null
     const visible = managing ? managed : leagues
     return <>
-      <PlayoffSummary leagues={visible} managing={managing} brackets={brackets} scope={homeScope} />
+      <PlayoffSummary leagues={visible} managing={managing} brackets={brackets} scope={homeScope} championshipWeek={championshipWeek} />
       <PlayoffActions key={String(managing)} leagues={visible} managing={managing}
         brackets={brackets} lineup={lineup} playoff={playoff} />
     </>

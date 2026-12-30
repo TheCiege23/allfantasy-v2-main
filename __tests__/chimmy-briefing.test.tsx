@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { tradeLead, seasonLead, waiverLead } from '@/lib/core-app/chimmyBriefing'
 import { TriageFreeAgentCta } from '@/components/core-app/screens/TriageBestAdd'
 import { homeTitleOdds } from '@/lib/core-app/homeTitleOdds'
+import { oddsWords } from '@/lib/core-app/oddsWords'
 import { SeasonNote, TradeNote, WaiverNote, ChimmyBriefing } from '@/components/core-app/home/ChimmyBriefing'
 import type { HomeLoads } from '@/components/core-app/home/HomeCards'
 import type { TriageBookRow } from '@/components/core-app/screens/Dash3ATriage'
@@ -88,9 +89,31 @@ describe('Chimmy briefing', () => {
   })
 
   it('uses Spanish copy with the simulation week and a league-specific link', async () => {
-    const loads = { titleOdds: Promise.resolve([{ id: 'C', pct: 14.5, week: 11 }]) } as HomeLoads
+    const loads = { titleOdds: Promise.resolve([{ id: 'C', pct: 14.5, week: 11, sport: 'NCAAB' }]) } as HomeLoads
     render(await SeasonNote({ ...props, language: 'es', loads }))
-    expect(screen.getByRole('link', { name: /semana 11.*14\.5%/ })).toHaveAttribute('href', '/core/season-outlook?league=C')
+    expect(screen.getByRole('link', { name: /cerca de 1 de cada 7 · Baloncesto universitario, semana 11/ })).toHaveAttribute('href', '/core/season-outlook?league=C')
+  })
+
+  it('names the sport beside the week and says the chance as people do', async () => {
+    const note = async (row: object) => {
+      const loads = { titleOdds: Promise.resolve([{ id: 'C', ...row }]) } as unknown as HomeLoads
+      const { container, unmount } = render(await SeasonNote({ ...props, loads }))
+      const text = container.textContent
+      unmount()
+      return text
+    }
+    expect(await note({ pct: 32.2, week: 7, sport: 'NCAAB' })).toContain('About 1 in 3 to win the title · College basketball, week 7')
+    expect(await note({ pct: 99.4, week: 17, sport: 'NFL' })).toContain('Better than 9 in 10 to win the title · NFL, week 17')
+    expect(await note({ pct: 0.4, week: 12, sport: null })).toContain('Less than 1 in 100 to win the title · Week 12')
+  })
+
+  it('rounds every chance to a fraction within a few points of the truth', () => {
+    for (let pct = 1; pct <= 95; pct += 0.5) {
+      const { n, d, end } = oddsWords(pct)
+      expect(end).toBeUndefined()
+      expect(n).toBeLessThan(d)
+      expect(Math.abs((n / d) * 100 - pct), `${pct}% said as ${n} in ${d}`).toBeLessThanOrEqual(7.5)
+    }
   })
 
   it('does not mount notes from hidden sections', () => {
@@ -99,12 +122,12 @@ describe('Chimmy briefing', () => {
   })
 
   it('binds the roster, league scope and season and rejects duplicate claims', async () => {
-    const claim = { externalId: 'team17', league: { id: 'C', platform: 'sleeper', platformLeagueId: '111', season: 2026 } }
+    const claim = { externalId: 'team17', league: { id: 'C', platform: 'sleeper', platformLeagueId: '111', season: 2026, sport: 'NCAAB' } }
     db.leagueTeam.findMany.mockResolvedValueOnce([claim, claim]).mockResolvedValueOnce([claim])
     expect(await homeTitleOdds('user', ['C'], now)).toEqual([])
     expect(db.$queryRaw).not.toHaveBeenCalled()
-    db.$queryRaw.mockResolvedValueOnce([])
-    await homeTitleOdds('user', ['C'], now)
+    db.$queryRaw.mockResolvedValueOnce([{ id: 'C', week: 7, pct: 32.2 }])
+    expect(await homeTitleOdds('user', ['C'], now)).toEqual([{ id: 'C', week: 7, pct: 32.2, sport: 'NCAAB' }])
     expect(db.leagueTeam.findMany.mock.calls[0][0].where).toEqual({ claimedByUserId: 'user', leagueId: { in: ['C'] } })
     expect(db.$queryRaw.mock.calls[0][1].values).toEqual(['C', 'sleeper:111', 2026, 'team17'])
   })

@@ -8,6 +8,7 @@ import { TriageFreeAgentCta } from '../screens/TriageBestAdd'
 import type { TriageBookRow } from '../screens/Dash3ATriage'
 import type { HomeLoads } from './HomeCards'
 import { seasonLead, tradeLead, waiverLead, type LeagueNames } from '@/lib/core-app/chimmyBriefing'
+import { oddsWords, type OddsWords } from '@/lib/core-app/oddsWords'
 import { defineMessages, messagesFor } from '@/lib/i18n/messages'
 
 const copy = defineMessages({
@@ -16,7 +17,9 @@ const copy = defineMessages({
     offers: (n: number) => n === 1 ? 'Review your incoming trade offer' : `Review ${n} incoming trade offers`,
     trade: 'See what managers paid in a recent trade',
     cover: (player: string) => `Check waiver options for ${player}`,
-    odds: (pct: string, week: number) => `Week ${week} model gives you a ${pct}% chance to win the title`,
+    odds: ({ n, d, end }: OddsWords, sport: string | null, week: number) =>
+      `${end === 'over' ? 'Better than' : end === 'under' ? 'Less than' : 'About'} ${n} in ${d} to win the title · ${sport ? `${sport}, week` : 'Week'} ${week}`,
+    sport: (code: string) => code === 'NCAAF' ? 'College football' : code === 'NCAAB' ? 'College basketball' : code === 'SOCCER' ? 'Soccer' : code,
     rank: (rank: number, teams: number, record: string) => `Ranked ${rank} of ${teams} (${record}) · Check your playoff path`,
     locale: 'en',
   },
@@ -25,7 +28,9 @@ const copy = defineMessages({
     offers: (n) => n === 1 ? 'Revisa tu oferta de intercambio' : `Revisa ${n} ofertas de intercambio`,
     trade: 'Consulta el costo de un intercambio reciente',
     cover: (player) => `Busca un agente libre para sustituir a ${player}`,
-    odds: (pct, week) => `El modelo de la semana ${week} estima un ${pct}% de probabilidad de ganar el título`,
+    odds: ({ n, d, end }, sport, week) =>
+      `Probabilidad de ganar el título: ${end === 'over' ? 'más de' : end === 'under' ? 'menos de' : 'cerca de'} ${n} de cada ${d} · ${sport ? `${sport}, semana` : 'Semana'} ${week}`,
+    sport: (code) => code === 'NCAAF' ? 'Fútbol americano universitario' : code === 'NCAAB' ? 'Baloncesto universitario' : code === 'SOCCER' ? 'Fútbol' : code,
     rank: (rank, teams, record) => `Puesto ${rank} de ${teams} (${record}) · Consulta tu camino a playoffs`,
     locale: 'es-US',
   },
@@ -59,7 +64,7 @@ export async function SeasonNote({ loads, names, language }: Props) {
     <Link className="af-brief-note" href={`/core/season-outlook?league=${encodeURIComponent(lead.id)}`}>
       <b>{names.get(lead.id)}</b>
       <span>{lead.kind === 'odds'
-        ? m.odds(lead.pct.toLocaleString(m.locale, { maximumFractionDigits: 2 }), lead.week)
+        ? m.odds(oddsWords(lead.pct), lead.sport ? m.sport(lead.sport) : null, lead.week)
         : m.rank(lead.rank, lead.teams, lead.record)} →</span>
     </Link>
   )

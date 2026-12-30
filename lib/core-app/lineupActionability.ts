@@ -29,7 +29,7 @@ export function lineupActionability(input: {
   stage: string; eliminated?: boolean; bestBall?: boolean; waiversEnabled?: boolean | null;
   slots?: string[]; players?: CoveragePlayer[]; emptyStarters: number; hurtStarters: number;
 }) {
-  if (input.eliminated || ['pre_draft', 'setup', 'drafting', 'complete', 'completed', 'offseason'].includes(input.stage)) {
+  if (input.eliminated || ['pre_draft', 'setup', 'drafting', 'upcoming', 'complete', 'completed', 'offseason'].includes(input.stage)) {
     return { emptyStarters: 0, hurtStarters: 0, bestBallMissing: [] as string[], needsWaivers: false }
   }
   if (input.bestBall) {

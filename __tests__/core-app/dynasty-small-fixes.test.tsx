@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cfpPromoLive } from '@/lib/brackets/hubTournaments'
+import { cfpPromoPhase } from '@/lib/brackets/hubTournaments'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 
 const nav = vi.hoisted(() => ({ router: { push: () => {}, replace: () => {}, prefetch: () => {}, refresh: () => {} } }))
@@ -54,7 +54,8 @@ describe('rail crown', () => {
 
 /*
  * 2026-11-23 (owner): the generic "Bracket leagues — Explore and create" ad is gone. In its place, during
- * the college playoff window only (Nov 1 – Jan 25), a College Football Playoff card.
+ * the college playoff window only, a College Football Playoff card. The window ran to Jan 25 until 2026-12-29;
+ * it now ends when picks lock on first-round day, because nothing on the card worked after that.
  */
 describe('bracket promo — the College Football Playoff card', () => {
   afterEach(() => vi.useRealTimers())
@@ -79,11 +80,20 @@ describe('bracket promo — the College Football Playoff card', () => {
     expect(links).toEqual(['/brackets/cfp/preview', '/brackets/leagues/new?sport=NCAAF&challengeType=playoff_challenge'])
   })
 
-  it('still runs through the bowls in January, and is gone out of season — no generic ad comes back', () => {
-    at('2027-01-10T12:00:00Z')
-    expect(shell({}).querySelector('[data-testid=core-bracket-entry]')).not.toBeNull()
-    at('2026-06-15T12:00:00Z')
-    expect(shell({}).querySelector('[data-testid=core-bracket-entry]')).toBeNull()
+  it('once the field is named it asks who wins, and offers the challenge without the old projection', () => {
+    at('2026-12-10T12:00:00Z')
+    const card = shell({}).querySelector('[data-testid=core-bracket-entry]')!
+    expect(card.textContent).toContain('The 12 are set. Pick who wins it all.')
+    expect(card.textContent).not.toMatch(/Who makes the 12|projected/i)
+    expect([...card.querySelectorAll('a')].map((a) => a.getAttribute('href')))
+      .toEqual(['/brackets/leagues/new?sport=NCAAF&challengeType=playoff_challenge'])
+  })
+
+  it('is gone once picks lock on first-round day, through the bowls and out of season — no generic ad comes back', () => {
+    for (const day of ['2026-12-18T18:00:00Z', '2026-12-29T12:00:00Z', '2027-01-10T12:00:00Z', '2026-06-15T12:00:00Z']) {
+      at(day)
+      expect(shell({}).querySelector('[data-testid=core-bracket-entry]')).toBeNull()
+    }
   })
 })
 
@@ -141,13 +151,22 @@ describe('CSS', () => {
   })
 })
 
-describe('cfpPromoLive — the CFP card window', () => {
-  it('opens Nov 1 with the weekly rankings (the hub window opens Dec 1 — 0-based months) and closes after Jan 25', () => {
-    expect(cfpPromoLive(new Date('2026-10-31T23:00:00Z'))).toBe(false)
-    expect(cfpPromoLive(new Date('2026-11-01T00:00:00Z'))).toBe(true)
-    expect(cfpPromoLive(new Date('2026-12-06T18:00:00Z'))).toBe(true)
-    expect(cfpPromoLive(new Date('2027-01-25T20:00:00Z'))).toBe(true)
-    expect(cfpPromoLive(new Date('2027-01-27T00:00:00Z'))).toBe(false)
-    expect(cfpPromoLive(new Date('2027-06-15T00:00:00Z'))).toBe(false)
+describe('cfpPromoPhase — what the CFP card can honestly offer', () => {
+  it('projects from Nov 1, takes picks from the day the field is named, and stops on first-round day', () => {
+    expect(cfpPromoPhase(new Date('2026-10-31T23:00:00Z'))).toBeNull()
+    expect(cfpPromoPhase(new Date('2026-11-01T00:00:00Z'))).toBe('projection')
+    expect(cfpPromoPhase(new Date('2026-12-06T16:00:00Z'))).toBe('projection')
+    expect(cfpPromoPhase(new Date('2026-12-06T18:00:00Z'))).toBe('picks')
+    expect(cfpPromoPhase(new Date('2026-12-18T16:00:00Z'))).toBe('picks')
+    expect(cfpPromoPhase(new Date('2026-12-18T18:00:00Z'))).toBeNull()
+    expect(cfpPromoPhase(new Date('2027-01-25T20:00:00Z'))).toBeNull()
+    expect(cfpPromoPhase(new Date('2027-06-15T00:00:00Z'))).toBeNull()
+  })
+
+  it('finds first-round day in other years: Dec 20 2024 and Dec 19 2025', () => {
+    expect(cfpPromoPhase(new Date('2024-12-20T16:00:00Z'))).toBe('picks')
+    expect(cfpPromoPhase(new Date('2024-12-20T18:00:00Z'))).toBeNull()
+    expect(cfpPromoPhase(new Date('2025-12-19T16:00:00Z'))).toBe('picks')
+    expect(cfpPromoPhase(new Date('2025-12-19T18:00:00Z'))).toBeNull()
   })
 })

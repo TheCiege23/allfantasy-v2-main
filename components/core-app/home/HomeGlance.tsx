@@ -10,7 +10,6 @@ import { railRowMessages } from '@/lib/core-app/messages/railRow'
 import { SavedLeagueViews } from '../SavedLeagueViews'
 import { useLeagueView } from '../useLeagueView'
 import Link from 'next/link'
-import { OptionalInfo } from '../OptionalInfo'
 import { CoreNavIcon } from '../CoreNavIcon'
 import { COMMS_OPEN_EVENT } from '../comms/commsEvents'
 import { Fragment, Suspense, use, useContext, useEffect, useState, type ReactNode } from 'react'
@@ -30,6 +29,7 @@ import '@/components/core-app/home/af-home-glance.css'
 import './home-coverage.css'
 import { HomeAccess } from './HomeAccess'
 import { HomeReviewContext, WeeklyCoverage, LineupStamp } from './HomeReview'
+import { useViewerZone } from '../useViewerZone'
 
 function StreakPill({ days }: { days: number | Promise<number | null> }) {
   const m = useMessages(homeGlanceMessages)
@@ -77,6 +77,7 @@ export function HomeGlance({
 }) {
   const m = useMessages(homeGlanceMessages)
   const large = leagueCount > 10
+  const zone = useViewerZone()
   const [clock, setClock] = useState(nowMs)
   useEffect(() => {
     if (!feed) return
@@ -89,20 +90,21 @@ export function HomeGlance({
   const glance = useHomeActivity(base, feed, now) ?? base
   const { needs, set, needCount, primary, firstReason } = glance
   const kickoff = firstReason?.kickoff == null ? null : new Intl.DateTimeFormat(m.clockLocale, {
-    weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short',
+    weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: zone, timeZoneName: 'short',
   }).format(firstReason.kickoff)
   const reason = !firstReason ? null : firstReason.kind === 'lineup'
     ? m.lineupImpact(firstReason.impact) + ' ' + (kickoff ? m.nextGame(kickoff) : m.noGame)
     : firstReason.kind === 'draft' ? m.draftImpact
     : firstReason.kind === 'check' ? m.checkImpact
     : activityReason(firstReason, m, firstReason.kind === 'waiver' && needs[0] != null &&
-      [needs[0].league, ...needs[0].islands].some(row => row.href === primary?.href && row.reasons.some(r => r.kind === 'waiver')))
+      [needs[0].league, ...needs[0].islands].some(row => row.href === primary?.href && row.reasons.some(r => r.kind === 'waiver')), zone)
   const rows = [...needs, ...set].flatMap(({ league, islands }) => [league, ...islands])
   const runsLeague = rows.some((row) => row.isCommissioner)
   // Keep urgent account-wide actions visible. Only narrow the two league lists below them.
   const { favorites, live } = useContext(LeagueNavigation)
   const brackets = useContext(PlayoffBrackets)
   const positions = useContext(PlayoffPositions)
+  const titleGame = primary != null && rows.some(row => row.href === primary.href && row.reasons.length > 0 && brackets[row.id] === 'contention')
   const labels = useMessages(railRowMessages)
   const { view, chooseView, update } = useLeagueView(viewerId)
   const focused = large && !view.full
@@ -175,73 +177,67 @@ export function HomeGlance({
           <Link href="/core/leagues">{m.manage} · {leagueCount} ↗</Link>
         </div>
       )}
-      <OptionalInfo
-        storageKey={`af-home-summary:${viewerId ?? 'local'}`}
-        fallback={
-          <div className="af-hgl-compact">
-            <h1 id="af-hgl-title">{m.headquarters}</h1>
-            <Link href={leagueCount ? '/core/leagues' : '/import'}>{leagueCount ? m.manage : m.createOrImport} →</Link>
-          </div>
-        }
-      >
-        <header className="af-hgl-head">
-          <div className="af-hgl-kicker">
-            {/* In the scope line's place, so nothing moves when the checked lineups land. */}
-            {saved ? (
-              <span className="af-hgl-saved" role="status" data-checking={saved.checking || undefined} data-testid="home-glance-saved">
-                {saved.checking ? m.savedChecking(savedMinutes) : m.savedUnchecked(savedMinutes)}
+      {/*
+        ⚠ NEVER DISMISSIBLE. This card is the reason the page exists, and until 2026-12-29 it carried a "Don't show
+        again" box: one tick hid the lineup to fix for good. It clears itself when the lineup is fixed.
+      */}
+      <header className="af-hgl-head">
+        <div className="af-hgl-kicker">
+          {/* In the scope line's place, so nothing moves when the checked lineups land. */}
+          {saved ? (
+            <span className="af-hgl-saved" role="status" data-checking={saved.checking || undefined} data-testid="home-glance-saved">
+              {saved.checking ? m.savedChecking(savedMinutes) : m.savedUnchecked(savedMinutes)}
+            </span>
+          ) : <span>{rows.length ? m.teamScope(rows.length) : m.headquarters}</span>}
+          {streakDays != null ? (
+            <Suspense fallback={null}><StreakPill days={streakDays} /></Suspense>
+          ) : null}
+        </div>
+        <h1 id="af-hgl-title" className="af-hgl-title">{title}</h1>
+        {sub ? <p className="af-hgl-sub">{sub}</p> : null}
+        {reason && primary && (
+          <p className="af-hgl-sub af-hgl-priority"><b>{outside ? m.outsideView : m.firstUp}</b> {titleGame && m.titleGame + ' '}{reason}</p>
+        )}
+        <div className="af-hgl-actions">
+          {primary ? (
+            <Link href={primary.href} className="af-hgl-primary" data-testid="home-glance-primary">
+              {/* At most two lines, however long the league's name — the button never takes over a small screen. */}
+              <span>
+                {primary.kind === 'lineup'
+                  ? m.fixLineupIn(primary.leagueName)
+                  : primary.kind === 'check'
+                    ? m.checkLineupIn(primary.leagueName)
+                    : primary.kind === 'trade' ? m.tradeIn(primary.leagueName)
+                    : primary.kind === 'waiver' ? m.waiverIn(primary.leagueName) : m.goToDraftIn(primary.leagueName)}
               </span>
-            ) : <span>{rows.length ? m.teamScope(rows.length) : m.headquarters}</span>}
-            {streakDays != null ? (
-              <Suspense fallback={null}><StreakPill days={streakDays} /></Suspense>
-            ) : null}
-          </div>
-          <h1 id="af-hgl-title" className="af-hgl-title">{title}</h1>
-          {sub ? <p className="af-hgl-sub">{sub}</p> : null}
-          {reason && primary && (
-            <p className="af-hgl-sub af-hgl-priority"><b>{outside ? m.outsideView : m.firstUp}</b> {reason}</p>
-          )}
-          <div className="af-hgl-actions">
-            {primary ? (
-              <Link href={primary.href} className="af-hgl-primary" data-testid="home-glance-primary">
-                {/* At most two lines, however long the league's name — the button never takes over a small screen. */}
-                <span>
-                  {primary.kind === 'lineup'
-                    ? m.fixLineupIn(primary.leagueName)
-                    : primary.kind === 'check'
-                      ? m.checkLineupIn(primary.leagueName)
-                      : primary.kind === 'trade' ? m.tradeIn(primary.leagueName)
-                      : primary.kind === 'waiver' ? m.waiverIn(primary.leagueName) : m.goToDraftIn(primary.leagueName)}
-                </span>
-              </Link>
-            ) : leagueCount === 0 ? (
-              <Link href="/import" className="af-hgl-primary" data-testid="home-glance-primary">
-                {m.createOrImport}
-              </Link>
-            ) : null}
-            <button type="button" className="af-hgl-chimmy"
-              onClick={() => window.dispatchEvent(new CustomEvent(COMMS_OPEN_EVENT, { detail: { tab: 'chimmy' } }))}>
-              <CoreNavIcon navKey="chimmy" size={20} /> {m.ask}
-            </button>
-          </div>
-          {leagueCount > 0 && (!large || scores.length > 0) && (
-            <div className="af-hgl-totals">
-              {!large && <Link href="/core/leagues">{m.manage} <span aria-hidden>↗</span></Link>}
-              {scores.length > 0 && (
-                <div className="home-scores">
-                  <b>{m.scoreCoverage(scores.length, rows.length)}</b>
-                  <div className="home-score-bar" aria-hidden="true">
-                    <i style={{ flex: ahead }} /><i style={{ flex: tied }} /><i style={{ flex: behind }} />
-                  </div>
-                  <div className="home-score-key">
-                    <span>{m.ahead} {ahead}</span><span>{m.tied} {tied}</span><span>{m.behind} {behind}</span>
-                  </div>
+            </Link>
+          ) : leagueCount === 0 ? (
+            <Link href="/import" className="af-hgl-primary" data-testid="home-glance-primary">
+              {m.createOrImport}
+            </Link>
+          ) : null}
+          <button type="button" className="af-hgl-chimmy"
+            onClick={() => window.dispatchEvent(new CustomEvent(COMMS_OPEN_EVENT, { detail: { tab: 'chimmy' } }))}>
+            <CoreNavIcon navKey="chimmy" size={20} /> {m.ask}
+          </button>
+        </div>
+        {leagueCount > 0 && (!large || scores.length > 0) && (
+          <div className="af-hgl-totals">
+            {!large && <Link href="/core/leagues">{m.manage} <span aria-hidden>↗</span></Link>}
+            {scores.length > 0 && (
+              <div className="home-scores">
+                <b>{m.scoreCoverage(scores.length, rows.length)}</b>
+                <div className="home-score-bar" aria-hidden="true">
+                  <i style={{ flex: ahead }} /><i style={{ flex: tied }} /><i style={{ flex: behind }} />
                 </div>
-              )}
-            </div>
-          )}
-        </header>
-      </OptionalInfo>
+                <div className="home-score-key">
+                  <span>{m.ahead} {ahead}</span><span>{m.tied} {tied}</span><span>{m.behind} {behind}</span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </header>
       {viewerId ? (
         <HomeAccess key={'access:' + viewerId} runIds={rows.filter(row => row.isCommissioner).map(row => row.id)}>
           {commissionerLink}

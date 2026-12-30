@@ -3,6 +3,23 @@
 import { useEffect, useState } from 'react'
 import { useHomePromptTurn } from '@/components/core-app/HomePromptSlot'
 import Link from 'next/link'
+import { useMessages } from '@/components/i18n/useMessages'
+import { defineMessages } from '@/lib/i18n/messages'
+
+const copy = defineMessages({
+  en: {
+    title: 'Games today. Want your phone to tell you?',
+    sub: 'Get a heads-up when a starter is ruled out before kickoff, with a replacement suggestion.',
+    on: 'Turn on alerts',
+    later: 'Not now',
+  },
+  es: {
+    title: 'Hoy hay partidos. ¿Quieres que te avise tu teléfono?',
+    sub: 'Recibe un aviso si un titular queda descartado antes del partido, con una sugerencia de reemplazo.',
+    on: 'Activar avisos',
+    later: 'Ahora no',
+  },
+})
 
 /**
  * A dismissible nudge to turn on alerts, shown on game days only (spec item 18).
@@ -38,6 +55,7 @@ function weekKey(now: Date): string {
 }
 
 export function GameDayAlertsBanner() {
+  const m = useMessages(copy)
   const [show, setShow] = useState(false)
   const [storageKey, setStorageKey] = useState('')
 
@@ -77,18 +95,15 @@ export function GameDayAlertsBanner() {
   return (
     <div className="af-gdb" role="status">
       <div className="af-gdb-body">
-        <p className="af-gdb-title">Games today. Want your phone to tell you?</p>
-        <p className="af-gdb-sub">
-          Get a heads-up when a starter is ruled out before kickoff, with a replacement
-          suggestion.
-        </p>
+        <p className="af-gdb-title">{m.title}</p>
+        <p className="af-gdb-sub">{m.sub}</p>
       </div>
       <div className="af-gdb-actions">
         <Link href="/core/notifications" className="af-gdb-go" onClick={dismiss}>
-          Turn on alerts
+          {m.on}
         </Link>
         <button type="button" className="af-gdb-dismiss" onClick={dismiss}>
-          Not now
+          {m.later}
         </button>
       </div>
     </div>
