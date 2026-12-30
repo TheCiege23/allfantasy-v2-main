@@ -15,6 +15,7 @@ import {
 import { currentSlotBySleeperOwner, formerSleeperManagerKey, formerSleeperSlotKey } from '@/lib/league-import/sleeper/historicalTeamIdentity'
 import { COLLEGE_PRO_NATIVE_TEAM_KEYS, pairTeamKey, teamsOf } from '@/lib/league/collegePro/leaguePair'
 import { readLeaguePair } from '@/lib/league/collegePro/pairRecord'
+import { reviewedScoring } from '@/lib/league/nativeSwitchReview'
 import { checkNativeReadiness, type NativeReadinessItem } from '@/lib/league/nativeReadiness'
 import { redraftSlotChanges } from '@/lib/league-runtime/redraftSlotType'
 import { copyProviderWeeklyScores, type ProviderScoreCopy } from '@/lib/league/copyProviderWeeklyScores'
@@ -348,7 +349,7 @@ async function convertInTransaction(
   const read = await readImportedSource(tx, leagueId)
   const source = checkImportedSource(read.source, { sport, acceptWeeklyLineups: args.acceptWeeklyLineups })
   const teams = orderTeamsForSeats(read.teams, userId)
-  const plan = await planImportedPlayerIdentity(tx, { leagueId, sport, platform: String(league.platform), teams, rosters: read.rosters })
+  const plan = await planImportedPlayerIdentity(tx, { leagueId, reviewedPlayers: readiness.review?.players, sport, platform: String(league.platform), teams, rosters: read.rosters })
   const seats = assignNativeSeats(leagueId, teams, plan.sourceRosters)
   const rosterIdByExternalId = new Map(teams.map((team, i) => [team.externalId, seats[i]!.rosterId]))
   const teamIdByExternalId = new Map(teams.map((team) => [team.externalId, team.id]))
@@ -621,8 +622,12 @@ async function convertInTransaction(
   } : {}
   let scoring: 'converted' | 'kept_af' | 'default' = savedInAllFantasy(sportScoringStore(settings, sport)) ? 'kept_af' : 'default'
   let mlbTablesBefore: NativeConversionSnapshotV1['mlbTablesBefore']
-  if (scoring !== 'kept_af' && sport === 'NFL' && source.nflScoring) {
-    Object.assign(settingsPatch, importedNflSettings(settings, source.nflScoring, userId))
+  const nflScoring = reviewedScoring(source.nflScoring, readiness.review?.scoring)
+  if (scoring !== 'kept_af' && sport === 'NFL' && nflScoring) {
+    Object.assign(settingsPatch, importedNflSettings(settings, nflScoring, userId))
+    if (readiness.review?.scoring?.accepted) {
+      settingsPatch.sportConfig = { ...asRecord(settingsPatch.sportConfig), enableTEPremium: nflScoring.enableTEPremium }
+    }
     scoring = 'converted'
   }
   if (sport === 'MLB' && source.mlbScoring) {

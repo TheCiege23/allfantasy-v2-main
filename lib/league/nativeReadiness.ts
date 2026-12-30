@@ -2,10 +2,12 @@ import type { Prisma } from '@prisma/client'
 import { importedPlatformLabel, isNativePlatform } from '@/lib/dashboard/platform-label'
 import { canMoveToAllFantasy, cannotMoveCopy } from '@/lib/league/platformMovePolicy'
 import { readImportedPlayerMetadata } from '@/lib/league-import/importedPlayerMetadata'
+import { prepareSwitchReview, reviewPlatforms, type SwitchReview } from '@/lib/league/nativeSwitchReview'
 import { hostSeasonPhase } from '@/lib/league/hostSeasonPhase'
 import { planImportedRosterLayout, savedInAllFantasy, savedNativeRosterSlots, sportScoringStore } from '@/lib/league/nativeScaffolding'
 import {
   asRecord,
+  applyPlayerReview,
   checkImportedSource,
   ImportedLeagueCarryoverError,
   importedOwnedPlayerIds,
@@ -69,6 +71,7 @@ export type NativeReadinessItem = {
 }
 
 export type NativeReadinessReport = {
+  review?: SwitchReview
   leagueId: string
   status: 'native' | 'ready' | 'blocked'
   /** "Sleeper", "ESPN"… null for a native league. */
@@ -283,6 +286,28 @@ export async function checkNativeReadiness(db: Db, leagueId: string, now: Date =
 
   const sourceIds = [...ownerByPlayer.keys()]
   const translated = await translateImportedPlayerIds(db, { leagueId, sport, platform, sourceIds })
+  const review = sport === 'NFL' && reviewPlatforms.has(platform) && translated.supported
+    ? await prepareSwitchReview(db, {
+        leagueId, platform, season: league.season, settings: asRecord(league.settings), translated, sourceIds,
+        scoring: sourceCheck && !savedInAllFantasy(sportScoringStore(league.settings, sport)) ? sourceCheck.nflScoring : undefined,
+        describe(sourceId) {
+          const metadata = rosters.map(row => readImportedPlayerMetadata(row.playerData, platform, sourceId)).find(Boolean)
+          return { sourceId, teamName: ownerByPlayer.get(sourceId)?.join(', ') ?? '',
+            name: metadata?.name ?? playerLabel(sourceId, rosters, platform), position: metadata?.position, club: metadata?.team }
+        },
+      }) : undefined
+  if (review) {
+    applyPlayerReview(translated, review.players)
+    for (const row of review.players) if (row.selected && translated.collisions.includes(row.selected.id)) row.conflict = true
+    const score = items.findIndex(item => item.code === 'scoring_not_carried' || item.code === 'scoring_inexact')
+    if (score >= 0 && review.scoring) {
+      if (review.scoring.accepted) items.splice(score, 1)
+      else {
+        if (platform !== 'sleeper') items[score]!.severity = 'blocker'
+        items[score]!.action = 'Review scoring below and choose the points AllFantasy will use.'
+      }
+    }
+  }
   if (!translated.supported) {
     if (!items.some((item) => item.code === 'source_unsupported')) {
       items.push({ code: 'source_unsupported', severity: 'blocker', title: `${label} ${sport} players can't be matched yet`, action: 'Nothing to do yet. AllFantasy has to add player matching for this platform first.' })
@@ -292,14 +317,14 @@ export async function checkNativeReadiness(db: Db, leagueId: string, now: Date =
       items.push({
         code: 'unmatched_players', severity: 'blocker',
         title: `${plural(translated.unresolved.length, 'player isn’t', 'players aren’t')} matched to AllFantasy yet`,
-        action: 'Nothing for you to do. AllFantasy matches new players in its regular player updates. If these are still here in a few days, contact support.',
+        action: review ? 'Find each player below and save the matches for this league.' : 'Nothing for you to do. AllFantasy matches new players in its regular player updates. If these are still here in a few days, contact support.',
         ...capped(translated.unresolved.map((id) => playerLabel(id, rosters, platform))),
       })
     }
     const confusing = [...translated.ambiguous.map((id) => playerLabel(id, rosters, platform)),
       ...translated.collisions.map((nativeId) => translated.playerDetails.get(nativeId)?.name ?? `Player ${nativeId}`)]
     if (confusing.length) {
-      items.push({ code: 'ambiguous_players', severity: 'blocker', title: `${plural(confusing.length, 'player matches', 'players match')} more than one AllFantasy player`, action: 'Contact AllFantasy support to fix the match.', ...capped(confusing) })
+      items.push({ code: 'ambiguous_players', severity: 'blocker', title: `${plural(confusing.length, 'player matches', 'players match')} more than one AllFantasy player`, action: review ? 'Review the players below. Each player can belong to only one team.' : 'Contact AllFantasy support to fix the match.', ...capped(confusing) })
     }
   }
 
@@ -325,6 +350,7 @@ export async function checkNativeReadiness(db: Db, leagueId: string, now: Date =
     platformLabel: label,
     sport,
     items,
+    ...(review ? { review } : {}),
     teamCount: teams.length,
     playerCount: sourceIds.length,
     checkedAt,
