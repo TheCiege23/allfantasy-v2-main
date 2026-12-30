@@ -217,9 +217,8 @@ export function buildToolsHub(input: {
         {
           id: 'trade-history',
           title: 'Trade History',
-          desc: 'Every trade in your leagues, by week, with the grade it got at the time.',
-          href: '/af-legacy?tab=finder',
-          leavesShell: true,
+          desc: 'Every completed trade in your leagues, with its grade.',
+          href: '/core/trades',
           live: {
             text:
               stats.tradesOnFile == null
@@ -230,7 +229,7 @@ export function buildToolsHub(input: {
             tone: 'calm',
           },
           tokenCost: null,
-          tier: 'pro',
+          tier: 'free',
         },
         /*
          * 🛑 NO "Manager Psychology" CARD. It promised "how you actually play — tendencies

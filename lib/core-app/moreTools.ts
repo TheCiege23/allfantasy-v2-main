@@ -9,6 +9,8 @@
  *
  * The trade tools are one tool since 2026-11-12: the Trade Analyzer at `/trade-evaluator`, and the
  * finder on the Trades screen itself — which is where this list renders, so it needs no link.
+ * Trade History is the same (2026-12-30): its link opened the old trade FINDER, not a history, while the
+ * completed trades were already on this screen.
  * The player-comparison pages are one tool since 2026-11-12 too: the Player Comparison Lab.
  * `/player-compare` redirects into it, and `/player-comparison` is its search landing page.
  */
@@ -18,7 +20,6 @@ type MoreToolLink = {
   /** Key into moreToolsMessages for the label; `${key}Desc` is the one-line description. */
   key:
     | 'tradeAnalyzer'
-    | 'tradeHistory'
     | 'mockDraft'
     | 'warRoom'
     | 'managerCompare'
@@ -36,7 +37,6 @@ type MoreToolLink = {
 export const MORE_TOOLS: Readonly<Record<MoreToolsScreen, readonly MoreToolLink[]>> = {
   trades: [
     { key: 'tradeAnalyzer', href: '/trade-evaluator', leavesShell: true },
-    { key: 'tradeHistory', href: '/af-legacy?tab=finder', leavesShell: true, pro: true },
   ],
   draft: [
     { key: 'mockDraft', href: '/mock-draft', leavesShell: true },
