@@ -20,8 +20,8 @@ describe('shouldIndexPlayerPage (work order §5.5)', () => {
   })
 
   it('does not index a rostered player with nothing to say about him, once the season is well under way', () => {
-    expect(shouldIndexPlayerPage({ ...thin, team: 'SF', neverPlayed: true })).toBe(false)
-    expect(shouldIndexPlayerPage({ ...thin, team: 'SF', neverPlayed: true, hasSeasonStats: true })).toBe(true)
+    expect(shouldIndexPlayerPage({ ...thin, team: 'SF', nothingToSay: true })).toBe(false)
+    expect(shouldIndexPlayerPage({ ...thin, team: 'SF', nothingToSay: true, hasSeasonStats: true })).toBe(true)
   })
 
   it('indexes when the detail read failed: unknown is not thin', () => {
