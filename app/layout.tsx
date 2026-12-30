@@ -1,3 +1,4 @@
+import GoobyReferral from "./GoobyReferral"
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import type { Session } from 'next-auth';
@@ -295,6 +296,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         className="antialiased min-h-screen mode-readable"
         style={{ background: 'var(--bg)', color: 'var(--text)' }}
       >
+        <GoobyReferral />
         {/*
           Marks <html data-ios-app> inside the native iOS shell, before first
           paint, so globals.css can hide purchase links and third-party sign-in
@@ -656,5 +658,3 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;var n=d.currentSc
     </html>
   );
 }
-
-

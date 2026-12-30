@@ -1,3 +1,4 @@
+import { referral, referralMetadata } from "@/lib/gooby"
 import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 
@@ -52,6 +53,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Monthly support isn't available right now." }, { status: 503 })
     }
 
+    const ref = await referral()
+    if (ref) params.metadata = { ...params.metadata, ...referralMetadata(ref) }
     const checkout = await getStripeClient().checkout.sessions.create(params)
     if (!checkout.url) {
       return NextResponse.json({ error: "Checkout failed. Please try again." }, { status: 502 })

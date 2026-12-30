@@ -1,3 +1,4 @@
+import { reportSignup, referral } from "@/lib/gooby"
 import { signupSeatReturnPath } from "@/lib/league-join/joinLanding"
 import { BREACHED_PASSWORD_MESSAGE, isPasswordBreached } from "@/lib/auth/breachedPassword"
 import { NextResponse } from "next/server"
@@ -894,6 +895,7 @@ export async function POST(req: Request) {
         metaEvent: registrationMetaEvent,
       })
       res.cookies.delete(GUEST_SESSION_COOKIE_NAME)
+    void reportSignup(await referral(), user.id)
       return res
     }
 

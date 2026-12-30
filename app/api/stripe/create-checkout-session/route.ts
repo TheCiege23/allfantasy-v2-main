@@ -1,3 +1,4 @@
+import { referral, referralMetadata } from "@/lib/gooby"
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -97,6 +98,7 @@ export async function POST(req: Request) {
         },
       ],
       metadata: {
+        ...referralMetadata(await referral()),
         purchase_type: body.mode,
         userId: session.user.id,
         tournamentId: tournament.id,

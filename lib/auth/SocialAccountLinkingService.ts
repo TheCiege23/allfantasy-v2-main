@@ -1,3 +1,4 @@
+import { reportSignup, referral } from "@/lib/gooby"
 import { randomBytes } from "crypto";
 import { Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
@@ -313,6 +314,7 @@ export async function linkSocialAccountToAppUser(
         // Read where the request came from (website / iPhone app / Android app) while the
         // request is still in scope, then fire-and-forget.
         const signupSource = await currentRequestAppSource();
+        void reportSignup(await referral(), user.id)
         void notifyOwnerOfNewSignup({
           email: user.email,
           method: `oauth:${input.provider}`,
