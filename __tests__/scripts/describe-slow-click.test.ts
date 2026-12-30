@@ -15,7 +15,7 @@ describe('describeSlowClick', () => {
     // pointerover starts first and does nothing; the click in the same frame does the work.
     const [parts, real] = describeSlowClick([event('pointerover', 700, 320, 701, 701, 0), event('click', 702, 312, 710, 830)])
     expect(parts).toBe(
-      '- INP parts (pointerover, not a real interaction, 700 ms after navigation): 320 ms = waiting 1 ms, handling 129 ms, painting 190 ms',
+      '- Slowest event (pointerover, not a real interaction, 700 ms after navigation): 320 ms = waiting 1 ms, handling 129 ms, painting 190 ms',
     )
     expect(real).toBe(
       '- Slowest real interaction (click, 702 ms after navigation): 312 ms = waiting 8 ms, handling 120 ms, painting 184 ms',
@@ -26,6 +26,12 @@ describe('describeSlowClick', () => {
     const [parts, real] = describeSlowClick([event('pointerenter', 72, 112, 181, 181, 0), event('click', 900, 40, 902, 910)])
     expect(parts).toContain('pointerenter, not a real interaction, 72 ms after navigation): 112 ms = waiting 109 ms')
     expect(real).toContain('click, 900 ms after navigation): 40 ms = waiting 2 ms, handling 8 ms, painting 30 ms')
+  })
+
+  it('never prints a negative time when the browser rounded the duration down', () => {
+    expect(describeSlowClick([event('pointerover', 214, 248, 464, 464, 0)])[0]).toContain(
+      '248 ms = waiting 248 ms, handling 0 ms, painting 0 ms',
+    )
   })
 
   it('says so when nothing slow was a real interaction', () => {
@@ -52,6 +58,6 @@ describe('describeSlowClick', () => {
   })
 
   it('says so when no slow event was recorded', () => {
-    expect(describeSlowClick([])).toEqual(['- INP parts: no slow event was recorded'])
+    expect(describeSlowClick([])).toEqual(['- Slowest event: no slow event was recorded'])
   })
 })
