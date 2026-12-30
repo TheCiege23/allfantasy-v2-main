@@ -11,6 +11,8 @@ import {
   type SeasonStatsBoard,
 } from '@/lib/sports-data/sleeperMarketService'
 import { runWithConcurrency } from '@/lib/async-utils'
+import { lastSeasonWeek } from '@/lib/import-os/season'
+import { LEDGER_POINTS_SPORT, ledgerNamesFootballPlayers } from '@/lib/trade-intel/ledgerSport'
 
 /**
  * sleeperTradeGradeService v2 — retroactive + evolving trade grades over the
@@ -47,7 +49,6 @@ export const TRADE_GRADES_CACHE_PREFIX = 'trade-grades:v2:'
 const CACHE_PREFIX = TRADE_GRADES_CACHE_PREFIX
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000
 const MAX_CHAIN = 12
-const MAX_WEEKS = 18
 const SEASON_GAMES = 17
 /** Weekly stat boards read at once during a rebuild — see the prefetch in `buildTradeGrades`. */
 export const WEEK_BOARD_READ_CONCURRENCY = 12
@@ -67,8 +68,28 @@ type WireLeague = {
   name: string
   season: string
   status: string
+  /** Sleeper's own sport for the league: `nfl`, `nba`. */
+  sport?: string | null
   previous_league_id?: string | null
 }
+
+/** A player id only names someone within the league's own sport (`ledgerSport.ts`). */
+const sportOf = (league: Pick<WireLeague, 'sport'>): string => league.sport?.trim().toLowerCase() || LEDGER_POINTS_SPORT
+
+type PlayerLabel = { name: string; position: string | null }
+
+/** Names from the league's own sport. A player the list does not hold stays "Player <id>", never another sport's. */
+async function playerLabelsFor(sport: string, ids: Set<string>): Promise<Map<string, PlayerLabel>> {
+  if (ids.size === 0) return new Map()
+  const rows = await prisma.sportsPlayer
+    .findMany({
+      where: { sport: sport.toUpperCase(), source: 'sleeper', sleeperId: { in: [...ids] } },
+      select: { sleeperId: true, name: true, position: true },
+    })
+    .catch(() => [])
+  return new Map(rows.flatMap((r) => (r.sleeperId ? [[r.sleeperId, { name: r.name, position: r.position ?? null }] as const] : [])))
+}
+
 type WireUser = {
   user_id: string
   display_name: string
@@ -252,6 +273,11 @@ export type TradeGradesPayload = {
   fetchedAt: string
   staleAsOf: string | null
   sleeperLeagueId: string
+  /**
+   * The league's sport (`nfl`, `nba`), which is the only thing that gives a player id here a meaning.
+   * OPTIONAL: a payload cached before 2026-12-29 has none — see `ledgerNamesFootballPlayers`.
+   */
+  sport?: string
   seasonsScanned: string[]
   currentSeasonPartial: boolean
   gradeScale: {
@@ -273,6 +299,8 @@ type SeasonData = {
   leagueId: string
   season: string
   complete: boolean
+  /** The last fantasy week of this sport's season. */
+  lastWeek: number
   users: Map<string, WireUser>
   rosterOwner: Map<number, string | null>
   ownerRoster: Map<string, number>
@@ -285,7 +313,8 @@ type SeasonData = {
 
 async function collectSeason(league: WireLeague, idx: number, missing: string[]): Promise<SeasonData> {
   const id = league.league_id
-  const weekFetches = Array.from({ length: MAX_WEEKS }, (_, i) =>
+  const lastWeek = lastSeasonWeek(sportOf(league))
+  const weekFetches = Array.from({ length: lastWeek }, (_, i) =>
     j<WireTransaction[]>(`/league/${id}/transactions/${i + 1}`),
   )
   const [users, rosters, bracket, drafts, ...weeks] = await Promise.all([
@@ -312,14 +341,14 @@ async function collectSeason(league: WireLeague, idx: number, missing: string[])
       if (t.drops && Object.keys(t.drops).length > 0) {
         events.push({
           created: t.created,
-          week: Math.min(Math.max(t.leg || 1, 1), MAX_WEEKS),
+          week: Math.min(Math.max(t.leg || 1, 1), lastWeek),
           type: t.type,
           drops: t.drops,
         })
       }
     }
   })
-  if (weeksMissing === MAX_WEEKS) missing.push(`${league.season}: transactions`)
+  if (weeksMissing === lastWeek) missing.push(`${league.season}: transactions`)
   events.sort((a, b) => a.created - b.created)
 
   const playoffRosters = bracket
@@ -359,6 +388,7 @@ async function collectSeason(league: WireLeague, idx: number, missing: string[])
     leagueId: id,
     season: league.season,
     complete: String(league.status).toLowerCase() === 'complete',
+    lastWeek,
     users: new Map((users ?? []).map((u) => [u.user_id, u])),
     rosterOwner: new Map((rosters ?? []).map((r) => [r.roster_id, r.owner_id ?? null])),
     ownerRoster: new Map(
@@ -393,11 +423,11 @@ function stintWindows(
     if (!dynastyLike && s.idx > startIdx) break
     if (departure && s.idx > departure.idx) break
     const from = s.idx === startIdx ? startWeek : 1
-    const to = departure && departure.idx === s.idx ? departure.week - 1 : MAX_WEEKS
+    const to = departure && departure.idx === s.idx ? departure.week - 1 : s.lastWeek
     if (to < from) continue
     windows.push({
       season: s.season,
-      mode: from <= 1 && to >= MAX_WEEKS ? 'full' : 'weeks',
+      mode: from <= 1 && to >= s.lastWeek ? 'full' : 'weeks',
       from,
       to,
       partial: !s.complete,
@@ -438,6 +468,16 @@ async function buildTradeGrades(sleeperLeagueId: string): Promise<TradeGradesPay
   const currentSeasonPartial = !seasons[seasons.length - 1].complete
 
   /*
+   * The stat boards below are the NFL's. Another sport's league reads none of them: its trades carry names
+   * and what moved, and no realized points, so nothing downstream can call one won or lost on them.
+   */
+  const sport = sportOf(chain[chain.length - 1])
+  const hasStatBoards = sport === LEDGER_POINTS_SPORT
+  const sportLabels = hasStatBoards
+    ? null
+    : await playerLabelsFor(sport, new Set(seasons.flatMap((s) => s.trades.flatMap((t) => [...Object.keys(t.adds ?? {}), ...Object.keys(t.drops ?? {})]))))
+
+  /*
    * Season totals (full-season reference + full-season windows).
    *
    * ⚠ READ TOGETHER, RECORDED IN ORDER (2026-10-03). These were awaited one season at a time. Each is
@@ -446,8 +486,9 @@ async function buildTradeGrades(sleeperLeagueId: string): Promise<TradeGradesPay
    * `missing` notes are still pushed in season order so the payload is unchanged.
    */
   const seasonBoards = new Map<string, SeasonStatsBoard>()
-  const seasonBoardReads = await Promise.all(seasons.map((s) => getSeasonStatsBoard(s.season, s.complete)))
-  seasons.forEach((s, i) => {
+  const boardSeasons = hasStatBoards ? seasons : []
+  const seasonBoardReads = await Promise.all(boardSeasons.map((s) => getSeasonStatsBoard(s.season, s.complete)))
+  boardSeasons.forEach((s, i) => {
     const board = seasonBoardReads[i]
     if (board) seasonBoards.set(s.season, board)
     else missing.push(`${s.season}: season stats`)
@@ -463,7 +504,9 @@ async function buildTradeGrades(sleeperLeagueId: string): Promise<TradeGradesPay
     if (typeof gp !== 'number') return null
     return Math.max(0, SEASON_GAMES - Math.round(gp))
   }
-  const nameFor = (playerId: string): { name: string; position: string | null } => {
+  const nameFor = (playerId: string): PlayerLabel => {
+    const label = sportLabels?.get(playerId)
+    if (label) return label
     for (const board of seasonBoards.values()) {
       const row = board.players[playerId]
       if (row) return { name: row.name, position: row.position }
@@ -524,7 +567,7 @@ async function buildTradeGrades(sleeperLeagueId: string): Promise<TradeGradesPay
       dynastyLike,
     )
     for (const w of windows) {
-      if (w.mode !== 'weeks') continue
+      if (!hasStatBoards || w.mode !== 'weeks') continue
       const set = weeklyNeeds.get(w.season) ?? new Set<number>()
       for (let wk = w.from; wk <= w.to; wk += 1) set.add(wk)
       weeklyNeeds.set(w.season, set)
@@ -568,7 +611,7 @@ async function buildTradeGrades(sleeperLeagueId: string): Promise<TradeGradesPay
     for (const t of seasonData.trades) {
       const rosterIds = t.roster_ids ?? []
       if (rosterIds.length === 0) continue
-      const tradeWeek = Math.min(Math.max(t.leg || 1, 1), MAX_WEEKS)
+      const tradeWeek = Math.min(Math.max(t.leg || 1, 1), seasonData.lastWeek)
       const sides: PendingSide[] = rosterIds.map((rosterId) => ({
         seasonData,
         t,
@@ -770,7 +813,7 @@ async function buildTradeGrades(sleeperLeagueId: string): Promise<TradeGradesPay
     trades.push({
       id,
       season: seasonData.season,
-      week: Math.min(Math.max(t.leg || 1, 1), MAX_WEEKS),
+      week: Math.min(Math.max(t.leg || 1, 1), seasonData.lastWeek),
       createdIso: new Date(t.status_updated && t.status_updated > 0 ? t.status_updated : t.created).toISOString(),
       multiTeam: (t.roster_ids ?? []).length > 2,
       tie: maxAbs <= TIE_BAND,
@@ -782,13 +825,13 @@ async function buildTradeGrades(sleeperLeagueId: string): Promise<TradeGradesPay
   }
   trades.sort((a, b) => b.createdIso.localeCompare(a.createdIso))
 
-  const contextNotes: string[] = [
+  const contextNotes: string[] = hasStatBoards ? [
     `Points are credited ONLY while an asset stayed on the acquiring roster — a later cut or re-trade stops the clock that week (first stint only). Scored with this league's real settings${context.variant.idp ? ' (IDP stats included)' : ''}.`,
     dynastyLike
       ? 'Dynasty/keeper league: grades keep accruing every season until the asset departs.'
       : 'Redraft league: rosters reset each year, so each trade is graded on its own season only.',
     'Injury impact = games missed of a 17-game season (a counted proxy, not a medical report).',
-  ]
+  ] : ['Points scored after a trade are only added up for football leagues so far, so these trades have no result grade yet.']
   if (context.houseRules.pirate?.active) {
     contextNotes.push(
       'Pirate rules declared: weekly floor and roster spread matter more here than raw totals — read C-grade ties with that lens.',
@@ -800,6 +843,7 @@ async function buildTradeGrades(sleeperLeagueId: string): Promise<TradeGradesPay
     fetchedAt: new Date().toISOString(),
     staleAsOf: null,
     sleeperLeagueId,
+    sport,
     seasonsScanned: seasons.map((s) => s.season),
     currentSeasonPartial,
     gradeScale: {
@@ -866,6 +910,25 @@ function revalidateTradeGrades(sleeperLeagueId: string): Promise<TradeGradesPayl
   return run
 }
 
+/**
+ * Is this cached ledger one that names football players in another sport's league?
+ *
+ * ⚠ THE LEAGUE IS READ ONLY FOR A LEDGER WITH NO `sport`, so the question ends with each league's first
+ * rebuild. Bumping the payload version instead would have made all 1,175 NFL leagues wait out a rebuild.
+ */
+async function isWrongSportLedger(sleeperLeagueId: string, payload: TradeGradesPayload): Promise<boolean> {
+  if (payload.sport) return false
+  try {
+    const league = await prisma.league.findFirst({
+      where: { platform: 'sleeper', platformLeagueId: sleeperLeagueId },
+      select: { sport: true },
+    })
+    return ledgerNamesFootballPlayers(payload, league?.sport)
+  } catch {
+    return false
+  }
+}
+
 export async function getTradeGrades(
   sleeperLeagueId: string,
   options?: { force?: boolean },
@@ -873,10 +936,11 @@ export async function getTradeGrades(
   const cacheKey = `${CACHE_PREFIX}${sleeperLeagueId}`
   const now = new Date()
   const cached = await prisma.sportsDataCache.findUnique({ where: { cacheKey } }).catch(() => null)
-  const cachedPayload =
+  const stored =
     cached && cached.data && typeof cached.data === 'object'
       ? (cached.data as unknown as TradeGradesPayload)
       : null
+  const cachedPayload = stored && (await isWrongSportLedger(sleeperLeagueId, stored)) ? null : stored
   if (!options?.force && cachedPayload?.version === 2 && cached && cached.expiresAt > now) {
     return cachedPayload
   }

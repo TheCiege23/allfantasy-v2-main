@@ -196,7 +196,7 @@ export function describeLeague(context: {
   teams: number
   variant: { superflex: boolean; dynasty: boolean; keeper: boolean; bestBall: boolean; idp: boolean }
   scoring: { format: 'ppr' | 'half_ppr' | 'std'; settings: Record<string, number> }
-}): string {
+}, sport: string = 'NFL'): string {
   const bits: string[] = []
   const shape = [
     `${context.teams}-team`,
@@ -206,6 +206,8 @@ export function describeLeague(context: {
     .filter(Boolean)
     .join(' ')
   bits.push(shape)
+  // Points per reception, tight ends and IDP are football's words; another sport's league has none of them.
+  if (sport !== 'NFL') return [shape, context.variant.bestBall ? 'best ball' : null].filter(Boolean).join(' · ')
 
   bits.push(
     context.scoring.format === 'ppr'
@@ -281,6 +283,8 @@ export function starterGapsFor(
 }
 
 export type BuildParams = {
+  /** The league's sport, upper case. Absent reads as the NFL. */
+  sport?: string
   trade: GradedTrade
   context: Pick<LeagueContextEnvelope, 'teams' | 'variant' | 'scoring' | 'roster'>
   marketValues: MarketValuesPayload | null
@@ -534,7 +538,7 @@ export function buildTradeExpectation(params: BuildParams): TradeExpectation {
 
   return {
     available: measuredSomething,
-    leagueNote: describeLeague(params.context),
+    leagueNote: describeLeague(params.context, params.sport),
     priorSeason: params.priorSeason?.season ?? null,
     scoringMode,
     sides,
@@ -574,7 +578,7 @@ export function buildTradeExpectation(params: BuildParams): TradeExpectation {
           : null,
       factors: [
         { id: 'user-strategy', status: 'missing', detail: 'The manager’s confirmed objective is not attached. Team identity and competitive state must drive the contextual grade; manager psychology must not change the math.' },
-        { id: 'league-settings', status: 'used', detail: describeLeague(params.context) },
+        { id: 'league-settings', status: 'used', detail: describeLeague(params.context, params.sport) },
         { id: 'roster-settings', status: 'used', detail: `${params.context.roster.starterCount} starting slots and ${params.context.roster.bench} bench slots; method: ${policy.rosterMethod.replaceAll('_', ' ')}.` },
         { id: 'team-needs', status: historical ? 'missing' : params.rosteredByPosition ? 'reported-only' : 'missing', detail: historical ? 'The before/after roster at the trade time was not loaded.' : params.rosteredByPosition ? 'Lineup holes are reported, but do not yet alter the market letter.' : 'Current roster positions were unavailable.' },
         { id: 'playoff-impact', status: ['survival_probability', 'jury_win_probability', 'infection_adjusted_survival', 'advancement_probability'].includes(policy.primaryOutcome) ? 'not-applicable' : 'missing', detail: ['survival_probability', 'jury_win_probability', 'infection_adjusted_survival', 'advancement_probability'].includes(policy.primaryOutcome) ? `Standard playoff probability does not apply; paired before/after ${policy.primaryOutcome.replaceAll('_', ' ')} is required.` : `No paired before/after ${policy.primaryOutcome.replaceAll('_', ' ')} result is attached, so it does not alter the market letter.` },

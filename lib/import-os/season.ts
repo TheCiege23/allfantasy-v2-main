@@ -9,6 +9,9 @@
  * A separate active lane refreshes mutable roster/transaction scopes every 5 minutes.
  * unknown = 240 min fail-safe + an operational warning.
  */
+import { DAILY_SPORT_SEASON_SHAPE } from '@/lib/sportConfig/dailySportSeasonShape'
+import { dailySportWeekForInstant } from '@/lib/season-week/dailySportSeasonStarts'
+
 export type SeasonState = 'preseason' | 'regular_season' | 'postseason' | 'offseason' | 'unknown'
 
 /**
@@ -59,8 +62,16 @@ export function cadenceForState(state: SeasonState): number {
 type Segment = { state: Exclude<SeasonState, 'unknown'>; startMd: number; endMd: number }
 
 /**
- * Explicit season calendars per sport. NFL is the proof path (Sleeper). Segments partition the year with
- * no gaps or overlaps; the regular season wraps across the year end (Sep → early Jan).
+ * Explicit season calendars per sport. Segments partition the year with no gaps or overlaps; a season
+ * that runs over New Year wraps.
+ *
+ * 🛑 NFL WAS THE ONLY ENTRY UNTIL 2026-12-29, SO EVERY OTHER SPORT ANSWERED `unknown` ALL SEASON. That
+ * is the offseason cadence, and `ensureMatchupsCached` runs only in season: on production that day,
+ * 1,162 of 1,175 Sleeper NFL leagues had saved matchups and 0 of 17 Sleeper NBA leagues did.
+ *
+ * ⚠ OPENERS COME FROM `lib/season-week/dailySportSeasonStarts.ts` (two-source checked); the last
+ * fantasy week from `dailySportSeasonShape.ts`. A month/day boundary cannot follow an opener that moves
+ * year to year, so preseason absorbs the slack: it carries the same cadence as the season itself.
  */
 const SPORT_CALENDARS: Record<string, Segment[]> = {
   nfl: [
@@ -68,6 +79,41 @@ const SPORT_CALENDARS: Record<string, Segment[]> = {
     { state: 'postseason', startMd: 107, endMd: 215 }, // Jan 7 – Feb 15 (playoffs + Super Bowl)
     { state: 'offseason', startMd: 216, endMd: 731 }, // Feb 16 – Jul 31
     { state: 'preseason', startMd: 801, endMd: 903 }, // Aug 1 – Sep 3
+  ],
+  nba: [
+    { state: 'preseason', startMd: 1001, endMd: 1019 }, // Oct 1 – Oct 19
+    { state: 'regular_season', startMd: 1020, endMd: 412 }, // Oct 20 – Apr 12 (wraps)
+    { state: 'postseason', startMd: 413, endMd: 625 }, // Apr 13 – Jun 25 (play-in through the Finals)
+    { state: 'offseason', startMd: 626, endMd: 930 }, // Jun 26 – Sep 30
+  ],
+  nhl: [
+    { state: 'preseason', startMd: 915, endMd: 928 }, // Sep 15 – Sep 28
+    { state: 'regular_season', startMd: 929, endMd: 412 }, // Sep 29 – Apr 12 (wraps)
+    { state: 'postseason', startMd: 413, endMd: 625 }, // Apr 13 – Jun 25 (Stanley Cup playoffs)
+    { state: 'offseason', startMd: 626, endMd: 914 }, // Jun 26 – Sep 14
+  ],
+  mlb: [
+    { state: 'preseason', startMd: 220, endMd: 323 }, // Feb 20 – Mar 23
+    { state: 'regular_season', startMd: 324, endMd: 928 }, // Mar 24 – Sep 28
+    { state: 'postseason', startMd: 929, endMd: 1105 }, // Sep 29 – Nov 5 (through the World Series)
+    { state: 'offseason', startMd: 1106, endMd: 219 }, // Nov 6 – Feb 19 (wraps)
+  ],
+  ncaab: [
+    { state: 'preseason', startMd: 1015, endMd: 1031 }, // Oct 15 – Oct 31
+    { state: 'regular_season', startMd: 1101, endMd: 315 }, // Nov 1 – Mar 15 (wraps)
+    { state: 'postseason', startMd: 316, endMd: 410 }, // Mar 16 – Apr 10 (the NCAA tournament)
+    { state: 'offseason', startMd: 411, endMd: 1014 }, // Apr 11 – Oct 14
+  ],
+  ncaaf: [
+    { state: 'preseason', startMd: 801, endMd: 821 }, // Aug 1 – Aug 21
+    { state: 'regular_season', startMd: 822, endMd: 1212 }, // Aug 22 – Dec 12
+    { state: 'postseason', startMd: 1213, endMd: 131 }, // Dec 13 – Jan 31 (bowls and the playoff; wraps)
+    { state: 'offseason', startMd: 201, endMd: 731 }, // Feb 1 – Jul 31
+  ],
+  soccer: [
+    { state: 'preseason', startMd: 715, endMd: 813 }, // Jul 15 – Aug 13
+    { state: 'regular_season', startMd: 814, endMd: 610 }, // Aug 14 – Jun 10 (wraps; no playoffs)
+    { state: 'offseason', startMd: 611, endMd: 714 }, // Jun 11 – Jul 14
   ],
 }
 
@@ -124,8 +170,24 @@ export function isInSeason(state: SeasonState): boolean {
   return state === 'preseason' || state === 'regular_season' || state === 'postseason'
 }
 
-/** Sleeper serves `/transactions/{week}` for weeks 1..18; there is no week 0 and no week 19. */
+/** Sleeper serves an NFL league's `/transactions/{week}` for weeks 1..18; there is no week 0 and no week 19. */
 export const MAX_TRANSACTION_WEEK = 18
+
+function dailySportTotalWeeks(sport: string | null | undefined): number | null {
+  const key = String(sport ?? '').trim().toUpperCase()
+  return key in DAILY_SPORT_SEASON_SHAPE
+    ? DAILY_SPORT_SEASON_SHAPE[key as keyof typeof DAILY_SPORT_SEASON_SHAPE].totalWeeks
+    : null
+}
+
+/**
+ * The last fantasy week of a sport's season: NBA 25, NHL 28, MLB 27, and 18 for the NFL and for any
+ * sport this repo holds no season length for. A flat 18 would stop reading an NBA league in late
+ * February, with its playoffs still to come.
+ */
+export function lastSeasonWeek(sport: string | null | undefined): number {
+  return dailySportTotalWeeks(sport) ?? MAX_TRANSACTION_WEEK
+}
 
 /**
  * Weeks either side of the computed week that are fetched anyway.
@@ -185,6 +247,31 @@ export function nflWeekForDate(now: Date): number {
 }
 
 /**
+ * The week `now` falls in on the sport's OWN calendar, or `null` for "cannot say".
+ *
+ * 🛑 NEVER AN NFL WEEK FOR ANOTHER SPORT. Both resolvers below used `nflWeekForDate` for whatever sport
+ * they were given. That was harmless only while no other sport could be in season: in late December it
+ * answers 17 for an NBA league playing its week 11.
+ *
+ * `null` for a sport with no season length here (NCAAB, NCAAF, soccer), for a season whose opener is not
+ * recorded, before that opener, and past the last fantasy week. Callers read `null` as "fetch them all".
+ *
+ * ⚠ ONLY THE NFL HAS A PRESEASON ANSWER: week 1, which `nflWeekForDate` clamps to. That is measured
+ * (see `resolveTransactionWeekWindow`); no other sport's preseason filing has been.
+ */
+function sportWeekForDate(sport: string, now: Date): number | null {
+  if (sport.toLowerCase() === 'nfl') return nflWeekForDate(now)
+  const totalWeeks = dailySportTotalWeeks(sport)
+  if (totalWeeks == null) return null
+  const year = now.getUTCFullYear()
+  for (const season of [year, year - 1]) {
+    const week = dailySportWeekForInstant(sport, season, now)
+    if (week != null && week <= totalWeeks) return week
+  }
+  return null
+}
+
+/**
  * Which `/transactions/{week}` weeks a LIVE refresh needs — or `null` for "cannot say, fetch them all".
  *
  * 🛑 NULL IS A REAL ANSWER AND MUST NOT BE COLLAPSED TO A DEFAULT WEEK. Offseason is when dynasty
@@ -230,17 +317,19 @@ export function nflWeekForDate(now: Date): number {
 export function resolveMatchupWeekCap(input: SeasonInput): number | null {
   const { state } = resolveSeasonState(input)
   if (state === 'offseason' || state === 'unknown') return null
-  const centre = state === 'preseason' ? 1 : nflWeekForDate(input.now)
-  return Math.min(MAX_TRANSACTION_WEEK, centre + 1)
+  const centre = sportWeekForDate(input.sport, input.now)
+  if (centre == null) return null
+  return Math.min(lastSeasonWeek(input.sport), centre + 1)
 }
 
 export function resolveTransactionWeekWindow(input: SeasonInput): number[] | null {
   const { state } = resolveSeasonState(input)
   if (state === 'offseason' || state === 'unknown') return null
 
-  const centre = state === 'preseason' ? 1 : nflWeekForDate(input.now)
+  const centre = sportWeekForDate(input.sport, input.now)
+  if (centre == null) return null
   const lo = Math.max(1, centre - TRANSACTION_WEEK_LOOKBACK)
-  const hi = Math.min(MAX_TRANSACTION_WEEK, centre + TRANSACTION_WEEK_LOOKAHEAD)
+  const hi = Math.min(lastSeasonWeek(input.sport), centre + TRANSACTION_WEEK_LOOKAHEAD)
 
   const weeks: number[] = []
   for (let w = lo; w <= hi; w += 1) weeks.push(w)

@@ -13,13 +13,13 @@ import { TRADE_GRADES_CACHE_PREFIX, type GradedTrade } from '@/lib/trade-intel/s
  * (2.5 MB). Those two reads were about half of everything the page took from the database, and decoding them held the
  * web server's one thread, so every other card waited too.
  *
- * The rows come back in the shape `findMany` gave (`cacheKey` and `data.version` / `data.trades`, trades in their
+ * The rows come back in the shape `findMany` gave (`cacheKey` and `data.version` / `data.sport` / `data.trades`, trades in their
  * stored order), with two differences: `data` holds nothing else, and a league with no matching trade has no row.
  * They are in league order, so trades accepted at the very same moment in two leagues keep one order between visits.
  *
  * ⚠ IT NARROWS, IT DOES NOT DECIDE. Callers keep their own date and owner checks.
  */
-export type TradeGradesSliceRow = { cacheKey: string; data: { version: number; trades: GradedTrade[] } }
+export type TradeGradesSliceRow = { cacheKey: string; data: { version: number; sport?: string | null; trades: GradedTrade[] } }
 
 export type TradeGradesSliceFilter =
   /** Trades completed at or after this moment. */
@@ -44,7 +44,7 @@ export async function readTradeGradesSlice(
       : Prisma.sql`t.trade @> jsonb_build_object('sides', jsonb_build_array(jsonb_build_object('ownerId', ${filter.ownerId}::text)))`
   return prisma.$queryRaw<TradeGradesSliceRow[]>(Prisma.sql`
     SELECT c."key" AS "cacheKey",
-           jsonb_build_object('version', c.data->'version', 'trades', jsonb_agg(t.trade ORDER BY t.ord)) AS "data"
+           jsonb_build_object('version', c.data->'version', 'sport', c.data->'sport', 'trades', jsonb_agg(t.trade ORDER BY t.ord)) AS "data"
     FROM "SportsDataCache" c
     CROSS JOIN LATERAL jsonb_array_elements(
       CASE WHEN jsonb_typeof(c.data->'trades') = 'array' THEN c.data->'trades' ELSE '[]'::jsonb END

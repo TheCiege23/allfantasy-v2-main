@@ -7,6 +7,7 @@ import { NO_CAREER_FILTER, normalizeCareerSport, type CareerFilter } from './car
 import type { DraftCardFact, DraftStealFact, GradedTradeFact } from './careerRecordBook'
 import { describeSide, pickLabel, playerIds, tradeAssetCount, type CareerTradeEvent } from './careerTrades'
 import { hasNoSignal } from '@/lib/trade-intel/tradeGradeEmail'
+import { ledgerNamesFootballPlayers } from '@/lib/trade-intel/ledgerSport'
 import type { TradeGradesPayload, TradeSideGrade } from '@/lib/trade-intel/sleeperTradeGradeService'
 import type { DraftReportPayload } from '@/lib/draft-intel/draftReportService'
 
@@ -76,6 +77,7 @@ type LeagueMeta = {
   key: string
   providerId: string | null
   platform: string
+  sport: string | null
   slots: Set<string>
   platformUserIds: Set<string>
 }
@@ -161,6 +163,7 @@ export async function loadCareerHistory(
       key,
       providerId: l.platformLeagueId || null,
       platform,
+      sport,
       slots: new Set<string>(),
       platformUserIds: new Set<string>(),
     }
@@ -246,7 +249,7 @@ export async function loadCareerHistory(
   let ungradedLeagues = 0
   for (const l of sleeperLeagues) {
     const payload = cache.get(`${TRADE_GRADES_PREFIX}${l.providerId}`) as TradeGradesPayload | undefined
-    if (!payload || payload.version !== 2 || !Array.isArray(payload.trades)) {
+    if (!payload || payload.version !== 2 || !Array.isArray(payload.trades) || ledgerNamesFootballPlayers(payload, l.sport)) {
       ungradedLeagues += 1
       continue
     }

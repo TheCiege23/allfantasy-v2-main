@@ -747,8 +747,8 @@ export async function getGameStarters(opts: {
 }
 
 /** Games starting within this window of now still count as "the current slate". */
-const SLATE_BEFORE_MS = 6 * 60 * 60 * 1000
-const SLATE_AFTER_MS = 18 * 60 * 60 * 1000
+export const SLATE_BEFORE_MS = 6 * 60 * 60 * 1000
+export const SLATE_AFTER_MS = 18 * 60 * 60 * 1000
 
 /** True when the game starts inside the slate window around `now`. An
  *  unparseable start time fails the check — a game we cannot place in the
