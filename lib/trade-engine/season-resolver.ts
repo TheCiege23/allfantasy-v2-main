@@ -14,21 +14,15 @@
  * captured data would silently never be found by any calibration query
  * invoked without an explicit season override.
  *
- * Primary source: the freshest real season seen across `League` rows.
- * `League.season` is already the canonical, per-league value every real
- * trade capture writes (see lib/league-trade-engine/tradeLearningCapture.ts).
- * Taking `MAX(League.season)` reflects whatever season the platform is
- * actually operating in, right now, with zero manual updates ever needed as
- * real seasons roll over — new leagues get created with the new season
- * value, and this resolver picks it up automatically. This is a
- * long-lived-platform property this Phase is specifically about
- * establishing, not a one-time fix.
+ * Primary source: the newest season that has real, valued trades in `LeagueTrade`.
  *
- * Fallback (cold start only — no `League` rows exist at all, e.g. a brand
- * new environment before any league has ever been created): a
- * deterministic, provider-agnostic date-based computation. Also used if the
- * database query itself fails for any reason (fails safe, never throws,
- * matching this workstream's established convention).
+ * 🛑 IT USED TO BE `MAX(League.season)`, AND ONE LEAGUE CREATED EARLY MOVED THE WHOLE JOB (2026-12-30). A single
+ * league made for 2028 meant every pass asked for 2028 trades, found none and reported success, while 29,397
+ * valued 2026 trades sat unread. A league row says which season somebody set up; only trades say which season has
+ * something to learn from. `MIN_TRADES_FOR_SEASON` keeps a stray few from doing the same thing.
+ *
+ * Fallback (no season has that many valued trades yet, or the query fails): a deterministic, provider-agnostic
+ * date-based computation. Fails safe, never throws.
  */
 import { prisma } from '../prisma'
 
@@ -50,6 +44,9 @@ export function computeSeasonFromDate(date: Date = new Date()): number {
   return month >= 8 ? year : year - 1
 }
 
+/** Valued trades a season needs before it counts as the one being played. */
+export const MIN_TRADES_FOR_SEASON = 25
+
 let cachedSeason: number | null = null
 let cachedAt = 0
 const CACHE_TTL_MS = 60 * 60 * 1000 // matches accept-calibration.ts's own CACHE_TTL_MS convention
@@ -58,7 +55,7 @@ const CACHE_TTL_MS = 60 * 60 * 1000 // matches accept-calibration.ts's own CACHE
  * The one canonical season-resolution path for all of trade-learning.
  * Every function that used to default to a hardcoded season constant now
  * calls this when no explicit season is passed. Cached for an hour — real
- * `League.season` data changes far less often than every calibration call.
+ * season data changes far less often than every calibration call.
  */
 export async function resolveCurrentTradeLearningSeason(): Promise<number> {
   const now = Date.now()
@@ -67,14 +64,20 @@ export async function resolveCurrentTradeLearningSeason(): Promise<number> {
   }
 
   try {
-    const result = await prisma.league.aggregate({ _max: { season: true } })
-    const resolved = typeof result._max.season === 'number' ? result._max.season : computeSeasonFromDate()
+    const [newest] = await prisma.leagueTrade.groupBy({
+      by: ['season'],
+      where: { analyzed: true },
+      having: { season: { _count: { gte: MIN_TRADES_FOR_SEASON } } },
+      orderBy: { season: 'desc' },
+      take: 1,
+    })
+    const resolved = newest?.season ?? computeSeasonFromDate()
     cachedSeason = resolved
     cachedAt = now
     return resolved
   } catch (err) {
     console.error(
-      '[SeasonResolver] Failed to resolve season from League data, falling back to date-based computation:',
+      '[SeasonResolver] Failed to resolve season from trade data, falling back to date-based computation:',
       err,
     )
     return computeSeasonFromDate()
