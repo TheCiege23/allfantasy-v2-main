@@ -25,7 +25,7 @@ it.each([true, false])('shows a hosted title matchup and winner in the phone hea
       </NativeLeagueWorkspace>,
     )
     const badge = container.querySelector('.nl-league-heading .af-league-bracket-status [data-bracket]')
-    expect(badge?.textContent).toBe(status === 'champion' ? 'Champion' : 'In championship contention')
+    expect(badge?.textContent).toBe(status === 'champion' ? 'Champion' : 'In the title game')
     expect(badge?.closest('[data-phone-hidden="true"], .nl-badges')).toBeNull()
     unmount()
   }

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { HomePromptSlot, useHomePromptTurn, type HomePromptId } from '@/components/core-app/HomePromptSlot'
+import { CoreWelcomeTour } from '@/components/core-app/CoreWelcomeTour'
 
 /**
  * One optional prompt at a time on the /core home. Rendered through the real provider and
@@ -71,6 +72,18 @@ describe('HomePromptSlot', () => {
       </>,
     )
     expect(visible().sort()).toEqual(['game-day-alerts', 'sms-opt-in'])
+  })
+
+  it('gives the alerts question its turn at once for someone with leagues: the welcome guide no longer holds it', () => {
+    localStorage.clear()
+    const view = (leagueCount: number) => (
+      <HomePromptSlot enabled><CoreWelcomeTour leagueCount={leagueCount} /><Prompt id="game-day-alerts" initial /></HomePromptSlot>
+    )
+    const first = render(view(3))
+    expect(visible()).toEqual(['game-day-alerts'])
+    first.unmount()
+    render(view(0))
+    expect(visible()).toEqual([])
   })
 
   it('is wired into all four home prompts and the shell', () => {

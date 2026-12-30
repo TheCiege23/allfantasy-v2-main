@@ -1,7 +1,6 @@
 'use client'
 
 import Link from 'next/link'
-import { RememberDismissal } from './OptionalInfo'
 import { availableImportPlatformsPhrase } from '@/lib/league-import/provider-ui-config'
 import { useEffect, useRef, useState } from 'react'
 import { useSignInPushVisible } from '@/lib/push-notifications/signInPushVisibility'
@@ -11,6 +10,12 @@ import { coreWelcomeTourMessages } from '@/lib/core-app/messages/coreWelcomeTour
 import '@/components/core-app/core-welcome-tour.css'
 
 const STORAGE_KEY = 'af-core-welcome-v1'
+/** On screen this long is seen. The phone-alerts sheet can cover the guide an instant after it opens. */
+const SEEN_MS = 2000
+
+function rememberSeen() {
+  try { window.localStorage.setItem(STORAGE_KEY, 'done') } catch {}
+}
 
 /*
  * ⚠ THE LAST STEP USED TO SEND EVERY NEW USER TO /core/hubs — the multi-format commissioner hubs
@@ -21,6 +26,10 @@ const STORAGE_KEY = 'af-core-welcome-v1'
  *
  * Shown on the home screen only (AfCoreShell) — opening it over a lineup or a trade interrupted the
  * very task it was introducing.
+ *
+ * ⚠ ONCE, AND ONLY WITH NO LEAGUE YET (2026-12-29). It came back on every visit until a box was ticked, so an
+ * account with 101 leagues was still told to "Connect" — and because one prompt shows at a time
+ * (HomePromptSlot), it held the turn the lineup-alerts question was waiting for.
  */
 
 type Step = {
@@ -33,7 +42,6 @@ type Step = {
 export function CoreWelcomeTour({ leagueCount }: { leagueCount: number }) {
   const m = useMessages(coreWelcomeTourMessages)
   const [open, setOpen] = useState(false)
-  const [remember, setRemember] = useState(false)
   const [step, setStep] = useState(0)
   const pushVisible = useSignInPushVisible()
   const guide = useRef<HTMLElement | null>(null)
@@ -48,7 +56,9 @@ export function CoreWelcomeTour({ leagueCount }: { leagueCount: number }) {
     }
   }, [open, pushVisible, turn])
 
+  const hasLeague = leagueCount > 0
   useEffect(() => {
+    if (hasLeague) { setOpen(false); return }
     try {
       setOpen(window.localStorage.getItem(STORAGE_KEY) !== 'done')
     } catch {
@@ -56,16 +66,22 @@ export function CoreWelcomeTour({ leagueCount }: { leagueCount: number }) {
       // is still more useful than withholding it completely.
       setOpen(true)
     }
-  }, [])
+  }, [hasLeague])
+
+  // Seen counts, not only closed: someone who wanders off to another page is not shown it again.
+  const shown = turn && !pushVisible
+  useEffect(() => {
+    if (!shown) return
+    const timer = window.setTimeout(rememberSeen, SEEN_MS)
+    return () => window.clearTimeout(timer)
+  }, [shown])
 
   const steps: Step[] = [
     {
       kicker: m.connectKicker,
-      title: leagueCount > 0 ? m.connectTitleReady(leagueCount) : m.connectTitleEmpty,
-      body: leagueCount > 0
-        ? m.connectBodyReady
-        : m.connectBodyEmpty(availableImportPlatformsPhrase()),
-      action: leagueCount > 0 ? undefined : { label: m.connectAction, href: '/import' },
+      title: m.connectTitleEmpty,
+      body: m.connectBodyEmpty(availableImportPlatformsPhrase()),
+      action: { label: m.connectAction, href: '/import' },
     },
     {
       kicker: m.chooseKicker,
@@ -81,23 +97,16 @@ export function CoreWelcomeTour({ leagueCount }: { leagueCount: number }) {
       kicker: m.playKicker,
       title: m.playTitle,
       body: m.playBody,
-      action: leagueCount > 0
-        ? { label: m.playActionReady, href: '/core/my-team' }
-        : { label: m.connectAction, href: '/import' },
+      action: { label: m.connectAction, href: '/import' },
     },
   ]
 
   // One optional prompt at a time on the /core home (HomePromptSlot).
-  if (!turn || pushVisible) return null
+  if (!shown) return null
   const current = steps[step]
 
   function close() {
-    if (remember) finish()
-    else setOpen(false)
-  }
-
-  function finish() {
-    try { window.localStorage.setItem(STORAGE_KEY, 'done') } catch {}
+    rememberSeen()
     setOpen(false)
   }
 
@@ -118,14 +127,13 @@ export function CoreWelcomeTour({ leagueCount }: { leagueCount: number }) {
       <h2 id="af-welcome-title">{current.title}</h2>
       <p>{current.body}</p>
       <div className="af-welcome-actions">
-        <RememberDismissal checked={remember} change={setRemember} />
         <button type="button" onClick={close}>{m.closeGuide}</button>
-        {current.action ? <Link href={current.action.href} onClick={finish}>{current.action.label}</Link> : null}
+        {current.action ? <Link href={current.action.href} onClick={close}>{current.action.label}</Link> : null}
         {step > 0 ? <button type="button" onClick={() => setStep((value) => value - 1)}>{m.back}</button> : null}
         {step < steps.length - 1 ? (
           <button type="button" className="af-welcome-next" onClick={() => setStep((value) => value + 1)}>{m.next}</button>
         ) : (
-          <button type="button" className="af-welcome-next" onClick={finish}>{m.start}</button>
+          <button type="button" className="af-welcome-next" onClick={close}>{m.start}</button>
         )}
       </div>
     </section>

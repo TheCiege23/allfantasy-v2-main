@@ -7,6 +7,7 @@ import { defineMessages } from '@/lib/i18n/messages'
 import type { GlanceRow } from '@/lib/core-app/homeGlance'
 import { nextRunSignal, weeklyCheck, type RunSignal } from '@/lib/core-app/homeReview'
 import { PublishLeagueTask, type LeagueTask } from '../RoleOverview'
+import { useViewerZone } from '../useViewerZone'
 import './home-review.css'
 
 const copy = defineMessages({
@@ -33,6 +34,7 @@ export const HomeReviewContext = createContext<{ rows: GlanceRow[]; now: number 
 export function RunSignalPublisher({ signals }: { signals: RunSignal[] }) {
   const { rows, now } = useContext(HomeReviewContext)
   const m = useMessages(copy)
+  const zone = useViewerZone()
   const lead = nextRunSignal(signals, rows, now)
   const signal = lead?.signal
   const name = lead?.name
@@ -40,7 +42,7 @@ export function RunSignalPublisher({ signals }: { signals: RunSignal[] }) {
   const draft = signal?.kind === 'draft'
   const title = !signal ? null : signal.kind === 'draft'
     ? m.draft + ' · ' + new Intl.DateTimeFormat(m.locale, {
-        month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short',
+        month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: zone, timeZoneName: 'short',
       }).format(signal.at)
     : m[signal.kind]
   // Publishing updates the parent shell. Keep the payload stable across its renders.
@@ -75,12 +77,17 @@ export function WeeklyCoverage() {
 export function LineupStamp({ row }: { row: GlanceRow }) {
   const { now } = useContext(HomeReviewContext)
   const m = useMessages(copy)
+  const zone = useViewerZone()
   const check = weeklyCheck(row, now)
   if (!check) return <span className="af-week-stamp af-week-unknown">{m.unavailable}</span>
   const iso = check.date.toISOString()
+  // Over a day old, the day is the news; within the day, the hour is.
+  const when = new Intl.DateTimeFormat(m.locale, check.stale
+    ? { month: 'short', day: 'numeric', year: 'numeric', timeZone: zone }
+    : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: zone, timeZoneName: 'short' })
   return <span className="af-week-stamp" data-old={check.stale || undefined}>
     {m.week} {check.week} · {check.stale ? m.old : m.checked} <time dateTime={iso}>
-      {iso.slice(check.stale ? 0 : 5, 10) + ' ' + iso.slice(11, 16) + ' UTC'}
+      {when.format(check.date)}
     </time>
   </span>
 }

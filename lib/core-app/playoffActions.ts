@@ -9,7 +9,7 @@ export type PlayoffData = {
   clocks: PlayoffClock[]
   issues: Record<string, 'empty' | 'out' | 'both'>
 }
-export type PlayoffLeague = { id: string; name: string; platform?: string | null; isCommissioner?: boolean }
+export type PlayoffLeague = { id: string; name: string; platform?: string | null; sport?: string | null; isCommissioner?: boolean }
 export type PlayoffAction = {
   league: PlayoffLeague
   kind: 'final' | 'lineup' | 'waivers' | 'trade'

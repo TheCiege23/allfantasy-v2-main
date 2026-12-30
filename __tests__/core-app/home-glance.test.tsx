@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { renderToString } from 'react-dom/server'
 
 const analytics = vi.hoisted(() => ({ viewed: vi.fn(), clicked: vi.fn() }))
 vi.mock('@/lib/monetization-analytics', () => ({
@@ -26,6 +27,7 @@ vi.mock('@/components/i18n/LanguageProviderClient', () => ({ useOptionalLanguage
 import { buildHomeGlance } from '@/lib/core-app/homeGlance'
 import { homeGlanceMessages } from '@/lib/core-app/messages/homeGlance'
 import { HomeAround, HomeGlance } from '@/components/core-app/home/HomeGlance'
+import { PlayoffBrackets } from '@/components/core-app/PlayoffPositionLabel'
 import { chooseHomeAsk, HomeUpgradeAsk, HOME_ASK_SNOOZE_MS } from '@/components/core-app/home/HomeUpgradeAsk'
 import { readPinnedHomeSections, togglePinnedHomeSection, PINNED_HOME_SECTIONS_KEY } from '@/lib/core-app/homeSections'
 import type { Dash34League } from '@/components/core-app/screens/Dashboard34'
@@ -114,7 +116,36 @@ describe('HomeGlance — what the top of the home says', () => {
     ], now)
     render(<HomeGlance glance={g} leagueCount={2} streakDays={null} />)
     expect(screen.getByTestId('home-glance-primary').getAttribute('href')).toBe('/core/my-team?league=early')
-    expect(screen.getByText(/First affected kickoff/).textContent).toMatch(/UTC.*Check league locks/)
+    expect(screen.getByText(/First affected kickoff/).textContent).toMatch(/Check league locks/)
+  })
+
+  it('writes the kickoff in Eastern on the server and in the viewer’s own time on their screen, never UTC', () => {
+    const now = Date.parse('2027-01-03T12:00:00Z')
+    const g = buildHomeGlance([league('a', { hurtStarters: 1, hurtStarterKickoffAt: '2027-01-03T18:00:00Z' })], now)
+    const view = <HomeGlance glance={g} leagueCount={1} streakDays={null} />
+    expect(renderToString(view)).toMatch(/Sun,? 1:00.PM EST/)
+    const real = Intl.DateTimeFormat.prototype.resolvedOptions
+    const zone = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+      .mockImplementation(function (this: Intl.DateTimeFormat) { return { ...real.call(this), timeZone: 'America/Los_Angeles' } })
+    try {
+      render(view)
+      const line = screen.getByText(/First affected kickoff/).textContent
+      expect(line).toMatch(/Sun,? 10:00.AM PST/)
+      expect(line).not.toContain('UTC')
+    } finally {
+      zone.mockRestore()
+    }
+  })
+
+  it('says it is a title game when the first league to fix is in one, and not otherwise', () => {
+    const g = buildHomeGlance([league('a', { hurtStarters: 1 }), league('b')])
+    const view = (brackets: Record<string, 'contention' | 'competing'>) => (
+      <PlayoffBrackets.Provider value={brackets}><HomeGlance glance={g} leagueCount={2} streakDays={null} /></PlayoffBrackets.Provider>
+    )
+    const { container, rerender } = render(view({ a: 'contention' }))
+    expect(container.querySelector('.af-hgl-priority')?.textContent).toMatch(/^First up Title game\. /)
+    rerender(view({ a: 'competing', b: 'contention' }))
+    expect(container.querySelector('.af-hgl-priority')?.textContent).not.toContain('Title game')
   })
 
   it('sends a best-ball coverage gap directly to the waiver screen', () => {

@@ -136,7 +136,7 @@ import { CoreLeagueSkinBanner, CoreLeagueSkinFrame } from './CoreLeagueSkin'
 import { useLeagueSkinsHidden } from '@/hooks/useLeagueSkinsHidden'
 import '@/components/core-app/af-survivor-theme.css'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
-import { cfpPromoLive } from '@/lib/brackets/hubTournaments'
+import { cfpPromoPhase } from '@/lib/brackets/hubTournaments'
 import {
   LEAGUE_CHIP_SECTION,
   LEAGUE_RAIL_OMITTED_SECTIONS,
@@ -528,6 +528,8 @@ type AfCoreShellProps = {
   /** Your record and place per league — the "6-3 · 2nd" line on the list (lib/core-app/railRecords.ts). */
   railRecords?: Record<string, RailRecord> | null
   playoffBrackets?: Record<string, PlayoffBracketStatus>
+  /** Football's championship week, by the NFL calendar (lib/core-app/championshipWeek.ts). */
+  championshipWeek?: boolean
   playoffPositions?: Record<string, PlayoffPosition | null>
   /** Where each league stands, for the playoff order of the list (lib/core-app/leagueListOrder.ts). */
   leagueRanks?: LeagueListRanks | null
@@ -1497,7 +1499,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   const [skinsHidden] = useLeagueSkinsHidden()
   const railMsg = useMessages(railRowMessages)
   /* The CFP card's window: Nov 1 (weekly rankings, projected bracket) – Jan 25 (lib/brackets/hubTournaments.ts). */
-  const cfpSeasonLive = cfpPromoLive()
+  const cfpPhase = cfpPromoPhase()
   /*
    * The screen streams in after this shell paints, so the few pieces of chrome only a screen
    * can know (week label, tab badges, Chimmy's home signals, the live slate count) arrive by
@@ -3429,6 +3431,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               selected={props.selectedLeagueId}
               leagues={reviewLeagues}
               brackets={props.playoffBrackets}
+              championshipWeek={props.championshipWeek}
               lineup={props.urgencyBadges?.lineupLeagueIds}
               playoff={props.urgencyBadges?.playoff}
               homeScope={props.scope?.value}
@@ -3471,23 +3474,25 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           {/*
             The College Football Playoff card, AFTER the screen on home (2026-11-06 phone pass: work
             first, offers after). 2026-11-23 (owner): the generic "Bracket leagues — Explore and create"
-            ad is gone; in its place, ONLY during the college playoff window (lib/brackets/hubTournaments.ts
-            `cfpPromoLive`: Nov 1 – Jan 25), the CFP bracket. Its projection is synced from CFBD rankings
-            (lib/playoffs/syncCfpPreview.ts). Outside that window nothing is drawn here.
+            ad is gone; in its place, ONLY while a bracket can still be filled in (lib/brackets/hubTournaments.ts
+            `cfpPromoPhase`: Nov 1 to first-round day), the CFP bracket. Its projection is synced from CFBD
+            rankings (lib/playoffs/syncCfpPreview.ts) and is offered only until the real field is named.
           */}
-          {active === 'home' && cfpSeasonLive ? (
+          {active === 'home' && cfpPhase ? (
             <OptionalInfo storageKey="af-core-cfp">
-              <section className="af-core-bracket-promo" aria-labelledby="af-core-bracket-promo-title" data-testid="core-bracket-entry" data-promo="cfp" data-in-league={props.selectedLeagueId ? 'true' : undefined}>
+              <section className="af-core-bracket-promo" aria-labelledby="af-core-bracket-promo-title" data-testid="core-bracket-entry" data-promo="cfp" data-phase={cfpPhase} data-in-league={props.selectedLeagueId ? 'true' : undefined}>
                 <div className="af-core-bracket-promo-copy">
                   <p className="af-core-bracket-promo-kicker">{msg.cfpKicker}</p>
-                  <h2 id="af-core-bracket-promo-title">{msg.cfpTitle}</h2>
-                  <p>{msg.cfpBody}</p>
+                  <h2 id="af-core-bracket-promo-title">{cfpPhase === 'picks' ? msg.cfpPicksTitle : msg.cfpTitle}</h2>
+                  <p>{cfpPhase === 'picks' ? msg.cfpPicksBody : msg.cfpBody}</p>
                 </div>
                 <div className="af-core-bracket-promo-actions">
-                  <Link href="/brackets/cfp/preview" className="af-core-bracket-promo-button" data-testid="core-open-brackets">
-                    {msg.cfpPreview}
-                  </Link>
-                  <Link href="/brackets/leagues/new?sport=NCAAF&challengeType=playoff_challenge" className="af-core-bracket-promo-browse">
+                  {cfpPhase === 'projection' ? (
+                    <Link href="/brackets/cfp/preview" className="af-core-bracket-promo-button" data-testid="core-open-brackets">
+                      {msg.cfpPreview}
+                    </Link>
+                  ) : null}
+                  <Link href="/brackets/leagues/new?sport=NCAAF&challengeType=playoff_challenge" className={cfpPhase === 'picks' ? 'af-core-bracket-promo-button' : 'af-core-bracket-promo-browse'}>
                     {msg.cfpStart}
                   </Link>
                 </div>

@@ -13,6 +13,7 @@ import { leagueWeekFromSettings } from './seasonTimeline'
 import { importedGuillyFormat } from '@/lib/guillotine/importedGuillyHealth'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { lineupActionability } from './lineupActionability'
+import { lineupSeasonOpen } from '@/lib/season-week/seasonCouldHaveStarted'
 import { getByeWeeks } from './byeWeeks'
 import { isRuledOut } from './injuryStatus'
 
@@ -1257,6 +1258,9 @@ async function loadDash34Data(
     return Boolean(e && (e.eliminated || e.rosterEmpty))
   }
 
+  // Drafted for a season that has not begun: no lineup to fix yet, so none of its players are in doubt either.
+  const upcoming = new Set(active.filter((l) => !lineupSeasonOpen(l, now)).map((l) => l.id))
+
   const leagueRowById = new Map(active.map((l) => [l.id, l]))
   const bestBallLeagues = new Set(
     [...rosterByLeague.keys()].filter((id) => {
@@ -1276,7 +1280,7 @@ async function loadDash34Data(
 
   for (const [leagueId, roster] of rosterByLeague) {
     // A league you are out of has no lineup, so none of its players are "in doubt" for you.
-    if (outOfLeague(leagueId)) continue
+    if (outOfLeague(leagueId) || upcoming.has(leagueId)) continue
     const bestBallHere = bestBallLeagues.has(leagueId)
     let total = 0
     let starting = 0
@@ -1383,7 +1387,9 @@ async function loadDash34Data(
     const team = teamByLeague.get(row.id) ?? null
     const hurt = hurtByLeague.get(row.id) ?? NO_HURT
     const roster = rosterByLeague.get(row.id)
-    const stage = roster?.leagueStatus ?? stageOf(row)
+    const told = roster?.leagueStatus ?? stageOf(row)
+    // A draft still to come keeps its own word; anything else in a season that has not begun is waiting for it.
+    const stage = upcoming.has(row.id) && !['pre_draft', 'setup', 'drafting'].includes(String(told ?? '')) ? 'upcoming' : told
     const format = formatByLeague.get(row.id)
     const bestBall = Boolean(roster?.bestBall) || isBestBallLeagueRow({
       bestBallMode: format?.bestBallMode ?? null,
@@ -1405,7 +1411,7 @@ async function loadDash34Data(
     })
     hurt.startingUnavailable = eligibility.hurtStarters
     if (bestBall && roster && !eliminated && !eliminationRosterEmpty
-      && !['pre_draft', 'setup', 'drafting', 'complete', 'completed', 'offseason'].includes(String(stage ?? ''))) {
+      && !['pre_draft', 'setup', 'drafting', 'upcoming', 'complete', 'completed', 'offseason'].includes(String(stage ?? ''))) {
       const slots = roster.verification?.slots ?? startingSeats(format?.settings, row.sport)
       for (const alert of bestBallDepthAlerts(slots, roster.all.map((id) => {
         const d = designationOf(id)
@@ -1495,7 +1501,7 @@ async function loadDash34Data(
       needsWaivers: eligibility.needsWaivers,
       lineupVerification: rosterByLeague.get(row.id)?.verification ?? null,
       // A league you are out of has no lineup to flag (see `eliminationByLeague`).
-      flaggedStarters: (eliminated || eliminationRosterEmpty ? [] : rosterByLeague.get(row.id)?.orderedStarters ?? []).flatMap((pid, index) => {
+      flaggedStarters: (eliminated || eliminationRosterEmpty || upcoming.has(row.id) ? [] : rosterByLeague.get(row.id)?.orderedStarters ?? []).flatMap((pid, index) => {
         const d = designationOf(pid)
         const settled = d && starterWeek(d.sport, d.team, rosterByLeague.get(row.id)?.verification?.week).verdict === 'done'
         return d && isUnavailable(d.status) && !settled ? [{ playerId: pid, name: d.name, status: d.status, slot: rosterByLeague.get(row.id)?.verification?.slots[index] ?? 'Starter', index }] : []
@@ -1524,7 +1530,7 @@ async function loadDash34Data(
           settings: format?.settings ?? null,
         }),
         eliminated,
-        inSeason: !['drafting', 'pre_draft', 'setup', 'complete', 'completed'].includes(String(stage ?? '')),
+        inSeason: !['drafting', 'pre_draft', 'setup', 'upcoming', 'complete', 'completed'].includes(String(stage ?? '')),
       },
       isCommissioner: commish,
       // No `LeagueTeam` row on production carries a result, so there is no score

@@ -275,6 +275,7 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+:where(html[data-mode='light']) .af-core .af-playoff-position { color: var(--accent); }
 .af-core .af-playoff-position:is([data-position=outside], [data-fact=missed], [data-fact=no-picks]) { color: var(--text2); }
 .af-core .af-rail-row .af-playoff-position { margin-top: 4px; }
 
@@ -382,12 +383,13 @@
   font: 700 15px/1.35 var(--field-body);
 }
 .af-core .af-title-race > span { color: var(--accent); font: 400 23px/1.2 var(--field-script); }
-.af-core .af-title-race small { color: var(--field-muted); font-size: 13px; }
+.af-core .af-title-race small { color: var(--muted); font-size: 13px; }
 .af-core .af-title-race b { margin-left: auto; color: var(--accent); font-size: 13px; }
 .af-core .af-title-race:hover b { text-decoration: underline; }
 .af-core .af-title-race:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (max-width: 540px) {
-  .af-core .af-title-race { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; }
+  /* The script heading's tails hang 8px under its line; closer than that they strike the words below. */
+  .af-core .af-title-race { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
   .af-core .af-title-race > span { font-size: 21px; }
   .af-core .af-title-race strong { grid-column: 1; grid-row: 2; font-size: 14px; }
   .af-core .af-title-race small { grid-area: 1 / 2; text-align: right; }
@@ -408,7 +410,8 @@
 .af-core .af-playoff-actions a > span:first-child { flex: 1; min-width: 0; }
 .af-core .af-playoff-actions strong { margin-inline-end: 12px; }
 .af-core .af-playoff-actions [data-action=lineup] strong { color: #ffca78; }
-.af-core .af-playoff-actions bdi { color: var(--field-muted); overflow-wrap: anywhere; }
+html[data-mode='light'] .af-core .af-playoff-actions [data-action=lineup] strong { color: var(--warn); }
+.af-core .af-playoff-actions bdi { color: var(--muted); overflow-wrap: anywhere; }
 .af-core .af-playoff-actions small { font-size: 13px; }
 .af-core .af-playoff-actions time { max-width: 42%; font-size: 13px; text-align: right; }
 .af-core .af-playoff-actions a > span:last-child { color: var(--accent); font-size: 18px; }

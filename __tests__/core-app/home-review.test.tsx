@@ -52,6 +52,7 @@ it('applies saved filters and publishes only run leagues with the card off, neve
   expect(screen.getByText(/Week 14 · Over 24h old/)).toBeTruthy()
   expect(screen.getByText(/Week 15 · Read/)).toBeTruthy()
   expect(screen.queryByText(/Scores available/)).toBeNull()
+  expect(document.body.textContent).toMatch(/Week 15 · Read Dec 17, 8:00.AM EST/)
   cleanup()
   expect(publish).toHaveBeenLastCalledWith(null)
 })

@@ -217,6 +217,7 @@ import { parseFilter, parseView, type LineupSignal } from '@/lib/core-app/portfo
 import { getTodayStrip } from '@/lib/core-app/todayStrip'
 import { getPlayFeed } from '@/lib/live/playFeedPresentation'
 import { homeTitleOdds } from '@/lib/core-app/homeTitleOdds'
+import { inNflChampionshipWeek } from '@/lib/core-app/championshipWeek'
 import { getRecentTrades } from '@/lib/core-app/recentTrades'
 import { getCrossLeagueValueActions } from '@/lib/core-app/crossLeagueValueActions'
 import { getSinceLastVisit, snapshotStandings } from '@/lib/core-app/sinceLastVisit'
@@ -1943,6 +1944,7 @@ export default async function AfCorePage({
       railMatchups={undefined}
       railRecords={railRecords}
       playoffBrackets={bracketsInListOrder(railPlayoffBrackets, leagueRanks)}
+      championshipWeek={inNflChampionshipWeek(now)}
       playoffPositions={Object.fromEntries(playedLeagues.map(l => [
         l.id,
         pausedSyncLeagueIds?.has(l.id) ? null : playoffPosition(

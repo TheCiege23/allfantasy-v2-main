@@ -82,16 +82,28 @@ export function hubSeasonYear(tournament: HubTournament, now: Date = new Date())
   return now.getUTCMonth() <= 1 ? year - 1 : year
 }
 
+/** The third Friday of December, noon Eastern: first-round day (Dec 20 2024, Dec 19 2025, Dec 18 2026). */
+function cfpFirstRoundDay(year: number): number {
+  const firstOfDecember = new Date(Date.UTC(year, 11, 1)).getUTCDay()
+  return Date.UTC(year, 11, 1 + ((5 - firstOfDecember + 7) % 7) + 14, 17)
+}
+
+export type CfpPromoPhase = "projection" | "picks"
+
 /**
- * The College Football Playoff card's window on the /core home (2026-11-23): from Nov 1 — the weekly CFP
- * rankings, and the projected bracket synced from them (lib/playoffs/syncCfpPreview.ts) — through the end
- * of this hub's own `ncaaf` window (Jan 25).
+ * What the College Football Playoff card on the /core home can honestly offer today, or null for no card.
  *
- * ⚠ NOT the hub's `ncaaf` window alone: its months are 0-based, so `startMonth: 11` is DECEMBER, and the
- * card would have stayed hidden through the whole rankings month that is the reason to show it.
+ *   projection  Nov 1 → the committee names the field (the Sunday 12 days before the first round)
+ *   picks       the field is set → first-round day
+ *   null        from first-round day on: brackets lock when the first game begins (`assertBracketOpen`)
+ *
+ * ⚠ IT USED TO RUN TO JANUARY 25. On 2026-12-29 the home still asked "Who makes the 12?" eleven days after picks
+ * locked, with a button to start a challenge nobody could fill in and a link to a November projection.
  */
-export function cfpPromoLive(now: Date = new Date()): boolean {
-  const win = windowAround("ncaaf", now)
-  const startYear = new Date(win.start).getUTCFullYear()
-  return now.getTime() >= Date.UTC(startYear, 10, 1) && now.getTime() <= win.end
+export function cfpPromoPhase(now: Date = new Date()): CfpPromoPhase | null {
+  const year = now.getUTCFullYear()
+  const at = now.getTime()
+  const firstRound = cfpFirstRoundDay(year)
+  if (at < Date.UTC(year, 10, 1) || at >= firstRound) return null
+  return at >= firstRound - 12 * DAY ? "picks" : "projection"
 }
