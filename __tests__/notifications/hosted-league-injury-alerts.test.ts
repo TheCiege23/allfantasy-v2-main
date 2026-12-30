@@ -1,9 +1,11 @@
 // @vitest-environment node
 /**
- * Instant injury alerts in leagues hosted here: NBA, NHL and men's college basketball.
+ * Instant injury alerts outside football: leagues hosted here (NBA, NHL, men's college basketball, MLB) and
+ * NBA leagues imported from Sleeper.
  *
- * Their rosters hold Rolling Insights numbers, and the alert looked only for Sleeper, CFBD and Fantrax ids,
- * so no hosted manager in these sports was ever told by the instant path. One number is a different person in
+ * Hosted rosters hold Rolling Insights numbers, and the alert looked only for Sleeper, CFBD and Fantrax ids,
+ * so no hosted manager in these sports was ever told by the instant path. Sleeper NBA rosters hold Sleeper's
+ * NBA numbers, and the alert asked for them in the football column. One number is a different person in
  * every sport, and again in a Sleeper-imported league, so the roster table below holds the same number in all
  * of them. The fake database applies the real `where`, so these tests fail on the wrong rows, not on wording.
  */
@@ -18,6 +20,11 @@ const h = vi.hoisted(() => ({
   news: [] as Array<Record<string, unknown>>,
   cache: new Map<string, { data: unknown }>(),
   spotQueries: [] as unknown[],
+  /** `rosters`: the imported leagues, as their platform sent them. */
+  rosters: [] as Array<Record<string, any>>,
+  profiles: [] as Array<Record<string, unknown>>,
+  rosterQueries: [] as unknown[][],
+  lineupChecks: [] as Array<Record<string, unknown>>,
   dispatch: vi.fn(),
   duringLineupCheck: null as null | (() => Promise<void>),
 }))
@@ -46,12 +53,25 @@ vi.mock('@/lib/prisma', () => {
       redraftRosterPlayer: {
         findMany: async ({ where }: { where: Row }) => { h.spotQueries.push(where); return h.spots.filter((s) => matches(s, where)) },
       },
-      playerIdentityMap: { findMany: async ({ where }: { where: Row }) => h.identities.filter((p) => matches(p, where)) },
+      // Only the columns asked for: an id the code forgets to select is an id it never has.
+      playerIdentityMap: {
+        findMany: async ({ where, select }: { where: Row; select: Record<string, boolean> }) =>
+          h.identities.filter((p) => matches(p, where)).map((p) => Object.fromEntries(Object.entries(p).filter(([column]) => select[column]))),
+      },
       sportsInjury: { findMany: async ({ where }: { where: { sport: string } }) => h.injuries.filter((i) => i.sport === where.sport), findFirst: async () => null },
       playerNewsRecord: { findMany: async () => h.news.filter((n) => !n.sent), updateMany: async ({ where }: { where: { id: { in: string[] } } }) => { for (const n of h.news) if (where.id.in.includes(n.id as string)) n.sent = true } },
-      roster: { findMany: async () => [] },
-      userProfile: { findMany: async () => [], findUnique: async () => null },
-      $queryRawUnsafe: async () => [],
+      roster: { findMany: async ({ where }: { where: Row }) => h.rosters.filter((r) => matches(r, where)) },
+      userProfile: {
+        findMany: async ({ where }: { where: Row }) => h.profiles.filter((p) => matches(p, where)),
+        findUnique: async ({ where }: { where: Row }) => h.profiles.find((p) => matches(p, where)) ?? null,
+      },
+      // The real query picks platform and sport, then any roster with the id anywhere in its JSON; the code confirms it.
+      $queryRawUnsafe: async (_sql: string, ...args: unknown[]) => {
+        h.rosterQueries.push(args)
+        const [platform, sport, , , id] = args
+        return h.rosters.filter((r) => r.league.platform === platform && r.league.sport === sport && JSON.stringify(r.playerData).includes(`"${id}"`))
+          .map((r) => ({ leagueId: r.leagueId, platformUserId: r.platformUserId, playerData: r.playerData, redraftOwnerId: r.redraftRoster?.ownerId ?? null }))
+      },
       sportsDataCache: {
         findMany: async ({ where }: { where: { cacheKey: { in: string[] } } }) =>
           where.cacheKey.in.filter((k) => h.cache.has(k)).map((cacheKey) => ({ cacheKey, data: h.cache.get(cacheKey)!.data })),
@@ -72,6 +92,7 @@ vi.mock('@/lib/prisma', () => {
 vi.mock('@/lib/notifications/NotificationDispatcher', () => ({ dispatchNotification: h.dispatch }))
 vi.mock('@/lib/notifications/lineupImpact', () => ({
   resolveLineupImpacts: async (a: { leagueIds: string[]; startingLeagueIds: string[]; bucket: never; prior: never }) => {
+    h.lineupChecks.push(a)
     const other = h.duringLineupCheck
     h.duringLineupCheck = null
     await other?.()
@@ -96,7 +117,7 @@ vi.mock('@/lib/follows/teamFollows', () => ({ listFollowerIdsForTeam: async () =
 vi.mock('@/lib/follows/teamFollowAlerts', () => ({ resolveNewsTeam: async () => null, withinTeamFollowDailyCap: async (ids: string[]) => ids }))
 
 import { notifySyncedInjuries } from '@/lib/engagement-alerts/injuryAlerts'
-import { hostedRosterSpotWhere } from '@/lib/notifications/hostedRosterAlerts'
+import { hostedRosterSpotWhere, isHostedAlertSport } from '@/lib/notifications/hostedRosterAlerts'
 import { claimPlayerNews, releasePlayerNews } from '@/lib/notifications/playerNewsGate'
 import { dispatchPendingPlayerNewsNotifications } from '@/lib/notifications/PlayerNewsNotificationService'
 import { resolvePlayerNewsIdentity, resolvePlayerNewsRecipients } from '@/lib/notifications/playerNewsRecipients'
@@ -128,25 +149,29 @@ beforeEach(() => {
   h.dispatch.mockResolvedValue({ requested: 1, delivered: 1, suppressed: 0, failed: 0 })
   h.cache.clear()
   h.spotQueries.length = 0
+  h.rosterQueries.length = 0
+  h.lineupChecks.length = 0
+  h.rosters = []
+  h.profiles = []
   h.injuries = []
   h.news = []
   h.duringLineupCheck = null
-  // One number, eight different people: five hosted sports, and three more in Sleeper-imported leagues.
+  // One number, nine different people: five hosted sports, and four more in Sleeper-imported leagues.
   h.identities = [
     identity('NFL', { sleeperId: NUMBER, rollingInsightsId: '900' }),
     ...['NBA', 'NHL', 'NCAAB', 'MLB'].map((s) => identity(s, { sleeperId: null, rollingInsightsId: NUMBER })),
   ]
   h.spots = [
     ...['NFL', 'NBA', 'NHL', 'NCAAB', 'MLB'].map((s) => spot(s, 'manual')),
-    ...['NBA', 'NHL', 'NCAAB'].map((s) => spot(s, 'sleeper')),
+    ...['NBA', 'NHL', 'NCAAB', 'MLB'].map((s) => spot(s, 'sleeper')),
   ]
 })
 
 describe('who is told', () => {
-  it.each(['NBA', 'NHL', 'NCAAB'])('🛑 a hosted %s manager is told, and nobody in another sport or in an imported league with the same number', async (sport) => {
+  it.each(['NBA', 'NHL', 'NCAAB', 'MLB'])('🛑 a hosted %s manager is told, and nobody in another sport or in an imported league with the same number', async (sport) => {
     expect(await told(sport)).toEqual([`manual-${sport}`])
   })
-  it.each(['NBA', 'NHL', 'NCAAB'])('a dropped %s player and a finished season tell nobody', async (sport) => {
+  it.each(['NBA', 'NHL', 'NCAAB', 'MLB'])('a dropped %s player and a finished season tell nobody', async (sport) => {
     h.spots = [spot(sport, 'manual', { droppedAt: new Date() }), spot(sport, 'manual', { status: 'complete', ownerId: 'last-year' })]
     expect(await told(sport)).toEqual([])
   })
@@ -159,16 +184,16 @@ describe('who is told', () => {
       roster: { season: { status: { notIn: ['complete', 'completed', 'archived'] } } },
     }])
   })
-  it('the hosted match exists for these three sports only, and never without a number', () => {
-    for (const sport of ['NBA', 'nhl', 'NCAAB']) expect(hostedRosterSpotWhere({ sport, rollingInsightsId: NUMBER }), sport).not.toBeNull()
-    for (const sport of ['NFL', 'NCAAF', 'MLB', 'SOCCER', '']) expect(hostedRosterSpotWhere({ sport, rollingInsightsId: NUMBER }), sport).toBeNull()
+  it('the hosted match exists for these four sports only, and never without a number', () => {
+    for (const sport of ['NBA', 'nhl', 'NCAAB', 'mlb']) expect(hostedRosterSpotWhere({ sport, rollingInsightsId: NUMBER }), sport).not.toBeNull()
+    for (const sport of ['NFL', 'NCAAF', 'SOCCER', '']) expect(hostedRosterSpotWhere({ sport, rollingInsightsId: NUMBER }), sport).toBeNull()
     expect(hostedRosterSpotWhere({ sport: 'NBA', rollingInsightsId: null })).toBeNull()
     expect(hostedRosterSpotWhere({ sport: 'NBA', rollingInsightsId: ' ' })).toBeNull()
   })
 })
 
 describe('what a hosted manager gets', () => {
-  it.each(['NBA', 'NHL', 'NCAAB'])('%s: a starter ruled out is a lineup alert, a bench player is the bell only', async (sport) => {
+  it.each(['NBA', 'NHL', 'NCAAB', 'MLB'])('%s: a starter ruled out is a lineup alert, a bench player is the bell only', async (sport) => {
     h.spots.push(spot(sport, 'manual', { ownerId: 'bench', slotType: 'bench' }))
     injured(sport)
     await notifySyncedInjuries(sport)
@@ -182,7 +207,7 @@ describe('the instant path and the 15-minute check never tell one manager the sa
   const instant = (sport: string) => notifySyncedInjuries(sport)
   const check = () => dispatchPendingPlayerNewsNotifications()
 
-  it.each(['NBA', 'NHL', 'NCAAB'])('%s: whichever runs first, one alert', async (sport) => {
+  it.each(['NBA', 'NHL', 'NCAAB', 'MLB'])('%s: whichever runs first, one alert', async (sport) => {
     for (const order of [[() => instant(sport), check], [check, () => instant(sport)]]) {
       h.dispatch.mockClear(); h.cache.clear()
       injured(sport); story(sport, `${NAME} ruled out Wednesday`)
@@ -274,5 +299,118 @@ describe('taking an alert', () => {
     const read = vi.spyOn(prisma.sportsDataCache, 'findMany').mockRejectedValueOnce(new Error('database busy'))
     expect(await claimPlayerNews('u', out, 'news_check')).toBe(true)
     read.mockRestore()
+  })
+})
+
+describe('NBA leagues imported from Sleeper', () => {
+  /*
+   * One number, four people: a football player, the basketball player our hosted leagues mean by it, the one
+   * Sleeper means by it, and the one ESPN means by it. (2133 really is Davante Adams and Anthony Edwards.)
+   */
+  const STAR = 'Sleeper Star'
+  const HIS_NUMBER_HERE = '777'
+  const imported = (platform: string, sport: string, owner: string, over: Row & { starters?: string[] } = {}) => {
+    const { starters = [NUMBER], ...rest } = over
+    return { leagueId: `league-${owner}`, platformUserId: `platform-${owner}`, managerUserId: null, redraftRoster: null,
+      playerData: { players: [NUMBER, '55'], starters }, league: { platform, sport, teams: [] }, ...rest }
+  }
+  const toldAbout = async (name: string, sport: string) => {
+    const r = await resolvePlayerNewsIdentity({ sport, playerName: name, team: 'MIN' })
+    if (r.status !== 'resolved') throw new Error(r.reason)
+    return [...(await resolvePlayerNewsRecipients(r.identity)).byUser.keys()].sort()
+  }
+  const starOut = () => { h.injuries = [{ sport: 'NBA', playerName: STAR, team: 'MIN', status: 'Out', source: 'espn', externalId: '1', date: new Date() }] }
+
+  beforeEach(() => {
+    h.identities.push({ id: 'person-star', sport: 'NBA', canonicalName: STAR, normalizedName: 'sleeper star', currentTeam: 'MIN',
+      sleeperId: null, sleeperNbaId: NUMBER, rollingInsightsId: HIS_NUMBER_HERE })
+    h.spots = ['NFL', 'NBA'].map((s) => spot(s, 'manual'))
+    h.rosters = [
+      imported('sleeper', 'NBA', 'hoops'),
+      imported('sleeper', 'NFL', 'football'),
+      imported('sleeper', 'MLB', 'baseball'),
+      imported('espn', 'NBA', 'espn-hoops'),
+    ]
+    h.profiles = ['hoops', 'football', 'baseball', 'espn-hoops'].map((u) => ({ userId: u, sleeperUserId: `platform-${u}` }))
+  })
+
+  it('🛑 his Sleeper manager is told, and nobody holding the same number in another sport, on another platform or in a league hosted here', async () => {
+    expect(await toldAbout(STAR, 'NBA')).toEqual(['hoops'])
+    // The same number the other way round: each of the other people reaches only his own managers.
+    expect(await toldAbout(NAME, 'NBA')).toEqual(['manual-NBA'])
+    expect(await toldAbout(NAME, 'NFL')).toEqual(['football', 'manual-NFL'])
+  })
+  it('a basketball player with no Sleeper NBA id reaches no Sleeper league, whatever sits in the football column', async () => {
+    Object.assign(h.identities.find((p) => p.id === 'person-star')!, { sleeperNbaId: null, sleeperId: NUMBER })
+    h.spots = []
+    expect(await toldAbout(STAR, 'NBA')).toEqual([])
+    expect(h.rosterQueries.map(([platform]) => platform)).not.toContain('sleeper')
+  })
+  it('a football player is asked for by his football id, with the same query as before', async () => {
+    Object.assign(h.identities.find((p) => p.sport === 'NFL')!, { sleeperNbaId: '4' })
+    await toldAbout(NAME, 'NFL')
+    expect(h.rosterQueries).toEqual([
+      ['sleeper', 'NFL', JSON.stringify([NUMBER]), null, NUMBER, NUMBER],
+      ['yahoo', 'NFL', JSON.stringify([`sleeper:${NUMBER}`]), null, `sleeper:${NUMBER}`, null],
+    ])
+  })
+  it('🛑 a starter ruled out is a lineup alert, a bench player is the bell only', async () => {
+    h.rosters.push(imported('sleeper', 'NBA', 'benched', { starters: ['55'] }))
+    h.profiles.push({ userId: 'benched', sleeperUserId: 'platform-benched' })
+    starOut()
+    await notifySyncedInjuries('NBA')
+    expect(sentTo('hoops')).toMatchObject([{ category: 'lineup_alerts', title: `🚨 ${STAR} is OUT — your lineup options`, skipChannels: { sms: true } }])
+    expect(sentTo('benched')).toMatchObject([{ category: 'injury_alerts', skipChannels: { sms: true, email: true } }])
+    expect(sent()).toHaveLength(2)
+  })
+  it('the lineup check is given his id in his own sport', async () => {
+    starOut()
+    await notifySyncedInjuries('NBA')
+    expect(h.lineupChecks).toMatchObject([{ sport: 'NBA', sleeperId: NUMBER }])
+    h.lineupChecks.length = 0
+    injured('NFL')
+    await notifySyncedInjuries('NFL')
+    expect(h.lineupChecks.length).toBeGreaterThan(0)
+    for (const check of h.lineupChecks) expect(check).toMatchObject({ sport: 'NFL', sleeperId: NUMBER })
+  })
+  it('🛑 one manager with him in a Sleeper league and in a league hosted here gets one alert', async () => {
+    h.spots.push(spot('NBA', 'manual', { playerId: HIS_NUMBER_HERE, playerName: STAR,
+      roster: { ownerId: 'hoops', leagueId: 'league-second', season: { status: 'active', league: { platform: 'manual' } } } }))
+    starOut()
+    await notifySyncedInjuries('NBA')
+    expect(sentTo('hoops')).toHaveLength(1)
+    expect([...(h.lineupChecks[0]!.startingLeagueIds as string[])].sort()).toEqual(['league-hoops', 'league-second'])
+  })
+  it('🛑 the instant path and the 15-minute check tell him once, whichever runs first', async () => {
+    // The news check finds him by name in our copy of his Sleeper league.
+    h.spots.push(spot('NBA', 'sleeper', { ownerId: 'hoops', playerName: STAR }))
+    const instant = () => notifySyncedInjuries('NBA')
+    const check = () => dispatchPendingPlayerNewsNotifications()
+    for (const order of [[instant, check], [check, instant]]) {
+      h.dispatch.mockClear(); h.cache.clear()
+      starOut()
+      h.news = [{ id: 'news-star', sport: 'NBA', playerName: STAR, team: 'MIN', headline: `${STAR} ruled out Wednesday`, body: null, impact: 'medium', publishedAt: new Date() }]
+      await order[0]!()
+      expect(sentTo('hoops')).toHaveLength(1)
+      await order[1]!()
+      expect(sentTo('hoops')).toHaveLength(1)
+    }
+  })
+})
+
+describe('hosted baseball', () => {
+  it('🛑 the alert is taken before it is sent, so the 15-minute check cannot send it too', async () => {
+    expect(isHostedAlertSport('MLB')).toBe(true)
+    injured('MLB', '10-day IL'); story('MLB', `${NAME} placed on 10-day injured list`)
+    h.duringLineupCheck = async () => { await notifySyncedInjuries('MLB') }
+    await dispatchPendingPlayerNewsNotifications()
+    expect(sentTo('manual-MLB')).toHaveLength(1)
+    const his = [...h.cache].filter(([k]) => k.startsWith('pn-told:') && k.includes(':manual-MLB:'))
+    expect(his.map(([, row]) => (row.data as { by?: string }).by)).toEqual(['injury_sync'])
+  })
+  it('a starter put on the injured list is a lineup alert', async () => {
+    injured('MLB', '15-day IL')
+    await notifySyncedInjuries('MLB')
+    expect(sentTo('manual-MLB')).toMatchObject([{ category: 'lineup_alerts' }])
   })
 })
