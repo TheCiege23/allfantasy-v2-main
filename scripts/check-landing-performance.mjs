@@ -74,7 +74,9 @@ async function run() {
               processingStart: entry.processingStart,
               processingEnd: entry.processingEnd,
             });
-            if (duration > window.__AF_PERF_BUDGET__.inp) {
+            // INP is about interactions. Events nobody made (a pointer "entering" while the page loads)
+            // have no interactionId; the report still names the slowest of them.
+            if (entry.interactionId > 0 && duration > window.__AF_PERF_BUDGET__.inp) {
               window.__AF_PERF_BUDGET__.inp = duration;
             }
           }
@@ -128,11 +130,26 @@ async function run() {
     await page.goto(baseUrl, { waitUntil: "load", timeout: 60_000 });
     await page.waitForSelector('[data-testid="landing-hero-headline"]', { timeout: 20_000 });
 
-    const modeToggle = page.locator('button[aria-label$="Mode"]').first();
-    if ((await modeToggle.count()) > 0) {
-      await modeToggle.click({ timeout: 10_000 });
-      await page.waitForTimeout(400);
-    }
+    /*
+     * Found by `data-mode-setting`, which the button carries only once it works, never by its label.
+     * This looked for a label ending in "Mode" and skipped the click when it found none. The label had
+     * become "Current theme: Dark · Switch to Light theme", so nothing was clicked and the INP budget
+     * judged whatever the browser reported while the page loaded (#5372). A missing or dead button now
+     * fails the check.
+     */
+    const modeToggle = page.locator("button[data-mode-setting]").first();
+    await modeToggle.waitFor({ state: "visible", timeout: 20_000 });
+    const before = await modeToggle.getAttribute("data-mode-setting");
+    await modeToggle.click({ timeout: 10_000 });
+    await page.waitForFunction(
+      (previous) => {
+        const current = document.querySelector("button[data-mode-setting]")?.getAttribute("data-mode-setting");
+        return Boolean(current) && current !== previous;
+      },
+      before,
+      { timeout: 10_000 },
+    );
+    await page.waitForTimeout(400);
 
     // Let buffered observers flush.
     await page.waitForTimeout(800);

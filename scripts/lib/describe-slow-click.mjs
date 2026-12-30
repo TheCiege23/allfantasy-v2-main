@@ -8,18 +8,18 @@ const ms = (value) => `${Math.round(value)} ms`;
  * painting: everything after them up to the next frame (late updates, styles, layout, drawing)
  *
  * The browser also reports events nobody made, such as a pointer "entering" the page while it loads.
- * Those carry no interactionId, and the real INP metric leaves them out, but the budget here counts
- * them. So the slowest event is named, and the slowest real interaction gets its own line.
+ * Those carry no interactionId, and INP leaves them out. They are still named here, because a slow one
+ * means the page was busy starting; the slowest real interaction, which the budget judges, comes second.
  */
 export function describeSlowClick(events, frames = []) {
-  if (events.length === 0) return ["- INP parts: no slow event was recorded"];
+  if (events.length === 0) return ["- Slowest event: no slow event was recorded"];
   const longest = (list) => list.reduce((a, b) => (b.duration > a.duration ? b : a));
   const slowest = longest(events);
   const start = slowest.startTime;
   const end = start + slowest.duration;
   const interactions = events.filter((event) => event.interactionId > 0);
 
-  const lines = [describeParts("INP parts", slowest, events)];
+  const lines = [describeParts("Slowest event", slowest, events)];
   lines.push(
     interactions.length > 0
       ? describeParts("Slowest real interaction", longest(interactions), events)
@@ -48,7 +48,8 @@ function describeParts(label, event, events) {
   const start = event.startTime;
   const end = start + event.duration;
   const together = events.filter((other) => other.startTime >= start && other.startTime < end);
-  const firstHandler = Math.min(...together.map((other) => other.processingStart));
+  // The browser rounds a duration to 8 ms, so a handler can start just after the event's rounded end.
+  const firstHandler = Math.min(end, ...together.map((other) => other.processingStart));
   const lastHandler = Math.min(end, Math.max(...together.map((other) => other.processingEnd)));
   const kind = event.interactionId > 0 ? "" : ", not a real interaction";
   return (
