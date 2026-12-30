@@ -70,6 +70,25 @@ describe('the Switch to AllFantasy card', () => {
     expect(assign).not.toHaveBeenCalled()
   })
 
+  it('keeps the switch closed until the reviewed point values have been saved', async () => {
+    const review = { version: 'v1', players: [], scoring: { accepted: false, omitted: ['QB rating'], approximated: [],
+      categories: [{ key: 'passing_td', label: 'Passing touchdowns', points: 4, original: 4 }] } }
+    fetchMock.mockImplementationOnce(() => json(200, { ...READY, review, status: 'blocked',
+      items: [{ code: 'scoring_inexact', severity: 'blocker', title: 'Review scoring', action: 'Check points' }] }))
+      .mockImplementationOnce(() => json(200, READY))
+    render(<NativeReadinessCard leagueId="L1" />)
+    fireEvent.click(await screen.findByTestId('open-switch-review'))
+    expect(screen.getByText(/QB rating/)).toBeTruthy()
+    expect(screen.queryByTestId('native-switch-start')).toBeNull()
+    fireEvent.change(screen.getByTestId('review-points-passing_td'), { target: { value: '5.5' } })
+    fireEvent.click(screen.getByTestId('accept-scoring'))
+    fireEvent.click(screen.getByTestId('save-switch-review'))
+    expect(await screen.findByTestId('native-switch-start')).toBeTruthy()
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toMatchObject({
+      version: 'v1', scoring: { accepted: true, adjustments: { passing_td: 5.5 } },
+    })
+  })
+
   it('offers no switch while something blocks it', async () => {
     fetchMock.mockImplementationOnce(() => json(200, { ...READY, status: 'blocked', items: [{ code: 'season_in_progress', severity: 'blocker', title: 'The season is still being played', action: 'Switch in the offseason.' }] }))
     render(<NativeReadinessCard leagueId="L1" />)

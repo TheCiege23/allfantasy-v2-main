@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { NativeReadinessItem, NativeReadinessReport } from '@/lib/league/nativeReadiness'
+import { NativeSwitchReviewPanel } from './NativeSwitchReviewPanel'
 import { NATIVE_SWITCH_ANCHOR } from '@/lib/league/makeNativeLeague'
 import { ConfirmHostCommissioner, HostCommissionerOnly, type HostCommissionerNames } from './HostCommissionerOnly'
 
@@ -61,8 +62,9 @@ function ItemRow({ item, index }: { item: NativeReadinessItem; index?: number })
 
 export type SwitchState = { confirming: boolean; busy?: boolean; weeklyLineups?: boolean; isCommissioner?: boolean; error?: string | null }
 
-export function NativeReadinessView({ report, onRecheck, rechecking = false, now = Date.now(), switchState, onStartSwitch, onCancelSwitch, onConfirmSwitch, onWeeklyLineups, onIsCommissioner }: {
+export function NativeReadinessView({ report, onReviewSaved, onRecheck, rechecking = false, now = Date.now(), switchState, onStartSwitch, onCancelSwitch, onConfirmSwitch, onWeeklyLineups, onIsCommissioner }: {
   report: SwitchReport
+  onReviewSaved?: (next: SwitchReport) => void
   onRecheck?: () => void
   rechecking?: boolean
   now?: number
@@ -73,6 +75,8 @@ export function NativeReadinessView({ report, onRecheck, rechecking = false, now
   onWeeklyLineups?: (accepted: boolean) => void
   onIsCommissioner?: (confirmed: boolean) => void
 }) {
+  const [reviewOpen, setReviewOpen] = useState(false)
+  const [saved, setSaved] = useState(false)
   if (report.status === 'native') return null
   const blockers = report.items.filter((item) => item.severity === 'blocker')
   const headsUps = report.items.filter((item) => item.severity === 'heads_up')
@@ -113,7 +117,24 @@ export function NativeReadinessView({ report, onRecheck, rechecking = false, now
         </div>
       ) : null}
 
-      {confirming ? (
+      {report.review && onReviewSaved && !confirming ? (
+        reviewOpen ? (
+          <NativeSwitchReviewPanel key={report.review.version} report={report} review={report.review}
+            onCancel={() => setReviewOpen(false)}
+            onSaved={next => { setReviewOpen(false); setSaved(true); onReviewSaved(next) }} />
+        ) : (
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <button type="button" data-testid="open-switch-review" disabled={rechecking}
+              className="min-h-[44px] rounded-lg border border-cyan-300/40 bg-cyan-400/10 px-4 text-sm font-bold text-cyan-100"
+              onClick={() => { setReviewOpen(true); setSaved(false) }}>
+              {report.review.players.length ? report.review.scoring ? 'Review players and scoring' : 'Review player matches' : 'Review scoring'}
+            </button>
+            {saved ? <span className="text-xs text-emerald-200" role="status">Review saved for this league.</span> : null}
+          </div>
+        )
+      ) : null}
+
+      {reviewOpen ? null : confirming ? (
         <div className="mt-3 rounded-xl border border-white/[0.08] bg-black/20 p-3" data-testid="native-switch-confirm">
           <p className="text-sm font-black text-white">When you switch</p>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-5 text-white/70">
@@ -245,13 +266,14 @@ export function NativeReadinessCard({ leagueId }: { leagueId: string }) {
         // Something changed since the check: show what stops it now, in place of the confirm step.
         setLoad({ kind: 'ok', report: { ...load.report, status: 'blocked', items: [...body.blockers, ...load.report.items.filter((i) => i.severity === 'heads_up')] } })
         setSwitchState({ confirming: false })
+        if (body.blockers.some(item => ['unmatched_players', 'ambiguous_players', 'scoring_inexact', 'scoring_not_carried'].includes(item.code))) recheck()
         return
       }
       setSwitchState((s) => ({ ...s, busy: false, error: body.error ?? 'The switch did not complete, and nothing was changed. Try again.' }))
     } catch {
       setSwitchState((s) => ({ ...s, busy: false, error: 'The switch did not complete, and nothing was changed. Try again.' }))
     }
-  }, [leagueId, load, switchState.weeklyLineups, switchState.isCommissioner])
+  }, [leagueId, load, recheck, switchState.weeklyLineups, switchState.isCommissioner])
 
   if (load.kind === 'hidden') return null
   if (load.kind === 'other_commissioner') return <HostCommissionerOnly who={load.who} />
@@ -269,6 +291,7 @@ export function NativeReadinessCard({ leagueId }: { leagueId: string }) {
   return (
     <NativeReadinessView
       report={load.report}
+      onReviewSaved={report => setLoad({ kind: 'ok', report })}
       onRecheck={recheck}
       rechecking={rechecking}
       switchState={switchState}

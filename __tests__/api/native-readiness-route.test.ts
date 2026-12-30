@@ -11,7 +11,7 @@ vi.mock('@/lib/prisma', () => ({ prisma: { marker: 'prisma', league: { findUniqu
 vi.mock('@/lib/league/commissionerAccess', () => ({ commissionerAccessResponse: (...a: unknown[]) => commissionerAccessResponse(...a) }))
 vi.mock('@/lib/league/nativeReadiness', () => ({ checkNativeReadiness: (...a: unknown[]) => checkNativeReadiness(...a) }))
 
-import { GET } from '@/app/api/leagues/[leagueId]/native-readiness/route'
+import { GET, POST } from '@/app/api/leagues/[leagueId]/native-readiness/route'
 
 const call = () => GET(new Request('http://localhost/api/leagues/L/native-readiness'), { params: Promise.resolve({ leagueId: 'L' }) })
 
@@ -28,6 +28,19 @@ describe('GET /api/leagues/[leagueId]/native-readiness', () => {
     getServerSession.mockResolvedValue({ user: { id: 'u' } })
     commissionerAccessResponse.mockResolvedValue(new Response(JSON.stringify({ error: 'Only the head commissioner can do this.' }), { status: 403 }))
     expect((await call()).status).toBe(403)
+    expect(commissionerAccessResponse).toHaveBeenCalledWith('L', 'u', 'head')
+    expect(checkNativeReadiness).not.toHaveBeenCalled()
+  })
+
+  it('protects player search and saved decisions with the head commissioner gate', async () => {
+    const ctx = { params: Promise.resolve({ leagueId: 'L' }) }
+    const req = new Request('http://localhost/api/leagues/L/native-readiness?search=Smith')
+    getServerSession.mockResolvedValue(null)
+    expect((await POST(req, ctx)).status).toBe(401)
+    getServerSession.mockResolvedValue({ user: { id: 'u' } })
+    commissionerAccessResponse.mockResolvedValue(new Response(null, { status: 403 }))
+    expect((await GET(req, ctx)).status).toBe(403)
+    expect((await POST(req, ctx)).status).toBe(403)
     expect(commissionerAccessResponse).toHaveBeenCalledWith('L', 'u', 'head')
     expect(checkNativeReadiness).not.toHaveBeenCalled()
   })

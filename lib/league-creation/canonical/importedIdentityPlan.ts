@@ -1,3 +1,4 @@
+import type { ReviewPlayer } from '@/lib/league/nativeSwitchReview'
 import { espnDefenseTeamAbbreviation } from '@/lib/league-import/espn/espnTeamDefenseIds'
 import { declaredSleeperId } from '@/lib/core-app/declaredSleeperId'
 import type { Prisma } from '@prisma/client'
@@ -238,6 +239,7 @@ export type ImportedPlayerIdentityPlan = {
  */
 export async function planImportedPlayerIdentity(tx: Tx, args: {
   leagueId?: string
+  reviewedPlayers?: ReviewPlayer[]
   sport: string
   platform: string
   teams: ImportedTeam[]
@@ -252,6 +254,7 @@ export async function planImportedPlayerIdentity(tx: Tx, args: {
   const totalPlayers = sourcePlayerIdsByRoster.reduce((count, ids) => count + ids.length, 0)
   if (totalPlayers !== sourceIds.length) refuse('The import has duplicate player ownership. Refresh it before carrying rosters over.')
   const translated = await translateImportedPlayerIds(tx, { leagueId: args.leagueId, sport: args.sport, platform: args.platform, sourceIds })
+  if (args.reviewedPlayers) applyPlayerReview(translated, args.reviewedPlayers)
   if (!translated.supported) {
     refuse(`Player identities from ${args.platform} cannot yet be translated to a native roster.`)
   }
@@ -294,18 +297,20 @@ export async function translateImportedPlayerIds(tx: Tx, args: { leagueId?: stri
   // Both connected and pasted Yahoo NFL leagues save confirmed matches as
   // sleeper:<id>. Bare Yahoo numbers and unresolved player keys must never
   // be looked up as Sleeper players, even when they share the same digits.
+  const declared = new Map<string, string>()
   if (platform === 'yahoo' && sport === 'NFL') {
-    const declared = new Map<string, string>()
     for (const id of sourceIds) {
       const value = declaredSleeperId(id)
       if (value && id === 'sleeper:' + value) declared.set(value, id)
     }
     if (declared.size) columns.push({ column: 'sleeperId', ids: [...declared.keys()], rosterIdByValue: declared })
   }
-  if (sourceIds.length && !columns.length) {
+  // A Yahoo roster may consist solely of unlinked provider keys. Such
+  // leagues can still be matched by the commissioner during the switch.
+  if (sourceIds.length && !columns.length && !(args.leagueId && platform === 'yahoo' && sport === 'NFL')) {
     return { supported: false, idMap, playerDetails, ambiguous, unresolved: [...sourceIds], collisions: [] }
   }
-  const identities = sourceIds.length ? await tx.playerIdentityMap.findMany({
+  const identities = columns.length ? await tx.playerIdentityMap.findMany({
     where: { sport, OR: columns.map(({ column, ids }) => ({ [column]: { in: ids } }) as Prisma.PlayerIdentityMapWhereInput) },
     select: { sleeperId: true, espnId: true, mflId: true, fleaflickerId: true, fantraxId: true, rollingInsightsId: true, cfbdId: true,
       canonicalName: true, position: true, currentTeam: true },
@@ -363,12 +368,17 @@ export async function translateImportedPlayerIds(tx: Tx, args: { leagueId?: stri
       }
     }
   }
-  if (!ambiguous.length && String(platform).toLowerCase() === 'sleeper' && sport === 'NFL') {
-    const unresolved = sourceIds.filter((id) => !idMap.has(id))
+  if (!ambiguous.length && sport === 'NFL' && (String(platform).toLowerCase() === 'sleeper' || declared.size)) {
+    // A confirmed Yahoo match carries the same native ID as a Sleeper
+    // import. Retain the prefix on the source side of the translation.
+    const direct = declared.size ? declared : new Map(sourceIds.map(id => [id, id]))
+    const unresolved = [...direct].filter(([, source]) => !idMap.has(source)).map(([id]) => id)
     if (unresolved.length) {
       const directPlayers = await tx.player.findMany({ where: { id: { in: unresolved }, sport }, select: { id: true, name: true, position: true, team: true } })
       for (const player of directPlayers) {
-        idMap.set(player.id, player.id)
+        const sourceId = direct.get(player.id)
+        if (!sourceId || !player.name || !player.position) continue
+        idMap.set(sourceId, player.id)
         playerDetails.set(player.id, { name: player.name, position: player.position, team: player.team })
       }
     }
@@ -381,6 +391,28 @@ export async function translateImportedPlayerIds(tx: Tx, args: { leagueId?: stri
   }
   const collisions = [...sourcesByNative].filter(([, count]) => count > 1).map(([nativeId]) => nativeId)
   return { supported: true, idMap, playerDetails, ambiguous, unresolved, collisions }
+}
+
+/** Apply only freshly checked choices to this conversion, never to the shared registry. */
+export function applyPlayerReview(result: ImportedPlayerTranslation, players: ReviewPlayer[]) {
+  const applied = new Set<string>()
+  for (const { sourceId, selected } of players) {
+    if (!selected) continue
+    const { id, name, position, team } = selected
+    applied.add(sourceId)
+    result.idMap.set(sourceId, id)
+    result.playerDetails.set(id, { name, position, team })
+  }
+  if (!applied.size) return
+  result.unresolved = result.unresolved.filter(id => !applied.has(id))
+  result.ambiguous = result.ambiguous.filter(id => !applied.has(id))
+  const seen = new Set<string>()
+  const duplicates = new Set<string>()
+  for (const id of result.idMap.values()) {
+    if (seen.has(id)) duplicates.add(id)
+    seen.add(id)
+  }
+  result.collisions = [...duplicates]
 }
 
 export type ImportedFuturePickVerdict =

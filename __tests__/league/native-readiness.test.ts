@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 // The registry loads each sport with a CommonJS require vitest cannot resolve; this is the same registry over ESM imports.
 vi.mock('@/lib/roster-engine/RosterEngineRegistry', async () => (await import('../dynasty-sim/rosterRegistryEsm')).buildEsmRosterRegistryModule())
+import { checkedReview, reviewedScoring } from '@/lib/league/nativeSwitchReview'
 import { checkNativeReadiness } from '@/lib/league/nativeReadiness'
-import { planImportedPlayerIdentity } from '@/lib/league-creation/canonical/importedIdentityPlan'
+import { planImportedPlayerIdentity, translateImportedPlayerIds } from '@/lib/league-creation/canonical/importedIdentityPlan'
 
 const NOW = new Date('2027-02-01T12:00:00Z')
 
@@ -86,6 +87,56 @@ describe('checkNativeReadiness', () => {
     expect((await checkNativeReadiness(client as never, 'L', NOW))?.status).toBe('ready')
     expect(client.$queryRaw.mock.calls[0]?.[1]).toBe('L')
     expect(codes(await checkNativeReadiness(client as never, 'L', NOW))).toContain('ambiguous_players')
+  })
+
+  it('finds confirmed Yahoo IDs in the NFL directory without reinterpreting raw provider IDs', async () => {
+    const store = db({ identities: [] })
+    store.player.findMany.mockResolvedValue([{ id: '42', name: 'Rookie', position: 'TE', team: 'KC' }])
+    const result = await translateImportedPlayerIds(store as never, {
+      platform: 'yahoo', leagueId: 'L', sport: 'NFL', sourceIds: ['sleeper:42', '42', '470.p.42'],
+    })
+    expect(result.idMap.get('sleeper:42')).toBe('42')
+    expect(result.unresolved).toEqual(['42', '470.p.42'])
+  })
+
+  it('revalidates a Yahoo-only unresolved key and keeps corrections scoped to the imported roster', async () => {
+    const sourceId = '470.p.123'
+    const opts = { platform: 'yahoo', teams: [team(1)], rosters: [roster(1, [sourceId])], identities: [] }
+    const before = await checkNativeReadiness(db(opts) as never, 'L', NOW)
+    expect(codes(before)).toContain('unmatched_players')
+    const current = before!.review!
+    expect(current.players[0]).toMatchObject({ sourceId, teamName: 'Team 1' })
+    const input = { version: current.version, matches: [{ sourceId, nativeId: '42' }] }
+    expect(() => checkedReview({ ...input, version: 'stale' }, current, 'user')).toThrow(/changed/)
+    expect(() => checkedReview({ ...input, matches: [{ sourceId: 'another', nativeId: '42' }] }, current, 'user')).toThrow(/from this import/)
+    const saved = checkedReview(input, current, 'user')
+    const withMatch = db({ ...opts, settings: { ...SLEEPER_SETTINGS, nativeSwitchReview: saved } })
+    withMatch.playerIdentityMap.findMany.mockResolvedValue([identity('42')])
+    expect((await checkNativeReadiness(withMatch as never, 'L', NOW))?.status).toBe('ready')
+    expect((await checkNativeReadiness(withMatch as never, 'different', NOW))?.status).toBe('blocked')
+    withMatch.playerIdentityMap.findMany.mockResolvedValue([])
+    expect((await checkNativeReadiness(withMatch as never, 'L', NOW))?.status).toBe('blocked')
+  })
+
+  it('requires an explicit scoring decision and ignores an approval after the rulebook changes', async () => {
+    const settings = { roster_positions: SLEEPER_SETTINGS.roster_positions, scoringSettings: { rules: { pass_td: 4, unknown_bonus: 3 } } }
+    const opts = { platform: 'espn', settings, identities: [identity('a'), identity('b')].map(p => ({ ...p, espnId: p.sleeperId })) }
+    const first = await checkNativeReadiness(db(opts) as never, 'L', NOW)
+    expect(first?.status).toBe('blocked')
+    expect(first?.review?.scoring?.omitted).toContain('unknown bonus')
+    const current = first!.review!
+    const input = { version: current.version, matches: [], scoring: { accepted: true, adjustments: { passing_td: 5.5 } } }
+    expect(() => checkedReview({ ...input, scoring: { accepted: true, adjustments: { fake: 2 } } }, current, 'user')).toThrow(/supported/)
+    const saved = checkedReview(input, current, 'user')
+    const after = { ...opts, settings: { ...settings, nativeSwitchReview: saved } }
+    const accepted = await checkNativeReadiness(db(after) as never, 'L', NOW)
+    expect(accepted?.status).toBe('ready')
+    const reviewed = reviewedScoring(null, accepted?.review?.scoring)
+    expect(reviewed?.rules.passing_td).toBe(5.5)
+    expect(reviewed?.rules.te_premium).toBeUndefined()
+    expect(current.scoring?.originalRules).toContain('unknown_bonus · 3')
+    settings.scoringSettings.rules.unknown_bonus = 4
+    expect((await checkNativeReadiness(db(after) as never, 'L', NOW))?.status).toBe('blocked')
   })
 
   it('says nothing for a native league', async () => {
