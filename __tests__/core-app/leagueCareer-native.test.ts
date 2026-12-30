@@ -38,7 +38,7 @@ vi.mock('@/lib/prisma', () => {
   return { prisma, default: prisma }
 })
 
-import { getLeagueCareer } from '@/lib/core-app/leagueCareer'
+import { bestAndWorstTrade, getLeagueCareer, type CareerTradeMoment } from '@/lib/core-app/leagueCareer'
 import type { LeagueContext } from '@/lib/core-app/leagueContext'
 
 const L = 'native-1'
@@ -138,5 +138,19 @@ describe('getLeagueCareer — AllFantasy-native league', () => {
     ]
     await getLeagueCareer(L, ME, ctx())
     expect(db.calls.some((c) => c.model === 'redraftMatchup')).toBe(false)
+  })
+})
+
+describe('bestAndWorstTrade', () => {
+  const moment = (id: string, net: number, currentGrade: CareerTradeMoment['currentGrade']) => ({ id, net, currentGrade }) as CareerTradeMoment
+
+  it('🛑 never calls a trade the toughest while its picks are unused', () => {
+    const out = bestAndWorstTrade([moment('for-picks', -212, null), moment('bad', -31, 'D'), moment('good', 96, 'A')])
+    expect([out.best.id, out.worst.id]).toEqual(['good', 'bad'])
+  })
+
+  it('uses the points so far when no trade is settled yet', () => {
+    const out = bestAndWorstTrade([moment('a', -5, null), moment('b', 4, null)])
+    expect([out.best.id, out.worst.id]).toEqual(['b', 'a'])
   })
 })

@@ -113,6 +113,17 @@ export type CareerTradeMoment = {
   sent: string[]
 }
 
+/**
+ * Your best and toughest trade, by points. A trade still waiting on its picks is neither: the picks count as nothing
+ * so far, which made every player-for-picks deal the "toughest". With nothing settled yet, the points so far are used
+ * and the card says there is no final grade. PURE; `moments` is not empty.
+ */
+export function bestAndWorstTrade(moments: readonly CareerTradeMoment[]): { best: CareerTradeMoment; worst: CareerTradeMoment } {
+  const settled = moments.filter((t) => t.currentGrade != null)
+  const byNet = [...(settled.length > 0 ? settled : moments)].sort((a, b) => b.net - a.net)
+  return { best: byNet[0]!, worst: byNet[byNet.length - 1]! }
+}
+
 export type CareerTradeJourneyPoint = { date: string; value: number }
 
 export type CareerTradeAward = {
@@ -629,13 +640,11 @@ async function loadTradeStory(
   if (quiet) awards.push({ key: 'quiet', title: m.quiet, subtitle: m.quietNote, winner: managers.get(quiet[0]) ?? m.unknownTeamName, countLabel: m.tradeCount(quiet[1]) })
   if (zeroPair) awards.push({ key: 'frenemies', title: m.frenemies, subtitle: m.frenemiesNote, winner: zeroPair.map((id) => managers.get(id) ?? m.unknownTeamName).join(' & '), countLabel: m.tradeCount(0) })
 
-  const byNet = [...mine].sort((a, b) => b.net - a.net)
   return {
     available: true,
     data: {
       trades: [...mine].reverse(),
-      best: byNet[0],
-      worst: byNet[byNet.length - 1],
+      ...bestAndWorstTrade(mine),
       journey,
       finalValue: Math.round(cumulative),
       awards,

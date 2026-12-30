@@ -436,6 +436,15 @@ export function boardWeeksByLeague(
   return new Map(leagues.map((l) => [l.id, own.get(l.id) ?? common(l) ?? fallback]))
 }
 
+/**
+ * The one week the board's heading may name: every shown league is in it. With football in week 17 and basketball in
+ * week 10 there is no "current week", and naming one made the other sport's deadline look wrong. PURE.
+ */
+export function sharedBoardWeek(leagueIds: readonly string[], weekByLeague: ReadonlyMap<string, number | null>): number | null {
+  const weeks = new Set(leagueIds.map((id) => weekByLeague.get(id) ?? null))
+  return weeks.size === 1 ? [...weeks][0]! : null
+}
+
 export async function getTradesBoard(
   userId: string,
   currentWeek: number | null,
@@ -1209,12 +1218,13 @@ export async function getTradesBoard(
     }
   })
 
+  const shown = windows.slice(0, ROW_CAP)
   return {
     pending,
-    windows: windows.slice(0, ROW_CAP),
+    windows: shown,
     considered: mine.length,
     deadlineUnknown,
-    currentWeek,
+    currentWeek: sharedBoardWeek(shown.map((w) => w.leagueId), weekByLeague),
   }
 }
 

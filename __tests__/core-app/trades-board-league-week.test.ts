@@ -67,7 +67,7 @@ vi.mock('@/lib/prisma', () => {
   return { prisma: new Proxy({}, { get: (_t, name) => (String(name).startsWith('$queryRaw') ? () => Promise.resolve([]) : model(String(name))) }) }
 })
 
-import { boardWeeksByLeague, getTradesBoard } from '@/lib/core-app/tradesBoard'
+import { boardWeeksByLeague, getTradesBoard, sharedBoardWeek } from '@/lib/core-app/tradesBoard'
 
 const league = (id: string, over: Partial<LeagueRow> = {}): LeagueRow => ({ id, sport: 'NFL', season: 2026, settings: {}, ...over })
 
@@ -112,6 +112,16 @@ describe('boardWeeksByLeague', () => {
   })
 })
 
+describe('sharedBoardWeek', () => {
+  it('names the week only when every shown league is in it', () => {
+    const weeks = new Map<string, number | null>([['a', 17], ['b', 17], ['hoops', 10], ['unknown', null]])
+    expect(sharedBoardWeek(['a', 'b'], weeks)).toBe(17)
+    expect(sharedBoardWeek(['a', 'hoops'], weeks)).toBeNull()
+    expect(sharedBoardWeek(['a', 'unknown'], weeks)).toBeNull()
+    expect(sharedBoardWeek([], weeks)).toBeNull()
+  })
+})
+
 describe('getTradesBoard', () => {
   it('🛑 says CLOSED for a passed deadline even when the account-wide week is 1', async () => {
     h.leagues = [
@@ -122,6 +132,8 @@ describe('getTradesBoard', () => {
     const row = board.windows.find((w) => w.leagueId === 'football')
     expect(row?.weeksLeft).toBe(-6)
     expect(row?.reasoning).toContain('The week 11 deadline has passed.')
+    // Football is in week 17 and baseball in week 1: the heading names neither.
+    expect(board.currentWeek).toBeNull()
     // A September trade is not "new this week" in week 17.
     expect(row?.freshTrade).toBe(false)
   })
@@ -132,5 +144,6 @@ describe('getTradesBoard', () => {
     const board = await getTradesBoard('u1', 17)
     expect(board.windows[0]?.weeksLeft).toBe(5)
     expect(board.windows[0]?.freshTrade).toBe(true)
+    expect(board.currentWeek).toBe(11)
   })
 })
