@@ -20,6 +20,7 @@ import { getLeagueH2H } from '@/lib/league-history/sleeperH2HService'
 import { getImportedLeagueH2H } from '@/lib/league-history/importedFactsH2HService'
 import { getTradeGrades, type GradeLetter } from '@/lib/trade-intel/sleeperTradeGradeService'
 import { hasNoSignal } from '@/lib/trade-intel/tradeGradeEmail'
+import { hasUnusedPick } from '@/lib/trade-intel/tradeResult'
 import { getDraftReport } from '@/lib/draft-intel/draftReportService'
 
 const CACHE_PREFIX = 'career-card:v3:'
@@ -228,7 +229,7 @@ async function buildCareerCard(userId: string): Promise<CareerCardPayload | null
            * no explanation, which is the same dishonesty pointed the other way — the card would
            * quietly disagree with the league's own trade list.
            */
-          if (hasNoSignal(t)) {
+          if (hasNoSignal(t) || hasUnusedPick(t)) {
             tradesNotYetGraded += 1
             continue
           }

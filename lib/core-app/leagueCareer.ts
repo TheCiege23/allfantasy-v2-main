@@ -1,4 +1,5 @@
 import 'server-only'
+import { hasUnusedPick } from '@/lib/trade-intel/tradeResult'
 import { leagueWeekProgress } from './leagueWeekProgress'
 
 import { prisma } from '@/lib/prisma'
@@ -106,7 +107,8 @@ export type CareerTradeMoment = {
   partner: string
   net: number
   initialGrade: GradeLetter
-  currentGrade: GradeLetter
+  /** Null while a pick in the trade is unused: the points so far stand, the result does not yet. */
+  currentGrade: GradeLetter | null
   received: string[]
   sent: string[]
 }
@@ -573,7 +575,7 @@ async function loadTradeStory(
       partner: others.join(', ') || m.unknownPartner,
       net: side.cumulativeNet,
       initialGrade: side.initialGrade,
-      currentGrade: side.currentGrade,
+      currentGrade: hasUnusedPick(trade) ? null : side.currentGrade,
       received: assetLabels(side, 'in'),
       sent: assetLabels(side, 'out'),
     }

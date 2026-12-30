@@ -129,6 +129,8 @@ export type TradeRecord = {
     grade?: 'A' | 'B' | 'C' | 'D' | 'F' | null
     gradeBasis?: 'Market' | 'Realized'
     gradeNote?: string
+    /** A realized side with no letter because a pick in the trade is still unused (`lib/trade-intel/tradeResult.ts`). */
+    gradeWaitsOnPicks?: boolean
   }>
   /**
    * THE grade (`oneGradeForCompletedTrade`) — the FROZEN ORIGINAL taken the first time AllFantasy

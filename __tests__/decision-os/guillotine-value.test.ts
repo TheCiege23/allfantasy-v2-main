@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import {
   faabWorth,
   gradeGuillotineDeal,
+  guillotineTypicalStarter,
   lineupPoints,
   pointsOverReplacement,
   releaseValue,
@@ -175,6 +176,36 @@ describe('gradeGuillotineDeal', () => {
     expect(gradeGuillotineDeal({ give, get: [{ kind: 'pick', year: 2027, round: 1 }], ctx })).toMatchObject({ graded: false, reason: expect.stringMatching(/picks are not priced/) })
     expect(gradeGuillotineDeal({ give, get: [{ kind: 'player', name: 'Nobody Atall' }], ctx })).toMatchObject({ graded: false })
     expect(gradeGuillotineDeal({ give, get: [{ kind: 'faab', amount: 20 }], ctx: { ...ctx, liveFaab: 0 } })).toMatchObject({ graded: false, reason: expect.stringMatching(/FAAB/) })
+  })
+
+  /* 2026-12-30: 0 for 0.1 graded D and B. Two bench-level sides are measured against a typical starter, as in every other sport. */
+  describe('a deal between players who add almost nothing', () => {
+    // Fourteen teams, five starters each: seventy starters, all well over the free FLEX, and two bench backs beside it.
+    const starters = Array.from({ length: 70 }, (_, i) => p(`st${i}`, 'RB', 20 - i * 0.05))
+    const bench = [p('below', 'RB', 11.9), p('barely', 'RB', 11.92), p('some', 'RB', 13.9)]
+    const full: GuillotineContext = { ...ctx, board: [...starters, ...bench] }
+    const grade = (give: string, get: string) => {
+      const v = gradeGuillotineDeal({ give: [{ kind: 'player', playerId: `s${give}` }], get: [{ kind: 'player', playerId: `s${get}` }], ctx: full })
+      if (!v.graded) throw new Error(v.reason)
+      return v
+    }
+
+    it('🛑 nothing for a tenth of a point is even, not a win and a loss', () => {
+      const v = grade('below', 'barely')
+      expect([v.letter, v.partnerLetter]).toEqual(['C', 'C'])
+      expect(v.basis).toContain('worth less than a typical starter')
+    })
+
+    it('a starter in the deal is still graded on the whole gap', () => {
+      const v = grade('st0', 'barely')
+      expect([v.letter, v.partnerLetter]).toEqual(['F', 'A'])
+      expect(v.basis).not.toContain('worth less than a typical starter')
+    })
+
+    it('a bench player who does add something is still worth more than one who does not', () => {
+      expect(guillotineTypicalStarter(full)).toBeGreaterThan(30)
+      expect(grade('below', 'some').letter).toBe('A')
+    })
   })
 
   it('withholds when no chop is left to play', () => {

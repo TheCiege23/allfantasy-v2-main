@@ -44,7 +44,7 @@
 
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 import { gradeTrade, type TradeGradeLine, type TradeGradeView } from './tradeGrade'
-import { indexBoard, meetsSampleBar, MIN_SAMPLE_GAMES, resolveBoardPlayer, type BoardPlayer } from './sportPointsValue'
+import { indexBoard, meetsSampleBar, MIN_SAMPLE_GAMES, resolveBoardPlayer, typicalStarterValue, type BoardPlayer } from './sportPointsValue'
 
 /**
  * Sports whose guillotine trades are graded here. College basketball and soccer joined 2026-11-26 (owner's
@@ -282,6 +282,27 @@ function guillotineBasis(ctx: GuillotineContext): string {
   )
 }
 
+const typicalStarterMemo = new WeakMap<GuillotineContext, number | null>()
+
+/**
+ * What a typical starter here is worth, in this grade's own units.
+ *
+ * 🛑 A BENCH PLAYER WORTH 0 FOR ONE WORTH 0.1 GRADED D AND B (trade vision audit, 2026-12-30). Guilly value counts
+ * from the free agent, so a share of nearly nothing read as a big gap. Every other sport already measures two such
+ * sides against a typical starter (`gradeTrade`'s `typicalStarter`); this one never passed it.
+ */
+export function guillotineTypicalStarter(ctx: GuillotineContext): number | null {
+  const known = typicalStarterMemo.get(ctx)
+  if (known !== undefined) return known
+  const weeks = ctx.survival[0] ?? 0
+  // A daily-sport line too thin to price a trade on is too thin to set the bar with, too.
+  const priced = ctx.sport != null && ctx.sport !== 'NFL' ? ctx.board.filter(meetsSampleBar) : ctx.board
+  const values = priced.map((player) => pointsOverReplacement(player, ctx.seats, ctx.replacementBySlot) * weeks)
+  const value = typicalStarterValue(values, ctx.teamsAlive * ctx.seats.length)
+  typicalStarterMemo.set(ctx, value)
+  return value
+}
+
 /** Grade one deal in a guillotine league. `give` is what the graded side sends. */
 export function gradeGuillotineDeal(args: {
   give: readonly TradeAssetInput[]
@@ -353,5 +374,6 @@ export function gradeGuillotineDeal(args: {
     needGap: null,
     lines: [...give.lines, ...get.lines],
     moves: [],
+    typicalStarter: guillotineTypicalStarter(ctx),
   })
 }

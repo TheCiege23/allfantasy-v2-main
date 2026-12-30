@@ -8,6 +8,7 @@ import type { DraftCardFact, DraftStealFact, GradedTradeFact } from './careerRec
 import { describeSide, pickLabel, playerIds, tradeAssetCount, type CareerTradeEvent } from './careerTrades'
 import { hasNoSignal } from '@/lib/trade-intel/tradeGradeEmail'
 import { ledgerNamesFootballPlayers } from '@/lib/trade-intel/ledgerSport'
+import { hasUnusedPick } from '@/lib/trade-intel/tradeResult'
 import type { TradeGradesPayload, TradeSideGrade } from '@/lib/trade-intel/sleeperTradeGradeService'
 import type { DraftReportPayload } from '@/lib/draft-intel/draftReportService'
 
@@ -266,6 +267,8 @@ export async function loadCareerHistory(
        * with no verdict, and it is kept out of best and worst.
        */
       const signal = !hasNoSignal(t)
+      // A trade with an unused pick keeps its points so far, with no verdict and no place in best and worst.
+      const settled = signal && !hasUnusedPick(t)
       const partner =
         t.sides
           .filter((s) => s !== side)
@@ -273,7 +276,7 @@ export async function loadCareerHistory(
           .join(', ') || 'another team'
       const received = sideAssets(side, 'in')
       const sent = sideAssets(side, 'out')
-      if (signal) graded.push({
+      if (settled) graded.push({
         id: t.id,
         date: t.createdIso,
         season,
@@ -297,7 +300,7 @@ export async function loadCareerHistory(
         assets: received.length + sent.length,
         partner,
         net: signal ? side.cumulativeNet : null,
-        grade: signal ? side.currentGrade : null,
+        grade: settled ? side.currentGrade : null,
       })
     }
   }

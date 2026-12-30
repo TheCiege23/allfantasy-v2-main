@@ -1,4 +1,4 @@
-import { REDRAFT_PICK, type GradeInputs } from '@/lib/decision-os/trade/tradeGradeInputs'
+import { REDRAFT_PICK, originalRosterIdOfPickRef, type GradeInputs } from '@/lib/decision-os/trade/tradeGradeInputs'
 import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
 import type { SuggestionGrade } from '@/lib/trade-intel/partnerRanking'
 import type { SuggestedTradeAsset, SuggestedTradePackage } from './proposalSuggestions'
@@ -29,7 +29,15 @@ export function composerGradeInputs(assets: ReadonlyArray<ComposerAsset>): Grade
     } else if (a.id && REDRAFT_PICK.test(a.id)) {
       // A redraft league's current-draft pick: `gradeDeal` reads its slot, season and board from the id.
       out.assets.push({ kind: 'pick', year: a.season ?? 0, round: a.round ?? Number(REDRAFT_PICK.exec(a.id)![1]), label: a.label, redraftPickId: a.id })
-    } else if (a.season != null && a.round != null) out.assets.push({ kind: 'pick', year: a.season, round: a.round, label: a.label })
+    } else if (a.season != null && a.round != null) {
+      /*
+       * 🛑 WHOSE PICK IT IS TRAVELS WITH IT (2026-12-30). The id names the original team, and the preview dropped it,
+       * so the last-place team's first and the champion's first showed one grade while being composed and another once
+       * sent: the sent offer is graded with the team (`gradeInputsFromNativeItems`).
+       */
+      const originalRosterId = originalRosterIdOfPickRef(a.id)
+      out.assets.push({ kind: 'pick', year: a.season, round: a.round, label: a.label, ...(originalRosterId ? { originalRosterId } : {}) })
+    }
     else out.unpriceable.push(a.label)
   }
   return out

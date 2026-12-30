@@ -72,6 +72,16 @@ describe('composer grade inputs', () => {
     })
   })
 
+  // 2026-12-30: the last-place team's first and the champion's first showed one grade while composing.
+  it('🛑 a future pick keeps the team it came from, so the preview grades the same pick the sent offer does', async () => {
+    const { gradeInputsFromNativeItems } = await import('@/lib/decision-os/trade/tradeGradeInputs')
+    const id = 'fdp:2027:1:roster-9'
+    const preview = composerGradeInputs([{ kind: 'pick', season: 2027, round: 1, label: '2027 1st (Last Place)', id }])
+    expect(preview.assets).toEqual([{ kind: 'pick', year: 2027, round: 1, label: '2027 1st (Last Place)', originalRosterId: 'roster-9' }])
+    const sent = gradeInputsFromNativeItems([{ itemType: 'future_pick', itemReference: id, metadata: null, faabAmount: null }] as never)
+    expect(sent.assets[0]).toMatchObject({ originalRosterId: 'roster-9' })
+  })
+
   it('a suggested package side reads its picks from the rosters by pickId', () => {
     const picks = new Map([['p1', { season: 2027, round: 1, label: '2027 1st (own)' }]])
     expect(

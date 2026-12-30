@@ -10,6 +10,7 @@ vi.mock('@/lib/trade-intel/tradeExpectationLoader', () => ({ loadTradeExpectatio
 vi.mock('@/lib/core-app/tradeHistoryGradeCache', () => ({ readTradeHistoryGrades: async () => null, writeTradeHistoryGrades: async () => undefined }))
 vi.mock('@/lib/decision-os/trade/completedTradeGrade', () => ({ oneGradeForCompletedTrade: mocks.oneGrade }))
 import { getReconciledTradeGrades, getSleeperTradeHistory, toTradeRecord } from '@/lib/core-app/sleeperTradeHistory'
+import { realizedNet } from '@/lib/core-app/tradesLeagueGuide'
 
 const player = { playerId: 'bateman', name: 'Rashod Bateman', position: 'WR', pointsBySeason: {}, creditedBySeason: {}, departed: null, gamesMissedBySeason: {} }
 const pick = { season: '2027', round: 2, originalRosterId: 2, label: '2027 round 2', resolved: null, pending: true, rerouted: false }
@@ -58,6 +59,33 @@ describe('Sleeper trades shown in the app', () => {
     expect(result.players.map((s) => s.grade)).toEqual(['A', 'F'])
     expect(result.players[0].gradeNote).toContain('production points the other way')
     expect(toTradeRecord(trade(), null, null).players.map((s) => s.grade)).toEqual([null, null])
+  })
+  /*
+   * 2026-12-30: a player sent for next year's picks read "F" as soon as he scored, with the picks counted as nothing.
+   */
+  const scored = (over: Partial<typeof pick>): GradedTrade => {
+    const t = trade()
+    const hero = { ...player, creditedBySeason: { '2026': 180 } }
+    const moved = { ...pick, ...over }
+    const nets = (net: number) => [{ season: '2026', net, partial: true }] as never
+    t.sides = [
+      { ...side(1), playersIn: [hero], picksOut: [moved], seasonNets: nets(180), cumulativeNet: 180, currentGrade: 'A' },
+      { ...side(2), playersOut: [hero], picksIn: [moved], seasonNets: nets(-180), cumulativeNet: -180, currentGrade: 'F' },
+    ]
+    return t
+  }
+  it('🛑 gives no result letter while a pick in the trade is unused, and keeps the points so far', () => {
+    const sides = toTradeRecord(scored({}), null, null).players
+    expect(sides.map((s) => s.grade)).toEqual([null, null])
+    expect(sides.map((s) => s.gradeWaitsOnPicks)).toEqual([true, true])
+    expect(sides.map((s) => realizedNet(s.gradeNote))).toEqual([180, -180])
+  })
+  it('gives the letter once the pick is used, or when it was traded on and will never resolve here', () => {
+    for (const over of [{ pending: false }, { pending: false, rerouted: true }]) {
+      const sides = toTradeRecord(scored(over), null, null).players
+      expect(sides.map((s) => s.grade)).toEqual(['A', 'F'])
+      expect(sides[0]!.gradeWaitsOnPicks).toBeUndefined()
+    }
   })
   it('keeps manager, player and team media on the trade record', () => {
     const withAvatar = trade()

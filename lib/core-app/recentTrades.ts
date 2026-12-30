@@ -12,6 +12,7 @@ import { loadTradeExpectation } from '@/lib/trade-intel/tradeExpectationLoader'
 import { hasNoSignal } from '@/lib/trade-intel/tradeGradeEmail'
 import { ledgerNamesFootballPlayers } from '@/lib/trade-intel/ledgerSport'
 import { resolveTransactionWeekWindow } from '@/lib/import-os/season'
+import { hasUnusedPick } from '@/lib/trade-intel/tradeResult'
 import { attachPlayerMediaBatch, buildPlayerMedia, type ResolvedPlayerMedia } from '@/lib/player-media'
 import { sleeperAvatarUrl } from '@/lib/sleeper-avatar'
 import { completedTradeGraderFor, completedTradeInputs, gradeArchivedTrade, oneGradeForCompletedTrade, type ArchivedPlayer } from '@/lib/decision-os/trade/completedTradeGrade'
@@ -1026,10 +1027,11 @@ async function loadRecentTrades(
           for (const side of t.sides) {
             const realized = srcByRoster.get(String(side.rosterId))
             const hasRealizedGrade = Boolean(realized?.currentGrade && typeof realized.cumulativeNet === 'number')
-            side.grade = hasRealizedGrade ? realized!.currentGrade : null
+            const waiting = hasRealizedGrade && hasUnusedPick(src)
+            side.grade = hasRealizedGrade && !waiting ? realized!.currentGrade : null
             side.gradeBasis = hasRealizedGrade ? 'Realized' : null
             side.gradeReason = hasRealizedGrade
-              ? `Net ${realized!.cumulativeNet.toFixed(1)} fantasy points under this league's scoring while the assets were held.`
+              ? `Net ${realized!.cumulativeNet.toFixed(1)} fantasy points under this league's scoring while the assets were held.${waiting ? ' No result grade until the picks in this trade are used.' : ''}`
               : 'No grade is available for this side.'
             if (hasRealizedGrade) side.gradeParts = { kind: 'realized', net: realized!.cumulativeNet }
           }

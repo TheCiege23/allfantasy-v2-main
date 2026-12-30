@@ -24,6 +24,7 @@ import type {
 import type { ImportedTradeLedgerPayload } from '@/lib/trade-intel/importedTradeLedgerService'
 import { sleeperAvatarThumb, sleeperPlayerHeadshot } from '@/lib/sports-data/headshots'
 import './broadcast-deck.css'
+import { hasUnusedPick } from '@/lib/trade-intel/tradeResult'
 
 type ApiResponse =
   | { supported: false; platform: string }
@@ -153,9 +154,15 @@ function SideBlock({ side, trade }: { side: TradeSideGrade; trade: GradedTrade }
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
         <span className="bdx-sub">initial</span>
         <GradePill letter={side.initialGrade} />
-        <span className="bdx-sub">now</span>
-        <GradePill letter={side.currentGrade} />
-        <TrendMark trend={side.trend} />
+        {hasUnusedPick(trade) ? (
+          <span className="bdx-sub">result waits for the picks</span>
+        ) : (
+          <>
+            <span className="bdx-sub">now</span>
+            <GradePill letter={side.currentGrade} />
+            <TrendMark trend={side.trend} />
+          </>
+        )}
         <span className="k" style={{ fontVariantNumeric: 'tabular-nums' }}>
           net {side.cumulativeNet > 0 ? '+' : ''}
           {side.cumulativeNet.toFixed(1)}

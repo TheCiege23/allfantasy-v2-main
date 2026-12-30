@@ -51,6 +51,7 @@ export const leagueCareerPageMessages = defineMessages({
     sent: 'Sent',
     noAssets: 'No assets listed',
     gradeChange: (from: string, to: string) => `Grade ${from} → ${to}`,
+    gradeWaits: 'No final grade until the picks are used',
 
     seasonBySeason: 'Season by season',
     barsNote: 'Bar height is win rate',
@@ -128,6 +129,7 @@ export const leagueCareerPageMessages = defineMessages({
     sent: 'Diste',
     noAssets: 'Sin detalle',
     gradeChange: (from, to) => `Nota ${from} → ${to}`,
+    gradeWaits: 'Sin nota final hasta que se usen las selecciones',
 
     seasonBySeason: 'Temporada por temporada',
     barsNote: 'La altura es el % de victorias',
