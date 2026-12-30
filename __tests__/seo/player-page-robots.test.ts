@@ -14,7 +14,7 @@ vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 vi.mock('@/lib/dashboard/get-dashboard-league-list', () => ({ getDashboardLeagueListForUser: vi.fn(async () => []) }))
 vi.mock('@/lib/core-app/corePaywall', () => ({ resolveCoreDepth: vi.fn() }))
 vi.mock('@/lib/core-app/afIntelligenceWithhold', () => ({ afIntelligenceFor: vi.fn() }))
-vi.mock('@/components/core-app/screens/PlayerFinder', () => ({ default: () => null }))
+vi.mock('@/components/player-page/YourLeagues', () => ({ YourLeagues: () => null }))
 vi.mock('@/lib/core-app/playerFinder', () => ({
   resolvePublicPlayer: vi.fn(async () => ({
     name: 'Sample Player',

@@ -133,7 +133,70 @@ export const playerPageMessages = defineMessages({
     injuredTeammates: (nickname: string) => `Other ${nickname} on the injury report`,
     thisSeason: 'This season so far',
     seasonNamed: (season: string) => `${season} season`,
-    yourLeagues: (name: string) => `${name} in your leagues`,
+
+    // Signed in: his place in the visitor's own leagues. `team` is true for a football defense.
+    leaguesOn: (yours: number, of: number) => (of === 1 ? 'On your team' : `On your team in ${yours} of your ${of} leagues`),
+    leaguesOff: (of: number, someUnread: boolean) =>
+      someUnread ? 'Not on your team in the leagues we could check' : of === 1 ? 'Not on your team' : `Not on your team in any of your ${of} leagues`,
+    leaguesTitle: 'Your leagues',
+    leaguesUnread: 'We could not read your leagues just now.',
+    leaguesRetry: 'Try again',
+    leaguesNone: 'You have no leagues for this sport here yet.',
+    leaguesAdd: 'Add a league',
+    leaguesNoMatch: (name: string) => `We can’t match ${name} to your leagues yet.`,
+    leaguesQuiet: 'There is nothing to change in your lineups right now.',
+    leaguesShowAll: (n: number) => `Show all ${n} leagues`,
+    placeStart: 'Starting',
+    placeBench: 'On your bench',
+    placeIr: 'On your IR',
+    placeTaxi: 'On your taxi squad',
+    pointsHere: (n: string) => `${n} projected points here`,
+
+    // One line of advice for each league.
+    adviceTakeOut: (team: boolean, start: string | null) => (start ? `Take ${team ? 'them' : 'him'} out and start ${start}.` : `Take ${team ? 'them' : 'him'} out of your lineup.`),
+    adviceNobody: (team: boolean) => `Take ${team ? 'them' : 'him'} out if you can. Nobody on your bench can come in right now.`,
+    advicePickUp: (_team: boolean, name: string) => `Nobody on your bench can come in. Pick up ${name}.`,
+    adviceStartOther: (name: string, gain: string) => `Start ${name} instead. That is ${gain} more projected points.`,
+    adviceStartHim: (team: boolean, over: string | null, gain: string | null, ifPlays: boolean) =>
+      over
+        ? `${ifPlays ? 'If he plays, start' : 'Start'} ${team ? 'them' : 'him'} over ${over}. That is ${gain} more projected points.`
+        : ifPlays
+          ? 'If he plays, he projects higher than one of your starters.'
+          : `${team ? 'They project' : 'He projects'} higher than one of your starters.`,
+    adviceOffIr: 'Move him off IR if you want him to play.',
+    adviceKeepReady: (name: string) => `Keep him in, and have ${name} ready in case he is out.`,
+    adviceKeepAlone: 'Keep him in for now. Nobody on your bench can come in.',
+    adviceKeep: (team: boolean) => `Keep ${team ? 'them' : 'him'} in. Nobody on your bench projects higher.`,
+    adviceStayBench: (team: boolean) => `Leave ${team ? 'them' : 'him'} on your bench.`,
+    adviceStayIr: 'Leave him on IR.',
+    adviceStarted: (team: boolean) => `${team ? 'Their' : 'His'} game has started, so this spot is locked.`,
+    advicePartnerStarted: (name: string) => `${name}’s game has started, so you can’t swap them now.`,
+    adviceBestBall: 'Best ball picks your lineup for you.',
+    adviceTaxi: 'Players on a taxi squad do not score.',
+    adviceNoCompare: 'We can’t compare your bench in this league yet.',
+
+    fixLineup: (where: string) => (where === 'AllFantasy' ? 'Fix lineup' : `Fix lineup in ${where}`),
+    openLineup: (where: string) => (where === 'AllFantasy' ? 'Open lineup' : `Open lineup in ${where}`),
+    openLeague: (where: string) => (where === 'AllFantasy' ? 'Open league' : `Open league in ${where}`),
+    addPlayer: (name: string, where: string) => (where === 'AllFantasy' ? `Add ${name}` : `Add ${name} in ${where}`),
+    inLeague: (label: string, league: string) => `${label}, ${league}`,
+    lockedSubject: 'Who to start in each league',
+    lockedExample: 'Who to start',
+
+    othersTitle: (n: number) => (n === 1 ? 'On another team in 1 league' : `On another team in ${n} leagues`),
+    ownerHas: (owner: string | null) => (owner ? `${owner}’s team` : 'Another manager’s team'),
+    tradeFor: (team: boolean) => `Trade for ${team ? 'them' : 'him'}`,
+    notChecked: (names: string, more: number) => `Not checked: ${names}${more > 0 ? ` and ${more} more` : ''}. We can’t read the teams there yet.`,
+    seeFree: (team: boolean) => `See if ${team ? 'they are' : 'he is'} free in your leagues`,
+
+    // Behind one fold.
+    moreTitle: 'More numbers',
+    moreRank: 'Rank at his position this week',
+    moreRankOf: (rank: number, outOf: number) => `${rank} of ${outOf}`,
+    moreProjection: 'AllFantasy projected points',
+    morePlays: 'Share of his team’s plays',
+    moreAge: 'Age',
+    finderLink: 'Compare players, news and trade value',
 
     find: 'Check another player',
     findHint: 'Type a player’s name',
@@ -292,7 +355,67 @@ export const playerPageMessages = defineMessages({
     injuredTeammates: (nickname) => `Otros jugadores de los ${nickname} en el reporte de lesiones`,
     thisSeason: 'Esta temporada',
     seasonNamed: (season) => `Temporada ${season}`,
-    yourLeagues: (name) => `${name} en tus ligas`,
+
+    leaguesOn: (yours, of) => (of === 1 ? 'Está en tu equipo' : `En tu equipo en ${yours} de tus ${of} ligas`),
+    leaguesOff: (of, someUnread) =>
+      someUnread ? 'No está en tu equipo en las ligas que pudimos revisar' : of === 1 ? 'No está en tu equipo' : `No está en tu equipo en ninguna de tus ${of} ligas`,
+    leaguesTitle: 'Tus ligas',
+    leaguesUnread: 'No pudimos leer tus ligas en este momento.',
+    leaguesRetry: 'Intentar otra vez',
+    leaguesNone: 'Todavía no tienes ligas de este deporte aquí.',
+    leaguesAdd: 'Agregar una liga',
+    leaguesNoMatch: (name) => `Todavía no podemos encontrar a ${name} en tus ligas.`,
+    leaguesQuiet: 'No hay nada que ajustar en tus alineaciones por ahora.',
+    leaguesShowAll: (n) => `Mostrar las ${n} ligas`,
+    placeStart: 'Titular',
+    placeBench: 'En tu banca',
+    placeIr: 'En tu IR',
+    placeTaxi: 'En tu taxi',
+    pointsHere: (n) => `${n} puntos proyectados aquí`,
+
+    adviceTakeOut: (team, start) => (start ? `${team ? 'Sácala' : 'Sácalo'} y alinea a ${start}.` : `${team ? 'Sácala' : 'Sácalo'} de tu alineación.`),
+    adviceNobody: (team) => `${team ? 'Sácala' : 'Sácalo'} si puedes. Nadie en tu banca puede entrar en este momento.`,
+    advicePickUp: (_team, name) => `Nadie en tu banca puede entrar. Ficha a ${name}.`,
+    adviceStartOther: (name, gain) => `Mejor alinea a ${name}. Son ${gain} puntos proyectados más.`,
+    adviceStartHim: (team, over, gain, ifPlays) =>
+      over
+        ? `${ifPlays ? 'Si juega, alinéalo' : team ? 'Alinéala' : 'Alinéalo'} en lugar de ${over}. Son ${gain} puntos proyectados más.`
+        : ifPlays
+          ? 'Si juega, proyecta más que uno de tus titulares.'
+          : 'Proyecta más que uno de tus titulares.',
+    adviceOffIr: 'Sácalo de IR si quieres que juegue.',
+    adviceKeepReady: (name) => `Déjalo de titular y ten listo a ${name} por si no juega.`,
+    adviceKeepAlone: 'Déjalo de titular por ahora. Nadie en tu banca puede entrar.',
+    adviceKeep: (team) => `${team ? 'Déjala' : 'Déjalo'} de titular. Nadie en tu banca proyecta más.`,
+    adviceStayBench: (team) => `${team ? 'Déjala' : 'Déjalo'} en la banca.`,
+    adviceStayIr: 'Déjalo en IR.',
+    adviceStarted: () => 'Su partido ya empezó, así que este puesto está cerrado.',
+    advicePartnerStarted: (name) => `El partido de ${name} ya empezó, así que ya no puedes moverlos.`,
+    adviceBestBall: 'En best ball la alineación se arma sola.',
+    adviceTaxi: 'Los jugadores en el taxi no suman puntos.',
+    adviceNoCompare: 'Todavía no podemos comparar tu banca en esta liga.',
+
+    fixLineup: (where) => (where === 'AllFantasy' ? 'Corregir la alineación' : `Corregir la alineación en ${where}`),
+    openLineup: (where) => (where === 'AllFantasy' ? 'Abrir la alineación' : `Abrir la alineación en ${where}`),
+    openLeague: (where) => (where === 'AllFantasy' ? 'Abrir la liga' : `Abrir la liga en ${where}`),
+    addPlayer: (name, where) => (where === 'AllFantasy' ? `Fichar a ${name}` : `Fichar a ${name} en ${where}`),
+    inLeague: (label, league) => `${label}, ${league}`,
+    lockedSubject: 'A quién alinear en cada liga',
+    lockedExample: 'A quién alinear',
+
+    othersTitle: (n) => (n === 1 ? 'En el equipo de otro en 1 liga' : `En el equipo de otro en ${n} ligas`),
+    ownerHas: (owner) => (owner ? `Equipo de ${owner}` : 'Equipo de otro mánager'),
+    tradeFor: (team) => `${team ? 'Pedirla' : 'Pedirlo'} en un intercambio`,
+    notChecked: (names, more) => `Sin revisar: ${names}${more > 0 ? ` y ${more} más` : ''}. Todavía no podemos leer los equipos de ahí.`,
+    seeFree: () => 'Ver si está libre en tus ligas',
+
+    moreTitle: 'Más números',
+    moreRank: 'Puesto en su posición esta semana',
+    moreRankOf: (rank, outOf) => `${rank} de ${outOf}`,
+    moreProjection: 'Puntos proyectados por AllFantasy',
+    morePlays: 'Parte de las jugadas de su equipo',
+    moreAge: 'Edad',
+    finderLink: 'Comparar jugadores, noticias y valor de intercambio',
 
     find: 'Busca otro jugador',
     findHint: 'Escribe el nombre de un jugador',

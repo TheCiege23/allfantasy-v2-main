@@ -71,11 +71,11 @@ const SAMPLE_VALUES: Record<CoreDepthAccess['depth'], readonly [string, string, 
   trade_finder: ['A', '+11.0', '4'],
 }
 
-function LockPreview({ access, lang, source }: { access: CoreDepthAccess; lang?: string; source: string }) {
+function LockPreview({ access, lang, source, example }: { access: CoreDepthAccess; lang?: string; source: string; example?: string }) {
   const values = SAMPLE_VALUES[access.depth]
   if (!values) return null
   const copy = messagesFor(coreDepthExampleMessages, lang?.slice(0, 2).toLowerCase())
-  const title = copy[access.depth]
+  const title = example ?? copy[access.depth]
   return (
     <CoreDepthLockCta
       href={withLockDepth(access.upgradePath, access.depth)}
@@ -123,7 +123,7 @@ export function withLockDepth(path: string, depth: CoreDepthAccess['depth']): st
 }
 
 export function CoreDepthLock({
-  access, what, lang, benefit, source, children, showExample = true,
+  access, what, lang, benefit, source, children, showExample = true, example,
 }: {
   access: CoreDepthAccess
   what?: string
@@ -131,6 +131,11 @@ export function CoreDepthLock({
   benefit?: string
   /** The blurred preview (`LockPreview`). On for every lock since 2026-12-19; false only where there is no room. */
   showExample?: boolean
+  /**
+   * What the preview is called, for a lock that sells one part of its depth. `player_depth` is named "Trade
+   * history", which is the wrong picture beside "Who to start in each league".
+   */
+  example?: string
   source?: string
   children?: ReactNode
 }) {
@@ -143,7 +148,7 @@ export function CoreDepthLock({
         <span data-ios-purchase>{c.head(subject, access.planName)}</span>
         <span data-ios-purchase-alt>{c.headAlt(subject)}</span>
       </p>
-      {showExample && !access.unlocked && <LockPreview access={access} lang={lang} source={source ?? `lock_${access.depth}`} />}
+      {showExample && !access.unlocked && <LockPreview access={access} lang={lang} source={source ?? `lock_${access.depth}`} example={example} />}
       <p className="af-core-lock-body">
         <span data-ios-purchase>{benefit ?? c.body}</span>
         <span data-ios-purchase-alt>{c.bodyAlt}</span>

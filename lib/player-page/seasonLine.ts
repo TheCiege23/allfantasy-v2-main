@@ -1,4 +1,5 @@
 import type { PlayerPageMessages } from '@/lib/i18n/player-page-copy'
+import { resolveSeasonState, type SeasonState } from '@/lib/import-os/season'
 
 /**
  * Four numbers of a player's season, chosen by what his position does. Pure.
@@ -144,6 +145,23 @@ export function currentSeason(sport: string, now: Date): number {
   const month = now.getUTCMonth() + 1
   if (sport === 'MLB') return month < 3 ? year - 1 : year
   return month < 8 ? year - 1 : year
+}
+
+/** Where the sport is in its year, from the one calendar the rest of the app reads. */
+export function seasonState(sport: string, now: Date): SeasonState {
+  return resolveSeasonState({ sport, now }).state
+}
+
+/**
+ * True while games that count are being played, so "so far" is still true.
+ *
+ * ⚠ `currentSeason` CANNOT ANSWER THIS. It names the season whose numbers are the newest, and in December that is
+ * still baseball's 2026, two months after the World Series: the card read "This season so far" about a season that
+ * was over.
+ */
+export function seasonInProgress(sport: string, now: Date): boolean {
+  const state = seasonState(sport, now)
+  return state === 'regular_season' || state === 'postseason'
 }
 
 /** Months (1 to 12) late enough in a season that "no game on record" says something about the player. */

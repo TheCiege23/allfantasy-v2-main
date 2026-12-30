@@ -10,12 +10,14 @@ import { resolveCoreDepth } from '@/lib/core-app/corePaywall'
 import { parsePlayerSlug, playerSlug } from '@/lib/core-app/playerSlug'
 import { getPublicSiteOrigin } from '@/lib/site-public-origin'
 import { getOgImageUrl } from '@/lib/seo/SocialShareMetadataService'
-import PlayerFinder from '@/components/core-app/screens/PlayerFinder'
+import { MoreAboutPlayer } from '@/components/player-page/MoreAboutPlayer'
 import { PlayerAnswerPage } from '@/components/player-page/PlayerAnswerPage'
+import { YourLeagues } from '@/components/player-page/YourLeagues'
 import { reportLanguage } from '@/lib/league-report/language'
 import { buildPlayerMeta, unreadPlayerMeta } from '@/lib/player-page/answer'
 import { loadPlayerPage } from '@/lib/player-page/loadPlayerPage'
 import { positionWords } from '@/lib/player-page/positions'
+import { buildMoreNumbers, buildYourLeagues } from '@/lib/player-page/yourLeagues'
 import type { UserLeague } from '@/app/dashboard/types'
 import { afIntelligenceFor } from '@/lib/core-app/afIntelligenceWithhold'
 
@@ -29,8 +31,8 @@ import { afIntelligenceFor } from '@/lib/core-app/afIntelligenceWithhold'
  *
  * The page opens with the question that person typed ("Is Saquon Barkley playing this week?") as its
  * heading and one plain answer under it (approved 2026-12-29). The answer is built in lib/player-page from
- * what is already in Postgres, and it says "we don't know" rather than guess. Signed in, the league-by-league
- * screen follows it.
+ * what is already in Postgres, and it says "we don't know" rather than guess. Signed in, one line of advice for
+ * each of your leagues follows it (lib/player-page/yourLeagues.ts), and a link to the full Player Finder.
  *
  * ⚠ WHAT IS PUBLIC AND WHAT IS NOT, DELIBERATELY:
  *
@@ -196,8 +198,11 @@ export default async function PublicPlayerPage({ params, searchParams }: Params)
   const userId = typeof session?.user?.id === 'string' ? session.user.id : null
 
   let leagueIds: string[] = []
+  // A failed read is "we could not read your leagues", never "you have none".
+  let leaguesRead = true
   if (userId) {
     const payload = await getDashboardLeagueListForUser(userId).catch(() => null)
+    leaguesRead = payload !== null
     const leagues = (payload?.leagues ?? []) as unknown as UserLeague[]
     /*
      * `hasUnifiedRecord: false` rows are AF Legacy board snapshots from the
@@ -233,7 +238,12 @@ export default async function PublicPlayerPage({ params, searchParams }: Params)
       )
     : null
 
+  const nowIso = new Date().toISOString()
   const { facts } = page
+  const mine = userId
+    ? buildYourLeagues({ detail: leaguesRead ? detail : null, facts, leagueCount: leagueIds.length, locked: playerDepth?.unlocked === false, nowIso })
+    : null
+  const more = detail ? buildMoreNumbers(detail, facts, page.season?.season ?? null) : null
   const { bio, player } = page.detail
   const jobTitle = positionWords(facts.sport, facts.position, 'en')?.one ?? player.position
   const path = `/players/${canonicalSlug ?? slug}`
@@ -288,18 +298,13 @@ export default async function PublicPlayerPage({ params, searchParams }: Params)
         lang={lang}
         signedIn={Boolean(userId)}
         path={path}
-        nowIso={new Date().toISOString()}
+        nowIso={nowIso}
         leagues={
-          userId && detail ? (
-            <PlayerFinder
-              query=""
-              matches={[]}
-              detail={detail}
-              leagueCount={leagueIds.length}
-              signedIn
-              embedded
-              depthAccess={playerDepth}
-            />
+          mine ? (
+            <>
+              <YourLeagues view={mine} name={facts.name} team={facts.isTeam} lang={lang} path={lang === 'es' ? `${path}?lang=es` : path} depthAccess={playerDepth} />
+              <MoreAboutPlayer more={more} finderHref={mine.finderHref} lang={lang} />
+            </>
           ) : null
         }
       />
