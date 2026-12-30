@@ -60,6 +60,7 @@ interface NormalizedFleaflickerRule {
   positions?: string[]
   /** Human-resolvable name, the way MFL rules are resolved. */
   stat_name?: string
+  conditional?: true
 }
 
 function numberOr(value: unknown, fallback: number | null): number | null {
@@ -129,6 +130,8 @@ export function normalizeFleaflickerScoringRules(
       out.push({
         stat_key: String(categoryId),
         points_value: rate,
+        ...(rule.isBonus || rule.boundLower != null || rule.boundUpper != null || rule.rangeType
+          ? { conditional: true as const } : {}),
         ...(positions ? { positions } : {}),
         ...(statName ? { stat_name: statName } : {}),
       })

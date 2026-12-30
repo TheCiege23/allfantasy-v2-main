@@ -12,7 +12,8 @@ import type {
   MflImportTransaction,
 } from '@/lib/league-import/adapters/mfl/types'
 
-const CURRENT_IMPORT_SEASON = new Date().getFullYear()
+import { nflImportSeason } from '@/lib/league-import/nflImportSeason'
+
 const MFL_XML_PARSER = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '' })
 
 type MflApiContext = {
@@ -201,7 +202,7 @@ export function parseMflSourceInput(sourceInput: string): { leagueId: string; se
   }
 
   let leagueId = ''
-  let season = CURRENT_IMPORT_SEASON
+  let season = nflImportSeason()
 
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
     try {
@@ -214,10 +215,10 @@ export function parseMflSourceInput(sourceInput: string): { leagueId: string; se
       if (seasonParam) {
         season = parseNumber(seasonParam, season) ?? season
       }
-      if (!season) {
+      if (!seasonParam) {
         const pathSeason = url.pathname.match(/\/(\d{4})\//)
         if (pathSeason) {
-          season = parseNumber(pathSeason[1], CURRENT_IMPORT_SEASON) ?? CURRENT_IMPORT_SEASON
+          season = parseNumber(pathSeason[1], season) ?? season
         }
       }
     } catch {
@@ -483,7 +484,7 @@ async function discoverMflPreviousSeasons(args: {
   return previousSeasons
 }
 
-function parseMflSettings(leagueRaw: any): MflImportSettings | null {
+export function parseMflSettings(leagueRaw: any): MflImportSettings | null {
   const league = isRecord(leagueRaw?.league) ? leagueRaw.league : isRecord(leagueRaw) ? leagueRaw : null
   if (!league) return null
 
@@ -496,6 +497,20 @@ function parseMflSettings(leagueRaw: any): MflImportSettings | null {
       count: numberFromMflValue(position!, ['count', 'limit', 'qty'], 0) ?? 0,
     }))
     .filter((slot) => slot.count > 0)
+
+  // Only infer bench from a complete, fixed starting lineup and an explicit
+  // active roster limit. A missing or ranged position needs commissioner review.
+  const total = numberFromMflValue(league, ['rosterSize', 'roster_size'])
+  const starters = starterPositions.reduce((sum, slot) => sum + slot.count, 0)
+  const declared = numberFromMflValue(startersRoot, ['count', 'total'])
+  if (total != null && Number.isSafeInteger(total) && starters > 0 && total >= starters &&
+      starterPositions.length === toArray(startersRoot.position).length &&
+      starterPositions.every(slot => Number.isSafeInteger(slot.count) && !['BN', 'BE', 'IR', 'TAXI'].includes(slot.position)) &&
+      (declared == null || declared === starters)) {
+    starterPositions.push({ position: 'BN', count: total - starters })
+  }
+  const ir = numberFromMflValue(league, ['injuredReserve', 'injured_reserve'])
+  if (ir != null && ir > 0 && Number.isSafeInteger(ir)) starterPositions.push({ position: 'IR', count: ir })
 
   const taxiCount =
     numberFromMflValue(league, ['taxi_squad', 'taxiSquad', 'taxi_limit', 'taxiLimit'], null) ?? 0
@@ -526,6 +541,7 @@ function parseMflLeague(
   const league = isRecord(leagueRaw?.league) ? leagueRaw.league : isRecord(leagueRaw) ? leagueRaw : {}
   const franchises = toArray(league?.franchises?.franchise)
   const currentWeek = numberFromMflValue(league, ['current_week', 'currentWeek', 'week'], null)
+  const finalWeek = numberFromMflValue(league, ['lastWeek', 'last_week'])
   const regularSeasonLength =
     numberFromMflValue(league, ['lastRegularSeasonWeek', 'last_regular_season_week', 'regularSeasonLength'], null)
   const playoffTeamCount =
@@ -538,7 +554,8 @@ function parseMflLeague(
     season: source.season,
     size: franchises.length || numberFromMflValue(league, ['franchise_count', 'count'], 0) || 0,
     currentWeek,
-    isFinished: source.season < CURRENT_IMPORT_SEASON,
+    isFinished: source.season < nflImportSeason() ||
+      (finalWeek != null && finalWeek > 0 && currentWeek != null && currentWeek > finalWeek),
     playoffTeamCount,
     regularSeasonLength,
     url: stringifyMflValue(league, ['url', 'baseURL', 'baseUrl'], '') || null,

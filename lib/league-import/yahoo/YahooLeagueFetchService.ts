@@ -51,9 +51,10 @@ const YAHOO_MINORS_POSITION = 'NA'
  * True for Yahoo's injured-reserve family, including the suffixed spellings
  * (`IR+`, `IR-R`, `IL10`, `IL60`) that a bare set membership test misses.
  */
-function isYahooReserveSlot(slot: string): boolean {
+function isYahooReserveSlot(slot: string, sport: string | null): boolean {
   if (!slot) return false
   const s = slot.toUpperCase()
+  if (s === 'DL' && sport?.toUpperCase() === 'NFL') return false
   if (YAHOO_IR_POSITIONS.has(s)) return true
   return s.startsWith('IR') || s.startsWith('IL')
 }
@@ -962,7 +963,7 @@ function parseYahooRoster(rosterData: any, sport: string | null = null): {
      * whose club played him. It decides only when Yahoo names no slot at all.
      */
     const isStarting = selectedSlot
-      ? !YAHOO_BENCH_POSITIONS.has(selectedSlot.toUpperCase()) && !isYahooReserveSlot(selectedSlot)
+      ? !YAHOO_BENCH_POSITIONS.has(selectedSlot.toUpperCase()) && !isYahooReserveSlot(selectedSlot, sport)
       : startingStatusValue != null
         ? parseBoolean(startingStatusValue)
         : false
@@ -987,7 +988,7 @@ function parseYahooRoster(rosterData: any, sport: string | null = null): {
      * carrying both `is_starting` and an `IR` slot is an IR row. Anything left —
      * the bench — is pushed to neither list and derived downstream.
      */
-    if (isYahooReserveSlot(selectedSlot)) reserveIds.push(playerId)
+    if (isYahooReserveSlot(selectedSlot, sport)) reserveIds.push(playerId)
     else if (isStarting) {
       starterIds.push(playerId)
       if (selectedSlot && yahooProSport(sport)) starterSlotById[playerId] = selectedSlot
@@ -998,7 +999,7 @@ function parseYahooRoster(rosterData: any, sport: string | null = null): {
     const eligiblePositions = entries.flatMap((row) => {
       const position = getYahooProperty(row, 'position')
       /* `IL+` and `IR+` are listed as eligible positions too, and nobody plays them. */
-      return typeof position === 'string' && !YAHOO_BENCH_POSITIONS.has(position.toUpperCase()) && !isYahooReserveSlot(position)
+      return typeof position === 'string' && !YAHOO_BENCH_POSITIONS.has(position.toUpperCase()) && !isYahooReserveSlot(position, sport)
         ? [position]
         : []
     })

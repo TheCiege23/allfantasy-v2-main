@@ -66,6 +66,19 @@ afterEach(() => {
 const standingsCalls = () => calls.filter((u) => u.includes('/FetchLeagueStandings'))
 
 describe('fetchFleaflickerLeagueForImport — season clamp', () => {
+  it('requires a completed final slate, including every game in the last week', async () => {
+    const board = fixture('scoreboard.NFL.2021.week16.json')
+    route.scoreboard = () => json(board)
+    const probe = async () => (await fetchFleaflickerLeagueForImport('NFL:206154:2021')).finalWeekComplete
+    expect(await probe()).toBe(true)
+    board.games[0].isFinalScore = false
+    expect(await probe()).toBeFalsy()
+    board.games = []
+    expect(await probe()).toBeFalsy()
+    route.scoreboard = () => json(CLAMPED_TO_2021)
+    expect(await probe()).toBeFalsy()
+  })
+
   it('a request past the league’s last season is re-fetched and labelled with the season served', async () => {
     const payload = await fetchFleaflickerLeagueForImport('NFL:206154:2026')
     expect(payload.season).toBe(2021)

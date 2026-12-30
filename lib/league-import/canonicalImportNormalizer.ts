@@ -531,6 +531,7 @@ export function buildCanonicalImportBundle(normalized: NormalizedImportResult): 
       scoringRulesDetail.push({
         statKey: r.stat_key,
         pointsValue: r.points_value,
+        ...(rule.conditional === true ? { conditional: true } : {}),
         ...(positions.length > 0 ? { positions } : {}),
         ...(statName ? { statName } : {}),
       })

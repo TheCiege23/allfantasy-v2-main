@@ -1,4 +1,5 @@
 import type { ILeagueImportAdapter } from '../ILeagueImportAdapter'
+import { nflImportSeason } from '@/lib/league-import/nflImportSeason'
 import type { FleaflickerImportPayload } from '@/lib/league-import/fleaflicker/types'
 import type { NormalizedImportResult, NormalizedRoster, SourceTracking } from '../../types'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
@@ -205,6 +206,9 @@ export const FleaflickerAdapter: ILeagueImportAdapter<FleaflickerImportPayload> 
         season,
         leagueSize,
         rosterSize,
+        status: sport === 'NFL'
+          ? (raw.finalWeekComplete || season < nflImportSeason() ? 'complete' : 'in_season')
+          : undefined,
         roster_positions: lineup?.slots,
         reserve_slots: lineup?.ir,
         scoring: lg.description ?? 'imported',
@@ -330,6 +334,8 @@ export const FleaflickerAdapter: ILeagueImportAdapter<FleaflickerImportPayload> 
          */
         currentRosters: !normalizedRosters.some((x) => x.player_ids.length > 0)
           ? { state: 'partial', note: 'Roster players depend on FetchLeagueRosters' }
+          : teamsFlat.some(({ team }) => !rosterByTeamId.has(team.id))
+            ? { state: 'partial', note: 'Fleaflicker did not return every team roster.' }
           : lineupsRead === normalizedRosters.length
             ? { state: 'full' }
             : {

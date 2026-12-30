@@ -35,7 +35,7 @@ const { findConvertedLeague } = await import('@/lib/league/nativeConversionLooku
 
 const created = { leagueIds: [] as string[], userIds: [] as string[], sleeperIds: [] as string[], providerLeagueIds: [] as string[] }
 
-async function seedImportedLeague() {
+async function seedImportedLeague(platform = 'sleeper') {
   const tag = randomUUID().slice(0, 8)
   await prisma.tenant.upsert({ where: { id: 'allfantasy' }, create: { id: 'allfantasy', slug: 'allfantasy', name: 'Native conversion test' }, update: {} })
   const [commish, friend] = await Promise.all([0, 1].map((i) =>
@@ -44,7 +44,7 @@ async function seedImportedLeague() {
   const platformLeagueId = `sl-${tag}`
   const league = await prisma.league.create({
     data: {
-      userId: commish!.id, platform: 'sleeper', platformLeagueId, name: `Dynasty ${tag}`, season: 2026, sport: 'NFL',
+      userId: commish!.id, platform, platformLeagueId, name: `Dynasty ${tag}`, season: 2026, sport: 'NFL',
       leagueType: 'dynasty', isDynasty: true, status: 'complete', lastSyncedAt: new Date(), syncStatus: 'synced',
       // What a Sleeper import stores: its lineup and its scoring rules in Sleeper's own keys.
       settings: {
@@ -56,12 +56,16 @@ async function seedImportedLeague() {
   })
   created.leagueIds.push(league.id)
 
-  const players = (seat: number) => [`nc${tag}${seat}a`, `nc${tag}${seat}b`]
+  const nativeIds = (seat: number) => [`nc${tag}${seat}a`, `nc${tag}${seat}b`]
+  const players = (seat: number) => nativeIds(seat).map(id =>
+    platform === 'sleeper' ? id : platform === 'yahoo' ? 'sleeper:' + id : platform + '-' + id)
   for (const seat of [1, 2, 3]) {
-    for (const [i, id] of players(seat).entries()) {
+    for (const [i, id] of nativeIds(seat).entries()) {
       created.sleeperIds.push(id)
       await prisma.playerIdentityMap.create({
-        data: { sport: 'NFL', sleeperId: id, canonicalName: `Player ${seat}${i}`, normalizedName: `player ${seat}${i}`, position: i ? 'RB' : 'QB', currentTeam: 'KC' },
+        data: { sport: 'NFL', sleeperId: id,
+          ...(['espn', 'mfl', 'fleaflicker'].includes(platform) ? { [platform + 'Id']: players(seat)[i] } : {}),
+          canonicalName: `Player ${seat}${i}`, normalizedName: `player ${seat}${i}`, position: i ? 'RB' : 'QB', currentTeam: 'KC' },
       })
     }
   }
@@ -83,7 +87,7 @@ async function seedImportedLeague() {
     const roster = await prisma.roster.create({
       data: {
         leagueId: league.id, platformUserId: `sl-user-${seat}`, redraftRosterId: rr.id,
-        playerData: { source_provider: 'sleeper', source_team_id: String(seat), players: players(seat), starters: [players(seat)[0]] },
+        playerData: { source_provider: platform, source_team_id: String(seat), players: players(seat), starters: [players(seat)[0]] },
       },
     })
     await prisma.redraftRosterPlayer.createMany({
@@ -278,6 +282,33 @@ describe.runIf(enabled)('switching an imported league to native in place, agains
       championTeamId: history.championTeamId, teamRecords: history.teamRecords,
     })
     expect(await captureLeague(league.id)).toEqual(before)
+  })
+
+  it.each(['espn', 'yahoo', 'mfl', 'fleaflicker'])('switches %s and gives the invited manager the right team and players', async (platform) => {
+    const { league, commish, seats, tag } = await seedImportedLeague(platform)
+    const leagueId = league.id
+    await prisma.league.update({ where: { id: leagueId }, data: { status: 'in_season' } })
+    const convert = () => convertImportedLeagueInPlace(prisma, { leagueId, userId: commish.id })
+    await expect(convert()).rejects.toBeInstanceOf(NativeConversionRefusal)
+    expect(await prisma.leagueInvite.count({ where: { leagueId } })).toBe(0)
+    await prisma.league.update({ where: { id: leagueId }, data: { status: 'complete' } })
+    expect(await convert()).toMatchObject({ kind: 'converted', seats: 3 })
+    const joiner = await prisma.appUser.create({ data: { email: 'invite-' + tag + '@nativeconv.invalid', username: 'invite-' + tag } })
+    created.userIds.push(joiner.id)
+    const seat = seats[2]!
+    expect((await prisma.redraftRosterPlayer.findMany({ where: { rosterId: seat.redraftId } }))
+      .map(row => row.playerId).sort()).toEqual(['nc' + tag + '3a', 'nc' + tag + '3b'])
+    const rosterId = seat.rosterId
+    const invite = await prisma.leagueInvite.findFirstOrThrow({ where: { leagueId, isActive: true } })
+    const { validateFantasyInviteCode } = await import('@/lib/league-invite')
+    expect(await validateFantasyInviteCode(invite.token, { userId: joiner.id })).toMatchObject({ valid: true, preview: { leagueId } })
+    expect(await prisma.$transaction(tx => assignLeagueSeat(tx, { leagueId, rosterId, userId: joiner.id }))).toMatchObject({ ok: true })
+    expect(await prisma.leagueTeam.findUniqueOrThrow({ where: { id: seat.teamId } })).toMatchObject({
+      claimedByUserId: joiner.id, teamName: 'Team 3', externalId: rosterId,
+    })
+    expect(await prisma.roster.findUniqueOrThrow({ where: { id: rosterId } })).toMatchObject({
+      platformUserId: joiner.id, playerData: { players: ['nc' + tag + '3a', 'nc' + tag + '3b'] },
+    })
   })
 
   it('rewrites every id space on the same row and keeps names, logos, chat and history', async () => {

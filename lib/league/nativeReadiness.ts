@@ -44,6 +44,7 @@ export type NativeReadinessCode =
   | 'scoring_unconvertible'
   | 'team_without_roster'
   | 'shared_roster'
+  | 'incomplete_rosters'
   | 'lineup_player_missing'
   | 'duplicate_ownership'
   | 'unmatched_players'
@@ -229,7 +230,7 @@ export async function checkNativeReadiness(db: Db, leagueId: string, now: Date =
   if (unmatchedTeams.length) {
     items.push({ code: 'team_without_roster', severity: 'blocker', title: `We can't find the roster for ${plural(unmatchedTeams.length, 'team')}`, action: `Refresh the import from ${label}, then check again.`, ...capped(unmatchedTeams) })
   }
-  if (platform === 'fantrax' && (sport === 'NFL' || sport === 'NCAAF') && roster.kind !== 'unreadable') {
+  if (['fantrax', 'fleaflicker', 'yahoo', 'espn', 'mfl'].includes(platform) && (sport === 'NFL' || sport === 'NCAAF') && roster.kind !== 'unreadable') {
     const capacity = roster.kind === 'mapped' ? roster.slots : savedNativeRosterSlots(league.settings)
     const limits = (['IR', 'TAXI', 'DEVY'] as const).flatMap((kind) => {
       const required = matched.reduce((max, team) => Math.max(max, importedReserveCounts(team.roster.playerData)[kind]), 0)
@@ -240,6 +241,16 @@ export async function checkNativeReadiness(db: Db, leagueId: string, now: Date =
       title: 'The saved roster limits would strand reserve players',
       action: 'Save the confirmed IR and developmental squad limits in Settings → Roster before switching.',
       ...capped(limits),
+    })
+  }
+  const coverage = asRecord(asRecord(league.settings).import_coverage)
+  const rosterState = asRecord(coverage.currentRosters).state
+  if (sport === 'NFL' && (platform === 'yahoo' || platform === 'fleaflicker') &&
+      (rosterState === 'missing' || rosterState === 'partial')) {
+    items.push({
+      code: 'incomplete_rosters', severity: 'blocker',
+      title: `Some ${label} rosters or lineups are incomplete`,
+      action: `Refresh the import from ${label} so every team's players and reserve slots come over.`,
     })
   }
   const byRoster = new Map<string, string[]>()
@@ -271,7 +282,7 @@ export async function checkNativeReadiness(db: Db, leagueId: string, now: Date =
   }
 
   const sourceIds = [...ownerByPlayer.keys()]
-  const translated = await translateImportedPlayerIds(db, { sport, platform, sourceIds })
+  const translated = await translateImportedPlayerIds(db, { leagueId, sport, platform, sourceIds })
   if (!translated.supported) {
     if (!items.some((item) => item.code === 'source_unsupported')) {
       items.push({ code: 'source_unsupported', severity: 'blocker', title: `${label} ${sport} players can't be matched yet`, action: 'Nothing to do yet. AllFantasy has to add player matching for this platform first.' })

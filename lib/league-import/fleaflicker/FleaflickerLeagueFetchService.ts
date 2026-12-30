@@ -11,6 +11,8 @@ import type {
   FleaflickerRosterResponse,
 } from '@/lib/league-import/fleaflicker/types'
 
+import { nflImportSeason } from '@/lib/league-import/nflImportSeason'
+
 const API_BASE = 'https://www.fleaflicker.com/api'
 
 /** Lightweight, season-verified standings read for category and historical questions. */
@@ -67,10 +69,11 @@ export function parseFleaflickerSourceId(sourceId: string): {
   const parts = raw.split(':').map((p) => p.trim()).filter(Boolean)
   let sport: FleaflickerSport = 'NFL'
   let leagueIdNum: number
-  let season = new Date().getFullYear()
+  let season = nflImportSeason()
 
   if (parts.length >= 2 && SPORT_SET.has(parts[0]!.toUpperCase())) {
     sport = parts[0]!.toUpperCase() as FleaflickerSport
+    if (sport !== 'NFL') season = new Date().getFullYear()
     leagueIdNum = Number(parts[1])
     if (parts[2]) season = Math.max(2000, Math.min(2100, Number(parts[2]) || season))
   } else {
@@ -158,7 +161,7 @@ export async function fetchFleaflickerLeagueForImport(sourceId: string): Promise
    * The season probe runs in the same batch so a league whose season checks out pays no extra
    * round trip in latency — only the clamped case re-runs the season-bound reads.
    */
-  const [servedSeason, firstRead, rules, transactions] = await Promise.all([
+  const [probe, firstRead, rules, transactions] = await Promise.all([
     resolveFleaflickerServedSeason(sport, leagueId, requestedSeason),
     fetchSeasonBound(requestedSeason),
     fetchFleaflickerRules(sport, leagueId).catch(() => null),
@@ -172,7 +175,7 @@ export async function fetchFleaflickerLeagueForImport(sourceId: string): Promise
    * 2026. When the scoreboard says the body is another season, re-read the season-bound endpoints
    * FOR that season (so all three describe the same one) and label the payload with it.
    */
-  const season = servedSeason
+  const season = probe.season
   const [standings, rosters, draftBoard] =
     season === requestedSeason ? firstRead : await fetchSeasonBound(season)
 
@@ -190,6 +193,7 @@ export async function fetchFleaflickerLeagueForImport(sourceId: string): Promise
   return {
     sport,
     season,
+    ...(probe.final ? { finalWeekComplete: true } : {}),
     standings,
     rosters,
     rules,
@@ -219,15 +223,20 @@ async function resolveFleaflickerServedSeason(
   sport: FleaflickerSport,
   leagueId: number,
   requestedSeason: number,
-): Promise<number> {
+): Promise<{ season: number; final?: boolean }> {
   try {
-    await fetchFleaflickerScoreboard(sport, leagueId, requestedSeason)
-    return requestedSeason
+    const { week, periods, currentPeriod } = await fetchFleaflickerScoreboard(sport, leagueId, requestedSeason)
+    // A finished game (or even an entire playoff week) is insufficient. Require the
+    // last scheduled week, a nonempty slate and a final score for every game.
+    const final = sport === 'NFL' && currentPeriod != null && periods.length > 0 &&
+      currentPeriod === Math.max(...periods) && !!week?.games.length &&
+      week.games.every(game => game.isFinalScore === true && !game.isInProgress)
+    return { season: requestedSeason, final }
   } catch (error) {
     if (error instanceof FleaflickerSeasonMismatchError && error.returnedSeason != null) {
-      return error.returnedSeason
+      return { season: error.returnedSeason }
     }
-    return requestedSeason
+    return { season: requestedSeason }
   }
 }
 

@@ -89,6 +89,10 @@ const FOOTBALL_SLOTS: Record<string, SlotSpec> = {
   SFX: starter('SUPERFLEX', [...QB, ...SKILL]),
   SF: starter('SUPERFLEX', [...QB, ...SKILL]),
   DL: starter('DL', DL),
+  // Fleaflicker splits defensive linemen into edge rushers and interior linemen.
+  // Only these complete combinations have an equivalent native slot.
+  'EDR/IL': starter('DL', DL),
+  'DB/EDR/IL/LB': starter('IDP_FLEX', IDP),
   DE: starter('DE', ['DE']),
   DT: starter('DT', ['DT']),
   LB: starter('LB', ['LB']),

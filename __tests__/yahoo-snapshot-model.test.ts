@@ -140,6 +140,8 @@ describe('league id and source id', () => {
     expect(on('2027-09-01T00:00:00Z').season).toBe(2027)
     // The page itself settles it when it is in.
     expect(yahooSnapshotLeague(full(), new Date('2031-10-01T00:00:00Z')).season).toBe(settings.season)
+    expect(buildYahooSnapshotPayload(full(), new Date('2027-01-04T00:00:00Z')).league.isFinished).toBe(false)
+    expect(buildYahooSnapshotPayload(full(), new Date('2027-03-01T00:00:00Z')).league.isFinished).toBe(true)
   })
 })
 
