@@ -504,11 +504,11 @@ function matchRef(match: PlayerMatch) {
 const finderMoreDetailMessages = defineMessages({
   en: {
     note: 'Market value · this season · season stats',
-    noteDated: (value: boolean) => (value ? 'Market value · season stats' : 'Season stats'),
+    noteDated: (value: boolean): string => (value ? 'Market value · season stats' : 'Season stats'),
   },
   es: {
     note: 'Valor de mercado · esta temporada · estadísticas por temporada',
-    noteDated: (value: boolean) => (value ? 'Valor de mercado · estadísticas por temporada' : 'Estadísticas por temporada'),
+    noteDated: (value: boolean): string => (value ? 'Valor de mercado · estadísticas por temporada' : 'Estadísticas por temporada'),
   },
 })
 

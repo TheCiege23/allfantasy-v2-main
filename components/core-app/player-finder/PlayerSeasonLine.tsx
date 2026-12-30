@@ -77,7 +77,7 @@ export function PlayerSeasonLine({
         <dl className="af-pf-season-stats-row af-pf-line-stats">
           {lines.map((l) => (
             <div key={l.label}>
-              <dt className="af-label">{labels[l.label]}</dt>
+              <dt className="af-label">{labels[l.label] as string}</dt>
               <dd className="af-num">{l.value}</dd>
             </div>
           ))}
