@@ -1,4 +1,4 @@
-import { reportCheckout, reportInvoice } from "@/lib/gooby"
+import { reportTestCheckout, reportCheckout, reportInvoice } from "@/lib/gooby"
 import { onPartnerStripeEvent } from "@/lib/partner-codes/ledger"
 import { NextRequest, NextResponse } from "next/server"
 import { getStripeClient, getStripeWebhookSecret } from "@/lib/stripe-client"
@@ -654,6 +654,20 @@ export async function POST(req: NextRequest) {
 
     const body = await req.text()
     const stripe = getStripeClient()
+
+    // Exit before production fulfillment, even when sandbox delivery fails.
+    if (req.url && new URL(req.url).searchParams.get("gooby_test") === "1") {
+      const testSecret = process.env.GOOBY_STRIPE_TEST_WEBHOOK_SECRET
+      if (!testSecret) return NextResponse.json({ received: false }, { status: 503 })
+      let testEvent: Stripe.Event
+      try {
+        testEvent = stripe.webhooks.constructEvent(body, signature, testSecret)
+      } catch {
+        return NextResponse.json({ received: false }, { status: 400 })
+      }
+      const received = await reportTestCheckout(testEvent)
+      return NextResponse.json({ received }, { status: received ? 200 : 503 })
+    }
     const webhookSecret = getStripeWebhookSecret()
 
     let event: Stripe.Event
