@@ -21,7 +21,13 @@ import type { NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
 
 import { requireCronAuth } from '@/app/api/cron/_auth'
-import { createRunBudget, rotateForFairness } from '@/lib/cron/runBudget'
+import {
+  createRunBudget,
+  CRON_HARD_RESPONSE_MS,
+  CRON_RUN_BUDGET_MS,
+  respondBeforeEdge,
+  rotateForFairness,
+} from '@/lib/cron/runBudget'
 import { SUPPORTED_SPORTS } from '@/lib/sport-scope'
 import {
   writeAfProjectionSnapshots,
@@ -385,36 +391,62 @@ async function handle(req: NextRequest) {
    * sequential, each sport reads its whole stat-line base, and a fixed order against a platform
    * ceiling means the tail is never reached rather than merely late.
    */
-  const budget = createRunBudget()
   const results: Array<{ body: Record<string, unknown>; failed: boolean }> = []
   const deferred: string[] = []
 
   // In the NFL season NFL always goes first, so the budget can never run out before it
   // (`lib/af-projections/projectionSportOrder.ts`); the others keep their rotation behind it.
-  for (const sport of projectionSportOrder(
+  const sports = projectionSportOrder(
     rotateForFairness(
       SUPPORTED_SPORTS.map((s) => String(s)),
       undefined,
       undefined,
       SPORT_LEAD_SHARE,
     ),
-  )) {
-    if (budget.exhausted()) {
-      deferred.push(sport)
-      continue
-    }
-    results.push(await runOneSport(url, sport, false))
+  )
+
+  /*
+   * The budget is checked between sports, so a large one admitted just before 240s ran past the 300s
+   * edge limit and the fire answered 502 (2026-12-22, 12-26 and 12-29). The guard bounds the response.
+   * The sport in progress still runs to its end and records its own sync_job_runs row; no further
+   * sport starts, because the budget reads as spent once the guard has fired.
+   */
+  const { overran } = await respondBeforeEdge(
+    async (signal) => {
+      const budget = createRunBudget(CRON_RUN_BUDGET_MS, undefined, signal)
+      for (const sport of sports) {
+        // After the response has gone, `deferred` is already reported: just stop.
+        if (signal.aborted) return
+        if (budget.exhausted()) {
+          deferred.push(sport)
+          continue
+        }
+        results.push(await runOneSport(url, sport, false))
+      }
+    },
+    () => undefined,
+    CRON_HARD_RESPONSE_MS,
+    'compute-projections',
+  )
+
+  if (overran) {
+    // Late, not broken: the sport still running and everything behind it are deferred.
+    const settled = new Set(results.map((r) => r.body.sport))
+    for (const s of sports) if (!settled.has(s) && !deferred.includes(s)) deferred.push(s)
   }
 
+  // Same rule as import-stat-lines: a run that finished no sport is not a success.
+  const settledNothing = results.length === 0 && sports.length > 0
   const anyFailed = results.some((r) => r.failed)
   return NextResponse.json(
     {
-      ok: !anyFailed,
+      ok: !anyFailed && !settledNothing,
+      settledNothing: settledNothing || undefined,
       sports: results.map((r) => r.body),
       deferredForBudget: deferred.length ? deferred : undefined,
       timestamp: new Date().toISOString(),
     },
-    { status: anyFailed ? 500 : 200 },
+    { status: anyFailed || settledNothing ? 500 : 200 },
   )
 }
 
