@@ -18,7 +18,7 @@ vi.mock('@/lib/prisma', () => ({
   prisma: { weeklyMatchup: { findFirst: findFirstMock } },
 }))
 
-import { resolveCurrentWeek, resolveCurrentWeekForLeague } from '@/lib/core-app/currentWeek'
+import { resolveCurrentWeek, resolveCurrentWeekForLeague, resolveStatedWeek } from '@/lib/core-app/currentWeek'
 
 /** Queue of responses, consumed in call order. */
 function queue(...responses: unknown[]) {
@@ -45,6 +45,36 @@ describe('resolveCurrentWeek', () => {
       { season: 2026, settings: { leg: 3 } },
     ])
     expect(await resolveCurrentWeek(['a', 'b', 'c', 'old'])).toEqual({ seasonYear: 2026, week: 3 })
+  })
+
+  /* 2026-12-30, production: one 2027 baseball league in week 1 made week 1 the week of ~60 football leagues. */
+  it('🛑 ignores a league whose season has not opened while another league’s has', () => {
+    const now = new Date('2026-12-30T12:00:00Z')
+    const football = { sport: 'NFL', season: 2026, settings: { leg: 17 } }
+    const earlyBaseball = { sport: 'MLB', season: 2027, settings: { current_week: 1 } }
+    expect(resolveStatedWeek([football, football, earlyBaseball], now)).toEqual({ seasonYear: 2026, week: 17 })
+    // On its own it still answers for itself.
+    expect(resolveStatedWeek([earlyBaseball], now)).toEqual({ seasonYear: 2027, week: 1 })
+  })
+
+  it('answers in the sport most leagues play, and never mixes two sports’ week numbers', () => {
+    const now = new Date('2027-04-20T12:00:00Z')
+    const nba = { sport: 'NBA', season: 2026, settings: { leg: 25 } }
+    const mlb = { sport: 'MLB', season: 2027, settings: { leg: 4 } }
+    expect(resolveStatedWeek([nba, nba, mlb], now)).toEqual({ seasonYear: 2026, week: 25 })
+    expect(resolveStatedWeek([nba, mlb, mlb], now)).toEqual({ seasonYear: 2027, week: 4 })
+  })
+
+  it('does not let several finished leagues outvote the one being played', () => {
+    const now = new Date('2026-12-30T12:00:00Z')
+    const lastYear = { sport: 'NFL', season: 2025, settings: { leg: 18 } }
+    expect(resolveStatedWeek([lastYear, lastYear, lastYear, { sport: 'NBA', season: 2026, settings: { leg: 11 } }], now)).toEqual({ seasonYear: 2026, week: 11 })
+  })
+
+  it('reads an ESPN basketball season by its second year', () => {
+    const now = new Date('2026-12-30T12:00:00Z')
+    const espn = { sport: 'NBA', platform: 'espn', season: 2027, settings: { leg: 10 } }
+    expect(resolveStatedWeek([espn, espn, { sport: 'NFL', season: 2026, settings: { leg: 17 } }], now)).toEqual({ seasonYear: 2027, week: 10 })
   })
 
   it('picks week 1 on a fully bootstrapped, wholly unscored season', async () => {

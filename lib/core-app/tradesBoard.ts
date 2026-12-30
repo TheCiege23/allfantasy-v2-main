@@ -20,6 +20,7 @@ import { hasIdpScoring } from './scoringNotes'
 import { extractScoringSettings } from '@/lib/projections/leagueScoring'
 import { readCanonicalDefenderBoard } from '@/lib/values/canonicalDefenderBoardCache'
 import { currentSeasonOf } from './todayStrip'
+import { leagueWeekFromSettings } from './seasonTimeline'
 import { leagueImageUrl } from './leagueArt'
 import { leagueDisplayName } from './leagueHome'
 import { completedTradeGraderFor, gradeArchivedTrade } from '@/lib/decision-os/trade/completedTradeGrade'
@@ -407,6 +408,32 @@ export function valuesOnTheGrade(
     side,
   )
   return assets.map((a, i) => ({ ...a, value: values[i] ?? null }))
+}
+
+/**
+ * The week each league is in, for its own deadline and its own "new this week".
+ *
+ * 🛑 NEVER ONE WEEK FOR EVERY LEAGUE. The board took a single number for the whole account, so a league whose
+ * deadline was week 11 read "10W LEFT" in week 17 once another league stated week 1, and an NBA league in its week
+ * 11 was measured against the NFL's 17. A league answers for itself first; one that states no week borrows the most
+ * common week among this account's leagues of the same sport and season; `fallback` is last. PURE.
+ */
+export function boardWeeksByLeague(
+  leagues: ReadonlyArray<{ id: string; sport?: string | null; season?: number | null; settings: unknown }>,
+  fallback: number | null,
+): Map<string, number | null> {
+  const groupOf = (l: { sport?: string | null; season?: number | null }) => `${String(l.sport ?? 'NFL').toUpperCase()}:${l.season ?? ''}`
+  const own = new Map(leagues.map((l) => [l.id, leagueWeekFromSettings(l.settings)] as const))
+  const counts = new Map<string, Map<number, number>>()
+  for (const l of leagues) {
+    const week = own.get(l.id)
+    if (week == null) continue
+    const group = counts.get(groupOf(l)) ?? new Map<number, number>()
+    counts.set(groupOf(l), group.set(week, (group.get(week) ?? 0) + 1))
+  }
+  const common = (l: (typeof leagues)[number]) =>
+    [...(counts.get(groupOf(l)) ?? [])].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? null
+  return new Map(leagues.map((l) => [l.id, own.get(l.id) ?? common(l) ?? fallback]))
 }
 
 export async function getTradesBoard(
@@ -933,18 +960,20 @@ export async function getTradesBoard(
   for (const t of firstByLeague.values()) {
     rowFacts.set(t.leagueId, { at: t.tradeDate ? t.tradeDate.toISOString() : null, season: t.season ?? null, week: t.week ?? null })
   }
+  const weekByLeague = boardWeeksByLeague(mine.map((c) => c.league!), currentWeek)
   const shortlist = mine
     .map((c) => {
       const l = c.league!
       const d = readDeadline(l.settings)
+      const leagueWeek = weekByLeague.get(l.id) ?? null
       const facts = rowFacts.get(l.id) ?? null
       return {
         leagueId: l.id,
-        weeksLeft: d.week != null && currentWeek != null ? d.week - currentWeek : null,
+        weeksLeft: d.week != null && leagueWeek != null ? d.week - leagueWeek : null,
         deadlineWeek: d.week,
         noDeadline: d.none,
         tradesOnFile: countByLeague.get(l.id) ?? 0,
-        freshTrade: isFreshTrade(facts, l.season, currentWeek),
+        freshTrade: isFreshTrade(facts, l.season, leagueWeek),
         latest: facts,
       }
     })
@@ -1089,13 +1118,14 @@ export async function getTradesBoard(
     // Counted over every league above; a card is built only for the shortlist.
     if (!shownLeagueIds.has(l.id)) continue
 
+    const leagueWeek = weekByLeague.get(l.id) ?? null
     const weeksLeft =
-      d.week != null && currentWeek != null ? d.week - currentWeek : null
+      d.week != null && leagueWeek != null ? d.week - leagueWeek : null
 
     const latest = latestByLeague.get(l.id) ?? null
     const tradesOnFile = countByLeague.get(l.id) ?? 0
     const oneWayOnFile = oneWayByLeague.get(l.id) ?? 0
-    const freshTrade = isFreshTrade(latest, l.season, currentWeek)
+    const freshTrade = isFreshTrade(latest, l.season, leagueWeek)
 
     const bits: string[] = []
     if (d.none) {
