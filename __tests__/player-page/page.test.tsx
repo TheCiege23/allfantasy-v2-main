@@ -16,12 +16,15 @@ const h = vi.hoisted(() => ({
   redirect: vi.fn((url: string) => {
     throw new Error(`REDIRECT ${url}`)
   }),
-  finder: vi.fn(),
+  leagueList: vi.fn(),
+  depth: vi.fn(),
 }))
 
 vi.mock('next-auth', () => ({ getServerSession: vi.fn(async () => h.session) }))
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => '/players/saquon-barkley-nfl-4866',
+  useSearchParams: () => new URLSearchParams(),
   permanentRedirect: h.redirect,
   notFound: () => {
     throw new Error('NOT FOUND')
@@ -37,15 +40,9 @@ vi.mock('next/link', () => ({
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 vi.mock('@/lib/league-report/language', () => ({ reportLanguage: vi.fn(async (asked?: string) => (asked === 'es' ? 'es' : 'en')) }))
-vi.mock('@/lib/dashboard/get-dashboard-league-list', () => ({ getDashboardLeagueListForUser: vi.fn(async () => ({ leagues: [{ id: 'L1', sport: 'NFL' }, { id: 'L2', sport: 'NBA' }] })) }))
-vi.mock('@/lib/core-app/corePaywall', () => ({ resolveCoreDepth: vi.fn(async () => ({ unlocked: true })) }))
+vi.mock('@/lib/dashboard/get-dashboard-league-list', () => ({ getDashboardLeagueListForUser: h.leagueList }))
+vi.mock('@/lib/core-app/corePaywall', () => ({ resolveCoreDepth: h.depth }))
 vi.mock('@/lib/core-app/afIntelligenceWithhold', () => ({ afIntelligenceFor: (d: unknown) => d }))
-vi.mock('@/components/core-app/screens/PlayerFinder', () => ({
-  default: (props: unknown) => {
-    h.finder(props)
-    return <div data-testid="league-screen" />
-  },
-}))
 vi.mock('@/lib/core-app/playerFinder', () => ({
   resolvePublicPlayer: vi.fn(async () => ({ name: 'Saquon Barkley', sport: 'NFL', sleeperId: '4866', source: 'sleeper', externalId: '4866', playerReference: 'NFL:4866' })),
   getPlayerDetail: h.getPlayerDetail,
@@ -77,6 +74,29 @@ function barkley(): PlayerPageData {
   } as unknown as PlayerPageData
 }
 
+const KICKOFF = '2027-01-03T21:25:00Z'
+const league = (id: string, leagueName: string, over: Record<string, unknown> = {}) => ({
+  leagueId: id, leagueName, platform: 'sleeper', sport: 'NFL', format: null, platformLeagueId: '123456789012345678', season: 2026, teamExternalId: '3', slot: 'STARTER', isYours: true, owner: null, bestBall: false, ...over,
+})
+const impact = (id: string, leagueName: string, over: Record<string, unknown> = {}) => ({
+  leagueId: id, leagueName, platform: 'sleeper', sport: 'NFL', platformLeagueId: '123456789012345678', season: 2026, teamExternalId: '3', swapRosterId: null, slot: 'STARTER', exactSlot: 'RB', slotConfirmed: true, isStarting: true,
+  afPoints: { available: true, data: { points: 12, matchedKeys: null, scoredKeys: null } },
+  replacements: { available: true, data: [{ playerId: '8', name: 'Jaylen Warren', position: 'RB', team: 'PIT', afPoints: 10, delta: -2, injuryStatus: null, from: 'BENCH' }] },
+  startOver: null, ...over,
+})
+/** His place in one visitor's leagues. */
+const leagueDetail = (slots: unknown[], impacts: unknown[], over: Record<string, unknown> = {}) => ({
+  player: { externalId: '4866', sleeperId: '4866', name: 'Saquon Barkley', position: 'RB', team: 'PHI', imageUrl: null, number: 26, rosteredIn: null, platforms: [], sport: 'NFL', source: 'sleeper' },
+  bio: { height: null, weight: null, age: 29, college: null },
+  seasonStats: none, projection: none, snapShare: none, positionRank: none, recommendedMoves: none,
+  leagues: { available: true, data: slots },
+  rosterCoverage: { unmatched: [] },
+  kickoffs: { PHI: KICKOFF, PIT: KICKOFF },
+  impact: { available: true, data: impacts },
+  ...over,
+})
+const LOCKED = { depth: 'player_depth', label: 'Player depth', unlocked: false, planName: 'AF Pro', upgradePath: '/upgrade?plan=pro', preLaunchFree: false }
+
 const params = (slug = SLUG, lang?: string) => ({ params: Promise.resolve({ slug }), searchParams: Promise.resolve(lang ? { lang } : {}) })
 
 async function open(slug?: string, lang?: string) {
@@ -87,10 +107,13 @@ async function open(slug?: string, lang?: string) {
 beforeEach(() => {
   h.session = null
   h.page = barkley()
-  h.finder.mockClear()
   h.redirect.mockClear()
+  h.leagueList.mockReset()
+  h.leagueList.mockResolvedValue({ leagues: [{ id: 'L1', sport: 'NFL' }, { id: 'L2', sport: 'NBA' }, { id: 'L3', sport: 'NFL' }] })
+  h.depth.mockReset()
+  h.depth.mockResolvedValue({ unlocked: true })
   h.getPlayerDetail.mockReset()
-  h.getPlayerDetail.mockResolvedValue({ league: 'detail' })
+  h.getPlayerDetail.mockResolvedValue(leagueDetail([league('L1', 'Dynasty Dragons')], [impact('L1', 'Dynasty Dragons')]))
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}')))
 })
 afterEach(() => {
@@ -110,7 +133,7 @@ describe('signed out', () => {
   it('offers the import, reads nothing about leagues, and records the visit', async () => {
     await open()
     expect(screen.getByTestId('player-page-cta').getAttribute('href')).toMatch(/^\/signup\?.*import/)
-    expect(screen.queryByTestId('league-screen')).toBeNull()
+    expect(screen.queryByTestId('your-leagues')).toBeNull()
     expect(h.getPlayerDetail).not.toHaveBeenCalled()
     await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/analytics/track', expect.anything()))
   })
@@ -131,14 +154,116 @@ describe('signed out', () => {
 })
 
 describe('signed in', () => {
-  it('puts his place in the visitor’s own leagues under the answer, without the sign-up button', async () => {
+  const mine = () => screen.getByTestId('your-leagues')
+  beforeEach(() => {
     h.session = { user: { id: 'u1', email: null } }
-    await open()
-    expect(screen.getByTestId('league-screen')).toBeInTheDocument()
-    expect(h.getPlayerDetail).toHaveBeenCalledWith('NFL:4866', ['L1'], 'u1', { includeMoves: true })
-    expect(h.finder.mock.calls[0]![0]).toMatchObject({ embedded: true, signedIn: true, leagueCount: 1 })
+  })
+
+  it('puts his place in the visitor’s own leagues right after the answer, without the sign-up button', async () => {
+    const { container } = await open()
+    expect(h.getPlayerDetail).toHaveBeenCalledWith('NFL:4866', ['L1', 'L3'], 'u1', { includeMoves: true })
+    expect(within(mine()).getByRole('heading', { level: 2 })).toHaveTextContent('On your team in 1 of your 2 leagues')
+    expect(mine()).toHaveTextContent('Take him out and start Jaylen Warren.')
+    expect(within(mine()).getByRole('link', { name: 'Fix lineup in Sleeper, Dynasty Dragons' }).getAttribute('href')).toMatch(/^https:\/\/sleeper\.com\//)
+    // The answer, then his leagues, then everything else.
+    const order = [...container.querySelectorAll('[data-testid="player-answer"], [data-testid="your-leagues"], .af-pp-side')]
+    expect(order.map((n) => n.getAttribute('data-testid') ?? 'side')).toEqual(['player-answer', 'your-leagues', 'side'])
     expect(screen.queryByTestId('player-page-cta')).toBeNull()
     expect(fetch).not.toHaveBeenCalledWith('/api/analytics/track', expect.anything())
+  })
+
+  it('says his name, his status and his game once, in the answer, and never again under it', async () => {
+    await open()
+    expect(mine().textContent).not.toMatch(/Barkley|injured reserve|49ers|Week 17|projected/i)
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+  })
+
+  it('has one main button, and no button that this page cannot answer', async () => {
+    h.getPlayerDetail.mockResolvedValue(leagueDetail([league('L1', 'Dynasty Dragons'), league('L3', 'Work League')], [impact('L1', 'Dynasty Dragons'), impact('L3', 'Work League')]))
+    const { container } = await open()
+    expect(within(mine()).getAllByRole('link', { name: /Fix lineup/ })).toHaveLength(2)
+    expect(container.querySelectorAll('a[data-main="true"], button[data-main="true"]')).toHaveLength(1)
+    // The chat drawer is not on this page, so a button that opens it did nothing.
+    expect(screen.queryByRole('button', { name: /Chimmy/ })).toBeNull()
+  })
+
+  it('keeps the other numbers one tap away, closed, with the way to the full Player Finder', async () => {
+    await open()
+    expect(screen.getByTestId('more-numbers')).not.toHaveAttribute('open')
+    expect(screen.getByTestId('more-numbers')).toHaveTextContent('Age29')
+    expect(screen.getByRole('link', { name: 'Compare players, news and trade value' }).getAttribute('href')).toMatch(/^\/core\/players\?.*player=/)
+  })
+
+  it('shows one offer without AF Pro, and never the name it is selling', async () => {
+    h.depth.mockResolvedValue(LOCKED)
+    const { container } = await open()
+    expect(h.getPlayerDetail).toHaveBeenCalledWith('NFL:4866', ['L1', 'L3'], 'u1', { includeMoves: false })
+    expect(mine()).toHaveTextContent('Take him out of your lineup.')
+    expect(container.querySelectorAll('.af-core-lock')).toHaveLength(1)
+    // The picture beside the offer is of what is offered; this depth's own name for it is "Trade history".
+    expect(screen.getByTestId('core-lock-preview')).toHaveTextContent('Who to start')
+    expect(screen.getByTestId('core-lock-preview')).not.toHaveTextContent('Trade history')
+    expect(container.innerHTML).not.toContain('Warren')
+  })
+
+  it('folds a long list, and opens it on request', async () => {
+    const ids = ['A', 'B', 'C', 'D', 'E', 'F']
+    h.getPlayerDetail.mockResolvedValue(leagueDetail(ids.map((id) => league(id, `League ${id}`)), ids.map((id) => impact(id, `League ${id}`))))
+    await open()
+    expect(within(mine()).getAllByTestId('your-league')).toHaveLength(4)
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 6 leagues' }))
+    expect(within(mine()).getAllByTestId('your-league')).toHaveLength(6)
+  })
+
+  it('offers a trade where someone else has him, and the free-agent list where nobody might', async () => {
+    h.leagueList.mockResolvedValue({ leagues: ['L1', 'L3', 'L4'].map((id) => ({ id, sport: 'NFL' })) })
+    h.getPlayerDetail.mockResolvedValue(leagueDetail([league('L1', 'Work League', { isYours: false, slot: 'NOT YOURS', owner: { teamName: 'Gridiron', ownerName: 'tasha', avatarUrl: null, externalId: '9' } })], []))
+    await open()
+    expect(within(mine()).getByRole('heading', { level: 2 })).toHaveTextContent('Not on your team in any of your 3 leagues')
+    expect(within(mine()).getByRole('link', { name: 'See if he is free in your leagues' })).toHaveAttribute('data-main', 'true')
+    expect(within(mine()).getByRole('link', { name: 'Trade for him, Work League' })).toHaveAttribute('href', '/core/trades?league=L1')
+  })
+
+  it('says so, with a way to try again, when his leagues could not be read', async () => {
+    h.leagueList.mockRejectedValue(new Error('down'))
+    await open()
+    expect(mine()).toHaveTextContent('We could not read your leagues just now.')
+    expect(within(mine()).getByRole('link', { name: 'Try again' })).toHaveAttribute('href', `/players/${SLUG}`)
+    expect(mine().textContent).not.toMatch(/Not on your team|no leagues/)
+  })
+
+  it('is written in Spanish throughout', async () => {
+    await open(SLUG, 'es')
+    expect(mine()).toHaveTextContent('En tu equipo en 1 de tus 2 ligas')
+    expect(mine()).toHaveTextContent('Sácalo y alinea a Jaylen Warren.')
+    expect(within(mine()).getByRole('link', { name: 'Corregir la alineación en Sleeper, Dynasty Dragons' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Comparar jugadores, noticias y valor de intercambio' })).toBeInTheDocument()
+  })
+})
+
+describe('the season card', () => {
+  const withSeason = (sport: string, season: string) => {
+    const page = barkley()
+    return { ...page, facts: { ...page.facts, sport, position: 'OF', team: 'New York Yankees', schedule: { state: 'none', game: null, next: null, week: null } }, season: { season, current: true, lines: [{ label: 'statGames', value: '152' }, { label: 'statHomeRuns', value: '53' }] } }
+  }
+  const heading = async (page: unknown, now: string, lang?: string) => {
+    vi.useFakeTimers({ now: new Date(now), toFake: ['Date'] })
+    try {
+      h.page = page
+      const { container } = await open(SLUG, lang)
+      return container.querySelector('.af-pp-stats')!.closest('section')!.querySelector('h2')!.textContent
+    } finally {
+      vi.useRealTimers()
+      cleanup()
+    }
+  }
+
+  it('calls a baseball season that is over by its year, not "so far"', async () => {
+    expect(await heading(withSeason('MLB', '2026'), '2026-12-30T15:00:00Z')).toBe('2026 season')
+    expect(await heading(withSeason('MLB', '2026'), '2026-12-30T15:00:00Z', 'es')).toBe('Temporada 2026')
+    // The control: the same card in July.
+    expect(await heading(withSeason('MLB', '2026'), '2026-07-10T15:00:00Z')).toBe('This season so far')
+    expect(await heading(withSeason('NBA', '2026'), '2026-12-30T15:00:00Z')).toBe('This season so far')
   })
 })
 

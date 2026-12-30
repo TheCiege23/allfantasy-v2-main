@@ -11,7 +11,7 @@ import { playerQuestion, standingLabel } from '@/lib/player-page/answer'
 import type { PlayerPageData, PlayerPageTeammate } from '@/lib/player-page/loadPlayerPage'
 import { positionWords } from '@/lib/player-page/positions'
 import { shortReason } from '@/lib/player-page/reason'
-import { seasonName } from '@/lib/player-page/seasonLine'
+import { seasonInProgress, seasonName } from '@/lib/player-page/seasonLine'
 import { clubNickname } from '@/lib/player-page/teams'
 
 import { PlayerAnswerCard } from './PlayerAnswerCard'
@@ -25,8 +25,8 @@ import './af-player-page.css'
  * `/players/<name>`: one question, one answer, then what a visitor does next.
  *
  * Approved mockup, 2026-12-29. The heading is the question people type into a search engine, and the first
- * thing under it answers it. Everything about a visitor's own leagues comes after that, and only for someone
- * signed in (`leagues`).
+ * thing under it answers it. What to do about him comes next: a free account for a visitor, and his place in
+ * their own leagues for someone signed in (`leagues`).
  */
 export function PlayerAnswerPage({
   page,
@@ -92,7 +92,9 @@ export function PlayerAnswerPage({
 
             <PlayerAnswerCard facts={facts} lang={lang} nowIso={nowIso} />
 
-            {signedIn ? null : (
+            {signedIn ? (
+              leagues
+            ) : (
               <div className="af-pp-next">
                 <Link href={signupUrlWithIntent('/import')} className="af-btn af-pp-cta" data-testid="player-page-cta">
                   {m.cta}
@@ -116,7 +118,7 @@ export function PlayerAnswerPage({
 
             {season ? (
               <section className="af-pp-card">
-                <h2>{season.current ? m.thisSeason : m.seasonNamed(seasonName(facts.sport, season.season))}</h2>
+                <h2>{season.current && seasonInProgress(facts.sport, new Date(nowIso)) ? m.thisSeason : m.seasonNamed(seasonName(facts.sport, season.season))}</h2>
                 <dl className="af-pp-stats">
                   {season.lines.map((line) => (
                     <div key={line.label}>
@@ -131,12 +133,6 @@ export function PlayerAnswerPage({
             <PlayerFindBox lang={lang} />
           </div>
         </div>
-
-        {leagues ? (
-          <section className="af-pp-leagues" aria-label={m.yourLeagues(facts.name)}>
-            {leagues}
-          </section>
-        ) : null}
       </main>
     </div>
   )
