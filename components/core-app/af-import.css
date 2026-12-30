@@ -1270,6 +1270,8 @@
 }
 .af-im-fx-check { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--text2); flex: 0 0 auto; }
 .af-im-fx-files { display: flex; flex-direction: column; gap: 6px; flex: 1 1 100%; }
+/* A file picker has a fixed natural width (312px in Archivo). Without this it pushed the page sideways on 320 and 344px screens. */
+.af-im-fx-files { min-width: 0; }
 .af-im-fx-files i { font-style: normal; font-size: 12px; color: var(--faint); }
 .af-im-fx-go {
   padding: 10px 18px;
@@ -3194,6 +3196,8 @@
     min-height: 44px;
   }
   .af-im-workspace .af-im-review-nav { flex-wrap: wrap; gap: 8px; }
+  /* Full-width buttons must also stack: side by side, 521 to 600px screens pushed "View my leagues" off the page. */
+  .af-im-workspace .af-receipt-actions { flex-direction: column; gap: 8px; }
   .af-im-workspace .af-receipt-actions > * { width: 100%; }
 }
 @media (prefers-reduced-motion: no-preference) {
