@@ -86,6 +86,7 @@ function QuietRow({ row, team, m }: { row: YourLeagueRow; team: boolean; m: Play
             <Meta row={row} m={m} />
           </span>
           {row.advice ? <span className="af-pp-row-say">{adviceText(row.advice, team, m)}</span> : null}
+          {row.doubt ? <span className="af-pp-doubt">{m.adviceDoubt(row.doubt)}</span> : null}
         </span>
       </Link>
     </li>
@@ -129,6 +130,7 @@ function LeagueRow({
         </p>
       ) : null}
       {!settled && row.advice ? <p className="af-pp-league-say">{adviceText(row.advice, team, m)}</p> : null}
+      {!settled && row.doubt ? <p className="af-pp-doubt">{m.adviceDoubt(row.doubt)}</p> : null}
       {settled ? null : row.swap ? (
         <SwapNow
           key={swapKey}

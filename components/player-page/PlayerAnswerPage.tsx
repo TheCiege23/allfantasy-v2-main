@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 
 import { LandingViewBeacon } from '@/components/landing/LandingViewBeacon'
 import { BrandShield } from '@/components/brand/BrandShield'
+import { ModeToggle } from '@/components/theme/ModeToggle'
 import { ACQUISITION } from '@/lib/analytics/eventNames'
 import { signupUrlWithIntent } from '@/lib/auth/auth-intent-resolver'
 import { messagesFor } from '@/lib/i18n/messages'
@@ -67,11 +68,17 @@ export function PlayerAnswerPage({
           <BrandShield height={36} />
           <span>AllFantasy</span>
         </Link>
-        {signedIn ? null : (
-          <Link href="/login" className="af-pp-signin">
-            {m.signIn}
-          </Link>
-        )}
+        <div className="af-pp-tools">
+          {/* The floating copy is off on this page (GlobalModeToggle): it covered the answer on a phone. */}
+          <span className="af-pp-mode-slot" data-hide-in-ios-app="">
+            <ModeToggle className="af-pp-mode" icon />
+          </span>
+          {signedIn ? null : (
+            <Link href="/login" className="af-pp-signin">
+              {m.signIn}
+            </Link>
+          )}
+        </div>
       </nav>
 
       <main>

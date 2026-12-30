@@ -5,6 +5,7 @@ import { platformLabel } from '@/lib/core-app/platformLinks'
 import type { LeagueImpact, LeagueSlot, PlayerDetail } from '@/lib/core-app/playerFinder'
 import { composePlayerMoves } from '@/lib/core-app/playerMoves'
 import { playerLock } from '@/lib/core-app/swapLegality'
+import { rosterBadgeStatus } from '@/lib/injuries/injuryStatusDisplay'
 
 import type { PlayerPageFacts } from './answer'
 import { seasonLines, seasonName, seasonState, type SeasonLine } from './seasonLine'
@@ -57,6 +58,8 @@ export type YourLeagueRow = {
   /** Points under this league's own scoring. Null when he is not playing: a number beside "No" reads as though he might. */
   points: string | null
   advice: LeagueAdvice | null
+  /** The man the advice says to start, by name, when he is himself not certain to play. Never sent without AF Pro. */
+  doubt: string | null
   /** Something should be changed here now. */
   act: boolean
   link: { href: string; external: boolean; opens: 'lineup' | 'league' | 'add'; platform: string } | null
@@ -122,8 +125,8 @@ function placeOf(slot: LeagueSlot, impact: LeagueImpact | undefined): LeaguePlac
   return impact && place === 'start' ? 'bench' : place
 }
 
-type Advised = { advice: LeagueAdvice | null; swap: YourLeagueRow['swap']; pickUp: YourLeagueRow['link'] }
-const say = (advice: LeagueAdvice | null): Advised => ({ advice, swap: null, pickUp: null })
+type Advised = { advice: LeagueAdvice | null; swap: YourLeagueRow['swap']; pickUp: YourLeagueRow['link']; doubt: string | null }
+const say = (advice: LeagueAdvice | null, more: Partial<Advised> = {}): Advised => ({ advice, swap: null, pickUp: null, doubt: null, ...more })
 
 /** One league. `pro` false gives exactly what the free league table says. */
 function advise(slot: LeagueSlot, impact: LeagueImpact | undefined, place: LeaguePlace, s: Situation, pro: boolean): Advised {
@@ -150,19 +153,21 @@ function advise(slot: LeagueSlot, impact: LeagueImpact | undefined, place: Leagu
 
   if (place === 'start') {
     const bench = impact?.replacements.available ? impact.replacements.data : null
+    // `leagueCall` never offers a man who is out, but it does offer one who is questionable. Say so beside his name.
+    const next = call?.swap ? bench?.find((o) => o.playerId === call.swap!.startId) : undefined
+    const doubt = next && rosterBadgeStatus(next.injuryStatus) === 'q' ? next.name : null
     if (s.sidelined) {
       if (!pro || !call || !bench) return say({ kind: 'takeOut', start: null })
-      if (call.swap) return { advice: { kind: 'takeOut', start: call.swap.startName }, swap, pickUp: null }
+      if (call.swap) return say({ kind: 'takeOut', start: call.swap.startName }, { swap, doubt })
       const add = pickUpFor(slot.leagueId, s)
-      return add ? { advice: { kind: 'pickUp', name: add.name }, swap: null, pickUp: add.link } : say({ kind: 'takeOutNobody' })
+      return add ? say({ kind: 'pickUp', name: add.name }, { pickUp: add.link }) : say({ kind: 'takeOutNobody' })
     }
     if (!pro || !call) return say(null)
     if (!bench) return say({ kind: 'noCompare' })
     if (call.kind === 'sit' && call.swap) {
-      const gain = bench.find((o) => o.playerId === call.swap!.startId)?.delta ?? 0
-      return { advice: { kind: 'startOther', start: call.swap.startName, gain: gain.toFixed(1) }, swap, pickUp: null }
+      return say({ kind: 'startOther', start: call.swap.startName, gain: (next?.delta ?? 0).toFixed(1) }, { swap, doubt })
     }
-    if (call.tone === 'warn') return say(call.swap ? { kind: 'keepReady', start: call.swap.startName } : { kind: 'keepAlone' })
+    if (call.tone === 'warn') return call.swap ? say({ kind: 'keepReady', start: call.swap.startName }, { doubt }) : say({ kind: 'keepAlone' })
     return say({ kind: 'keep' })
   }
 
@@ -171,7 +176,7 @@ function advise(slot: LeagueSlot, impact: LeagueImpact | undefined, place: Leagu
   if (!impact || !over) return say(pro && impact && !impact.afPoints.available ? { kind: 'noCompare' } : null)
   if (over.delta <= 0) return say({ kind: 'stayBench' })
   if (call?.kind === 'locked') return say(pro ? { kind: 'partnerStarted', name: over.name } : null)
-  return { advice: { kind: 'startHim', over: pro ? over.name : null, gain: pro ? over.delta.toFixed(1) : null, ifPlays: s.standing === 'questionable' }, swap, pickUp: null }
+  return say({ kind: 'startHim', over: pro ? over.name : null, gain: pro ? over.delta.toFixed(1) : null, ifPlays: s.standing === 'questionable' }, { swap })
 }
 
 /** The free agent to add when nobody on the bench can come in: the same pickup the Player Finder recommends. */
@@ -234,7 +239,7 @@ export function buildYourLeagues(args: {
       const full = quiet ? say(null) : advise(slot, impact, place, situation, true)
       const shown = args.locked && !quiet ? advise(slot, impact, place, situation, false) : full
       if (JSON.stringify(full.advice) !== JSON.stringify(shown.advice)) locked = true
-      const { advice, swap, pickUp } = shown
+      const { advice, swap, pickUp, doubt } = shown
       const act = advice !== null && ACTIONS.has(advice.kind)
       const waiting = advice?.kind === 'keepReady' || advice?.kind === 'keepAlone'
       const lineup = act || waiting ? lineupOf(slot) : null
@@ -245,6 +250,7 @@ export function buildYourLeagues(args: {
         place,
         points: !quiet && !situation.sidelined && !situation.started && impact?.afPoints.available ? impact.afPoints.data.points.toFixed(1) : null,
         advice,
+        doubt,
         act,
         // Nothing to do yet: worth a button only if it opens the lineup itself.
         link: pickUp ?? (waiting && lineup?.opens !== 'lineup' ? null : lineup),

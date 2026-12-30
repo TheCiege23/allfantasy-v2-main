@@ -130,6 +130,15 @@ describe('signed out', () => {
     expect(screen.getByRole('link', { name: /Tank Bigsby/ })).toHaveAttribute('href', '/players/tank-bigsby-nfl-9225')
   })
 
+  it('keeps the light and dark switch in its top bar, for a visitor and for a member', async () => {
+    for (const session of [null, { user: { id: 'u1', email: null } }]) {
+      h.session = session
+      await open()
+      expect(within(screen.getByRole('navigation', { name: 'AllFantasy' })).getByRole('button', { name: /^Current theme: / })).toBeEnabled()
+      cleanup()
+    }
+  })
+
   it('offers the import, reads nothing about leagues, and records the visit', async () => {
     await open()
     expect(screen.getByTestId('player-page-cta').getAttribute('href')).toMatch(/^\/signup\?.*import/)
@@ -176,6 +185,22 @@ describe('signed in', () => {
     await open()
     expect(mine().textContent).not.toMatch(/Barkley|injured reserve|49ers|Week 17|projected/i)
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+  })
+
+  it('says when the man to start may not play either, in both languages, and never to a free account', async () => {
+    const doubtful = { replacements: { available: true, data: [{ playerId: '8', name: 'Jaylen Warren', position: 'RB', team: 'PIT', afPoints: 10, delta: -2, injuryStatus: 'Questionable', from: 'BENCH' }] } }
+    h.getPlayerDetail.mockResolvedValue(leagueDetail([league('L1', 'Dynasty Dragons')], [impact('L1', 'Dynasty Dragons', doubtful)]))
+    await open()
+    expect(within(mine()).getByText('Take him out and start Jaylen Warren.')).toBeInTheDocument()
+    expect(within(mine()).getByText('Jaylen Warren is questionable, so check again before his game.')).toBeInTheDocument()
+    cleanup()
+    await open(SLUG, 'es')
+    expect(within(mine()).getByText('Jaylen Warren está en duda. Revisa otra vez antes de su partido.')).toBeInTheDocument()
+    cleanup()
+    h.depth.mockResolvedValue(LOCKED)
+    await open()
+    expect(mine()).toHaveTextContent('Take him out of your lineup.')
+    expect(mine()).not.toHaveTextContent(/Warren|check again/)
   })
 
   it('has one main button, and no button that this page cannot answer', async () => {

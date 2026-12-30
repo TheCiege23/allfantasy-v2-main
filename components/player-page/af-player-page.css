@@ -39,6 +39,26 @@
   text-transform: uppercase;
   text-decoration: none;
 }
+.af-pp-tools,
+.af-pp-mode-slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* Light, dark and the rest: the words from a tablet up, the sign alone on a phone. */
+.af-pp-mode {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
 .af-pp-signin {
   display: inline-flex;
   align-items: center;
@@ -374,6 +394,18 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+/* The man to start may not play either: closer to that advice than to the button under it. */
+.af-pp-doubt {
+  margin: 2px 0 0;
+  color: var(--warn);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.af-pp-league-say + .af-pp-doubt {
+  margin: -8px 0 12px;
+}
 .af-pp-row-say {
   margin-top: 2px;
   color: var(--text2);
@@ -587,5 +619,21 @@
     display: inline-flex;
     width: auto;
     padding-inline: 24px;
+  }
+}
+
+@media (max-width: 719.98px) {
+  .af-pp-mode {
+    padding: 0;
+  }
+  .af-pp-mode [data-mode-words] {
+    display: none;
+  }
+}
+
+/* A small phone has no room for the word, the switch and "Iniciar sesión": the logo stays, and still says where it goes. */
+@media (max-width: 379.98px) {
+  .af-pp-nav:has(.af-pp-signin) .af-pp-brand > span:last-child {
+    display: none;
   }
 }

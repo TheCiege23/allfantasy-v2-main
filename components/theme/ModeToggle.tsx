@@ -26,10 +26,25 @@ import "./mode-toggle.css"
  * looked right because its restore changes the state after mount. Both variants now render a neutral,
  * identical first pass on server and client, and the real setting once mounted.
  *
+ * `icon` puts a sign before the cycle button's words, so a page with a tight bar can hide the words
+ * (`[data-mode-words]`) on a phone. The accessible name does not change.
+ *
  * The cycle button names what a tap does ("Switch to Dark"); its accessible name still leads with the
  * current setting, so the setting is never lost — it is only no longer the visible word.
  */
-export function ModeToggle(props: { className?: string; variant?: "cycle" | "picker" }) {
+function withIcon(words: string) {
+  return (
+    <>
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2" />
+        <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" />
+      </svg>
+      <span data-mode-words="">{words}</span>
+    </>
+  )
+}
+
+export function ModeToggle(props: { className?: string; variant?: "cycle" | "picker"; icon?: boolean }) {
   const { data: session } = useOptionalSession()
   // Optional, like the session and language hooks beside it: rendered without a ThemeProvider
   // (tests, isolated renders) it shows the document's mode instead of throwing.
@@ -87,13 +102,14 @@ export function ModeToggle(props: { className?: string; variant?: "cycle" | "pic
         aria-label={t("theme.selectorTitle")}
         disabled
       >
-        {t("theme.selectorTitle")}
+        {props.icon ? withIcon(t("theme.selectorTitle")) : t("theme.selectorTitle")}
       </button>
     )
   }
 
   const label = t(`theme.${mode}`)
   const nextLabel = t(`theme.${getNextTheme(mode)}`)
+  const words = tInterpolate("theme.switchShort", { label: nextLabel })
   const title = `${tInterpolate("theme.current", { label })} · ${tInterpolate("theme.ariaSwitch", { label: nextLabel })}`
 
   return (
@@ -113,7 +129,7 @@ export function ModeToggle(props: { className?: string; variant?: "cycle" | "pic
       aria-label={title}
       data-mode-setting={mode}
     >
-      {tInterpolate("theme.switchShort", { label: nextLabel })}
+      {props.icon ? withIcon(words) : words}
     </button>
   )
 }
