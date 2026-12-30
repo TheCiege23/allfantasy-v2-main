@@ -130,7 +130,7 @@ describe('GET /api/players/search', () => {
     ])
     const { GET } = await import('@/app/api/players/search/route')
     const body = await (await GET(new Request('http://localhost/api/players/search?q=NBA&sport=NBA'))).json()
-    expect(body).toEqual([expect.objectContaining({ id: 'nba-ri', slug: expect.stringMatching(/^nba-player-nba-x[0-9a-f]+$/) })])
+    expect(body).toEqual([expect.objectContaining({ id: 'nba-ri', slug: 'nba-player-nba-340' })])
     expect(sportsPlayerFindManyMock.mock.calls.at(-1)?.[0].select).toMatchObject({ source: true, externalId: true })
   })
 

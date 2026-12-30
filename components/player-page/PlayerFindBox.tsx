@@ -2,8 +2,9 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { messagesFor } from '@/lib/i18n/messages'
 import { playerPageMessages } from '@/lib/i18n/player-page-copy'
 import { rankGuestSuggestions, type GuestSuggestion } from '@/lib/landing/rankGuestSuggestions'
@@ -43,7 +44,7 @@ async function search(term: string): Promise<State> {
 export function PlayerFindBox({ lang }: { lang: 'en' | 'es' }) {
   const m = messagesFor(playerPageMessages, lang)
   const router = useRouter()
-  const inputId = useId()
+  const inputId = useHydrationSafeId()
   const [text, setText] = useState('')
   const [state, setState] = useState<State>({ kind: 'idle' })
   const turn = useRef(0)
