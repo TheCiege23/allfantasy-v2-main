@@ -17,7 +17,10 @@ import { HomeCustomizeLink, HomeLoading, HomeReadFailure, HomeScopeEmpty, HomeSc
 import { ChimmyBriefing } from './ChimmyBriefing'
 import type { HomeTitleOdds } from '@/lib/core-app/homeTitleOdds'
 import type { ActivityFeed } from '@/lib/core-app/homeActivity'
-import { HomeAround, HomeGlance } from '@/components/core-app/home/HomeGlance'
+import { HomeFoot, HomeTools } from '@/components/core-app/home/HomeMore'
+import { HomeToday } from '@/components/core-app/home/HomeToday'
+import type { HomeGame } from '@/lib/core-app/homeToday'
+import type { LeagueListRanks } from '@/lib/core-app/leagueListRank'
 import { buildHomeGlance } from '@/lib/core-app/homeGlance'
 import Dashboard3A, {
   Dash3ACareer,
@@ -103,6 +106,8 @@ const homeCalendarMessages = defineMessages({
 
 export type HomeLoads = ActivityFeed & {
   titleOdds?: Promise<HomeTitleOdds[]>
+  /** This week's games in the leagues whose lineup needs fixing, read first so their chances arrive first. Never rejects. */
+  fixGames?: Promise<Record<string, HomeGame>>
   /**
    * The loader's own result — it carries `weekLabel` and `valueBasis` beyond the screens' `Dash34Data`.
    * `summary` is present when it was served from the per-user portfolio summary
@@ -249,6 +254,18 @@ export type HomeScopeInfo = {
   /** Only played leagues in this Home scope, never the account-wide commissioner total. */
   managed?: number
   total: number
+}
+
+/** What the headline shows beside the league summary. Read by the shell already, or after every card (`games`). */
+export type HomeExtras = {
+  /**
+   * Every league's game this week, from the rail's own read. ⚠ Never put it in `HomeLoads`: that read waits for every
+   * one of those (railAfterCards.ts), so it would wait for itself.
+   */
+  games?: Promise<Record<string, HomeGame>>
+  /** Where each league stands, and the next pick (leagueListRank.ts). */
+  ranks?: LeagueListRanks | null
+  championshipWeek?: boolean
 }
 
 /** Collection success time, distinct from the report date on each player. */
@@ -407,56 +424,76 @@ async function TriageCard({ dash34, playerDepth, now }: { dash34: HomeLoads['das
 }
 
 /**
- * The top of the home (owner, 2026-12-03, the approved v1 mockup): how many leagues need you, one
- * button for the first of them, and every league in "Needs you" and "All set" — uncapped. Built from
- * `allLeagues`, every league in scope (lib/core-app/homeGlance.ts). It replaced the 2026-11-12 headline
- * and its chips, and the five-league card further down.
+ * The home itself (owner's approved design, 2026-12-30): one number, one main button, and every league once. Built from
+ * `allLeagues`, every league in scope (lib/core-app/homeGlance.ts), and drawn by HomeToday.tsx.
  *
- * ⚠ IT CARRIES THE "COULD NOT READ YOUR LEAGUES" PANEL NOW. That panel used to come from the decision
- * queue, the first card on the page; the queue moved behind "Around your leagues", so without this the
- * top of a failed home would say nothing at all — or worse, "Every league is set".
+ * ⚠ IT CARRIES THE "COULD NOT READ YOUR LEAGUES" PANEL. The decision queue used to, and it sits inside "More" now, so
+ * without this the top of a failed home would say nothing at all, or worse, "All set".
  */
 async function GlanceCard({
   loads,
   scope,
-  showStreak,
-  viewerId,
   now,
-  language,
-  isHidden,
+  extras,
+  upgrade,
 }: {
   loads: HomeLoads
   scope: HomeScopeInfo
-  viewerId?: string | null
-  showStreak: boolean
   now: Date
-  language: string
-  isHidden: (key: string) => boolean
+  extras: HomeExtras
+  upgrade?: ReactNode
 }) {
-  // Only the league summary gates the headline. Stream the optional count separately.
+  // Only the league summary gates the headline. Everything else streams into it.
   const data = await loads.dash34.catch(() => null)
   if (!data) {
     // The check failed. Lineups we already showed stay, marked unchecked, rather than vanish.
-    const kept = await savedGlance({ saved: loads.saved, scope, viewerId, now, checking: false })
+    const kept = await savedGlance({ saved: loads.saved, scope, now, checking: false, extras })
     return kept ?? <HomeReadFailure />
   }
-  const glance = buildHomeGlance(data.allLeagues ?? data.leagues ?? [], now.getTime())
   return (
-    <HomeGlance
+    <HomeToday
+      feed={activityFeed(loads)}
+      nowMs={now.getTime()}
+      glance={buildHomeGlance(data.allLeagues ?? data.leagues ?? [], now.getTime())}
+      leagueCount={scope.count}
+      fixGames={loads.fixGames}
+      games={extras.games}
+      ranks={extras.ranks}
+      championshipWeek={extras.championshipWeek}
+      watch={data.watch}
+      nextLock={data.firstLock?.countdownTo ?? null}
+      pro={upgrade}
+    />
+  )
+}
+
+/** First in the fold: Chimmy's briefing, the streak, the shortcuts, what the plan includes, and when lineups were read. */
+async function ToolsCard({ loads, viewerId, now, language, isHidden, showStreak }: {
+  loads: HomeLoads
+  viewerId?: string | null
+  now: Date
+  language: string
+  isHidden: (key: string) => boolean
+  showStreak: boolean
+}) {
+  const data = await loads.dash34.catch(() => null)
+  if (!data) return null
+  const leagues = data.allLeagues ?? data.leagues ?? []
+  return (
+    <HomeTools
       viewerId={viewerId}
       feed={activityFeed(loads)}
       nowMs={now.getTime()}
-      glance={glance}
+      glance={buildHomeGlance(leagues, now.getTime())}
       briefing={
         <ChimmyBriefing
           loads={loads}
-          names={new Map((data.allLeagues ?? data.leagues ?? []).filter(l => !l.survival?.eliminated).map(l => [l.id, l.name]))}
+          names={new Map(leagues.filter(l => !l.survival?.eliminated).map(l => [l.id, l.name]))}
           now={now}
           language={language}
           isHidden={isHidden}
         />
       }
-      leagueCount={scope.count}
       streakDays={showStreak ? loads.streak.then(value => value?.current ?? null).catch(() => null) : null}
     />
   )
@@ -466,25 +503,25 @@ async function GlanceCard({
 async function savedGlance({
   saved,
   scope,
-  viewerId,
   now,
   checking,
+  extras,
 }: {
   saved: HomeLoads['saved']
   scope: HomeScopeInfo
-  viewerId?: string | null
   now: Date
   checking: boolean
+  extras: HomeExtras
 }): Promise<ReactNode> {
   const record = await (saved ?? Promise.resolve(null)).catch(() => null)
   if (!record) return null
   return (
-    <HomeGlance
-      viewerId={viewerId}
+    <HomeToday
       nowMs={now.getTime()}
       glance={buildHomeGlance(record.data.allLeagues ?? [], now.getTime())}
       leagueCount={scope.count}
-      streakDays={null}
+      ranks={extras.ranks}
+      championshipWeek={extras.championshipWeek}
       saved={{ at: record.savedAt, checking }}
     />
   )
@@ -682,8 +719,13 @@ export function CoreHomeCards({
   pinnedSections,
   tradeLeagues,
   viewerId,
+  extras = {},
+  start,
 }: {
   loads: HomeLoads
+  extras?: HomeExtras
+  /** The whole home for someone with no league (HomeStart.tsx). */
+  start?: ReactNode
   now: Date
   language?: string
   /** The URL key the screen's error boundary uses — a card's failure clears on navigation too. */
@@ -708,7 +750,7 @@ export function CoreHomeCards({
    */
   lead?: ReactNode
   /**
-   * The ONE upgrade ask (HomeUpgradeAsk), under the league lists — or nothing, for a viewer with a plan
+   * The ONE upgrade ask (HomeUpgradeAsk), drawn only on a day with nothing to fix — or nothing, for a viewer with a plan
    * or whose plan could not be read. It replaced the sale and launch strips stacked above everything.
    */
   upgrade?: ReactNode
@@ -736,7 +778,7 @@ export function CoreHomeCards({
   const isPinned = (name: string) => !isHidden(name) && (pinned?.has(name) ?? false)
   const leagueStamp = leagueDataStamp(leagueData, now)
   const headlinePending = (
-    <HomeLoading count={scope.count} scoped={scope.scoped} managed={scope.managed}
+    <HomeLoading count={scope.count} scoped={scope.scoped}
       stale={leagueStamp.stale} paused={Boolean(leagueData.paused)} />
   )
   const card = (name: HomeCardName, content: ReactNode, placeholderHeight?: number) => {
@@ -751,7 +793,7 @@ export function CoreHomeCards({
         <Suspense fallback={name === 'headline' ? (
           loads.saved ? (
             <Suspense fallback={headlinePending}>
-              <SavedGlanceCard saved={loads.saved} scope={scope} viewerId={viewerId} now={now} pending={headlinePending} />
+              <SavedGlanceCard saved={loads.saved} scope={scope} now={now} extras={extras} pending={headlinePending} />
             </Suspense>
           ) : headlinePending
         ) : placeholderHeight ? <CardSkeleton height={placeholderHeight} /> : null}>
@@ -922,6 +964,10 @@ export function CoreHomeCards({
          * about leagues that were simply filtered out.
          */
         <HomeScopeEmpty label={scope.label} scopeKey={scope.key} />
+      ) : scope.total === 0 && start ? (
+        <CoreCardBoundary card="connect" resetKey={resetKey}>
+          <Suspense fallback={headlinePending}>{start}</Suspense>
+        </CoreCardBoundary>
       ) : (
         <>
           {/* No `data-home-card`: that feeds the per-viewer card ORDER, and this card is not one of them. */}
@@ -931,37 +977,29 @@ export function CoreHomeCards({
             </CoreCardBoundary>
           ) : null}
           {/*
-            The top of the home (owner, 2026-12-03, the approved v1 mockup): the headline, one button,
-            and every league in "Needs you" and "All set". It replaced the 2026-11-12 headline, whose
-            streak pill it keeps — turning the streak section off drops only the pill.
+            What needs you today (HomeToday.tsx). The upgrade ask is inside it, and only on a day with nothing to fix.
           */}
           {pinnedDraft && bands.drafts}
-          {card('headline', <GlanceCard viewerId={viewerId} loads={loads} scope={scope} now={now} language={language} isHidden={isHidden} showStreak={!isHidden('streak')} />)}
+          {card('headline', <GlanceCard loads={loads} scope={scope} now={now} extras={extras} upgrade={upgrade} />)}
 
-          {/* One upgrade ask, or none (HomeUpgradeAsk.tsx). No `data-home-card`: it is not part of the card ORDER. */}
-          {upgrade ? (
-            <CoreCardBoundary card="upgrade" resetKey={resetKey}>
-              <Suspense fallback={null}>{upgrade}</Suspense>
+          {/*
+            "More" (owner, 2026-12-30): every other card, unchanged, one tap away. Each keeps its own boundary, card name
+            and Settings switch, and a closed <details> still renders its children, so nothing streams differently. Cards
+            pinned in Settings → Home page stay above it, in page order.
+          */}
+          <HomeFoot run={scope.managed ?? 0} pinned={topCards.length ? topCards : null}>
+            <CoreCardBoundary card="tools" resetKey={resetKey}>
+              <Suspense fallback={null}>
+                <ToolsCard loads={loads} viewerId={viewerId} now={now} language={language} isHidden={isHidden} showStreak={!isHidden('streak')} />
+              </Suspense>
             </CoreCardBoundary>
-          ) : null}
-
-          {/* Cards the viewer pinned in Settings → Home page stay on top, in page order. */}
-          {topCards}
-
-          {/*
-            "Around your leagues" (owner, 2026-12-03): every other card, unchanged, one tap away —
-            the decision queue, the news bands, the leagues you run, the dashboard, and what used to
-            be the "More detail" fold. Each keeps its own boundary, card name and Settings switch, and
-            a closed <details> still renders its children, so nothing streams differently. Not drawn
-            when every card in it is pinned or switched off.
-          */}
-          {foldCards.length > 0 ? <HomeAround>{foldCards}</HomeAround> : null}
-          {/*
-            The way to a quieter home, from the home itself — a user found it "way too much
-            information" (2026-10-24). Names how many sections are off so a hidden card is never a
-            mystery: the reader can see they chose it, and where to bring it back.
-          */}
-          <HomeCustomizeLink hiddenCount={hiddenSections?.size ?? 0} />
+            {foldCards}
+            {/*
+              The way to a quieter page — a user found the home "way too much information" (2026-10-24). It says how many
+              sections are off, so a hidden card is never a mystery: the reader chose it, and this is where to bring it back.
+            */}
+            <HomeCustomizeLink hiddenCount={hiddenSections?.size ?? 0} />
+          </HomeFoot>
         </>
       )}
     </HomeActivity>

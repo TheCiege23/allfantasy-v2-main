@@ -87,6 +87,9 @@ describe('CoreWelcomeTour', () => {
 
   it('is mounted on the home screen only', () => {
     const shell = readFileSync(resolve(__dirname, '../components/core-app/AfCoreShell.tsx'), 'utf8')
-    expect(shell).toContain("{active === 'home' ? <CoreWelcomeTour leagueCount={leagues.length} /> : null}")
+    // One place, inside the home-only prompts; a home with no league asks for the league and nothing else.
+    expect(shell.match(/<CoreWelcomeTour /g)).toHaveLength(1)
+    const prompts = shell.slice(shell.indexOf("const prompts = active === 'home' && !(props.homeToday && leagues.length === 0) ? ("))
+    expect(prompts.slice(0, prompts.indexOf(') : null'))).toContain('<CoreWelcomeTour leagueCount={leagues.length} />')
   })
 })

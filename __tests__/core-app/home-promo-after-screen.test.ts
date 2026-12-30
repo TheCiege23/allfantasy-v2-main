@@ -10,7 +10,7 @@ describe('home leads with work', () => {
   it('renders the bracket promo after the screen, exactly once', () => {
     const shell = readFileSync(resolve(process.cwd(), 'components/core-app/AfCoreShell.tsx'), 'utf8')
     const promo = shell.indexOf('<section className="af-core-bracket-promo"')
-    const screen = shell.indexOf('<PlayerCardProvider>{children}</PlayerCardProvider>')
+    const screen = shell.indexOf('<PlayerCardProvider>{props.homeToday ? <HomePromptSlot enabled>{children}{prompts}</HomePromptSlot> : children}</PlayerCardProvider>')
     expect(promo).toBeGreaterThan(-1)
     expect(screen).toBeGreaterThan(-1)
     expect(promo).toBeGreaterThan(screen)

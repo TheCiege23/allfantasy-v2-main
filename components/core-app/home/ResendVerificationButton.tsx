@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { homeTodayMessages } from '@/lib/core-app/messages/homeToday'
 
 /**
  * Sends a fresh verification link — the one step between an unverified account and importing a
@@ -8,6 +10,7 @@ import { useState } from 'react'
  * the link was already used, which reloads the home so the card moves on to "connect".
  */
 export function ResendVerificationButton({ label }: { label: string }) {
+  const m = useMessages(homeTodayMessages)
   const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed' | 'limited'>('idle')
 
   const send = async () => {
@@ -36,19 +39,19 @@ export function ResendVerificationButton({ label }: { label: string }) {
   return (
     <div className="af-connect-verify">
       <button type="button" className="af-connect-go" onClick={() => void send()} disabled={state === 'sending' || state === 'sent'}>
-        {state === 'sending' ? 'Sending…' : state === 'sent' ? 'Sent' : label}
+        {state === 'sending' ? m.sending : state === 'sent' ? m.sent : label}
       </button>
       {state === 'sent' ? (
         <p className="af-connect-note" role="status">
-          Check your inbox (and spam). The link brings you straight to connecting your league.
+          {m.checkInbox}
         </p>
       ) : state === 'limited' ? (
         <p className="af-connect-note" role="status">
-          One just went out. Give it a couple of minutes before asking again.
+          {m.justSent}
         </p>
       ) : state === 'failed' ? (
         <p className="af-connect-note" data-tone="bad" role="status">
-          That didn&apos;t send. Try again in a moment.
+          {m.notSent}
         </p>
       ) : null}
     </div>

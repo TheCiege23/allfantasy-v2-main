@@ -654,6 +654,11 @@ type AfCoreShellProps = {
   leagueActions?: React.ReactNode
   /** One row for this league on its home, above the stacked blocks so a phone shows it without scrolling (the Pirate Deck). */
   homeFeature?: React.ReactNode
+  /**
+   * The all-leagues home draws its own headline, first action and prompts (home/HomeToday.tsx): the shell adds nothing
+   * above it, asks for nothing until it is done, and on a computer leaves the league column out.
+   */
+  homeToday?: boolean
   children: React.ReactNode
   /**
    * The /core path the "What's this page?" strip explains. Unset in the app, where it reads the URL;
@@ -2316,6 +2321,19 @@ function AfCoreShell(incoming: AfCoreShellProps) {
       native={props.nativeLeague}
       source={props.lineupHandoff}
     />
+  /*
+   * The optional prompts share ONE slot on home (HomePromptSlot). The alerts banner is drawn by the all-leagues home itself.
+   * Someone with no league is asked for that league and nothing else.
+   * The iOS push registrar is mounted once, in the root layout, so a tap is handled on every page.
+   */
+  const prompts = active === 'home' && !(props.homeToday && leagues.length === 0) ? (
+    <>
+      {props.homeToday ? null : <GameDayAlertsBanner />}
+      <SmsOptInCard eligible={Boolean(props.smsOptInEligible)} />
+      <TeamFollowPrompt eligible={Boolean(props.teamFollowPromptEligible)} initialSport={props.teamFollowPromptSport} />
+      <CoreWelcomeTour leagueCount={leagues.length} />
+    </>
+  ) : null
   const selectedResult = useLeagueProgress(props.selectedLeagueId ?? undefined)
   const selectedBracket = props.selectedLeagueId ? props.playoffBrackets?.[props.selectedLeagueId] : undefined
   /* A chop league's own pill ("Safe", teams left) says more than "Still competing". */
@@ -2378,6 +2396,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
       className="af-core af-shell"
       data-home-view={!props.leagueTheme && ['home', 'my-leagues', 'portfolio', 'players', 'notifications', 'commissioner'].includes(active) ? active : undefined}
       data-personal-skin={homeSkin ?? undefined}
+      data-home-today={props.homeToday ? 'true' : undefined}
       data-journey={props.journeyViewerId ? 'true' : undefined}
       data-format={props.redraftSport ? 'redraft' : undefined}
       data-sport={props.redraftSport ?? undefined}
@@ -3085,7 +3104,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
             The scope, stated on every screen and changeable from it — ahead of the search, because
             it qualifies everything below it. See ScopeSwitcher's header.
           */}
-          {props.scope ? (
+          {props.scope && !(props.homeToday && leagues.length === 0) ? (
             <ScopeSwitcher
               viewerId={props.viewerId}
               ranks={ranks}
@@ -3360,7 +3379,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           */}
           {/* A failing card, on every screen (lib/billing/retention.ts). Renders nothing unless past due. */}
           <PaymentIssueBanner />
-          {props.journeyViewerId && active === 'home' && (
+          {props.journeyViewerId && active === 'home' && !props.homeToday && (
             <WelcomeLine username={props.welcomeUsername} displayName={props.profile?.name} />
           )}
 
@@ -3425,7 +3444,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           {/*
             Inside a league, keep the task visible and let the reader expand help on demand.
           */}
-          {props.journeyViewerId && active === 'home' ? (
+          {props.homeToday ? null : props.journeyViewerId && active === 'home' ? (
             <RoleOverview
               viewer={props.journeyViewerId}
               selected={props.selectedLeagueId}
@@ -3443,14 +3462,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               {decision}
             </RoleOverview>
           ) : decision}
-          <HomePromptSlot enabled={active === 'home'}>
-            {active === 'home' ? <GameDayAlertsBanner /> : null}
-            {active === 'home' ? <SmsOptInCard eligible={Boolean(props.smsOptInEligible)} /> : null}
-            {active === 'home' ? <TeamFollowPrompt eligible={Boolean(props.teamFollowPromptEligible)} initialSport={props.teamFollowPromptSport} /> : null}
-            {/* The iOS push registrar is mounted once, in the root layout, so a tap is handled on every page. */}
-            {active === 'home' ? <CoreWelcomeTour leagueCount={leagues.length} /> : null}
-          </HomePromptSlot>
-          <ScreenGuide path={props.screenGuidePath} compact={Boolean(props.selectedLeagueId || (props.journeyViewerId && (active === 'home' || active === 'my-leagues' || active === 'players')))} />
+          {props.homeToday ? null : <HomePromptSlot enabled={active === 'home'}>{prompts}</HomePromptSlot>}
+          {props.homeToday ? null : <ScreenGuide path={props.screenGuidePath} compact={Boolean(props.selectedLeagueId || (props.journeyViewerId && (active === 'home' || active === 'my-leagues' || active === 'players')))} />}
           {props.journeyViewerId && (active === 'my-team' || active === 'trades') &&
             <div id="af-review-screen" tabIndex={-1} />}
           <ShellSignalsContext.Provider value={setPublishedSignals}>
@@ -3461,7 +3474,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                     <PlayoffBrackets.Provider value={props.playoffBrackets ?? {}}>
                       <PlayoffPositions.Provider value={props.playoffPositions ?? {}}>
                         <LeagueNavigation.Provider value={{ favorites: favoriteSet, live: liveLeagueIds }}>
-                          <PlayerCardProvider>{children}</PlayerCardProvider>
+                          <PlayerCardProvider>{props.homeToday ? <HomePromptSlot enabled>{children}{prompts}</HomePromptSlot> : children}</PlayerCardProvider>
                         </LeagueNavigation.Provider>
                       </PlayoffPositions.Provider>
                     </PlayoffBrackets.Provider>

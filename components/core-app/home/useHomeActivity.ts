@@ -5,7 +5,7 @@ import { withActivity, type ActivityFeed } from '@/lib/core-app/homeActivity'
 import type { HomeGlance } from '@/lib/core-app/homeGlance'
 
 // Promises stream separately. Do not carry a previous league scope across navigation.
-function useRead<T>(source?: Promise<T>) {
+export function useRead<T>(source?: Promise<T>) {
   const [result, setResult] = useState<{ source: Promise<T>; data: T }>()
   useEffect(() => {
     let active = true

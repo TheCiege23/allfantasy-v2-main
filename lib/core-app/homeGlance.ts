@@ -3,6 +3,7 @@ import { leagueCardGroups } from '@/lib/core-app/survivorExileRail'
 import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
 import { comparePriorities, rowPriority, type Priority } from './managerPriorities'
 import { parseReason } from '@/lib/core-app/myLeaguesGuide'
+import type { LineupFix } from './lineupFixes'
 
 /**
  * The /core home at a glance (owner, 2026-12-03, the approved v1 mockup): a headline counting the
@@ -51,6 +52,10 @@ export type GlanceRow = {
   score: { you: number; opponent: number; opponentName: string } | null
   /** Guillotine and elimination only — the home holds no playoff odds. */
   standing: 'alive' | 'chopped' | 'out' | null
+  stage?: Dash34League['stage']
+  /** Each spot to change, and the page to change it on (lineupFixes.ts). Only on a row with one. */
+  fixes?: LineupFix[]
+  fixHref?: string | null
 }
 
 export type GlanceGroup = { league: GlanceRow; islands: GlanceRow[] }
@@ -125,6 +130,8 @@ function rowOf(l: Dash34League, island: boolean): GlanceRow {
     reasons,
     score: l.score ?? null,
     standing: standingOf(l),
+    ...(l.stage ? { stage: l.stage } : {}),
+    ...(l.fixes?.length ? { fixes: l.fixes, fixHref: l.fixHref ?? null } : {}),
   }
 }
 

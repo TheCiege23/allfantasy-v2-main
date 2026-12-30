@@ -51,6 +51,7 @@ export type CoreCardRead =
   | 'urgency-badges'
   | 'season-pulse'
   | 'home-title-odds'
+  | 'fix-games'
   | 'commish'
   | 'formats'
   | 'calendar'

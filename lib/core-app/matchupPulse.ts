@@ -18,7 +18,7 @@ import { realManagerName, rosterLabel } from './managerName'
 import { leagueWeekProgress } from './leagueWeekProgress'
 import { loadFinishedNflWeeks } from './finishedNflWeeks'
 import { storedFantraxPeriod, storedFantraxSportWeek } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
-import { starterGameStates, type StarterGameState } from './matchupGameState'
+import { weekGameStates, type StarterGameState } from './matchupGameState'
 import { eliminationFormat } from './railMatchupMode'
 import { weeklyFormat } from './weeklyCapabilities'
 import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
@@ -260,49 +260,6 @@ type MatchupPulse = {
      */
     notStarted: number
   }
-}
-
-/**
- * Where each starter's real-world game stands THIS fantasy week.
- *
- * 🛑 THIS REPLACES A "NEXT KICKOFF PER CLUB" MAP, WHICH COULD NOT ANSWER THE QUESTION. That map held
- * only FUTURE fixtures, so on a Sunday evening a club whose game had finished was looked up, found
- * its NEXT week's game, and counted as "still to play" — every placed starter read as yet to play,
- * whatever had happened. It also never consulted the matchup's own week. And live rows skipped the
- * count altogether, so "0 left to play" could never appear (audit, 2026-10-02).
- *
- * Read per (season, week) from `SportsGame` under `starterGameStates` — the one-league page's rule:
- * a kickoff alone never proves a game finished; only a final status does.
- *
- * ⚠ ONE WIDENING, FOR A BOARD READ DAYS BEFORE KICKOFF. `starterGameStates` only trusts "scheduled"
- * from a row fetched in the last hour, which is right on game day and leaves Sunday's starters
- * `unknown` on a Friday if the schedule writer last ran on Wednesday. A regular-season fixture for
- * his club in this week, kicking off in the FUTURE and not final, is unambiguous: he has not played.
- * Anything else that `starterGameStates` could not place stays `unknown`.
- */
-function weekGameStates(
-  players: ReadonlyMap<string, { team: string | null }>,
-  games: WeekGame[],
-  now: Date,
-): Map<string, StarterGameState> {
-  const states = starterGameStates(players, games, now)
-  const nextKickoff = new Map<string, Date>()
-  for (const g of games) {
-    if (g.seasonType !== 'regular' || !g.startTime) continue
-    if (FINAL_GAME.test(String(g.status ?? '').toLowerCase())) continue
-    for (const team of [g.homeTeam, g.awayTeam]) {
-      const club = normalizeTeamAbbrev(team)
-      if (!club) continue
-      const prior = nextKickoff.get(club)
-      if (!prior || g.startTime < prior) nextKickoff.set(club, g.startTime)
-    }
-  }
-  for (const [id, player] of players) {
-    if (states.get(id) !== 'unknown') continue
-    const at = nextKickoff.get(normalizeTeamAbbrev(player.team) ?? '')
-    if (at && at.getTime() > now.getTime()) states.set(id, 'upcoming')
-  }
-  return states
 }
 
 type LiveScoreRow = { leagueId: string; seasonYear: number; week: number; playerId: string; points: number }

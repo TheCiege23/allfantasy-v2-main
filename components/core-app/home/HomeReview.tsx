@@ -13,14 +13,14 @@ import './home-review.css'
 const copy = defineMessages({
   en: {
     locale: 'en', draft: 'Draft scheduled', stale: 'League data is outdated', unknown: 'No sync recorded',
-    sync: 'Review sync', review: 'Review league', unavailable: 'Weekly starters unknown', week: 'Week', old: 'Over 24h old', checked: 'Read',
+    sync: 'Review sync', review: 'Review league',
     heading: 'Weekly starters', recent: 'read in 24h', older: 'over 24h', missing: 'unknown',
     detail: 'When AllFantasy last read weekly starters from Sleeper for leagues in this view. This does not assess lineup quality or confirm a submission. Other providers, missing reads and leagues without a reported week count as unknown.',
     link: 'Open My Week across leagues',
   },
   es: {
     locale: 'es-US', draft: 'Draft programado', stale: 'Datos de liga desactualizados', unknown: 'Sin sincronización registrada',
-    sync: 'Revisar sincronización', review: 'Revisar liga', unavailable: 'Titulares semanales sin datos', week: 'Semana', old: 'Más de 24 h', checked: 'Lectura',
+    sync: 'Revisar sincronización', review: 'Revisar liga',
     heading: 'Titulares semanales', recent: 'en 24 h', older: 'más de 24 h', missing: 'sin datos',
     detail: 'Última lectura de titulares semanales de Sleeper en esta vista. No evalúa la alineación ni confirma su envío. Otros proveedores, lecturas ausentes o semanas sin datos se cuentan como desconocidos.',
     link: 'Abrir Mi semana para todas las ligas',
@@ -72,22 +72,4 @@ export function WeeklyCoverage() {
     <p>{m.detail}</p>
     <Link href="/core/week">{m.link} →</Link>
   </details>
-}
-
-export function LineupStamp({ row }: { row: GlanceRow }) {
-  const { now } = useContext(HomeReviewContext)
-  const m = useMessages(copy)
-  const zone = useViewerZone()
-  const check = weeklyCheck(row, now)
-  if (!check) return <span className="af-week-stamp af-week-unknown">{m.unavailable}</span>
-  const iso = check.date.toISOString()
-  // Over a day old, the day is the news; within the day, the hour is.
-  const when = new Intl.DateTimeFormat(m.locale, check.stale
-    ? { month: 'short', day: 'numeric', year: 'numeric', timeZone: zone }
-    : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: zone, timeZoneName: 'short' })
-  return <span className="af-week-stamp" data-old={check.stale || undefined}>
-    {m.week} {check.week} · {check.stale ? m.old : m.checked} <time dateTime={iso}>
-      {when.format(check.date)}
-    </time>
-  </span>
 }

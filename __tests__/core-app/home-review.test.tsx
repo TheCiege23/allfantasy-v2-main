@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, fireEvent } from '@testing-library/react'
 import { LeagueTaskContext, RoleOverview } from '@/components/core-app/RoleOverview'
-import { HomeGlance } from '@/components/core-app/home/HomeGlance'
+import { HomeTools } from '@/components/core-app/home/HomeMore'
 import { ChimmyBriefing, HomeRunSignals } from '@/components/core-app/home/ChimmyBriefing'
 import type { HomeLoads } from '@/components/core-app/home/HomeCards'
 import { buildHomeGlance } from '@/lib/core-app/homeGlance'
@@ -37,26 +37,14 @@ it('card off streams the fallback even for an eliminated commissioner, card on l
   expect(renderBrief(true).props.children[0].props.children.type).toBe(HomeRunSignals)
   expect(renderBrief(false).props.children[0]).toBe(false)
 })
-it('applies saved filters and publishes only run leagues with the card off, never personal alerts', async () => {
+it('publishes only run leagues with the card off, never personal alerts, and says when lineups were read', async () => {
   const publish = vi.fn()
-  // The viewer's own zone, not the test machine's (CI runs in UTC).
-  const real = Intl.DateTimeFormat.prototype.resolvedOptions
-  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
-    .mockImplementation(function (this: Intl.DateTimeFormat) { return { ...real.call(this), timeZone: 'America/Chicago' } })
-  localStorage.setItem('af-league-view:qa', JSON.stringify({ current: { rail: 'commissioner' } }))
   render(<LeagueTaskContext.Provider value={publish}>
-    <HomeGlance glance={buildHomeGlance(leagues)} viewerId="qa" nowMs={now} leagueCount={3}
+    <HomeTools glance={buildHomeGlance(leagues)} viewerId="qa" nowMs={now}
       streakDays={null} briefing={await HomeRunSignals({ loads })} />
   </LeagueTaskContext.Provider>)
   expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ leagueId: 'run/b', fallback: true }))
-  expect(screen.getByText('0 read in 24h · 1 over 24h · 1 unknown')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'All' }))
   expect(screen.getByText('1 read in 24h · 1 over 24h · 1 unknown')).toBeTruthy()
-  expect(screen.getByText('Weekly starters unknown')).toBeTruthy()
-  expect(screen.getByText(/Week 14 · Over 24h old/)).toBeTruthy()
-  expect(screen.getByText(/Week 15 · Read/)).toBeTruthy()
-  expect(screen.queryByText(/Scores available/)).toBeNull()
-  expect(document.body.textContent).toMatch(/Week 15 · Read Dec 17, 7:00.AM CST/)
   cleanup()
   expect(publish).toHaveBeenLastCalledWith(null)
 })

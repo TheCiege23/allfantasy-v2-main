@@ -963,15 +963,13 @@ describe('Progressive Home', () => {
 
   it('shows scoped facts before any team result, never a false all-clear', () => {
     const manager = en(pending(98, 0)!)
-    expect(manager).toContain('98 leagues on Home')
+    expect(manager).toContain('98 leagues')
     expect(manager).toContain('Checking which teams need attention')
     expect(manager).toContain('Some league data is delayed or missing')
     expect(manager).not.toMatch(/You run|All set|Fix lineup|You are caught up/i)
     cleanup()
-    expect(en(pending(98, 64)!)).toContain('You run 64 leagues in this view')
-    cleanup()
     const scoped = es(pending(1, 1, true, 1)!)
-    expect(scoped).toContain('Administras 1 liga en esta vista')
+    expect(scoped).toContain('Comprobando qué equipos necesitan atención')
     expect(scoped).toContain('Algunas conexiones de ligas están en pausa')
     expect(scoped).not.toMatch(/98|64|Checking|All set/)
     expect(pending(0, 0, true)).toBeUndefined()
@@ -1013,11 +1011,11 @@ describe('HomeCards — the scope note, the empty scope and the read-failure pan
     const out = es(panel)
     expectSpanish(out, ENGLISH, 'read failure')
     expect(out).toContain('Tus ligas')
-    expect(out).toContain('No pudimos leer tus ligas en este momento. Es un fallo de lectura de nuestra parte, no una señal de que no tengas ninguna.')
+    expect(out).toContain('No pudimos leer tus ligas en este momento. El problema es nuestro y tus ligas están a salvo.')
     cleanup()
     const english = en(panel)
     expect(english).toContain('Your leagues')
-    expect(english).toContain('We could not read your leagues just now. This is a read failure on our side, not a sign that you have none.')
+    expect(english).toContain('We could not read your leagues just now. The problem is on our side, and your leagues are safe.')
   })
 
   it('English is unchanged', () => {

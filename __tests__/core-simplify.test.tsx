@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, expect, it } from 'vitest'
 import { OptionalInfo } from '@/components/core-app/OptionalInfo'
-import { HomeGlance } from '@/components/core-app/home/HomeGlance'
+import { HomeToday } from '@/components/core-app/home/HomeToday'
 import type { GlanceRow } from '@/lib/core-app/homeGlance'
 
 beforeEach(() => localStorage.clear())
@@ -31,11 +31,9 @@ it('never lets the league to fix be hidden, even for someone who once ticked the
   }
   const glance = { needs: [{ league, islands: [] }], set: [], needCount: 1,
     primary: { kind: 'lineup' as const, leagueName: 'Sunday', href: league.href } }
-  const view = (id: string) => <HomeGlance viewerId={id} glance={glance} leagueCount={1} streakDays={null} />
-  render(view('one'))
+  render(<HomeToday glance={glance} leagueCount={1} nowMs={Date.now()} />)
   expect(screen.getByTestId('home-glance-primary')).toBeTruthy()
   expect(screen.queryByRole('checkbox')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
-  expect(screen.getByRole('link', { name: 'Commissioner Open hub →' })).toHaveAttribute('href', '/core/commissioner')
-  expect(screen.getByText('1 starter out')).toBeTruthy()
+  expect(screen.getByText('1 starter is out')).toBeTruthy()
 })
