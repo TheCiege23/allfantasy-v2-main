@@ -23,6 +23,7 @@ import { trackOnce } from '@/lib/analytics/dataLayer'
 import { isSocialProviderEnabled, type SocialProvider } from '@/lib/auth/SocialProviderResolver'
 import { resolveAuthRedirectError, resolveLoginErrorMessage } from '@/lib/auth/AuthErrorMessageResolver'
 import { safeRedirectPath } from '@/lib/auth/auth-intent-resolver'
+import { signupDestination } from '@/lib/auth/postSignupRedirectPolicy'
 import AndroidBracketAppOption from '@/components/brackets/AndroidBracketAppOption'
 import IosBracketAppOption from '@/components/brackets/IosBracketAppOption'
 import AppleNativeSignInButton from '@/components/auth/AppleNativeSignInButton'
@@ -66,12 +67,9 @@ function Shield() {
 /**
  * The three-segment progress bar from handoff 4b.
  *
- * ⚠ THE THREE STEPS ARE REAL, BUT ONLY THE FIRST IS WIRED TODAY. The handoff
- * defines /signup as step 1 of an "auth → connect → choose-leagues" journey
- * (4b → 4c → 4d), and both later surfaces exist: /import is the connect screen
- * and league selection follows it. What does NOT exist yet is the routing —
- * SignUp still hands off to `callbackUrl` (/core by default) rather than
- * into the journey, and neither later screen draws this bar.
+ * The handoff defines /signup as step 1 of an "auth → connect → choose-leagues" journey
+ * (4b → 4c → 4d): /import is the connect screen and league selection follows it. Since 2026-12-29 a
+ * sign-up with nowhere else to be goes there next (`signupDestination`). /import draws its own bar.
  *
  * So this is deliberately a static indicator of where the reader is, not a
  * driven stepper. Whoever wires the journey should lift `current` to a prop and
@@ -1575,7 +1573,10 @@ function AuthInner({ mode }: { mode: AuthMode }) {
   // deep link that bounced through sign-in returns where it started.
   // ⚠ It reaches router.replace after a credentials sign-in with redirect: false, so next-auth's
   // redirect callback never sees it — this is the only guard between the query string and navigation.
-  const callbackUrl = safeRedirectPath(params?.get('callbackUrl'))
+  // A sign-up that was not on its way anywhere goes to the import, not the home (2026-12-29).
+  const callbackUrl = mode === 'signup'
+    ? signupDestination(params?.get('callbackUrl'), params?.get('next'))
+    : safeRedirectPath(params?.get('callbackUrl'))
   const from = params?.get('from') ?? null
 
   return <>
@@ -1594,7 +1595,8 @@ function AuthModeSwitch({ mode }: { mode: AuthMode }) {
   const language = useAuthLanguage()
   const copy = messagesFor(signupHeadingMessages, language)
   const params = useSearchParams()
-  const requested = params?.get('callbackUrl')
+  // The sign-up screen reads `next` when there is no `callbackUrl`; "Sign in" keeps the same destination.
+  const requested = params?.get('callbackUrl') ?? (mode === 'signup' ? params?.get('next') : null)
   const callback = requested ? safeRedirectPath(requested) : null
   const destination = mode === 'signup' ? '/login' : '/signup'
   // A leaguemate invite's referral code survives the switch between the two (2026-11-15).
