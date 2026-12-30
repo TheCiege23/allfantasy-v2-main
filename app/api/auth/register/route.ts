@@ -664,6 +664,9 @@ export async function POST(req: Request) {
       user = await createAccountOnce(username)
     }
 
+    // Attribute the committed account once, before email and phone responses diverge.
+    void reportSignup(await referral(), user.id)
+
     // Notify the owner of the new account. Hooked here, after createAccountOnce has
     // fully returned, rather than inside the two `appUser.create` branches: the E2E
     // branch deletes the row on a profile-create error, so emailing inside it could
@@ -895,7 +898,6 @@ export async function POST(req: Request) {
         metaEvent: registrationMetaEvent,
       })
       res.cookies.delete(GUEST_SESSION_COOKIE_NAME)
-    void reportSignup(await referral(), user.id)
       return res
     }
 
