@@ -11,6 +11,11 @@
  * it, and its links still count. This matches the sitemap's own filter (team required), so a URL is
  * never submitted in the sitemap and refused by its own robots tag.
  *
+ * ⚠ A TEAM ALONE STOPPED BEING ENOUGH ONCE THE PAGE ASKED A QUESTION (2026-12-30). A football player well
+ * into a season with no game, no season totals and no projection has a page that can only say "we don't
+ * know": 212 of the 3,057 listed that day. `neverPlayed` is that check, true only when we looked, and
+ * lib/seo/playerSitemap.ts leaves the same players out.
+ *
  * Unknown means index. If the detail read failed we do not know the page is thin, and dropping a real
  * page from the index on a transient error costs more than keeping a thin one a while longer.
  */
@@ -20,10 +25,12 @@ export type PlayerIndexSignals = {
   team: string | null | undefined
   hasSeasonStats: boolean
   hasProjection: boolean
+  /** We looked for a game row this season, late enough in it to expect one, and found none. */
+  neverPlayed?: boolean
 }
 
 export function shouldIndexPlayerPage(s: PlayerIndexSignals): boolean {
   if (!s.detailLoaded) return true
-  if (s.team && s.team.trim()) return true
-  return s.hasSeasonStats || s.hasProjection
+  if (s.hasSeasonStats || s.hasProjection) return true
+  return Boolean(s.team && s.team.trim()) && !s.neverPlayed
 }

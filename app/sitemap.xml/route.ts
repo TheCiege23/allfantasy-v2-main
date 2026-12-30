@@ -13,6 +13,7 @@ function blogIndexUrl(baseUrl: string): string {
 }
 import { playerSlug } from '@/lib/core-app/playerSlug'
 import { getPublicSiteOrigin } from '@/lib/site-public-origin'
+import { dailySportSitemapPlayers, withSomethingToSay } from '@/lib/seo/playerSitemap'
 
 /*
  * ⚠ force-dynamic, AND `revalidate` HERE WAS A LIVE BUG. Adding `revalidate`
@@ -174,6 +175,10 @@ export async function GET() {
    * Justin Jefferson the WR appears six times across sleeper, thesportsdb,
    * rolling_insights and backfill. Without it the sitemap would submit the same
    * canonical URL six times.
+   *
+   * That query answers for the NFL. NBA, NHL and MLB players have no Sleeper id worth keying on, so theirs
+   * come from the Rolling Insights rows (lib/seo/playerSitemap.ts), which also drops the NFL players whose
+   * page could say nothing about them.
    */
   let playerUrls = ''
   try {
@@ -184,10 +189,10 @@ export async function GET() {
       distinct: ['sport', 'sleeperId'],
       orderBy: [{ sport: 'asc' }, { sleeperId: 'asc' }, { fetchedAt: 'desc' }],
       take: MAX_PLAYER_URLS,
-      select: { name: true, sport: true, sleeperId: true },
+      select: { name: true, sport: true, sleeperId: true, position: true },
     })
 
-    playerUrls = players
+    playerUrls = [...(await withSomethingToSay(players)), ...(await dailySportSitemapPlayers())]
       .map((p) => playerSlug(p))
       .filter((slug): slug is string => Boolean(slug))
       .map(

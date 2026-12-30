@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
  */
 const h = vi.hoisted(() => ({
   detail: null as unknown,
+  visits: 0,
 }))
 
 vi.mock('next-auth', () => ({ getServerSession: vi.fn(async () => null) }))
@@ -19,7 +20,8 @@ vi.mock('@/lib/core-app/playerFinder', () => ({
     name: 'Sample Player',
     sport: 'NFL',
     sleeperId: '9999',
-    playerReference: { sport: 'NFL', sleeperId: '9999' },
+    // A new reference each visit: the page holds one player's facts for a minute, title and body together.
+    playerReference: `NFL:9999:${++h.visits}`,
   })),
   getPlayerDetail: vi.fn(async () => h.detail),
   getRelatedPlayers: vi.fn(async () => []),

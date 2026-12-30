@@ -291,6 +291,11 @@ export type PlayerFinderProps = {
    */
   signedIn?: boolean
   /**
+   * True on `/players/{slug}`, where this screen sits under the page's own heading and answer: no search rail
+   * (the page has its own search and its own h1), and no phone sheet, which would cover the answer.
+   */
+  embedded?: boolean
+  /**
    * A held DYNASTY league only: age / ROOKIE chips (and, devy / C2C, PROSPECT) beside each match, filed
    * under `markerKeyFor(match)`. One batched read by the page (lib/core-app/dynastyMarkerRead.ts); null
    * everywhere else, and the results render exactly as before.
@@ -536,6 +541,7 @@ export function PlayerFinder({
   nowIso = new Date().toISOString(),
   liveGame = null,
   signedIn = true,
+  embedded = false,
   dynastyMarkers = null,
 }: PlayerFinderProps) {
   const { language } = useOptionalLanguage()
@@ -785,7 +791,7 @@ export function PlayerFinder({
 
   const compareEntry = useRef<HTMLDivElement>(null)
   const router = useRouter()
-  const [sheet, setSheet] = useOptimistic(Boolean(detail && signedIn))
+  const [sheet, setSheet] = useOptimistic(Boolean(detail && signedIn && !embedded))
   const searchParams = new URLSearchParams()
   if (query.trim()) searchParams.set('q', query)
   if (sport) searchParams.set('sport', sport)
@@ -830,15 +836,16 @@ export function PlayerFinder({
   )
   const shownMatches = yourLeaguesBy.size > 0 ? [...filteredMatches].sort((a, b) => Number(yourLeagues(b) > 0) - Number(yourLeagues(a) > 0)) : filteredMatches
   return (
-    <div className={`af-core af-pf af-pf--2a${myPlayersHome ? ' af-pf--home' : ''}`} data-workspace={myPlayersHome ? searching ? "results" : "home" : undefined} data-public={!signedIn} data-has-detail={Boolean(detail)} data-sheet={sheet || undefined}>
+    <div className={`af-core af-pf af-pf--2a${myPlayersHome ? ' af-pf--home' : ''}`} data-workspace={myPlayersHome ? searching ? "results" : "home" : undefined} data-public={!signedIn} data-has-detail={Boolean(detail)} data-embedded={embedded || undefined} data-sheet={sheet || undefined}>
       {/* Phones: the search, within thumb reach once it scrolls away. The league-mode bar and the sheet own that lane. */}
-      {(detail && leagueView) || sheet ? null : <PhoneSearchDock />}
+      {(detail && leagueView) || sheet || embedded ? null : <PhoneSearchDock />}
       {/* ── Search rail (360px) ─────────────────────────────────────── */}
       {/*
         The rail owns the search, the matches and the live-data promise. h1 is
         "Player Finder" and the player name is h2 — the SEO order the handoff
         specifies.
       */}
+      {embedded ? null : (
       <aside className="af-pf-rail" aria-label={t.railLabel}>
         <PageHeader className="af-pf-head" titleClassName="af-pf-title" title={t.h1} />
         {/*
@@ -1036,6 +1043,7 @@ export function PlayerFinder({
           every number it vouched for already carries its own source line where it is drawn.
         */}
       </aside>
+      )}
 
       {sheet ? <Link className="af-pf-psheet-backdrop" href={sheetCloseHref} onNavigate={closeSheet} aria-hidden tabIndex={-1} /> : null}
       <div className="af-pf-psheet" data-open={sheet || undefined}>

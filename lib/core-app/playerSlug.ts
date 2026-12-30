@@ -35,6 +35,17 @@
 /** Sports that can appear in a slug. Mirrors KNOWN_SPORTS in playerRef.ts. */
 const SPORTS = ['nfl', 'ncaaf', 'nba', 'ncaab', 'mlb', 'nhl', 'soccer'] as const
 
+/**
+ * Sports whose Rolling Insights players get the short address: `lebron-james-nba-80`.
+ *
+ * That source is the one with a team, a position and season totals for these three sports, so it is the page
+ * search engines are sent to. Every other source keeps the encoded tail, because the same number can be two
+ * different athletes in two feeds. The encoded address of a Rolling Insights player still parses, and the
+ * page redirects it here, so no link already out there breaks.
+ */
+const SHORT_SPORTS: readonly string[] = ['nba', 'nhl', 'mlb']
+const SHORT_SOURCE = 'rolling_insights'
+
 type PlayerSlugParts = { sport: string; sleeperId: string; source?: never; externalId?: never } |
   { sport: string; source: string; externalId: string; sleeperId?: never }
 
@@ -85,6 +96,9 @@ export function playerSlug(input: {
     const source = input.source.trim().toLowerCase()
     const externalId = input.externalId.trim()
     if (!/^[a-z0-9_-]+$/.test(source) || !externalId) return null
+    if (SHORT_SPORTS.includes(sport) && source === SHORT_SOURCE && /^[1-9]\d{0,11}$/.test(externalId)) {
+      return `${name}-${sport}-${externalId}`
+    }
     const bytes = new TextEncoder().encode(`${source}:${externalId}`)
     if (bytes.length > 120) return null
     const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
@@ -130,6 +144,9 @@ export function parsePlayerSlug(raw: string): PlayerSlugParts | null {
   if (!sport || !(SPORTS as readonly string[]).includes(sport)) return null
 
   if (sport !== 'nfl') {
+    if (SHORT_SPORTS.includes(sport) && /^[1-9]\d{0,11}$/.test(id)) {
+      return { sport: sport.toUpperCase(), source: SHORT_SOURCE, externalId: id }
+    }
     if (!/^x(?:[0-9a-f]{2})+$/.test(id) || id.length > 241) return null
     try {
       const bytes = new Uint8Array(id.slice(1).match(/.{2}/g)!.map((pair) => parseInt(pair, 16)))
