@@ -217,6 +217,16 @@ describe('what a viewer without AF Pro gets', () => {
     }
   })
 
+  it('never receives the swap for a man on the bench either, where AllFantasy could make it on the page', () => {
+    const native = { platform: 'allfantasy' as const }
+    const benched = impact({ ...native, isStarting: false, slot: 'BENCH', swapRosterId: 'R1', startOver: over(3) })
+    const free = only('clear', slot({ ...native, slot: 'BENCH' }), benched, { locked: true })
+    expect(free).toMatchObject({ advice: { kind: 'startHim', over: null }, swap: null })
+    expect(JSON.stringify(free)).not.toMatch(/Pollard|R1/)
+    // The control: with the plan, the page can make the swap.
+    expect(only('clear', slot({ ...native, slot: 'BENCH' }), benched).swap).toEqual({ rosterId: 'R1', startId: '4866', benchId: '77' })
+  })
+
   it('is not sold a plan that would add nothing', () => {
     expect(only('clear', slot({ slot: 'BENCH' }), impact({ isStarting: false, slot: 'BENCH', startOver: over(-3) }), { locked: true }).locked).toBe(false)
     expect(only('out', slot(), null, { locked: true }).locked).toBe(false)
