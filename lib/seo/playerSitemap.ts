@@ -12,7 +12,7 @@ import { prisma } from '@/lib/prisma'
  * pages that say "we don't know" are how a whole section stops being shown.
  *
  *   NFL             on a team (the sitemap's own filter), and once the season is well under way, has been in an
- *                   NFL game, is projected for one or is hurt. See `withSomethingToSay`. 424 of 3,069
+ *                   NFL game, is projected for one or is hurt. See `withSomethingToSay`. 426 of 3,069
  *                   fail that (2026-12-30).
  *   NBA, NHL, MLB   a Rolling Insights player with a team and a position, whose name nobody else in the sport
  *                   has, and who has played: 490 NBA, 825 NHL, 1,371 MLB (2026-12-30).
@@ -107,12 +107,16 @@ export async function dailySportSitemapPlayers(now: Date = new Date()): Promise<
 }
 
 /**
- * Sleeper ids whose own page shows a season of stats. The same match `getPlayerDetail` makes: by the
- * player's own (feed, number) pairs, or by name when no other Sleeper player has it.
+ * What each player's own page will find, by Sleeper id.
+ *
+ * `ownSeason`: it shows a season of stats. The same match `getPlayerDetail` makes: by the player's own (feed,
+ * number) pairs, or by name when no other Sleeper player has it.
+ * `noTeam`: it says he is on no team. The page reads one row, `sleeper:<id>`. The caller's rows take a team
+ * from any feed, and TheSportsDB has Cole Burgess with the Steelers when Sleeper has him on no team.
  */
-async function withOwnSeason(): Promise<ReadonlySet<string>> {
+async function whatPagesShow(): Promise<{ ownSeason: ReadonlySet<string>; noTeam: ReadonlySet<string> }> {
   const [people, seasons] = await Promise.all([
-    prisma.sportsPlayer.findMany({ where: { sport: 'NFL', sleeperId: { not: null } }, select: { name: true, sleeperId: true, source: true, externalId: true } }),
+    prisma.sportsPlayer.findMany({ where: { sport: 'NFL', sleeperId: { not: null } }, select: { name: true, sleeperId: true, source: true, externalId: true, team: true } }),
     prisma.playerSeasonStats.groupBy({ by: ['source', 'playerId', 'playerName'], where: { sport: 'NFL' } }),
   ])
   const numbers = new Set(seasons.map((s) => `${s.source}|${s.playerId}`))
@@ -126,7 +130,8 @@ async function withOwnSeason(): Promise<ReadonlySet<string>> {
     const name = p.name.toLowerCase()
     return numbers.has(`${p.source}|${p.externalId}`) || (names.has(name) && holders.get(name)!.size === 1)
   })
-  return new Set(own.map((p) => p.sleeperId!))
+  const noTeam = people.filter((p) => p.externalId === `sleeper:${p.sleeperId}` && !p.team?.trim())
+  return { ownSeason: new Set(own.map((p) => p.sleeperId!)), noTeam: new Set(noTeam.map((p) => p.sleeperId!)) }
 }
 
 /**
@@ -134,10 +139,12 @@ async function withOwnSeason(): Promise<ReadonlySet<string>> {
  * and then refused by its own robots tag. A player is kept for any ONE of these:
  *
  *   1. he is projected for points this week;
- *   2. he has been with a team this season and has got into an NFL game in any season we hold, by his own id;
+ *   2. he has been with a team this season and has got into an NFL game in any season we hold, by his own id, and
+ *      his page has him on a team now;
  *   3. his page shows a season of stats, and nobody else on this list has his name;
- *   4. the injury report says he will miss the game or may, and nobody else on this list has his name. A rookie on
- *      injured reserve has never played, and "No, he is on injured reserve" is the answer people came for.
+ *   4. the injury report says he will miss the game or may, his page has him on a team, and nobody else on this list
+ *      has his name. A rookie on injured reserve has never played, and "No, he is on injured reserve" is the answer
+ *      people came for.
  *
  * ⚠ A GAME ROW IS NOT A GAME PLAYED. Sleeper writes one every week for men who never leave the sideline,
  * holding only `gms_active` and a rank of 999. `gp` is what says he got in.
@@ -158,7 +165,7 @@ export async function withSomethingToSay<T extends { name: string; sport: string
 ): Promise<T[]> {
   if (!seasonUnderway('NFL', now)) return [...rows]
   try {
-    const ownSeason = await withOwnSeason()
+    const { ownSeason, noTeam } = await whatPagesShow()
     const named = new Map<string, number>()
     for (const r of rows) if (r.sport === 'NFL') named.set(normalizeMatchName(r.name), (named.get(normalizeMatchName(r.name)) ?? 0) + 1)
     const alone = (r: T) => named.get(normalizeMatchName(r.name)) === 1
@@ -179,7 +186,10 @@ export async function withSomethingToSay<T extends { name: string; sport: string
     const proven = new Set(gotIn.map((g) => g.playerId).filter((id) => thisSeason.has(id)))
     const hurt = (r: T) =>
       alone(r) && isHurt(standingFor({ sport: 'NFL', sourceAvailable: true, feedStale: false, ambiguous: false, fact: injuries.byPlayer.get(normalizeMatchName(r.name)), now }))
-    return rows.filter((r) => r.sport !== 'NFL' || !r.sleeperId || !unproven.has(r.sleeperId) || proven.has(r.sleeperId) || projected.has(r.sleeperId) || hurt(r))
+    return rows.filter((r) => {
+      if (r.sport !== 'NFL' || !r.sleeperId || !unproven.has(r.sleeperId) || projected.has(r.sleeperId)) return true
+      return !noTeam.has(r.sleeperId) && (proven.has(r.sleeperId) || hurt(r))
+    })
   } catch (err) {
     console.error('[sitemap] could not tell which NFL players have played; listing all:', err instanceof Error ? err.message : err)
     return [...rows]

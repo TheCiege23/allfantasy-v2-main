@@ -97,7 +97,7 @@ describe('the sitemap file', () => {
  * was offered that its own robots tag refused.
  */
 describe('NFL players with nothing to say about them', () => {
-  type Real = { id: string; name: string; position: string; feeds?: [string, string][]; thisSeason?: boolean; gotIn?: boolean; injury?: string; listed: boolean; why: string }
+  type Real = { id: string; name: string; position: string; feeds?: [string, string][]; noTeam?: boolean; thisSeason?: boolean; gotIn?: boolean; injury?: string; listed: boolean; why: string }
   const RI = 'rolling_insights'
   const PLAYERS: Real[] = [
     { id: '5859', name: 'A.J. Brown', position: 'WR', feeds: [[RI, '4876']], thisSeason: true, gotIn: true, listed: true, why: 'an ordinary starter' },
@@ -108,18 +108,20 @@ describe('NFL players with nothing to say about them', () => {
     { id: '12877', name: 'Brandon Johnson', position: 'DB', thisSeason: true, gotIn: true, listed: true, why: 'three games last season; a receiver has his name' },
     { id: '7525', name: 'DeVonta Smith', position: 'WR', feeds: [[RI, '6503']], thisSeason: true, gotIn: true, listed: true, why: 'the Eagles receiver' },
     { id: '7787', name: 'Damar Hamlin', position: 'DB', thisSeason: true, gotIn: true, listed: true, why: 'the id he plays under' },
-    { id: '5185', name: 'Allen Lazard', position: 'WR', feeds: [[RI, '3692']], listed: true, why: 'no team rows this season, but his page shows his seasons' },
+    { id: '5185', name: 'Allen Lazard', position: 'WR', feeds: [[RI, '3692']], noTeam: true, listed: true, why: 'on no team, but his page shows his seasons' },
     { id: '13977', name: 'DeVonta Smith', position: 'CB', thisSeason: true, listed: false, why: 'a rookie who has never got in, not the receiver' },
-    { id: '6979', name: 'Damar Hamlin', position: 'S', feeds: [[RI, '6029']], listed: false, why: 'the same man\'s abandoned id' },
-    { id: '5951', name: 'Isaiah Johnson', position: 'CB', feeds: [[RI, '2715']], gotIn: true, listed: false, why: 'last played in 2020; the seasons filed under him are several men\'s' },
-    { id: '8921', name: 'Maurice Alexander', position: 'WR', gotIn: true, listed: false, why: 'on no team this season, and the season on file is another man\'s' },
+    { id: '6979', name: 'Damar Hamlin', position: 'S', feeds: [[RI, '6029']], noTeam: true, listed: false, why: 'the same man\'s abandoned id' },
+    { id: '5951', name: 'Isaiah Johnson', position: 'CB', feeds: [[RI, '2715']], noTeam: true, gotIn: true, listed: false, why: 'last played in 2020; the seasons filed under him are several men\'s' },
+    { id: '8921', name: 'Maurice Alexander', position: 'WR', noTeam: true, gotIn: true, listed: false, why: 'on no team this season, and the season on file is another man\'s' },
     { id: '13353', name: 'Chris Brazzell II', position: 'WR', thisSeason: true, injury: 'IR', listed: true, why: 'a rookie on injured reserve: his page has the answer' },
+    { id: '12210', name: 'Cole Burgess', position: 'WR', noTeam: true, injury: 'IR', listed: false, why: 'on the injury report, but his page says he is on no team' },
+    { id: '11569', name: 'Jarquez Hunter', position: 'RB', noTeam: true, thisSeason: true, gotIn: true, listed: false, why: 'played last season, but his page says he is on no team' },
     { id: '13640', name: 'Alan Herron', position: 'OT', thisSeason: true, injury: 'Active', listed: false, why: 'the report names him only to say he is fine' },
     { id: '7093', name: 'Adrian Killins', position: 'RB', listed: false, why: 'nothing on record' },
     { id: 'SF', name: 'San Francisco 49ers', position: 'DEF', listed: true, why: 'a team defense' },
   ]
   /** Other Sleeper players who hold one of those names. */
-  const NAMESAKES = [['6122', 'Jonah Williams'], ['3487', 'Michael Jordan'], ['2224', 'Maurice Alexander'], ['8756', 'Brandon Johnson']].map(([id, name]) => ({ id: id!, name: name! }))
+  const NAMESAKES: { id: string; name: string; noTeam?: boolean }[] = [['6122', 'Jonah Williams'], ['3487', 'Michael Jordan'], ['2224', 'Maurice Alexander'], ['8756', 'Brandon Johnson']].map(([id, name]) => ({ id: id!, name: name! }))
   const SEASONS: [string, string][] = [
     ['4876', 'A.J. Brown'], ['4353', 'Jonah Williams'], ['6491', 'Michael Jordan'], ['9296', 'Johnathan Baldwin'], ['2715', 'Isaiah Johnson'], ['9321', 'Brandon Johnson'],
     ['6503', 'DeVonta Smith'], ['6029', 'Damar Hamlin'], ['3692', 'Allen Lazard'], ['1576', 'Maurice Alexander'],
@@ -130,8 +132,8 @@ describe('NFL players with nothing to say about them', () => {
 
   beforeEach(() => {
     h.players.mockResolvedValue([
-      ...[...PLAYERS, ...NAMESAKES].map((p) => ({ name: p.name, sleeperId: p.id, source: 'sleeper', externalId: `sleeper:${p.id}` })),
-      ...PLAYERS.flatMap((p) => (p.feeds ?? []).map(([source, externalId]) => ({ name: p.name, sleeperId: p.id, source, externalId }))),
+      ...[...PLAYERS, ...NAMESAKES].map((p) => ({ name: p.name, sleeperId: p.id, source: 'sleeper', externalId: `sleeper:${p.id}`, team: p.noTeam ? null : 'NFL team' })),
+      ...PLAYERS.flatMap((p) => (p.feeds ?? []).map(([source, externalId]) => ({ name: p.name, sleeperId: p.id, source, externalId, team: 'NFL team' }))),
     ])
     h.seasonNames.mockResolvedValue(SEASONS.map(([playerId, playerName]) => ({ source: RI, playerId, playerName })))
     h.games.mockImplementation(async ({ where }: { where: Where }) =>
