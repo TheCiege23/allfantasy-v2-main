@@ -11,12 +11,15 @@ import { classifyDevice } from "@/lib/observability/requestContext";
 import {
   LANDING_VIEW_DEDUPE_COOKIE,
   LANDING_VIEW_DEDUPE_WINDOW_SECONDS,
+  PLAYER_PAGE_DEDUPE_COOKIE,
+  PLAYER_PAGE_DEDUPE_WINDOW_SECONDS,
   SHARED_REPORT_DEDUPE_COOKIE,
   SHARED_REPORT_DEDUPE_WINDOW_SECONDS,
   SIGNUP_START_DEDUPE_COOKIE,
   SIGNUP_START_DEDUPE_WINDOW_SECONDS,
   decideLandingView,
   sanitizeLandingMeta,
+  sanitizePlayerPageMeta,
   sanitizeSignupStartMeta,
 } from "@/lib/analytics/landingView";
 
@@ -27,6 +30,7 @@ import {
 const GATED_VIEWS: Record<string, { cookie: string; windowSeconds: number; sanitize: (raw: unknown) => Record<string, string> }> = {
   [ACQUISITION.LANDING_VIEWED]: { cookie: LANDING_VIEW_DEDUPE_COOKIE, windowSeconds: LANDING_VIEW_DEDUPE_WINDOW_SECONDS, sanitize: sanitizeLandingMeta },
   [ACQUISITION.SHARED_REPORT_OPENED]: { cookie: SHARED_REPORT_DEDUPE_COOKIE, windowSeconds: SHARED_REPORT_DEDUPE_WINDOW_SECONDS, sanitize: sanitizeLandingMeta },
+  [ACQUISITION.PLAYER_PAGE_VIEWED]: { cookie: PLAYER_PAGE_DEDUPE_COOKIE, windowSeconds: PLAYER_PAGE_DEDUPE_WINDOW_SECONDS, sanitize: sanitizePlayerPageMeta },
   [ACQUISITION.SIGNUP_STARTED]: { cookie: SIGNUP_START_DEDUPE_COOKIE, windowSeconds: SIGNUP_START_DEDUPE_WINDOW_SECONDS, sanitize: sanitizeSignupStartMeta },
 };
 

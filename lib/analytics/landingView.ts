@@ -21,6 +21,9 @@
  * and a read-before-write on every visit would be the most expensive query we own.
  */
 
+import { extractReferrerHost } from "@/lib/analytics/attribution"
+import { getPublicSiteOrigin } from "@/lib/site-public-origin"
+
 /** Marks that a landing view was already counted for this visitor. Value is the ISO time. */
 export const LANDING_VIEW_DEDUPE_COOKIE = "af_lv_seen"
 
@@ -90,6 +93,29 @@ export const SIGNUP_START_DEDUPE_WINDOW_SECONDS = 30 * 60
 /** `acquisition.shared_report_opened`: a League Health report opened from a link sent to a league. Same three gates. */
 export const SHARED_REPORT_DEDUPE_COOKIE = "af_sr_seen"
 export const SHARED_REPORT_DEDUPE_WINDOW_SECONDS = 30 * 60
+
+/** `acquisition.player_page_viewed`: a signed-out visit to a public player page. Same three gates, its own cookie. */
+export const PLAYER_PAGE_DEDUPE_COOKIE = "af_pp_seen"
+export const PLAYER_PAGE_DEDUPE_WINDOW_SECONDS = 30 * 60
+
+const ENTRIES = new Set(["referrer", "direct", "inside"])
+
+/**
+ * Sanitize a player-page visit: the page's pathname, how the visitor reached it, and the outside site's host.
+ *
+ * Only the host is kept. A search engine's address can carry what the person typed, and a private page's
+ * address can carry anything, so the rest of the referrer is dropped here even if a client sends it.
+ */
+export function sanitizePlayerPageMeta(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== "object") return {}
+  const source = raw as Record<string, unknown>
+  const out = sanitizeLandingMeta(raw)
+  const host = typeof source.referrer === "string" ? extractReferrerHost(source.referrer, new URL(getPublicSiteOrigin()).hostname) : null
+  if (host && source.entry === "referrer") return { ...out, entry: "referrer", referrer_host: host }
+  if (typeof source.entry !== "string" || !ENTRIES.has(source.entry)) return out
+  // An outside referrer we could not name (an app, a sign-in hop, our own domain) is not an outside visit.
+  return { ...out, entry: source.entry === "referrer" ? "inside" : source.entry }
+}
 
 const SIGNUP_FROM = /^[a-z0-9_-]{1,40}$/i
 

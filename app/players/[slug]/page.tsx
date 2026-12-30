@@ -5,13 +5,17 @@ import { getServerSession } from 'next-auth'
 
 import { authOptions } from '@/lib/auth'
 import { getDashboardLeagueListForUser } from '@/lib/dashboard/get-dashboard-league-list'
-import { getPlayerDetail, getRelatedPlayers, resolvePublicPlayer } from '@/lib/core-app/playerFinder'
+import { getPlayerDetail, resolvePublicPlayer } from '@/lib/core-app/playerFinder'
 import { resolveCoreDepth } from '@/lib/core-app/corePaywall'
-import { parsePlayerSlug, playerPath, playerSlug } from '@/lib/core-app/playerSlug'
+import { parsePlayerSlug, playerSlug } from '@/lib/core-app/playerSlug'
 import { getPublicSiteOrigin } from '@/lib/site-public-origin'
 import { getOgImageUrl } from '@/lib/seo/SocialShareMetadataService'
-import Link from 'next/link'
 import PlayerFinder from '@/components/core-app/screens/PlayerFinder'
+import { PlayerAnswerPage } from '@/components/player-page/PlayerAnswerPage'
+import { reportLanguage } from '@/lib/league-report/language'
+import { buildPlayerMeta, unreadPlayerMeta } from '@/lib/player-page/answer'
+import { loadPlayerPage } from '@/lib/player-page/loadPlayerPage'
+import { positionWords } from '@/lib/player-page/positions'
 import type { UserLeague } from '@/app/dashboard/types'
 import { afIntelligenceFor } from '@/lib/core-app/afIntelligenceWithhold'
 
@@ -22,6 +26,11 @@ import { afIntelligenceFor } from '@/lib/core-app/afIntelligenceWithhold'
  * someone who is not signed in: a person searching a player's name should land on
  * a real page about that player, not on a login wall. So the page is served to
  * everyone, and the parts that are ABOUT YOUR LEAGUES are the only parts gated.
+ *
+ * The page opens with the question that person typed ("Is Saquon Barkley playing this week?") as its
+ * heading and one plain answer under it (approved 2026-12-29). The answer is built in lib/player-page from
+ * what is already in Postgres, and it says "we don't know" rather than guess. Signed in, the league-by-league
+ * screen follows it.
  *
  * ⚠ WHAT IS PUBLIC AND WHAT IS NOT, DELIBERATELY:
  *
@@ -56,15 +65,21 @@ const SITE = getPublicSiteOrigin()
 
 // The repo types route params as a Promise and awaits them: forward-compatible
 // with Next 15, and awaiting a non-promise is a no-op on 14.
-type Params = { params: Promise<{ slug: string }> }
+type Params = { params: Promise<{ slug: string }>; searchParams?: Promise<{ lang?: string | string[] }> }
+
+/** English unless the address or this visitor's saved choice says Spanish. A crawler sends neither. */
+async function pageLanguage(searchParams: Params['searchParams']): Promise<'en' | 'es'> {
+  const asked = (await searchParams)?.lang
+  return reportLanguage(asked).catch(() => 'en' as const)
+}
 
 /**
  * Resolve the slug once, shared by generateMetadata and the page body.
  *
  * Next dedupes identical fetches within a render but not identical Prisma calls,
  * so both entry points calling this would otherwise be two round trips per crawl.
- * React.cache is not used here because the two calls want different depths —
- * metadata needs only identity, the body needs the whole detail payload.
+ * React.cache is not used here because the player's facts are held for a minute in
+ * loadPlayerPage, so the title and the body of one visit share one read of them.
  */
 async function resolveIdentity(slug: string) {
   const parts = parsePlayerSlug(slug)
@@ -74,8 +89,9 @@ async function resolveIdentity(slug: string) {
     : resolvePublicPlayer(parts.sport, parts.sleeperId!)
 }
 
-export async function generateMetadata({ params }: Params): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Params): Promise<Metadata> {
   const { slug } = await params
+  const lang = await pageLanguage(searchParams)
   const identity = await resolveIdentity(slug)
   if (!identity) {
     return {
@@ -84,52 +100,18 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     }
   }
 
-  const detail = await getPlayerDetail(identity.playerReference, [], null).catch(() => null)
+  const page = await loadPlayerPage(identity).catch(() => null)
+  const detail = page?.detail
   const player = detail?.player
   const canonicalSlug = playerSlug(identity) ?? slug
 
-  const descriptor = [player?.position, player?.team].filter(Boolean).join(' · ')
-  const title = descriptor
-    ? `${identity.name} (${descriptor}) – Fantasy Stats, Injury & Projection – AllFantasy`
-    : `${identity.name} – Fantasy Stats, Injury & Projection – AllFantasy`
-
   /*
-   * The description is assembled from values we actually hold. A template that
-   * always says "projected for X points" would print "projected for undefined
-   * points" the moment the projection feed is behind, which is the search-result
-   * snippet Google shows.
+   * The question in the title, the answer in the description, in the words the page itself uses. Built from
+   * what we hold: when the injury report could not be read, both say so.
    */
-  const bits: string[] = []
-  /*
-   * Prose, not the middot-joined chip string. `descriptor` is built for a
-   * label row; dropped into a sentence it produced "Brock Purdy is a
-   * Quarterback · San Francisco 49ers in NFL", which is what Google would have
-   * shown as the snippet.
-   */
-  if (player?.position && player?.team) {
-    bits.push(`${identity.name} is a ${player.position} for the ${player.team}.`)
-  } else if (player?.position) {
-    bits.push(`${identity.name} is a ${player.position} in ${identity.sport}.`)
-  }
-  if (detail?.projection.available) {
-    bits.push(
-      `Projected ${detail.projection.data.points.toFixed(1)} points in week ${detail.projection.data.week} under standard scoring.`
-    )
-  }
-  /*
-   * ⚠ ONLY AN ACTUAL DESIGNATION. `injury.status` carries "Active" for a healthy
-   * player, and "Injury status: Active" in a search snippet reads as though
-   * something is wrong with him. Only the designations that mean a fantasy
-   * manager has a decision to make get said out loud.
-   */
-  const designation = detail?.injury.available ? detail.injury.data.status : null
-  if (designation && !/^(active|healthy)$/i.test(designation.trim())) {
-    bits.push(`Injury designation: ${designation}.`)
-  }
-  bits.push('Sign in to see this player in your connected leagues when a verified roster identity is available.')
-
-  const description = bits.join(' ').slice(0, 300)
+  const { title, description } = page ? buildPlayerMeta(page.facts, lang, new Date()) : unreadPlayerMeta(identity, lang)
   const url = `${SITE}/players/${canonicalSlug}`
+  const spanishUrl = `${url}?lang=es`
 
   /*
    * Work order 2026-12-12 §5.5: a page with no team, no stats and no projection is thin, so it asks
@@ -140,12 +122,16 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     team: player?.team,
     hasSeasonStats: Boolean(detail?.seasonStats.available && detail.seasonStats.data.length > 0),
     hasProjection: Boolean(detail?.projection.available),
+    neverPlayed: page?.noGames,
   })
 
   return {
     title,
     description,
-    alternates: { canonical: url },
+    alternates: {
+      canonical: lang === 'es' ? spanishUrl : url,
+      languages: { en: url, es: spanishUrl, 'x-default': url },
+    },
     ...(indexable ? {} : { robots: { index: false, follow: true } }),
     /*
      * ⚠ ALWAYS AN IMAGE, BECAUSE DECLARING `openGraph` REPLACES THE PARENT'S.
@@ -156,7 +142,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
      */
     openGraph: {
       type: 'profile',
-      url,
+      url: lang === 'es' ? spanishUrl : url,
+      locale: lang === 'es' ? 'es_US' : 'en_US',
       title,
       description,
       siteName: 'AllFantasy',
@@ -171,8 +158,9 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   }
 }
 
-export default async function PublicPlayerPage({ params }: Params) {
+export default async function PublicPlayerPage({ params, searchParams }: Params) {
   const { slug } = await params
+  const lang = await pageLanguage(searchParams)
   const identity = await resolveIdentity(slug)
   if (!identity) notFound()
 
@@ -181,11 +169,12 @@ export default async function PublicPlayerPage({ params }: Params) {
    * identity and the head is decoration, so a stale head is a permanent redirect
    * to the current canonical URL rather than a 404. That is what stops an
    * already-indexed link from dying on a name correction, and it collapses the
-   * "J. Jefferson" / "Justin Jefferson" variants onto one indexed URL.
+   * "J. Jefferson" / "Justin Jefferson" variants onto one indexed URL. It is also how the long
+   * NBA, NHL and MLB addresses reach the short ones (playerSlug.ts).
    */
   const canonicalSlug = playerSlug(identity)
   if (canonicalSlug && canonicalSlug !== slug.toLowerCase()) {
-    permanentRedirect(`/players/${canonicalSlug}`)
+    permanentRedirect(`/players/${canonicalSlug}${(await searchParams)?.lang === 'es' ? '?lang=es' : ''}`)
   }
 
   /*
@@ -230,23 +219,24 @@ export default async function PublicPlayerPage({ params }: Params) {
     ? await resolveCoreDepth(userId, 'player_depth', { email: session?.user?.email ?? null })
     : null
 
+  const page = await loadPlayerPage(identity).catch(() => null)
+  if (!page) notFound()
+
+  // Signed out there is no league to show, so the card below is not read at all.
   // AF Intelligence: AF's own projection only for AF Pro, AF Commissioner and AF Supreme (and signed-in).
-  const detail = afIntelligenceFor(
-    await getPlayerDetail(identity.playerReference, leagueIds, userId, {
-      includeMoves: playerDepth?.unlocked !== false,
-    }).catch(() => null),
-    await resolveCoreDepth(userId, 'af_intelligence').catch(() => null),
-  )
-  if (!detail) notFound()
+  const detail = userId
+    ? afIntelligenceFor(
+        await getPlayerDetail(identity.playerReference, leagueIds, userId, {
+          includeMoves: playerDepth?.unlocked !== false,
+        }).catch(() => null),
+        await resolveCoreDepth(userId, 'af_intelligence').catch(() => null),
+      )
+    : null
 
-  const descriptor = [detail.player.position, detail.player.team].filter(Boolean).join(' · ')
-
-  const related = await getRelatedPlayers(
-    detail.player.sport,
-    detail.player.team,
-    detail.player.position,
-    identity.sport === 'NFL' ? identity.sleeperId ?? '' : identity.externalId
-  ).catch(() => [])
+  const { facts } = page
+  const { bio, player } = page.detail
+  const jobTitle = positionWords(facts.sport, facts.position, 'en')?.one ?? player.position
+  const path = `/players/${canonicalSlug ?? slug}`
 
   /*
    * schema.org, emitted as JSON-LD rather than microdata so the markup stays out
@@ -259,19 +249,15 @@ export default async function PublicPlayerPage({ params }: Params) {
     '@graph': [
       {
         '@type': 'Person',
-        '@id': `${SITE}/players/${canonicalSlug ?? slug}#person`,
-        name: detail.player.name,
-        url: `${SITE}/players/${canonicalSlug ?? slug}`,
-        ...(detail.player.imageUrl ? { image: detail.player.imageUrl } : {}),
-        ...(detail.player.position ? { jobTitle: detail.player.position } : {}),
-        ...(detail.bio.height ? { height: detail.bio.height } : {}),
-        ...(detail.bio.weight ? { weight: detail.bio.weight } : {}),
-        ...(detail.bio.college
-          ? { alumniOf: { '@type': 'CollegeOrUniversity', name: detail.bio.college } }
-          : {}),
-        ...(detail.player.team
-          ? { memberOf: { '@type': 'SportsTeam', name: detail.player.team } }
-          : {}),
+        '@id': `${SITE}${path}#person`,
+        name: player.name,
+        url: `${SITE}${path}`,
+        ...(player.imageUrl ? { image: player.imageUrl } : {}),
+        ...(jobTitle ? { jobTitle } : {}),
+        ...(bio.height ? { height: bio.height } : {}),
+        ...(bio.weight ? { weight: bio.weight } : {}),
+        ...(bio.college ? { alumniOf: { '@type': 'CollegeOrUniversity', name: bio.college } } : {}),
+        ...(facts.team ? { memberOf: { '@type': 'SportsTeam', name: facts.team } } : {}),
       },
       {
         '@type': 'BreadcrumbList',
@@ -281,8 +267,8 @@ export default async function PublicPlayerPage({ params }: Params) {
           {
             '@type': 'ListItem',
             position: 3,
-            name: detail.player.name,
-            item: `${SITE}/players/${canonicalSlug ?? slug}`,
+            name: player.name,
+            item: `${SITE}${path}`,
           },
         ],
       },
@@ -297,57 +283,26 @@ export default async function PublicPlayerPage({ params }: Params) {
         // input, and JSON.stringify escapes the string contents.
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
       />
-      <div className="af-core af-pf-shell">
-        {/*
-          A crawler reads the first heading and the prose under it. The screen's
-          own h1 is "Player Finder" and the player is h2, which is the order the
-          handoff specifies; this line gives the page a sentence of indexable
-          context that is true for every player, without inventing a number.
-        */}
-        <p className="af-pf-seo-intro">
-          {descriptor ? `${detail.player.name} — ${descriptor}.` : detail.player.name}{' '}
-          Available stats, injury designation and projection. Sign in to see this player across
-          connected leagues with verified roster identities.
-        </p>
-
-        <PlayerFinder
-          query=""
-          matches={[]}
-          detail={detail}
-          leagueCount={leagueIds.length}
-          signedIn={Boolean(userId)}
-          depthAccess={playerDepth}
-        />
-
-        {/*
-          Same team, same position. This is the only outbound internal link on
-          the page — without it every player page is a crawl leaf reachable only
-          from the sitemap, and it is also the comparison a reader making a
-          start/sit call actually wants.
-        */}
-        {related.length > 0 ? (
-          <section className="af-pf-related" aria-labelledby="af-pf-related-h">
-            <h2 className="af-label" id="af-pf-related-h">
-              {descriptor
-                ? `Other ${detail.player.position}s on ${detail.player.team}`
-                : 'Related players'}
-            </h2>
-            <ul className="af-pf-related-list">
-              {related.map((r) => {
-                const href = playerPath(r)
-                if (!href) return null
-                return (
-                  <li key={`${r.sport}-${r.source}-${r.externalId}`}>
-                    <Link href={href} className="af-pf-related-link">
-                      {r.name}
-                    </Link>
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        ) : null}
-      </div>
+      <PlayerAnswerPage
+        page={page}
+        lang={lang}
+        signedIn={Boolean(userId)}
+        path={path}
+        nowIso={new Date().toISOString()}
+        leagues={
+          userId && detail ? (
+            <PlayerFinder
+              query=""
+              matches={[]}
+              detail={detail}
+              leagueCount={leagueIds.length}
+              signedIn
+              embedded
+              depthAccess={playerDepth}
+            />
+          ) : null
+        }
+      />
     </>
   )
 }

@@ -41,6 +41,12 @@ export const ACQUISITION = {
   REPORT_VIEWED: 'acquisition.report_viewed',
   /** That report was sent to a league: the share sheet finished, the link was copied, or a text or WhatsApp was opened. */
   REPORT_SHARED: 'acquisition.report_shared',
+  /**
+   * A signed-out visitor opened a public player page (`/players/<name>`, 2026-12-30). Client beacon,
+   * server-gated like LANDING_VIEWED. Its meta says how they reached it: `entry` is `referrer`, `direct` or
+   * `inside`, and `referrer_host` is the outside site ("google.com") when there was one.
+   */
+  PLAYER_PAGE_VIEWED: 'acquisition.player_page_viewed',
   /** Somebody else opened a link shared that way. Client beacon, server-gated like LANDING_VIEWED. */
   SHARED_REPORT_OPENED: 'acquisition.shared_report_opened',
   /**
