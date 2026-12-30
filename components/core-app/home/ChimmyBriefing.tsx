@@ -19,7 +19,7 @@ const copy = defineMessages({
     cover: (player: string) => `Check waiver options for ${player}`,
     odds: ({ n, d, end }: OddsWords, sport: string | null, week: number) =>
       `${end === 'over' ? 'Better than' : end === 'under' ? 'Less than' : 'About'} ${n} in ${d} to win the title · ${sport ? `${sport}, week` : 'Week'} ${week}`,
-    sports: { NCAAF: 'College football', NCAAB: 'College basketball', SOCCER: 'Soccer' } as Record<string, string>,
+    sport: (code: string) => code === 'NCAAF' ? 'College football' : code === 'NCAAB' ? 'College basketball' : code === 'SOCCER' ? 'Soccer' : code,
     rank: (rank: number, teams: number, record: string) => `Ranked ${rank} of ${teams} (${record}) · Check your playoff path`,
     locale: 'en',
   },
@@ -30,7 +30,7 @@ const copy = defineMessages({
     cover: (player) => `Busca un agente libre para sustituir a ${player}`,
     odds: ({ n, d, end }, sport, week) =>
       `Probabilidad de ganar el título: ${end === 'over' ? 'más de' : end === 'under' ? 'menos de' : 'cerca de'} ${n} de cada ${d} · ${sport ? `${sport}, semana` : 'Semana'} ${week}`,
-    sports: { NCAAF: 'Fútbol americano universitario', NCAAB: 'Baloncesto universitario', SOCCER: 'Fútbol' },
+    sport: (code) => code === 'NCAAF' ? 'Fútbol americano universitario' : code === 'NCAAB' ? 'Baloncesto universitario' : code === 'SOCCER' ? 'Fútbol' : code,
     rank: (rank, teams, record) => `Puesto ${rank} de ${teams} (${record}) · Consulta tu camino a playoffs`,
     locale: 'es-US',
   },
@@ -64,7 +64,7 @@ export async function SeasonNote({ loads, names, language }: Props) {
     <Link className="af-brief-note" href={`/core/season-outlook?league=${encodeURIComponent(lead.id)}`}>
       <b>{names.get(lead.id)}</b>
       <span>{lead.kind === 'odds'
-        ? m.odds(oddsWords(lead.pct), lead.sport ? m.sports[lead.sport] ?? lead.sport : null, lead.week)
+        ? m.odds(oddsWords(lead.pct), lead.sport ? m.sport(lead.sport) : null, lead.week)
         : m.rank(lead.rank, lead.teams, lead.record)} →</span>
     </Link>
   )
