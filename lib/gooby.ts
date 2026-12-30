@@ -34,7 +34,7 @@ async function send(id: unknown, key: string, cents: number, account?: string) {
           headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
           signal: AbortSignal.timeout(2500),
         })
-        if (response.ok && (await response.json()).ok) return
+        if (response.ok && (await response.json()).ok) return true
         if ([400, 401, 403].includes(response.status)) break
       } catch { /* transient network failure */ }
     }
@@ -77,4 +77,25 @@ export function reportInvoice(input: unknown) {
       invoice.amount_paid > 0 && Number.isSafeInteger(invoice.amount_paid)) {
     return send(meta?.gooby_fantasy_ref, invoice.id, invoice.amount_paid, meta?.userId)
   }
+}
+
+/** Only reserved referrals can reach the test report. The caller verifies
+ * the independent sandbox signature before any fulfillment or live ledger write.
+ */
+export async function reportTestCheckout(event: {
+  type: string
+  livemode: boolean
+  data: { object: unknown }
+}): Promise<boolean> {
+  if (event.livemode !== false) return false
+  if (event.type !== "checkout.session.completed" && event.type !== "checkout.session.async_payment_succeeded") return true
+  const session = event.data.object as Paid
+  const ref = session?.metadata?.gooby_fantasy_ref
+  if (!valid(ref) || !ref.startsWith("00000000-0000-4000-b0")) return true
+  if (session.livemode !== false || !session.id?.startsWith("cs_test_")) return false
+  const cents = session.amount_total
+  if (session.payment_status !== "paid" || session.currency !== "usd" ||
+      !cents || cents < 0 || !Number.isSafeInteger(cents)) return true
+  const invoice = typeof session.invoice === "string" ? session.invoice : session.invoice?.id
+  return Boolean(await send(ref, invoice || session.id, cents, session.metadata?.userId))
 }
