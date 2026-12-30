@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { chromium } from "@playwright/test";
+import { describeSlowClick } from "./lib/describe-slow-click.mjs";
 
 const baseUrl = process.env.PERF_BASE_URL ?? "http://127.0.0.1:3000";
 const budgets = {
@@ -25,6 +26,8 @@ async function run() {
       lcp: 0,
       cls: 0,
       inp: 0,
+      events: [],
+      frames: [],
       supportsEventTiming:
         typeof PerformanceObserver !== "undefined" &&
         Array.isArray(PerformanceObserver.supportedEntryTypes) &&
@@ -63,6 +66,12 @@ async function run() {
               typeof entry.duration === "number"
                 ? entry.duration
                 : (entry.processingEnd ?? 0) - (entry.startTime ?? 0);
+            window.__AF_PERF_BUDGET__.events.push({
+              startTime: entry.startTime,
+              duration,
+              processingStart: entry.processingStart,
+              processingEnd: entry.processingEnd,
+            });
             if (duration > window.__AF_PERF_BUDGET__.inp) {
               window.__AF_PERF_BUDGET__.inp = duration;
             }
@@ -71,6 +80,24 @@ async function run() {
         inpObserver.observe({ type: "event", buffered: true, durationThreshold: 16 });
       } catch {}
     }
+
+    // Which work held the page up. Chromium only; without it the report just has fewer lines.
+    try {
+      new PerformanceObserver((entryList) => {
+        for (const entry of entryList.getEntries()) {
+          window.__AF_PERF_BUDGET__.frames.push({
+            startTime: entry.startTime,
+            duration: entry.duration,
+            styleAndLayoutStart: entry.styleAndLayoutStart,
+            scripts: entry.scripts.map((script) => ({
+              duration: script.duration,
+              invoker: script.invoker,
+              source: script.sourceURL,
+            })),
+          });
+        }
+      }).observe({ type: "long-animation-frame", buffered: true });
+    } catch {}
   });
 
   try {
@@ -130,6 +157,7 @@ async function run() {
     console.log(`- CLS: ${fmt(measured.cls, 4)} (budget <= ${budgets.cls})`);
     if (measured.supportsEventTiming) {
       console.log(`- INP: ${fmt(measured.inp, 0)} ms (budget <= ${budgets.inpMs} ms)`);
+      for (const line of describeSlowClick(measured.events, measured.frames)) console.log(line);
     } else {
       console.log("- INP: unsupported in current browser runtime");
     }
