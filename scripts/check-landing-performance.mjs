@@ -67,6 +67,8 @@ async function run() {
                 ? entry.duration
                 : (entry.processingEnd ?? 0) - (entry.startTime ?? 0);
             window.__AF_PERF_BUDGET__.events.push({
+              name: entry.name,
+              interactionId: entry.interactionId ?? 0,
               startTime: entry.startTime,
               duration,
               processingStart: entry.processingStart,
