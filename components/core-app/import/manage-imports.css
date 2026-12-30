@@ -131,6 +131,7 @@
 .af-mi-state:is([data-status=failed],[data-status=reconnect],[data-status=stale]), .af-mi-warning > svg { color: #ffc470; }
 html[data-mode=light] .af-mi-state[data-status=fresh] { color: #08644f; }
 html[data-mode=light] .af-mi-state:is([data-status=failed],[data-status=reconnect],[data-status=stale]) { color: #8c4600; }
+html[data-mode=light] .af-mi-warning > svg { color: #8c4600; }
 .af-mi-actions { justify-content: flex-end; gap: 2px; }
 .af-mi-actions a { justify-content: center; width: 44px; min-height: 44px; color: var(--muted); }
 .af-mi-actions a.af-mi-connect { width: auto; }

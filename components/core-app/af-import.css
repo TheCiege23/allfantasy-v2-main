@@ -3211,3 +3211,54 @@
   @keyframes af-finish { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 }
 
+/*
+ * Light mode. The palette above is the dark field, and it outranks the shared light tokens in
+ * af-core.css and field-brand.css, so --muted, the glow and the fixed pale colours stayed dark-theme
+ * values on a light page. Everything here is scoped to light mode; dark and AF mode do not change.
+ * Surfaces and accent match the light palette in field-brand.css.
+ */
+html[data-mode='light'] .af-core.af-im.af-im-workspace {
+  --text:#061d31; --text2:#26435b; --muted:#45607a; --surface:#fff; --surface2:#e6f2fb;
+  --bg:#f1f7fc; --line:#cedfeb; --line2:#a7c4d8; --accent:#086583; --accent-ink:#fff;
+  color-scheme:light;
+  background:radial-gradient(ellipse 64% 670px at 79% 340px,#d5edfa 0%,transparent 70%),var(--bg);
+}
+html[data-mode='light'] .af-im-workspace::before { filter:brightness(.5) saturate(1.2); }
+html[data-mode='light'] .af-im-workspace :is(button,a,summary,input,select):focus-visible { outline-color:var(--accent); }
+html[data-mode='light'] .af-im-workspace :is(.af-im-title,.af-im-found-title) .af-flourish { color:var(--accent); text-shadow:0 4px #b9deef; }
+html[data-mode='light'] .af-im-workspace .af-im-ask .af-im-sub { color:var(--text2); }
+
+/* Platform picker */
+html[data-mode='light'] .af-im-workspace .af-im-ask .af-im-network { background-image:url('/brand/import-network-light.svg'); }
+html[data-mode='light'] .af-im-workspace .af-im-network:before { border-color:#0865834d; }
+html[data-mode='light'] .af-im-workspace .af-im-network:after { border-color:#0865832b; }
+html[data-mode='light'] .af-im-workspace .af-im-network img { filter:drop-shadow(0 4px 12px #08658359); }
+html[data-mode='light'] .af-im-workspace .af-im-flow .af-im-pick .af-im-pick-row { border-bottom-color:var(--line); }
+html[data-mode='light'] .af-im-workspace .af-im-pick-row .af-im-pick-chevron { color:var(--muted); }
+html[data-mode='light'] .af-im-workspace .af-im-pick .af-im-mark.af-platform {
+  background:color-mix(in srgb,var(--mark) 14%,#fff); color:color-mix(in srgb,var(--mark) 42%,#061d31);
+}
+html[data-mode='light'] .af-im-workspace .af-im-summary { border-block-color:var(--line2); }
+html[data-mode='light'] .af-im-workspace :is(.af-recommended,.af-lookup-trust,.af-health span:first-child) { color:var(--good); }
+html[data-mode='light'] .af-im-workspace .af-health span:nth-child(2) { color:var(--warn); }
+
+/* League list and review */
+html[data-mode='light'] .af-im-workspace .af-im-card--leagues .af-im-league[data-picked=true] { background:#08658312; }
+html[data-mode='light'] .af-im-workspace .af-im-card--leagues .af-im-league-btn { background:#0865830f; border-color:#08658366; }
+html[data-mode='light'] .af-im-workspace :is(.af-im-card--leagues .af-im-bulk,.af-im-card--preview .af-im-actions,.af-im-card--attest .af-im-actions) {
+  box-shadow:0 10px 26px rgb(6 29 49 / 14%);
+}
+
+@media (min-width: 701px) {
+  html[data-mode='light'] .af-im-workspace .af-im-flow .af-im-ask--field { background-image:url('/brand/import-network-light.svg'); }
+}
+
+/* Small text on tinted controls, and disabled buttons: their words are often the instruction. */
+html[data-mode='light'] .af-im-workspace .af-im-wrongbox-btn { background:var(--surface); }
+html[data-mode='light'] .af-im-workspace .af-im-fx-field > span > i { opacity:1; }
+html[data-mode='light'] .af-im-workspace :is(.af-btn,.af-im-fx-go,.af-im-select-btn,.af-im-verify-primary,.af-im-verify-ghost,.af-mi-tabs button,.af-mi-actions button,.af-mi-repair,.af-receipt button):disabled {
+  opacity:1; color:var(--muted);
+}
+html[data-mode='light'] .af-im-workspace :is(.af-btn:not(.af-btn--ghost),.af-im-fx-go,.af-im-verify-primary):disabled {
+  background:#d5e3ee; border-color:var(--line2);
+}
