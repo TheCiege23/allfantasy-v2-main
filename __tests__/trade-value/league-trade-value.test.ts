@@ -163,7 +163,8 @@ describe('allocateNeedFactors — which assets a roster need applies to', () => 
       scarcity: new Map(),
     })
     expect(out.get.map((a) => a?.factor)).toEqual([0.96, 0.96])
-    expect(out.get[0]!.reason).toMatch(/^you already start 2 RB/)
+    // Four backs, two RB slots and a FLEX: three of them start, one is spare.
+    expect(out.get[0]!.reason).toMatch(/^you already start 3 RB counting the flex and carry 1 more/)
   })
 
   it('picks and FAAB (no position) are never need-adjusted', () => {
