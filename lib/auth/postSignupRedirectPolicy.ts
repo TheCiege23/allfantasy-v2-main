@@ -3,6 +3,7 @@
  * and only honor explicit in-app return paths (Slice 8 — Neon/Prisma app; not Supabase).
  */
 
+import { isSafeInternalPath } from "@/lib/auth/auth-intent-resolver"
 import { canonicalizeProductRoute } from "@/lib/routing/canonicalizeProductRoute"
 
 export function pathnameFromPathAndQuery(pathAndQuery: string): string {
@@ -51,6 +52,42 @@ export function isAllowedSignupPostAuthDestination(
   if (pathname === "/onboarding" || pathname.startsWith("/onboarding/")) return true
   if (pathname === "/league" || pathname.startsWith("/league/")) return true
   return false
+}
+
+/**
+ * A new account's first screen when the person was not on their way anywhere (owner's call, 2026-12-29).
+ * `from=signup` lets /import send someone who already plays here to their leagues instead
+ * (lib/league-import/returningAccount.ts), because Google and Apple sign up and sign in with one button.
+ */
+export const FIRST_RUN_IMPORT_PATH = "/import?from=signup"
+
+/** The signed-in home by any of its names: "take me into the app", not a place someone was headed. */
+const HOME_PATHS = new Set(["", "/core", "/dashboard"])
+
+/**
+ * Where the sign-up screen goes once the account exists: the page the person came from, or the import
+ * when there is none.
+ *
+ * Bare /core counts as none. The installed app opens at /core, and signed out that becomes
+ * `/login?callbackUrl=/core`, so everyone who taps "Sign up" there carries it. A /core link with a
+ * screen or a query (`/core/players`, `/core?league=…`) is a real destination and is kept.
+ *
+ * `next` is read only when there is no `callbackUrl`. A dozen links (the bracket pages, a purchase, a
+ * locked feature) send only that, and the screen used to ignore it.
+ */
+export function signupDestination(
+  callbackUrl: string | null | undefined,
+  next?: string | null
+): string {
+  const requested = isSafeInternalPath(callbackUrl)
+    ? callbackUrl.trim()
+    : isSafeInternalPath(next)
+      ? canonicalizeProductRoute(next)
+      : null
+  if (!requested) return FIRST_RUN_IMPORT_PATH
+  if (HOME_PATHS.has(requested.replace(/\/+$/, ""))) return FIRST_RUN_IMPORT_PATH
+  if (isAuthEntrySurfacePathname(pathnameFromPathAndQuery(requested))) return FIRST_RUN_IMPORT_PATH
+  return requested
 }
 
 function pathAndQueryFromMaybeAbsoluteUrl(maybeUrl: string): string {

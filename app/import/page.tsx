@@ -10,6 +10,7 @@ import { isYahooOpenForUser, isYahooPreviewUser } from "@/lib/yahoo/yahooAvailab
 import { isFantraxRefusingLeagues } from "@/lib/league-import/fantrax/accessHold";
 import { safeInternalPathOr } from "@/lib/auth/auth-intent-resolver";
 import { isReferralCode } from "@/lib/referral/referralShareLink";
+import { isReturningAccountWithLeagues } from "@/lib/league-import/returningAccount";
 
 /**
  * /import — cut over to the V4 screen.
@@ -150,6 +151,14 @@ export default async function ImportPage(
       redirect(`/signup?ref=${encodeURIComponent(ref)}&callbackUrl=${callbackUrl}`);
     }
     redirect(`/login?callbackUrl=${callbackUrl}`);
+  }
+
+  /*
+   * A new account's first stop (`signupDestination`). Google and Apple use one button to sign up and to
+   * sign in, so someone who already plays here can arrive this way too: they go to their leagues.
+   */
+  if (pickQuery(sp, "from") === "signup" && (await isReturningAccountWithLeagues(session.user.id))) {
+    redirect("/core");
   }
 
   /* Owner preview: this account may import from Yahoo while it is coming soon for everyone else. */
