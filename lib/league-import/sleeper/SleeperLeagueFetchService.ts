@@ -6,6 +6,7 @@
 import pLimit from 'p-limit'
 
 import { runWithConcurrency } from '@/lib/async-utils'
+import { lastSeasonWeek } from '@/lib/import-os/season'
 import { sleeperImportLabels } from '../adapters/sleeper/playerCatalog'
 import type { SleeperImportPayload } from '../adapters/sleeper/types'
 import { SLEEPER_DRAFT_FETCH_CONCURRENCY } from './SleeperFetchConcurrency'
@@ -280,9 +281,8 @@ interface SleeperFetchOptions {
   transactionWeeks?: number[]
 }
 
+/** The week caps are per sport and are resolved once the league is read — see `seasonWeeks` below. */
 const DEFAULTS: SleeperFetchOptions = {
-  maxMatchupWeeks: 18,
-  maxTransactionWeeks: 18,
   maxPreviousSeasons: 10,
 }
 
@@ -387,19 +387,23 @@ export async function fetchSleeperLeagueForImport(
   // warning via the resilient fetcher rather than being silently skipped.
   /*
    * An explicit window wins; otherwise fall back to the 1..N cap the import path has always used.
-   * Sanitised rather than trusted: only whole weeks inside 1..18 survive, deduplicated and sorted,
+   * Sanitised rather than trusted: only whole weeks inside the season survive, deduplicated and sorted,
    * so a caller's arithmetic slip becomes a smaller fetch and never a request for `/transactions/0`
    * or `/transactions/NaN`. An empty result after filtering falls back to the cap — see the note on
    * `transactionWeeks`, where fetching nothing would be a silent no-op.
+   *
+   * ⚠ THE SEASON'S LENGTH IS THE SPORT'S, NOT A FLAT 18. An NBA season is 25 fantasy weeks, so 18
+   * dropped every trade and score from late February on, the playoffs included.
    */
+  const seasonWeeks = lastSeasonWeek(league.sport)
   const requestedWeeks = (opts.transactionWeeks ?? [])
-    .filter((w) => Number.isInteger(w) && w >= 1 && w <= 18)
+    .filter((w) => Number.isInteger(w) && w >= 1 && w <= seasonWeeks)
     .sort((a, b) => a - b)
   const windowWeeks = Array.from(new Set(requestedWeeks))
   const txWeeks = windowWeeks.length
     ? windowWeeks
-    : Array.from({ length: opts.maxTransactionWeeks ?? 18 }, (_, i) => i + 1)
-  const matchupWeeks = Array.from({ length: opts.maxMatchupWeeks ?? 18 }, (_, i) => i + 1)
+    : Array.from({ length: opts.maxTransactionWeeks ?? seasonWeeks }, (_, i) => i + 1)
+  const matchupWeeks = Array.from({ length: opts.maxMatchupWeeks ?? seasonWeeks }, (_, i) => i + 1)
 
   const [txResults, matchupResults] = await Promise.all([
     Promise.all(

@@ -225,7 +225,8 @@ export async function getSleeperTradeHistory(
   const [mediaByPlayerId, frozen, cached] = await Promise.all([
     attachPlayerMediaBatch(
       [...new Set(trades.flatMap((t) => t.sides.flatMap((s) => s.playersIn.map((p) => p.playerId))))]
-        .map((playerId) => ({ playerId, sport: 'nfl' })),
+        // The ledger's own sport: the same id is a different player, with a different face and team, in another one.
+        .map((playerId) => ({ playerId, sport: grades.sport ?? 'nfl' })),
     ).catch(() => new Map<string, ResolvedPlayerMedia>()),
     afLeagueId
       ? loadFrozenCompletedGrades(afLeagueId, tradeIds)

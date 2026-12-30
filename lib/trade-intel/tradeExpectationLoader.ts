@@ -132,6 +132,7 @@ export async function loadTradeExpectation(
         : { platformLeagueId: sleeperLeagueId },
       select: {
         id: true,
+        sport: true,
         leagueType: true,
         leagueVariant: true,
         isDynasty: true,
@@ -199,13 +200,22 @@ export async function loadTradeExpectation(
   const numQbs: 1 | 2 = context.variant.superflex ? 2 : 1
 
   /*
+   * 🛑 THE CHARTS AND THE STAT BOARD BELOW ARE THE NFL'S, KEYED BY SLEEPER ID. Read for an NBA league they
+   * do not miss, they answer: 2133 is Anthony Edwards there and Davante Adams here, so he was priced and
+   * given last season's points as a wide receiver. Another sport reads none of them and keeps THE grade,
+   * which `oneGradeForCompletedTrade` prices on the league's own sport.
+   */
+  const sport = leagueRow?.sport != null ? String(leagueRow.sport).toUpperCase() : 'NFL'
+  const nflLeague = sport === 'NFL'
+
+  /*
    * Keyed on the league id rather than on `context`: a batch shares one league, and `context` is the
    * memoised read of that id. `historical` decides only WHETHER a read happens, never its arguments.
    */
   const [marketValues, dynastyProcess, statsBoard, rosters] = await Promise.all([
-    historical ? Promise.resolve(null) : once(shared, `market:${sleeperLeagueId}`, () => getMarketValues(context).catch(() => null)),
-    historical ? Promise.resolve(null) : once(shared, `dynasty:${numQbs}`, () => getDynastyProcessValues(numQbs).catch(() => null)),
-    once(shared, `stats:${priorSeason}`, () => getSeasonStatsBoard(priorSeason, true).catch(() => null)),
+    historical || !nflLeague ? Promise.resolve(null) : once(shared, `market:${sleeperLeagueId}`, () => getMarketValues(context).catch(() => null)),
+    historical || !nflLeague ? Promise.resolve(null) : once(shared, `dynasty:${numQbs}`, () => getDynastyProcessValues(numQbs).catch(() => null)),
+    !nflLeague ? Promise.resolve(null) : once(shared, `stats:${priorSeason}`, () => getSeasonStatsBoard(priorSeason, true).catch(() => null)),
     historical ? Promise.resolve(null) : once(shared, `rosters:${sleeperLeagueId}`, () => fetchLeagueRosters(sleeperLeagueId)),
   ])
 
@@ -269,6 +279,7 @@ export async function loadTradeExpectation(
   const expectation = buildTradeExpectation({
     trade,
     context,
+    sport,
     marketValues,
     priorSeason: prior,
     rosteredByPosition,

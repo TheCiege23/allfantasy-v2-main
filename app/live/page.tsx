@@ -1,6 +1,7 @@
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { getGameStarters, getLivePageData } from '@/lib/live/liveScoresPage'
+import { getOpeningSport } from '@/lib/live/openingSport'
 import { highlightForGameDetail } from '@/lib/live/gameHighlights'
 import { getEspnGameSummary } from '@/lib/sports-live-scores-service'
 import { LiveScoresClient } from '@/components/live/LiveScoresClient'
@@ -76,9 +77,10 @@ export default async function LivePage({
 
   const session = (await getServerSession(authOptions as never)) as { user?: { id?: string } } | null
 
+  const userId = session?.user?.id ?? null
   const initial = await getLivePageData({
-    userId: session?.user?.id ?? null,
-    sport: params.sport ?? 'NFL',
+    userId,
+    sport: params.sport ?? (await getOpeningSport({ userId })),
     scope: params.scope === 'all' ? 'all' : 'my',
   })
 

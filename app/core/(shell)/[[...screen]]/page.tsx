@@ -264,6 +264,7 @@ import { getAdminAccessState } from '@/lib/adminAuth'
 import { getGameStarters, getLivePageData } from '@/lib/live/liveScoresPage'
 import { highlightForGameDetail } from '@/lib/live/gameHighlights'
 import { normalizeToLiveSport } from '@/lib/sport-scope'
+import { getOpeningSport } from '@/lib/live/openingSport'
 import { getEspnGameSummary } from '@/lib/sports-live-scores-service'
 import CommissionerHub from '@/components/core-app/screens/CommissionerHub'
 import { getCommissionerHub } from '@/lib/core-app/commissionerHub'
@@ -2772,6 +2773,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
             name: l.name ?? null,
             platform: l.platform ?? null,
             platformLeagueId: (l as { platformLeagueId?: string | null }).platformLeagueId ?? null,
+            sport: l.sport ?? null,
             season: (l as { season?: number | string | null }).season ?? null,
           }))
           const seasons = leagues.map((l) => Number(l.season)).filter((s) => Number.isInteger(s) && s > 2000)
@@ -3606,11 +3608,16 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
    * so an NBA or MLB league landed on the NFL tab, filtered to a league with no
    * NFL players, and read "None of your players are playing right now". An
    * explicit `?sport=` still wins: a tab the reader picked is their choice.
+   * With no league held it opens on the sport you play that has games today (lib/live/pickOpeningSport.ts).
    */
   const liveHeldLeague = selectedLeagueId
     ? (playedLeagues.find((league) => league.id === selectedLeagueId) ?? null)
     : null
-  const liveDefaultSport = liveHeldLeague ? normalizeToLiveSport(String(liveHeldLeague.sport ?? 'NFL')) : 'NFL'
+  const liveDefaultSport = liveHeldLeague
+    ? normalizeToLiveSport(String(liveHeldLeague.sport ?? 'NFL'))
+    : activeKey === 'live' && !liveGameId && typeof sp.sport !== 'string'
+      ? await getOpeningSport({ userId, leagues: playedLeagues })
+      : 'NFL'
 
   /*
    * ⚠ THE LIVE PAGE'S TWO SPORT-WIDE READS START BEFORE YOUR MATCHUP (2026-11-14). The next kickoff
@@ -4537,6 +4544,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
             name: l.name,
             platform: String(l.platform ?? ''),
             platformLeagueId: (l as { platformLeagueId?: string | null }).platformLeagueId ?? null,
+            sport: l.sport ?? null,
             season: (l as { season?: number | string | null }).season ?? null,
           }))
 

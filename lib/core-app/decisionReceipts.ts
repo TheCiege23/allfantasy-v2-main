@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { sleeperIdsBySportWhere } from '@/lib/player-identity/externalIdNamespace'
 import { TIE_BAND } from '@/lib/trade-intel/gradeScale'
 import { hasNoSignal } from '@/lib/trade-intel/tradeGradeEmail'
+import { ledgerHasPoints } from '@/lib/trade-intel/ledgerSport'
 import {
   TRADE_GRADES_CACHE_PREFIX,
   type GradedTrade,
@@ -233,6 +234,8 @@ export type ReceiptsLeague = {
   name: string | null
   platform: string | null
   platformLeagueId: string | null
+  /** Trade receipts are drawn for football leagues only. Absent reads as the NFL. */
+  sport?: string | null
   /** The league's season; waiver receipts read this season's adds. */
   season?: number | string | null
 }
@@ -307,6 +310,8 @@ export async function getTradeReceipts(args: {
     if (!payload || payload.version !== 2) continue
     const league = byPlatformId.get(row.cacheKey.slice(TRADE_GRADES_CACHE_PREFIX.length))
     if (!league) continue
+    // A receipt is points against points; only a football ledger has any (`ledgerSport.ts`).
+    if (!ledgerHasPoints(payload, league.sport)) continue
 
     for (const trade of payload.trades ?? []) {
       const mine = (trade.sides ?? []).find((s) => s.ownerId && s.ownerId === args.ownerSleeperId)

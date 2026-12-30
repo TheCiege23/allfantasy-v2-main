@@ -48,9 +48,9 @@ async function wholeThenFilter(ids: string[], keep: (t: Trade) => boolean): Prom
   })
   const out: Record<string, unknown> = {}
   for (const row of rows) {
-    const data = row.data as { version?: unknown; trades?: unknown }
+    const data = row.data as { version?: unknown; sport?: unknown; trades?: unknown }
     const trades = (Array.isArray(data.trades) ? (data.trades as Trade[]) : []).filter(keep)
-    if (trades.length) out[row.cacheKey] = { version: data.version ?? null, trades }
+    if (trades.length) out[row.cacheKey] = { version: data.version ?? null, sport: data.sport ?? null, trades }
   }
   return out
 }
@@ -75,6 +75,15 @@ describe.runIf(enabled)('the graded-trade ledger, cut down in the database', () 
     expect(rows[0]!.cacheKey).toBe(`${PREFIX}a`)
     expect(rows[0]!.data.version).toBe(2)
     expect(rows[0]!.data.trades.map((t) => t.id)).toEqual(['new', 'edge'])
+  })
+
+  it('says which sport a ledger is for, and says nothing for one saved before it knew', async () => {
+    await ledger('hoops', { version: 2, sport: 'nba', trades: [trade('1', iso(1), ['me'])] })
+    await ledger('older', { version: 2, trades: [trade('2', iso(1), ['me'])] })
+    for (const filter of [{ since: CUTOFF }, { ownerId: 'me' }]) {
+      const rows = await readTradeGradesSlice(['hoops', 'older'], filter)
+      expect(rows.map((r) => r.data.sport)).toEqual(['nba', null])
+    }
   })
 
   it('finds you on any side of a trade, by your exact id', async () => {
@@ -126,6 +135,7 @@ describe.runIf(enabled)('the graded-trade ledger, cut down in the database', () 
     const odd: Array<[string, unknown]> = [
       ['v1', { version: 1, trades: [trade('v1', iso(1), ['me'])] }],
       ['no-version', { trades: [trade('nv', iso(1), ['me'])] }],
+      ['with-sport', { version: 2, sport: 'nba', trades: [trade('ws', iso(1), ['me'])] }],
       ['no-trades', { version: 2 }],
       ['null-trades', { version: 2, trades: null }],
       ['object-trades', { version: 2, trades: { 0: 'x' } }],

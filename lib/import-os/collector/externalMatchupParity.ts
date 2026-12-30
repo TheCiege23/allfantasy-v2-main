@@ -392,10 +392,15 @@ export async function runExternalMatchupParity(input?: {
     if (executed >= maxLeagues) break
     const runKey = `${connection.provider}:${connection.externalLeagueId}:${connection.season}`
 
-    // The shared cadence has only an NFL calendar. Other supported sports use a
-    // bounded provider-read window; the provider supplies the actual scoring week.
+    // The NFL answers from the shared calendar. Other sports use a bounded provider-read
+    // window that also checks the league's own season year: the calendar knows the date, not
+    // which season a league belongs to, so by it alone an NBA league last played two years ago
+    // would read as in season every winter. The provider supplies the actual scoring week.
     const { state } = resolveCadence({ sport: connection.sport, provider: connection.provider, now })
-    if (!isInSeason(state) && !externalMatchupSeasonActive(connection.sport, connection.season, now)) {
+    const active = connection.sport.toLowerCase() === 'nfl'
+      ? isInSeason(state)
+      : externalMatchupSeasonActive(connection.sport, connection.season, now)
+    if (!active) {
       summary.notDue++
       summary.results.push({ runKey, status: 'not_due', note: `season state ${state}` })
       continue

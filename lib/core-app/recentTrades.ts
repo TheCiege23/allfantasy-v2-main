@@ -10,6 +10,8 @@ import { readTradeGradesSlice } from '@/lib/trade-intel/tradeGradesSlice'
 import { getReconciledTradeGrades } from '@/lib/core-app/sleeperTradeHistory'
 import { loadTradeExpectation } from '@/lib/trade-intel/tradeExpectationLoader'
 import { hasNoSignal } from '@/lib/trade-intel/tradeGradeEmail'
+import { ledgerNamesFootballPlayers } from '@/lib/trade-intel/ledgerSport'
+import { resolveTransactionWeekWindow } from '@/lib/import-os/season'
 import { attachPlayerMediaBatch, buildPlayerMedia, type ResolvedPlayerMedia } from '@/lib/player-media'
 import { sleeperAvatarUrl } from '@/lib/sleeper-avatar'
 import { completedTradeGraderFor, completedTradeInputs, gradeArchivedTrade, oneGradeForCompletedTrade, type ArchivedPlayer } from '@/lib/decision-os/trade/completedTradeGrade'
@@ -702,6 +704,8 @@ async function loadRecentTrades(
     const platformLeagueId = row.cacheKey.slice(CACHE_PREFIX.length)
     const league = byPlatformId.get(platformLeagueId)
     if (!league) continue
+    // Its trades still show, named from their own sport, through `persistedRecentTrades`.
+    if (ledgerNamesFootballPlayers(payload, league.sport)) continue
 
     for (const trade of payload.trades ?? []) {
       const at = new Date(trade.createdIso).getTime()
@@ -729,6 +733,7 @@ async function loadRecentTrades(
         leagueId: league.id,
         leagueName: league.name,
         leagueAvatarUrl: league.avatarUrl ?? null,
+        sport: payload.sport ?? league.sport ?? 'nfl',
         platformLeagueId,
         acceptedAt: new Date(at).toISOString(),
         sides,
@@ -751,6 +756,11 @@ async function loadRecentTrades(
   if (live?.ownerSleeperId) {
     const week = Math.min(18, Math.max(1, live.currentWeek ?? 1))
     const weeks = [...new Set([week - 1, week, week + 1].filter((value) => value >= 1 && value <= 18))]
+    // `currentWeek` is the NFL's. Another sport is read around its OWN week: NFL week 17 is NBA week 11.
+    const weeksFor = (sport: string | null | undefined): number[] => {
+      const code = String(sport ?? 'NFL').toUpperCase()
+      return code === 'NFL' ? weeks : resolveTransactionWeekWindow({ sport: code, provider: 'sleeper', now }) ?? weeks
+    }
     const liveLeagues = leagues
       .filter((league) => String(league.platform ?? '').toLowerCase() === 'sleeper' && league.platformLeagueId)
       .slice(0, live.maxLeagues ?? 8)
@@ -762,8 +772,8 @@ async function loadRecentTrades(
           scans[start + offset] = await scanPendingSleeperTrades({
             platformLeagueId: league.platformLeagueId!,
             ownerSleeperId: live.ownerSleeperId!,
-            sport: 'NFL',
-            weeks,
+            sport: league.sport ?? 'NFL',
+            weeks: weeksFor(league.sport),
             alertOnNewOffers: true,
           }).catch(() => null)
         }))
@@ -852,20 +862,26 @@ async function loadRecentTrades(
    * athletes this repo already refuses to confuse. Only the trades that will
    * actually render are priced: grading rows nobody sees is pure cost.
    */
-  const playerIds = new Set<string>()
+  const sportOf = (t: RecentTrade) => String(t.sport ?? 'nfl').toLowerCase()
+  const playerIds = new Map<string, Set<string>>()
   for (const t of visible) {
     const src = graded.get(`${t.platformLeagueId}:${t.id}`)
+    const ids = playerIds.get(sportOf(t)) ?? new Set<string>()
     for (const side of src?.sides ?? []) {
-      for (const p of side.playersIn) if (p.playerId) playerIds.add(p.playerId)
+      for (const p of side.playersIn) if (p.playerId) ids.add(p.playerId)
     }
+    if (ids.size > 0) playerIds.set(sportOf(t), ids)
   }
 
   const currentSeason = now.getUTCFullYear()
-  let mediaByPlayerId = new Map<string, ResolvedPlayerMedia>()
+  // One read per sport: the results are keyed by id alone, and one id is a different player in each sport.
+  const mediaBySport = new Map<string, Map<string, ResolvedPlayerMedia>>()
   if (playerIds.size > 0) {
-    mediaByPlayerId = await timing.read('media', () => attachPlayerMediaBatch(
-      [...playerIds].map((playerId) => ({ playerId, sport: 'nfl' })),
-    ).catch(() => new Map<string, ResolvedPlayerMedia>()))
+    await timing.read('media', () => Promise.all([...playerIds].map(async ([sport, ids]) => {
+      mediaBySport.set(sport, await attachPlayerMediaBatch(
+        [...ids].map((playerId) => ({ playerId, sport })),
+      ).catch(() => new Map<string, ResolvedPlayerMedia>()))
+    })))
   }
   // Receipt reuse reads before creating. Preserve serialized writes within this
   // read while independent grades and league context run in bounded groups.
@@ -968,7 +984,7 @@ async function loadRecentTrades(
         for (const side of t.sides) {
           for (const asset of side.received) {
             if (!asset.playerId) continue
-            const media = mediaByPlayerId.get(asset.playerId)
+            const media = mediaBySport.get(sportOf(t))?.get(asset.playerId)
             asset.team = media?.teamAbbr ?? null
             asset.headshotUrl = media?.media.headshotUrl ?? null
             asset.teamLogoUrl = media?.media.teamLogoUrl ?? null

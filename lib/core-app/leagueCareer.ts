@@ -4,6 +4,7 @@ import { leagueWeekProgress } from './leagueWeekProgress'
 import { prisma } from '@/lib/prisma'
 import { leagueDisplayName, type SectionState } from './leagueHome'
 import { leagueContextFor, type LeagueContext, type LeagueContextRow } from './leagueContext'
+import { ledgerHasPoints } from '@/lib/trade-intel/ledgerSport'
 import { letterFor, type GradeLetter } from '@/lib/trade-intel/gradeScale'
 import { resolveLeagueCardTypeKey } from '@/lib/league-media/leagueTypeMedia'
 import { buildWeeklyCareer, type WeeklyCareer } from './leagueWeeklyCareer'
@@ -353,9 +354,9 @@ export async function getLeagueCareer(
       const weekly = await getWeeklyCareer(league, mySlots)
       if (weekly) {
         const [tradeGrade, waiverGrade, tradeStory] = await Promise.all([
-          gradeTrades(leagueId, league.platformLeagueId, userId, lc, m),
+          gradeTrades(leagueId, league.platformLeagueId, league.sport, userId, lc, m),
           gradeWaivers(leagueId, userId, m),
-          loadTradeStory(league.platformLeagueId, userId, teams, m),
+          loadTradeStory(league.platformLeagueId, league.sport, userId, teams, m),
         ])
         return {
           available: true,
@@ -482,9 +483,9 @@ export async function getLeagueCareer(
       .sort((a, b) => b.losses - a.losses || a.averageMargin - b.averageMargin)[0] ?? null
 
   const [tradeGrade, waiverGrade, tradeStory] = await Promise.all([
-    gradeTrades(leagueId, league.platformLeagueId, userId, lc, m),
+    gradeTrades(leagueId, league.platformLeagueId, league.sport, userId, lc, m),
     gradeWaivers(leagueId, userId, m),
-    loadTradeStory(league.platformLeagueId, userId, teams, m),
+    loadTradeStory(league.platformLeagueId, league.sport, userId, teams, m),
   ])
 
   return {
@@ -534,6 +535,7 @@ function pairKey(a: string, b: string): string {
 
 async function loadTradeStory(
   platformLeagueId: string | null,
+  leagueSport: unknown,
   userId: string,
   teams: CareerTeamIdentity[],
   m: FactWords,
@@ -544,7 +546,8 @@ async function loadTradeStory(
     .findUnique({ where: { cacheKey: `${TRADE_GRADES_CACHE_PREFIX}${platformLeagueId}` } })
     .catch(() => null)
   const payload = cached?.data as unknown as TradeGradesPayload | null
-  if (!payload || payload.version !== 2 || !Array.isArray(payload.trades)) {
+  // Without points a story is all zeros: every trade a C, and a best and worst picked from ties.
+  if (!payload || payload.version !== 2 || !Array.isArray(payload.trades) || !ledgerHasPoints(payload, leagueSport)) {
     return { available: false, reason: m.storyNotRun }
   }
 
@@ -650,6 +653,7 @@ async function loadTradeStory(
 async function gradeTrades(
   leagueId: string,
   platformLeagueId: string | null,
+  leagueSport: unknown,
   userId: string,
   lc: LeagueContext,
   m: FactWords,
@@ -677,6 +681,7 @@ async function gradeTrades(
     cached?.data && typeof cached.data === 'object'
       ? (cached.data as unknown as {
           version?: number
+          sport?: string | null
           seasonsScanned?: string[]
           trades?: Array<{
             tie?: boolean
@@ -685,7 +690,8 @@ async function gradeTrades(
         })
       : null
 
-  if (!payload || payload.version !== 2 || !Array.isArray(payload.trades)) {
+  // A ledger without points nets zero for everyone, which is the middle of a C (see above).
+  if (!payload || payload.version !== 2 || !Array.isArray(payload.trades) || !ledgerHasPoints(payload, leagueSport)) {
     return {
       available: false,
       reason: m.gradeNotRun,

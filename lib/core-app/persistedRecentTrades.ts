@@ -5,6 +5,8 @@ import { attachPlayerMediaBatch } from '@/lib/player-media'
 import { resolveProviderRosterPlayers, type ResolvedProviderPlayer } from '@/lib/player-identity/resolveProviderRosterPlayers'
 import { leagueTradeSourceBranches } from './leagueTradeSources'
 
+type PlayerMediaById = Awaited<ReturnType<typeof attachPlayerMediaBatch>>
+
 const PLATFORM_LABEL: Record<string, string> = { espn: 'ESPN', yahoo: 'Yahoo', mfl: 'MFL', fantrax: 'Fantrax', fleaflicker: 'Fleaflicker' }
 
 /**
@@ -47,16 +49,29 @@ export async function persistedRecentTrades(leagues: RecentTradesLeague[], cutof
     select: { transactionId: true, tradeDate: true, platform: true, sport: true, playersReceived: true, picksReceived: true,
       history: { select: { sleeperLeagueId: true, sleeperUsername: true } } },
   })
-  const ids = [...new Set(rows.filter(r => r.platform === 'sleeper' && String(r.sport).toLowerCase() === 'nfl').flatMap(r => Array.isArray(r.playersReceived) ? r.playersReceived.map(String) : []))]
+  /*
+   * A Sleeper id names someone else in another sport, so every id is looked up in its own trade's sport and kept
+   * under it. Only the NFL's were looked up until 2026-12-29: an NBA trade read "Player 2133".
+   */
+  const sleeperIds = new Map<string, Set<string>>()
+  for (const r of rows) {
+    if (r.platform !== 'sleeper' || !Array.isArray(r.playersReceived) || r.playersReceived.length === 0) continue
+    const sport = String(r.sport ?? 'nfl').toUpperCase()
+    const held = sleeperIds.get(sport) ?? new Set<string>()
+    for (const id of r.playersReceived) held.add(String(id))
+    sleeperIds.set(sport, held)
+  }
   const [players, teams, media, foreign] = await Promise.all([
-    // `ids` are Sleeper NFL ids only (filtered above); a Sleeper id names someone else in another sport.
-    ids.length ? prisma.sportsPlayer.findMany({ where: { sport: 'NFL', sleeperId: { in: ids } }, select: { sleeperId: true, name: true, position: true } }) : [],
+    Promise.all([...sleeperIds].map(async ([sport, ids]) =>
+      [sport, await prisma.sportsPlayer.findMany({ where: { sport, sleeperId: { in: [...ids] } }, select: { sleeperId: true, name: true, position: true } })] as const)),
     prisma.leagueTeam.findMany({ where: { leagueId: { in: leagues.map(l => l.id) } },
       select: { leagueId: true, externalId: true, platformUserId: true, ownerName: true, teamName: true, avatarUrl: true } }),
-    attachPlayerMediaBatch(ids.map(playerId => ({ playerId, sport: 'nfl' }))).catch(() => new Map()),
+    Promise.all([...sleeperIds].map(async ([sport, ids]) =>
+      [sport, await attachPlayerMediaBatch([...ids].map(playerId => ({ playerId, sport: sport.toLowerCase() }))).catch((): PlayerMediaById => new Map())] as const)),
     resolveForeignPlayers(rows).catch(() => new Map<string, ResolvedProviderPlayer>()),
   ])
-  const named = new Map(players.filter(p => p.sleeperId).map(p => [p.sleeperId!, p]))
+  const named = new Map(players.flatMap(([sport, list]) => list.filter(p => p.sleeperId).map(p => [`${sport}|${p.sleeperId}`, p] as const)))
+  const mediaBySport = new Map(media)
   const grouped = new Map<string, RecentTrade>()
   for (const row of rows) {
     const league = bySource.get(`${row.platform}:${row.history.sleeperLeagueId}`)
@@ -72,11 +87,12 @@ export async function persistedRecentTrades(leagues: RecentTradesLeague[], cutof
     const rosterId = team?.externalId ?? row.history.sleeperUsername
     if (trade.sides.some(s => String(s.rosterId) === rosterId)) continue
     const received: RecentTradeAsset[] = (Array.isArray(row.playersReceived) ? row.playersReceived : []).map(raw => {
-      const id = String(raw), nflSleeper = row.platform === 'sleeper' && String(row.sport).toLowerCase() === 'nfl', player = nflSleeper ? named.get(id) : null, image = nflSleeper ? media.get(id) : null
-      const other = nflSleeper ? null : foreign.get(`${row.platform}|${String(row.sport ?? 'nfl').toUpperCase()}|${id}`) ?? null
+      const id = String(raw), sport = String(row.sport ?? 'nfl').toUpperCase(), sleeper = row.platform === 'sleeper'
+      const player = sleeper ? named.get(`${sport}|${id}`) : null, image = sleeper ? mediaBySport.get(sport)?.get(id) : null
+      const other = sleeper ? null : foreign.get(`${row.platform}|${sport}|${id}`) ?? null
       const realName = player?.name ?? other?.name ?? null
       const unnamed = row.platform === 'sleeper' ? `Player ${id}` : `Unrecognised ${PLATFORM_LABEL[row.platform] ?? row.platform} player`
-      return { kind: 'player', playerId: nflSleeper ? id : null, name: realName ?? unnamed, position: player?.position ?? other?.position ?? null,
+      return { kind: 'player', playerId: sleeper && sport === 'NFL' ? id : null, name: realName ?? unnamed, position: player?.position ?? other?.position ?? null,
         team: image?.teamAbbr ?? other?.team ?? null, headshotUrl: image?.media.headshotUrl ?? other?.imageUrl ?? null, teamLogoUrl: image?.media.teamLogoUrl ?? null,
         // Graded by the REAL name only: a placeholder is nobody, and pricing it would price nobody.
         gradeAs: realName ? { kind: 'player', name: realName } : null }

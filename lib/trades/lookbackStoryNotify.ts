@@ -121,6 +121,8 @@ async function claim(cacheKey: string, until: Date, now: Date): Promise<boolean>
  *
  * `createdIso` is compared as text: every value is written by `toISOString()`, and ISO timestamps sort as text,
  * so one malformed row cannot fail the whole read the way a cast would.
+ *
+ * NFL leagues only: a story is told in points, and the ledger has none for any other sport (`ledgerSport.ts`).
  */
 async function dueLeagues(now: Date): Promise<Array<{ leagueId: string; platformLeagueId: string }>> {
   const window = (years: number) => {
@@ -134,7 +136,7 @@ async function dueLeagues(now: Date): Promise<Array<{ leagueId: string; platform
     FROM "SportsDataCache" c
     CROSS JOIN LATERAL jsonb_array_elements(c.data->'trades') t
     CROSS JOIN LATERAL jsonb_array_elements(t->'sides') s
-    JOIN leagues l ON l."platformLeagueId" = c.data->>'sleeperLeagueId' AND lower(l.platform::text) = 'sleeper'
+    JOIN leagues l ON l."platformLeagueId" = c.data->>'sleeperLeagueId' AND lower(l.platform::text) = 'sleeper' AND l.sport::text = 'NFL'
     JOIN league_teams lt ON lt."leagueId" = l.id AND lt."platformUserId" = s->>'ownerId' AND lt."claimedByUserId" IS NOT NULL
     WHERE c."key" LIKE ${`${TRADE_GRADES_CACHE_PREFIX}%`}
       AND jsonb_typeof(c.data->'trades') = 'array'

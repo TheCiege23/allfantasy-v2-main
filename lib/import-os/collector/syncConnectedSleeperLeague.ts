@@ -9,7 +9,7 @@
  */
 import type { NormalizedImportResult } from '@/lib/league-import/types'
 import { prisma } from '@/lib/prisma'
-import { resolveCadence, isInSeason } from '@/lib/import-os/season'
+import { resolveCadence, isInSeason, lastSeasonWeek, resolveMatchupWeekCap } from '@/lib/import-os/season'
 import { isSyncDue } from '@/lib/import-os/freshness'
 import {
   runSync,
@@ -386,9 +386,17 @@ export async function syncConnectedLeague(
     result.terminalError === undefined &&
     isInSeason(seasonState)
   ) {
+    /*
+     * Another sport's weeks run past 18 and Sleeper does not list every unplayed one, so those leagues are
+     * cached through next week instead: a week Sleeper answers empty is never stored, and would be asked
+     * for again on every run.
+     */
+    const matchupWeeks = connection.sport.toLowerCase() === 'nfl'
+      ? MAX_WEEKS
+      : resolveMatchupWeekCap({ sport: connection.sport, provider: connection.provider, now }) ?? lastSeasonWeek(connection.sport)
     await ensureMatchupsCached(
       connection.externalLeagueId,
-      MAX_WEEKS,
+      matchupWeeks,
       connection.season,
       deps.matchupStaleThresholdMs,
     ).catch(
