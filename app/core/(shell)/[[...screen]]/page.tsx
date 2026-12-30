@@ -228,6 +228,7 @@ import { scheduleLabel, nextWaiverRunMs } from '@/lib/core-app/waiverRunClock'
 import { playoffData } from '@/lib/core-app/playoffActions'
 import { nativeHomeActivity } from '@/lib/core-app/nativeHomeActivity'
 import { getUrgencyBadges, recordPendingOffers } from '@/lib/core-app/urgencyBadges'
+import { countUnreadForBadge } from '@/lib/core-app/unreadBadgeCount'
 import { isSpeculativeRequestHeaders } from '@/lib/http/speculativeRequest'
 import { getFirstStatedKickoff, hasRegularSeasonStarted } from '@/lib/core-app/seasonPhase'
 import { readPlayByPlayFeed } from '@/lib/live/playByPlayFeed'
@@ -1347,15 +1348,16 @@ export default async function AfCorePage({
      * ⚠ THE NAV BADGE IS ITS OWN READ, AND IT HAS TO BE. The first version drove it
      * off `notifications?.unread`, which is only loaded when the notifications
      * screen is the one being rendered — so the badge appeared exactly on the page
-     * where it was least useful and was absent everywhere else. This is an indexed
-     * count on (userId, readAt), which is cheap enough to pay on every screen.
+     * where it was least useful and was absent everywhere else. It stops at 100,
+     * because the badge says "99+" from there: the full count held this whole wave
+     * for 3-5 seconds on a first visit (see countUnreadForBadge).
      *
      * It counts STORED notifications only. The derived "act today" rows are part
      * of the same unread number on the screen itself, but they are recomputed per
      * request and are not worth a second pass here just to bump a badge.
      */
     timeShell('notifyAndUser', Promise.all([
-      prisma.platformNotification.count({ where: { userId, readAt: null } }).catch(() => 0),
+      countUnreadForBadge(userId).catch(() => 0),
       /*
        * The rail's profile chip. Read fresh from app_users rather than
        * session.user.image, which is frozen into the JWT at sign-in and goes
@@ -2263,7 +2265,7 @@ type CoreScreenContext = {
   tradeStripLeagues: Array<{ id: string; name: string; platform: string; mark: string; meta: string | null }>
   derivedIssues: ReturnType<typeof deriveOutstandingIssues>['issues']
   coreActivity: { liveDraftLeagueIds: string[]; gameDayActive: boolean }
-  /** Stored unread notifications — the shell badge's count, reused by the home's prewarm. */
+  /** Stored unread notifications, counted no further than 100 — the shell badge's count, reused by the home's prewarm. */
   unreadNotifications: number
   devySlotCount: number
   /** Decided in `AfCorePage` from the one admin read — see the gate there. */

@@ -275,6 +275,23 @@ describe('/core renders the shell first', () => {
   })
 
   /*
+   * 🛑 THE UNREAD BADGE NEVER COUNTS PAST WHAT IT PRINTS. The whole frame waits for this read, and an
+   * unlimited count over thousands of unread alerts held it for 3-5 seconds on a first visit
+   * (2026-12-30) to print "99+". Why it must also be ordered: lib/core-app/unreadBadgeCount.ts.
+   */
+  it('stops counting unread alerts at the number the badge can show', { timeout: 180_000 }, async () => {
+    const AfCorePage = await loadPage()
+    const pending = AfCorePage(pageArgs([], {}))
+    h.gate.resolve()
+    await pending
+
+    expect(shell.notificationCount).toHaveBeenCalled()
+    for (const [args] of shell.notificationCount.mock.calls) {
+      expect(args).toEqual({ where: { userId: 'u1', readAt: null }, orderBy: { readAt: 'asc' }, take: 100 })
+    }
+  })
+
+  /*
    * ⚠ AND NO READ AT ALL WHEN THERE IS NO LEAGUE. The row is resolved beside the shell reads
    * rather than inside a screen, so an unscoped /core must not pay for it — the cross-league
    * home is the most-visited screen in the product.
