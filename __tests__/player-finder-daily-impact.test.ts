@@ -59,6 +59,11 @@ describe('Player Finder daily-sport advice', () => {
     }))
   })
 
+  it('ranks pickups by the season calculated last, never by the highest season number', async () => {
+    await getFinderDailyImpact(subject, [slot], 'u1', true)
+    expect(db.aFProjectionSnapshot.findFirst.mock.calls[0]![0].orderBy).toEqual([{ computedAt: 'desc' }, { season: 'desc' }])
+  })
+
   it('does not claim an RI player is available when a native roster uses unmapped TSDB ids', async () => {
     db.roster.findMany.mockResolvedValue([
       { leagueId: 'L', platformUserId: 'me', playerData: { players: ['340', 'tsdb_77'], starters: ['340'] } },

@@ -154,7 +154,8 @@ export async function getFinderDailyImpact(
     const canCheckPool = !['NCAAB', 'SOCCER'].includes(subject.sport) &&
       ![...allIds].some((id) => id.startsWith('tsdb_'))
     const seasonRow = includeMoves && canCheckPool ? await prisma.aFProjectionSnapshot.findFirst({
-      where: { sport: subject.sport, week: null }, orderBy: { season: 'desc' }, select: { season: true },
+      // The season calculated last, not the highest number: leftover "2027" rows rank October's hockey players (playerFinder.ts `loadFinderAfBaseline`).
+      where: { sport: subject.sport, week: null }, orderBy: [{ computedAt: 'desc' }, { season: 'desc' }], select: { season: true },
     }) : null
     const topRows = includeMoves && seasonRow && subject.position ? await prisma.aFProjectionSnapshot.findMany({
       where: { sport: subject.sport, week: null, season: seasonRow.season, position: subject.position },

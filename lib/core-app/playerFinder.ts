@@ -20,6 +20,8 @@ import { getCanonicalDefenderValue } from '@/lib/values/canonicalDefenderBoardCa
 import { resolveSportsWeek } from './sportsWeek'
 import { playerGame, unresolvedClubNames, weekKickoffs, type PlayerGame } from './playerGame'
 import { collegeFixturesByPlayerTeam } from './collegeNextGame'
+import { gameFromNextGames, isDatedGamesSport, type FinderNextGames } from './finderNextGames'
+import { clearFinderNextGamesCache, loadFinderNextGames } from './finderNextGamesLoad'
 import { loadCollegeTeamIndex } from '@/lib/sport-teams/collegeTeamIndexStore'
 import { designationOnset } from './designationOnset'
 import { injuryTimelineFromRows, type InjuryTimeline } from './injuryTimeline'
@@ -208,6 +210,11 @@ export type PlayerDetail = {
    * file, no week on the schedule, no fixture for the club), never a guess.
    */
   game: SectionState<PlayerGame>
+  /**
+   * NBA, NHL, MLB and college basketball: the game his club is playing now and its next ones, by date
+   * (finderNextGames.ts). Absent for the sports that play week by week, whose game is `game` above.
+   */
+  nextGames?: SectionState<FinderNextGames>
   /**
    * Every club's kickoff this week, abbreviation → ISO, from the same schedule
    * rows — what a bench swap's legality is read against (swapLegality.ts).
@@ -1092,7 +1099,11 @@ export async function getPlayerDetail(
    * provider display names and `row.team` holds an abbreviation (nextGameMap.ts).
    */
   const sched = await weekSchedule.get(row.sport, () => loadWeekSchedule(row.sport))
-  const game: PlayerDetail['game'] = row.sport === 'NCAAF'
+  // Basketball, hockey and baseball are looked up by date: their rows carry no week (finderNextGames.ts).
+  const nextGames = isDatedGamesSport(row.sport) ? await loadFinderNextGames(row.sport, row.team) : undefined
+  const game: PlayerDetail['game'] = nextGames
+    ? gameFromNextGames(nextGames, sched.week)
+    : row.sport === 'NCAAF'
     ? await collegePlayerGame(sched.games, row.team, sched.week)
     : playerGame(sched.games, normalizeTeamAbbrev(row.team), sched.week)
   // Every club's kickoff, for the bench candidates' locks — the same rows, no second read.
@@ -1131,6 +1142,7 @@ export async function getPlayerDetail(
     afProjection,
     afBaseline,
     game,
+    ...(nextGames ? { nextGames } : {}),
     kickoffs,
     scheduleWeek,
     kickoffsUnresolved,
@@ -1156,6 +1168,7 @@ const weekSchedule = createSwrCache<Awaited<ReturnType<typeof loadWeekSchedule>>
 export function clearPlayerCardCache(): void {
   playerFacts.clear()
   weekSchedule.clear()
+  clearFinderNextGamesCache()
 }
 
 /** Hit/miss/refresh counters and the number of players held, for a health read. */
@@ -1582,9 +1595,14 @@ async function loadFinderAfBaseline(row: { sport: string; source: string; extern
   const identity = await identityForFinderPlayer(row).catch(() => null)
   const playerId = row.sport === 'NCAAF' ? identity?.cfbdId : identity?.id
   if (!playerId) return { available: false, reason: 'no verified projection identity for this player' }
+  /*
+   * ⚠ THE LATEST CALCULATED, NEVER THE HIGHEST SEASON. A run that named the season a year ahead left "2027" rows
+   * nothing refreshes: by season number, 7,983 college basketball players and 1,050 hockey players showed a
+   * projection from weeks or months earlier (McDavid 19.1 from October against 17.6 that morning, 2026-12-30).
+   */
   const snapshot = await prisma.aFProjectionSnapshot.findFirst({
     where: { sport: row.sport, playerId, week: null },
-    orderBy: [{ season: 'desc' }, { computedAt: 'desc' }],
+    orderBy: [{ computedAt: 'desc' }, { season: 'desc' }],
     select: { afProjection: true, season: true },
   }).catch(() => null)
   return snapshot && Number.isFinite(snapshot.afProjection)
@@ -1606,7 +1624,8 @@ async function loadWeekSchedule(sport: string) {
    * `row.team` holds an abbreviation (see nextGameMap.ts).
    */
   const sportsWeek = await resolveSportsWeek(sport).catch(() => null)
-  const weekGames = sportsWeek
+  // No rows for a sport read by date: "week 0" there is the whole season, and nothing would use them.
+  const weekGames = sportsWeek && !isDatedGamesSport(sport)
     ? await prisma.sportsGame
         .findMany({
           where: { sport, season: sportsWeek.season, week: sportsWeek.week, seasonType: sportsWeek.seasonType },

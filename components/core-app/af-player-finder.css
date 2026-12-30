@@ -5276,3 +5276,35 @@
 .af-core .af-pf-picker-row:has([data-league-progress]) .af-pf-picker-where { margin-left: auto; }
 .af-core .af-pf-triage-lg-btn:has([data-league-progress]) { flex-wrap: wrap; row-gap: 2px; padding-block: 6px; }
 .af-core .af-pf-triage-lg-btn:has([data-league-progress]) .af-pf-triage-lg-name { flex: 1 1 96px; max-width: max-content; }
+
+/* ── Next games by date, and the season line: basketball, hockey, baseball (2026-12-30) ── */
+/* ⚠ Appended at top level, with its own media query at the end — never inserted inside another query. */
+.af-core .af-pf-next-dates {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.af-core .af-pf-next-dates .af-pf-next-week {
+  overflow-wrap: anywhere;
+}
+.af-core .af-pf-next-time,
+.af-core .af-pf-season-stats-row dd.af-pf-line-note {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+/* A label can take two lines beside one that takes one: the numbers still sit on one line. */
+.af-core .af-pf-line-stats {
+  align-items: end;
+}
+.af-core .af-pf-line-proj {
+  margin-top: 16px;
+}
+.af-core .af-pf-next-count {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--text2);
+}
+@media (max-width: 720px) {
+  .af-core .af-pf-next-dates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

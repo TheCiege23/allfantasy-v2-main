@@ -7,6 +7,7 @@ import { readWeekMarketContextByTeam, type TeamMarketContext } from '@/lib/odds/
 import type { SectionState } from './leagueHome'
 import { loadNews, loadPlayerBlurbs, loadSchedule, mergeNewsItems, type PlayerCardNews, type PlayerCardWeek } from './playerCard'
 import type { PlayerDetail } from './playerFinder'
+import { isDatedGamesSport } from './finderNextGames'
 import { componentStats, statLinePpr, summarizeSeason, type PlayerSeason, type SeasonWeek } from './playerSeason'
 import { createSwrCache } from './staleWhileRevalidate'
 
@@ -61,7 +62,14 @@ export type PlayerDepth = {
   news: SectionState<PlayerCardNews[]>
   /** League id → value, for leagues on the card. Null when not computed (locked viewer, no Sleeper id). */
   leagueValues: Record<string, LeagueValue> | null
+  /**
+   * NBA, NHL, MLB and college basketball: his projected points a game times the games his club REALLY has
+   * left. Absent when there is no projection to multiply or the season is over.
+   */
+  restOfSeason?: SectionState<RestOfSeason>
 }
+
+export type RestOfSeason = { points: number; games: number }
 
 /* ── the per-player, per-week part (cached) ─────────────────────────────── */
 
@@ -72,6 +80,7 @@ type SharedDepth = {
   nextGame: SectionState<PlayerNextGame>
   upcoming: SectionState<{ weeks: PlayerCardWeek[]; season: number }>
   news: SectionState<PlayerCardNews[]>
+  restOfSeason?: SectionState<RestOfSeason>
 }
 
 const shared = createSwrCache<SharedDepth>({ ttlMs: DEPTH_TTL_MS, cap: DEPTH_CAP })
@@ -130,6 +139,25 @@ async function loadSeasonRows(sleeperId: string, season: number, throughWeek: nu
   return [...byWeek.values()].sort((a, b) => a.week - b.week)
 }
 
+/**
+ * ⚠ NEVER THE STORED `rosProjection` FOR THESE SPORTS. The season writer has no week for them, so it stores
+ * per game × 17, the football season, for a hockey player with 48 games to go (measured 2026-12-30). The games
+ * left come from the schedule here, the way the league player card counts them (leaguePlayerMetrics.ts).
+ */
+async function loadRestOfSeason(detail: PlayerDetail): Promise<SharedDepth['restOfSeason']> {
+  const { sport, team } = detail.player
+  const baseline = detail.afBaseline
+  if (!isDatedGamesSport(sport) || !baseline?.available || !team) return undefined
+  const { loadProjectionSchedule, projectionTeamKey } = await import('@/lib/af-projections/leagueProjectionSchedule')
+  const club = projectionTeamKey(sport, team)
+  if (!club) return undefined
+  const schedule = await loadProjectionSchedule({ sport, season: baseline.data.season, week: null, now: new Date() })
+  const games = schedule.get(club)?.remainingGames ?? null
+  if (games === null) return { available: false, reason: 'his club’s full schedule is not on file yet' }
+  if (games <= 0) return undefined
+  return { available: true, data: { points: Math.round(baseline.data.pointsPerGame * games), games } }
+}
+
 async function loadShared(detail: PlayerDetail): Promise<SharedDepth> {
   const { player } = detail
   const sport = player.sport
@@ -138,7 +166,7 @@ async function loadShared(detail: PlayerDetail): Promise<SharedDepth> {
   const club = normalizeTeamAbbrev(player.team)
   const injuryNote = detail.injury.available ? detail.injury.data.description : null
 
-  const [seasonRows, news, blurbs, schedule, odds] = await Promise.all([
+  const [seasonRows, news, blurbs, schedule, odds, restOfSeason] = await Promise.all([
     sport === 'NFL' && sleeperId && week ? loadSeasonRows(sleeperId, week.season, week.week).catch(() => null) : Promise.resolve(null),
     loadNews(player.name, sport, player.team).catch(() => ({ available: false as const, reason: 'News could not be read.' })),
     loadPlayerBlurbs(player.name, sport, player.team).catch(() => [] as PlayerCardNews[]),
@@ -146,6 +174,7 @@ async function loadShared(detail: PlayerDetail): Promise<SharedDepth> {
     sport === 'NFL' && week && club
       ? readWeekMarketContextByTeam('NFL', week.season, week.week).catch(() => new Map<string, TeamMarketContext>())
       : Promise.resolve(new Map<string, TeamMarketContext>()),
+    loadRestOfSeason(detail).catch(() => undefined),
   ])
 
   const merged = mergeNewsItems(news.available ? news.data : [], blurbs, injuryNote)
@@ -173,7 +202,7 @@ async function loadShared(detail: PlayerDetail): Promise<SharedDepth> {
       ? { available: true, data: { weeks: schedule.schedule.data.weeks, season: schedule.schedule.data.season } }
       : { available: false, reason: schedule && !schedule.schedule.available ? schedule.schedule.reason : 'No schedule on file for this player.' }
 
-  return { seasonRows, nextGame, upcoming, news: newsState }
+  return { seasonRows, nextGame, upcoming, news: newsState, ...(restOfSeason ? { restOfSeason } : {}) }
 }
 
 /* ── the per-viewer part ─────────────────────────────────────────────────── */
@@ -303,5 +332,6 @@ export async function getPlayerDepth(
     upcoming: sharedDepth.upcoming,
     news: sharedDepth.news,
     leagueValues,
+    ...(sharedDepth.restOfSeason ? { restOfSeason: sharedDepth.restOfSeason } : {}),
   }
 }

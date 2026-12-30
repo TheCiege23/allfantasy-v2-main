@@ -29,15 +29,8 @@ import { bridgeCoverageReadable, isDeclaredReadableLeague } from './bridgedRoste
 import { latestProjectionWeek, lookupAfEngineProjections, lookupProjections } from './playerProjections'
 import { playoffStartWeek } from './seasonTimeline'
 import { MIN_PLAUSIBLE_SLATE } from './byeWeeks'
-import {
-  DAILY_LOOKAHEAD_DAYS,
-  DAILY_LOOKBACK_DAYS,
-  dailyTeamCode,
-  isDailyGamesCardSport,
-  selectDailyNextGames,
-  type DailyGameRow,
-} from './dailyNextGames'
-import { LIVE_SCORE_SOURCES } from '@/lib/scores/liveSourceSelection'
+import { dailyTeamCode, isDailyGamesCardSport, selectDailyNextGames, type DailyGameRow } from './dailyNextGames'
+import { readDailySlateRows } from './dailySlateRows'
 import { CROSS_LEAGUE_BOOK, valueBookFor, type ValueBook } from './valueBook'
 import type { SectionState } from './leagueHome'
 import { isUnpriced, loadPlayerMarketValue, type PlayerMarketValue } from './playerMarketValue'
@@ -764,9 +757,6 @@ export async function loadSchedule(
   return { schedule: { available: true, data }, byeWeek: bye }
 }
 
-/** A preseason game counts for nothing in a fantasy league, so it is not one of "his next games". */
-const PRESEASON_TYPES = ['pre', 'PRE', 'preseason', 'Preseason', 'PRESEASON']
-
 /**
  * NBA, NHL and MLB: his club's next `DAILY_NEXT_GAMES` games by date, and how many he plays in the
  * current fantasy week — see dailyNextGames.ts for the team key and the one-feed rule. One indexed read
@@ -783,23 +773,7 @@ export async function loadDailySchedule(
   if (!dailyTeamCode(key, team)) {
     return unavailable('No club on file for this player, so his fixtures cannot be looked up.')
   }
-  const DAY = 86_400_000
-  const rows = await prisma.sportsGame
-    .findMany({
-      where: {
-        sport: key,
-        startTime: {
-          gte: new Date(now.getTime() - DAILY_LOOKBACK_DAYS * DAY),
-          lt: new Date(now.getTime() + DAILY_LOOKAHEAD_DAYS * DAY),
-        },
-        // Only ranked feeds, as every live-score and week read does (liveSourceSelection.ts).
-        source: { in: [...LIVE_SCORE_SOURCES] },
-        OR: [{ seasonType: null }, { seasonType: { notIn: PRESEASON_TYPES } }],
-      },
-      select: { homeTeam: true, awayTeam: true, startTime: true, status: true, source: true, fetchedAt: true, season: true },
-      orderBy: { startTime: 'asc' },
-    })
-    .catch(() => [] as DailyGameRow[])
+  const rows = await readDailySlateRows(key, now).catch(() => [] as DailyGameRow[])
   const { games, gamesThisWeek } = selectDailyNextGames(rows, { sport: key, team, now })
   if (games.length === 0) return unavailable(NON_WEEKLY_SCHEDULE)
   return { available: true, data: { kind: 'daily', games, gamesThisWeek } }

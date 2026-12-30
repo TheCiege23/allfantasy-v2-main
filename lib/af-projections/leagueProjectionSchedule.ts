@@ -39,7 +39,10 @@ export function projectionTeamKey(sport: string, team: string | null): string | 
   if (sport === 'NCAAF') return normalizeTeamToken(team) || null
   if (sport === 'NCAAB') {
     const [name] = collegeLogoNameCandidates(team)
-    return normalizeTeamToken(looseTeamKey(name)) || null
+    const key = normalizeTeamToken(looseTeamKey(name))
+    // Boston College and Boston University both shorten to "boston", which added their two seasons together.
+    // They are the only pair of the 371 schools in the pool that share a key (checked 2026-12-30).
+    return (key === 'boston' ? team.toLowerCase().replace(/[^a-z]/g, '') : key) || null
   }
   if (sport === 'NFL') return normalizeTeamAbbrev(team)
   if (sport === 'NBA' || sport === 'NHL' || sport === 'MLB') return dailyTeamCode(sport, team)

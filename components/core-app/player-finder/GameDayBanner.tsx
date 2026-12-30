@@ -10,6 +10,7 @@ import type { PlayerGame } from '@/lib/core-app/playerGame'
 import { kickoffClock, lockState } from '@/lib/core-app/lineupLock'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { kickoffText } from '@/lib/core-app/kickoffText'
+import { gameDayAndClock } from '@/lib/core-app/kickoffLabel'
 import { designationText } from '@/lib/core-app/playerFinderCopy'
 import { reportedLabel } from '@/lib/core-app/injuryReport'
 import { inactiveSentence, type PregameInactive } from '@/lib/core-app/pregameInactive'
@@ -50,6 +51,7 @@ export function GameDayBanner({
   detail,
   reportedAt = null,
   game,
+  byDate = false,
   bye = null,
   inactive = null,
   nowIso,
@@ -66,6 +68,8 @@ export function GameDayBanner({
   reportedAt?: string | null
   /** His game this week; null when his club is not playing. */
   game: PlayerGame | null
+  /** Basketball, hockey, baseball: the game carries its date, and nothing here claims when a lineup locks. */
+  byDate?: boolean
   /** The not-playing chip — "Bye · wk 9" or "No game on the schedule" — with which claim it is. */
   bye?: { label: string; tone: 'bad' | 'warn'; kind: 'bye' | 'no-game' } | null
   /** Ruled Out inside the pregame window — the inactive list or a late scratch (pregameInactive.ts). Leads the summary. */
@@ -98,6 +102,12 @@ export function GameDayBanner({
           : elsewhere > 0
             ? m.bannerByeElsewhere(lede, elsewhere)
             : m.bannerByeNone(lede)
+  } else if (byDate && locked) {
+    summary = n > 0 ? m.bannerDatedStarted(last, n) : m.bannerDatedStartedNone
+  } else if (byDate && n > 0) {
+    summary = m.bannerDatedStarting(n, last)
+  } else if (byDate && benched > 0) {
+    summary = m.bannerDatedBench(benched)
   } else if (locked) {
     summary = n > 0 ? m.bannerLockedStarting(last, n) : m.bannerLockedNone
   } else if (n > 0) {
@@ -113,6 +123,8 @@ export function GameDayBanner({
   // The inactive announcement leads: it is the one fact that changed in the last two hours.
   if (inactive && game) summary = `${copy(inactiveSentence(inactive))}. ${summary}`
   const tone = bye && !game ? bye.tone : (status?.tone ?? 'warn')
+  // His next game can be days away, so a weekday alone would not say which one.
+  const dated = byDate && game ? gameDayAndClock(game.kickoff) : null
 
   return (
     <section className="af-pf-gameday" data-tone={tone} data-kind={bye && !game ? bye.kind : 'game'} data-inactive={inactive && game ? 'true' : undefined} aria-label={m.bannerGameDay}>
@@ -132,12 +144,12 @@ export function GameDayBanner({
         ) : null}
         {game ? (
           <span className="af-pf-gameday-game af-num">
-            {game.home ? 'vs' : '@'} {game.opponent} · {kickoffText(kickoffClock(game.kickoff), language)}
+            {game.home ? 'vs' : '@'} {game.opponent} · {dated ? `${kickoffText(dated.day, language)} ${dated.time}` : kickoffText(kickoffClock(game.kickoff), language)}
             {game.preseason ? m.bannerPreseason : ''}
           </span>
         ) : null}
         {reported ? <span className="af-pf-gameday-when af-num">{copy(reported)}</span> : null}
-        {game ? <LockClock kickoffIso={game.kickoff} nowIso={nowIso} big /> : null}
+        {game && !byDate ? <LockClock kickoffIso={game.kickoff} nowIso={nowIso} big /> : null}
       </div>
       <p className="af-pf-gameday-sum">{summary}</p>
       {n > 0 && !locked ? (
