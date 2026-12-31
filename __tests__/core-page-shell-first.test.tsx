@@ -285,10 +285,10 @@ describe('/core renders the shell first', () => {
     h.gate.resolve()
     await pending
 
-    expect(shell.notificationCount).toHaveBeenCalled()
-    for (const [args] of shell.notificationCount.mock.calls) {
-      expect(args).toEqual({ where: { userId: 'u1', readAt: null }, orderBy: { readAt: 'asc' }, take: 100 })
-    }
+    // The chat badge counts this table too, with its own narrower `where`, so look for this read exactly.
+    const everyUnread = { where: { userId: 'u1', readAt: null } }
+    expect(shell.notificationCount).toHaveBeenCalledWith({ ...everyUnread, orderBy: { readAt: 'asc' }, take: 100 })
+    expect(shell.notificationCount).not.toHaveBeenCalledWith(everyUnread)
   })
 
   /*
