@@ -132,6 +132,20 @@ describe('NFL scoring after a provider switch', () => {
     expect(score({ fgm_40_49: 2, fgm_50p: 1 }, 'K')).toBe(8)
   })
 
+  it('derives MFL combined yardage at scoring time without changing the feed line', () => {
+    const score = compile({ scoringSettings: { rulesDetail: [
+      { statKey: 'mfl_stat_RCY', positionRule: true, positions: ['RB'], pointsValue: 3, once: true, lower: 100 },
+      { statKey: 'mfl_stat_PRY', positionRule: true, positions: ['QB'], pointsValue: 0.1, perUnit: true },
+    ] } })
+    expect(normalizeNflWeeklyStats({ rush_yd: 50 })).toEqual({ rush_yds: 50 })
+    expect(normalizeNflWeeklyStats({ rec: 1, rec_yd: 21 })).toEqual({ rec: 1, rec_yds: 21 })
+    expect(score({ rush_yd: 55, rec_yd: 45 }, 'RB')).toBe(3)
+    expect(score({ rec_yd: 100 }, 'RB')).toBe(3)
+    expect(score({ rush_yd: 55, rec_yd: 45, rush_rec_yd: 0 }, 'RB')).toBe(0)
+    expect(score({ pass_yd: 200, rush_yd: -5 }, 'QB')).toBe(19.5)
+    expect(score({ pass_yd: 200, pass_rush_yd: 175 }, 'QB')).toBe(17.5)
+  })
+
   it('uses game detail for a 40-yard miss only on a unique player match and a complete game', async () => {
     const kick = { sequence: 1, possession: 'Test', event: 'field_goal', description: '40 yard field goal is no good',
       success: false, players: [{ id: 12, name: 'Test Kicker', role: 'kicker', action: 'kick' }] }

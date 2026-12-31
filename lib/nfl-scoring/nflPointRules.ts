@@ -57,8 +57,6 @@ export function normalizePointRuleStats(source: Record<string, unknown>, out: St
     keep('fgm_50p', 'fg_50_plus', 'fgm_50_plus')
     keep('rush_rec_yd')
     keep('pass_rush_yd')
-    if (out.rush_rec_yd == null && (out.rush_yds != null || out.rec_yds != null)) out.rush_rec_yd = (out.rush_yds ?? 0) + (out.rec_yds ?? 0)
-    if (out.pass_rush_yd == null && (out.pass_yds != null || out.rush_yds != null)) out.pass_rush_yd = (out.pass_yds ?? 0) + (out.rush_yds ?? 0)
     for (const stat of ['pass_td', 'rush_td', 'rec_td']) keep(stat + '_lng')
     keep('pass_rtg', 'passer_rating', 'qb_rating')
     keep('idp_blk_fg', 'blocked_field_goals', 'blk_fg')
@@ -133,7 +131,14 @@ export function nflRuleUnits(rule: NflPointRule, stats: Stats, position?: string
   const lo = rule.min ?? -Infinity
   const hi = rule.max ?? Infinity
   if (rule.mode === 'play' || rule.mode === 'yards') return playCount(rule.stat, stats, lo, hi, rule.mode === 'yards')
-  const value = stats[rule.stat]
+  // Keep the normalized line faithful to the feed. Only the rule consuming a
+  // combined total needs to derive it, and an explicit zero takes precedence.
+  let value = stats[rule.stat]
+  if (value == null && (rule.stat === 'rush_rec_yd' || rule.stat === 'pass_rush_yd')) {
+    const other = rule.stat === 'rush_rec_yd' ? stats.rec_yds : stats.pass_yds
+    if (stats.rush_yds == null && other == null) return 0
+    value = (stats.rush_yds ?? 0) + (other ?? 0)
+  }
   // No feed value is different from an explicit shutout. A zero-attempt QB
   // has no passer rating even when a feed includes a placeholder zero.
   if (value == null || !Number.isFinite(value) || value < lo || value > hi) return 0
