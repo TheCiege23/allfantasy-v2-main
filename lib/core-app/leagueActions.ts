@@ -53,7 +53,7 @@ export type LeagueActionCard = {
   /** Everything else, for the sheet. */
   more: LeagueAction[]
   /** One line under his slot: what to do here, or that nothing needs doing. Null when we cannot say. */
-  say?: LeagueAdvice | { kind: 'ruledOut' | 'doubtful' } | null
+  say?: LeagueAdvice | { kind: 'ruledOut' } | { kind: 'doubtful' } | null
   /** No game today, or this week, in this league's lineup period: said where his points would be. */
   idle?: 'day' | 'week' | null
   /** The man the advice says to start, when he may not play either. */

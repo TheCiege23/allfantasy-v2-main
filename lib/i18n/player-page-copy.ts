@@ -151,7 +151,7 @@ export const playerPageMessages = defineMessages({
     placeIr: 'On your IR',
     placeTaxi: 'On your taxi squad',
     pointsHere: (n: string) => `${n} projected points here`,
-    noGameHere: (when: 'day' | 'week') => (when === 'day' ? 'No game today' : 'No game this week'),
+    noGameHere: (when: 'day' | 'week'): string => (when === 'day' ? 'No game today' : 'No game this week'),
 
     // One line of advice for each league.
     adviceTakeOut: (team: boolean, start: string | null) => (start ? `Take ${team ? 'them' : 'him'} out and start ${start}.` : `Take ${team ? 'them' : 'him'} out of your lineup.`),
@@ -173,7 +173,7 @@ export const playerPageMessages = defineMessages({
     adviceStayBench: (team: boolean) => `Leave ${team ? 'them' : 'him'} on your bench.`,
     adviceStayIr: 'Leave him on IR.',
     adviceStarted: (team: boolean) => `${team ? 'Their' : 'His'} game has started, so this spot is locked.`,
-    adviceLocked: (until: 'week' | 'league') =>
+    adviceLocked: (until: 'week' | 'league'): string =>
       until === 'week' ? 'His first game this week has started, so he is locked until next week.' : 'Lineups are locked in this league right now.',
     advicePartnerStarted: (name: string) => `${name}’s game has started, so you can’t swap them now.`,
     adviceBestBall: 'Best ball picks your lineup for you.',
