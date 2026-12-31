@@ -46,11 +46,12 @@ function ActionButton({ a, last, className }: { a: LeagueAction; last: string; c
 function Say({ card, isTeam }: { card: LeagueActionCard; isTeam: boolean }) {
   const { language } = useOptionalLanguage()
   const m = useMessages(playerPageMessages)
+  const t = leagueActionsCopy(language)
   // Best ball prints its own line where the button would be.
   if (!card.say || card.bestBall) return null
   return (
     <p className="af-pf-lcard-say">
-      {card.say.kind === 'ruledOut' ? leagueActionsCopy(language).ruledOut : adviceText(card.say, isTeam, m)}
+      {card.say.kind === 'ruledOut' || card.say.kind === 'doubtful' ? t[card.say.kind] : adviceText(card.say, isTeam, m)}
       {card.doubt ? ` ${m.adviceDoubt(card.doubt)}` : ''}
     </p>
   )
@@ -118,6 +119,7 @@ export function LeagueActionCards({
   footer?: ReactNode
 }) {
   const { language } = useOptionalLanguage()
+  const page = useMessages(playerPageMessages)
   const [openId, setOpenId] = useState<string | null>(null)
   if (cards.length === 0) return null
   const t = leagueActionsCopy(language)
@@ -144,7 +146,7 @@ export function LeagueActionCards({
                 {t.state(c.state, c.owner)}
               </span>
               {platformLabel(c.platform)}
-              {proj?.[c.leagueId] ? ` · ${proj[c.leagueId]} pts` : ''}
+              {c.idle ? ` · ${page.noGameHere(c.idle)}` : proj?.[c.leagueId] ? ` · ${proj[c.leagueId]} pts` : ''}
             </span>
             <Say card={c} isTeam={isTeam} />
             {c.primary ? (

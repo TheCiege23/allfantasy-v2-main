@@ -61,5 +61,5 @@ export function leagueCardAdvice(args: {
     locked,
     nowIso,
   })
-  return new Map(view.state === 'ready' ? view.rows.map((r) => [r.leagueId, { place: r.place, advice: r.advice, act: r.act, doubt: r.doubt, link: r.link }]) : [])
+  return new Map(view.state === 'ready' ? view.rows.map((r) => [r.leagueId, { place: r.place, advice: r.advice, act: r.act, doubt: r.doubt, link: r.link, idle: r.idle }]) : [])
 }

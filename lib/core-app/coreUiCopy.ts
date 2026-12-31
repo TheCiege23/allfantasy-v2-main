@@ -1363,6 +1363,9 @@ const spanish: Record<string, string> = {
   'He has no game this week.': 'No juega esta semana.',
   'He has no game this week, and no bench player here can come in for him now.': 'No juega esta semana, y ningún jugador de la banca puede entrar por él ahora.',
   'His game has started — nothing can move now.': 'Su partido ya empezó: ya no se puede mover nada.',
+  'His first game this week has started, so he is locked until next week.':
+    'Su primer partido de la semana ya empezó, así que no se puede mover hasta la próxima.',
+  'Lineups are locked in this league right now.': 'Las alineaciones de esta liga están cerradas ahora mismo.',
   'He is ruled out, and no bench player here can come in for him now.': 'Está descartado, y ningún jugador de la banca puede entrar por él ahora.',
   'Nobody on your bench out-projects him here.': 'Nadie de tu banca lo supera en proyección aquí.',
   'He does not out-project a starter here.': 'No supera en proyección a ningún titular aquí.',
@@ -1711,6 +1714,10 @@ const spanishPatterns: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [
     /^He projects ([+-]?[\d.]+) over (.+?)(?: at (.+))? under this league's scoring\.$/,
     (m) => `Proyecta ${m[1]} más que ${m[2]}${m[3] ? ` en ${m[3]}` : ''} con la puntuación de esta liga.`,
+  ],
+  [
+    /^He has no game (today|this week)\. (.+) projects ([\d.]+) under this league's scoring\.$/,
+    (m) => `${m[1] === 'today' ? 'Hoy no juega' : 'No juega esta semana'}. ${m[2]} proyecta ${m[3]} con la puntuación de esta liga.`,
   ],
   [/^(.+) projects ([+-]?[\d.]+) over him under this league's scoring\.$/, (m) => `${m[1]} proyecta ${m[2]} más que él con la puntuación de esta liga.`],
   [/^Keep him in — have (.+) ready$/, (m) => `Mantenlo: ten listo a ${m[1]}`],

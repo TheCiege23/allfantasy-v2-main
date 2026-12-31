@@ -53,7 +53,7 @@ const KICKOFFS = { PHI: '2027-01-03T18:00:00.000Z', BUF: '2027-01-03T18:00:00.00
 type Place = 'STARTER' | 'BENCH' | 'IR SLOT' | 'TAXI'
 type Bench = { name: string; delta: number; status?: string }
 /** One league: where he sits, and what the numbers say there. */
-type League = { place: Place; bench?: Bench[] | 'unread'; over?: { name: string; delta: number; team?: string }; bestBall?: boolean; platform?: string }
+type League = { place: Place; bench?: Bench[] | 'unread'; over?: { name: string; delta: number; team?: string }; bestBall?: boolean; platform?: string; idle?: 'day' | 'week'; locked?: 'day' | 'week' | 'league' }
 
 function detail(sport: Sport, leagues: League[], over: Partial<PlayerDetail> & { status?: string | null; team?: string | null } = {}): PlayerDetail {
   const { status = null, team = CLUB[sport][0], ...rest } = over
@@ -85,7 +85,9 @@ function detail(sport: Sport, leagues: League[], over: Partial<PlayerDetail> & {
       data: leagues.map((l, i) => ({
         leagueId: `L${i}`, leagueName: `League ${i}`, platform: l.platform ?? 'sleeper', sport, platformLeagueId: `10${i}`, season: 2026, teamExternalId: '7',
         slot: l.place, exactSlot: null, slotConfirmed: true, isStarting: l.place === 'STARTER',
-        afPoints: { available: true, data: { points: 20, matchedKeys: 1, scoredKeys: 1 } },
+        afPoints: { available: true, data: { points: l.idle ? 0 : 20, matchedKeys: 1, scoredKeys: 1 } },
+        idle: l.idle ?? null,
+        locked: l.locked ?? null,
         replacements: l.bench === 'unread'
           ? { available: false, reason: 'x' }
           : { available: true, data: (l.bench ?? []).map((b, n) => ({ playerId: `b${n}`, name: b.name, position: 'RB', team: theirs, afPoints: 20 + b.delta, delta: b.delta, injuryStatus: b.status ?? null, from: 'BENCH' })) },
@@ -207,7 +209,7 @@ describe.each(SPORTS)('%s: the button says what the advice says', (sport) => {
         if (theirs.state !== 'ready') throw new Error(theirs.state)
         const mine = leagueCardAdvice({ detail: d, standing: lineupStanding(status, true), gameState: null, locked, nowIso: nowFor(sport) })
         expect(mine.size).toBe(leagues.length)
-        for (const row of theirs.rows) expect(mine.get(row.leagueId), `${status} ${row.leagueId}`).toEqual({ place: row.place, advice: row.advice, act: row.act, doubt: row.doubt, link: row.link })
+        for (const row of theirs.rows) expect(mine.get(row.leagueId), `${status} ${row.leagueId}`).toEqual({ place: row.place, advice: row.advice, act: row.act, doubt: row.doubt, link: row.link, idle: row.idle })
       }
     }
   })
@@ -350,5 +352,96 @@ describe('across leagues', () => {
     expect(only(detail('NBA', [{ place: 'STARTER', bench: [{ name: 'Tank Bigsby', delta: -4 }] }], { status: 'Out' }))).toEqual({ button: 'Mandar a Example a la banca en Sleeper', filled: true, say: 'Sácalo y alinea a Tank Bigsby.' })
     const live = { nextGames: { available: true, data: { kind: 'daily', games: [], gamesThisWeek: 3, live: { startTime: NOW, opponent: 'BOS', home: true } } } } as never
     expect(show(detail('NBA', [{ place: 'STARTER' }], live)).querySelector('.af-pf-call-why')!.textContent).toBe('Su partido ya empezó: ya no se puede mover nada.')
+  })
+})
+
+/** A league where nobody has him, as the page's free-agent read lists it. */
+const FREE = {
+  bidsLocked: false,
+  rows: [{ leagueId: 'F1', leagueName: 'Open League', platform: 'sleeper', bid: null, room: null, note: null,
+    claim: { href: 'https://sleeper.com/leagues/555/players', label: 'Open in Sleeper', platformLabel: 'Sleeper', screen: 'Waivers', external: true } }],
+}
+
+describe.each(SPORTS)('%s: his numbers, when he scores none', (sport) => {
+  const bench = [{ name: 'Tank Bigsby', delta: -4 }]
+
+  it('out: the projection he had is nowhere on the page, and the man for him is worth all he scores', () => {
+    for (const status of ['Out', 'Doubtful']) {
+      const c = show(detail(sport, [{ place: 'STARTER', bench }], { status, projection: { available: true, data: { points: 20, week: 17, season: '2026' } } as never }))
+      expect(c.textContent, status).not.toContain('20.0')
+      expect(c.textContent, status).not.toContain('-4.0')
+      // The bench man is green on his own 16 points, though he projected below the man who is out.
+      expect(c.querySelector('.af-pf-swap-pts')!.getAttribute('data-better'), status).toBe('true')
+      cleanup()
+    }
+    // Healthy, it is all still there.
+    expect(show(detail(sport, [{ place: 'STARTER', bench }])).textContent).toContain('20.0')
+  })
+
+  it('out with nobody to come in: a free agent below his old projection is still worth picking up', () => {
+    const moves = (delta: number) => ({
+      available: true,
+      data: [{ leagueId: 'L0', leagueName: 'League 0', platform: 'sleeper', projectionWeek: 17, affectedProjection: 20, sport,
+        claimTarget: { kind: 'provider', provider: 'sleeper', url: 'https://sleeper.com/leagues/100/players' },
+        freeAgents: [{ playerId: 'fa', name: 'Tyler Allgeier', position: 'RB', team: CLUB[sport][1], projectedPoints: 20 + delta, delta }] }],
+    }) as never
+    const out = show(detail(sport, [{ place: 'STARTER', bench: [] }], { status: 'Out', recommendedMoves: moves(-8) }))
+    expect(cardsOf(out)[0]!.say).toBe('Nobody on your bench can come in. Pick up Tyler Allgeier.')
+    cleanup()
+    expect(cardsOf(show(detail(sport, [{ place: 'STARTER', bench: [] }], { recommendedMoves: moves(-8) })))[0]!.say).toBe('Keep him in. Nobody on your bench projects higher.')
+  })
+
+  it('no game today, or this week: it says so where "0.0" stood', () => {
+    for (const [idle, words] of [['day', 'No game today'], ['week', 'No game this week']] as const) {
+      const c = show(detail(sport, [{ place: 'STARTER', idle, bench: [] }]))
+      expect(c.querySelector('.af-pf-lcard')!.textContent).toContain(words)
+      expect(c.textContent).not.toMatch(/(^|[^\d.])0\.0([^\d]|$)/)
+      cleanup()
+    }
+  })
+
+  it('no game today and a bench man who plays: start him, for what he scores', () => {
+    const c = show(detail(sport, [{ place: 'STARTER', idle: 'day', bench: [{ name: 'Tank Bigsby', delta: 12 }] }]))
+    expect(cardsOf(c)[0]).toMatchObject({ filled: true, say: expect.stringContaining('Start Tank Bigsby instead.') })
+    expect(c.querySelector('.af-pf-call-why')!.textContent).toMatch(/^He has no game today\. Tank Bigsby projects /)
+  })
+
+  it('locked by AllFantasy: said plainly, and no start or sit button', () => {
+    const locked = (l: League['locked'], place: Place = 'STARTER') => {
+      const c = show(detail(sport, [{ place, locked: l, platform: 'allfantasy', bench: [], over: { name: 'Weaker', delta: 9 } }]))
+      const got = { ...cardsOf(c)[0]!, kind: c.querySelector('.af-pf-call')!.getAttribute('data-kind') }
+      cleanup()
+      return got
+    }
+    expect(locked('day')).toEqual({ button: null, filled: false, say: 'His game has started, so this spot is locked.', kind: 'locked' })
+    expect(locked('week')).toEqual({ button: null, filled: false, say: 'His first game this week has started, so he is locked until next week.', kind: 'locked' })
+    expect(locked('league', 'BENCH')).toEqual({ button: null, filled: false, say: 'Lineups are locked in this league right now.', kind: 'locked' })
+  })
+
+  it('free in a league: a filled Add for a man who plays, an outlined one with the reason for a man who will not', () => {
+    const add = (status: string | null) => {
+      const c = show(detail(sport, [], { status }), true, { freeAgentBids: FREE as never })
+      const got = cardsOf(c)[0]!
+      cleanup()
+      return got
+    }
+    expect(add(null)).toMatchObject({ filled: true, say: null })
+    expect(add('Questionable')).toMatchObject({ filled: true, say: null })
+    expect(add('Doubtful')).toMatchObject({ filled: false, say: 'He is doubtful, so he will probably not play.' })
+    expect(add('Out')).toMatchObject({ filled: false, say: 'He is ruled out right now.' })
+  })
+
+  it('in Spanish, all of it', () => {
+    lang.language = 'es'
+    const card = (l: League) => {
+      const c = show(detail(sport, [l]))
+      const text = c.querySelector('.af-pf-lcard')!.textContent! + (c.querySelector('.af-pf-call')?.textContent ?? '')
+      cleanup()
+      return text
+    }
+    expect(card({ place: 'STARTER', idle: 'day', bench: [] })).toContain('Hoy no juega')
+    expect(card({ place: 'STARTER', idle: 'week', bench: [{ name: 'Tank Bigsby', delta: 12 }] })).toMatch(/No juega esta semana.*Tank Bigsby proyecta/)
+    expect(card({ place: 'STARTER', locked: 'week', bench: [] })).not.toMatch(/locked|started/i)
+    expect(cardsOf(show(detail(sport, [], { status: 'Doubtful' }), true, { freeAgentBids: FREE as never }))[0]!.say).toBe('Es muy dudoso, así que probablemente no juegue.')
   })
 })
