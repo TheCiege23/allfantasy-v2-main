@@ -9,6 +9,7 @@ import type { NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
 import { requireCronAuth } from '@/app/api/cron/_auth'
 import { recomputeAllFantasyAdp } from '@/lib/adp/recomputeAllFantasyAdp'
+import { CRON_HARD_RESPONSE_MS, respondBeforeEdge } from '@/lib/cron/runBudget'
 import { syncMarketReferences, captureCachedReferences, captureProviderAdp } from '@/lib/draft-archive/ingestion/referenceWriter'
 import { recordSyncJobRun, withSyncJobRun } from '@/lib/production-health/syncJobRunTelemetry'
 import { prisma } from '@/lib/prisma'
@@ -259,13 +260,55 @@ async function recomputeOne(args: RunArgs & { sport: string }) {
   return { report, references, referenceErrors }
 }
 
-/** One sport at a time, so one sport throwing still lets the others recompute. */
+type MultiSportProgress = {
+  reports: Record<string, unknown>
+  errors: string[]
+  failed: number
+  tradeMarket: Awaited<ReturnType<typeof rebuildTradeMarket>> | { ran: 'pending'; reason: string } | null
+}
+
+/*
+ * The fire has grown to 256-300 s and the edge cuts at 300 s: this call answered 502 or timed out on 10 of the 17
+ * days to 2026-12-31. The guard bounds the RESPONSE only. The work is not told to stop: it ran on after a 502 as
+ * well, there is no later fire today to finish it, and each part keeps its own `sync_job_runs` row, which is where a
+ * rebuild that fails after the answer shows up.
+ */
 async function handleMultiSport(args: RunArgs & { sports: string[]; includeTradeMarket: boolean }) {
+  const progress: MultiSportProgress = { reports: {}, errors: [], failed: 0, tradeMarket: null }
+  const { overran } = await respondBeforeEdge(
+    () => runMultiSport(args, progress),
+    () => undefined,
+    CRON_HARD_RESPONSE_MS,
+    'recompute-allfantasy-adp',
+  )
+
+  const { reports, errors, failed } = progress
+  const stillRunning = overran ? args.sports.filter((s) => !(s in reports)) : []
+  const settledNothing = stillRunning.length === args.sports.length
+  const tradeMarket: MultiSportProgress['tradeMarket'] =
+    overran && stillRunning.length === 0 && progress.tradeMarket == null
+      ? { ran: 'pending', reason: `still running when the response was due; see ${TRADE_MARKET_JOB} in sync_job_runs` }
+      : progress.tradeMarket
+  const status = settledNothing || failed === args.sports.length ? 500 : errors.length > 0 ? 207 : 200
+  return NextResponse.json(
+    {
+      ok: errors.length === 0 && !settledNothing,
+      reports,
+      tradeMarket,
+      stillRunning: stillRunning.length ? stillRunning : undefined,
+    },
+    { status },
+  )
+}
+
+/** One sport at a time, so one sport throwing still lets the others recompute. */
+async function runMultiSport(
+  args: RunArgs & { sports: string[]; includeTradeMarket: boolean },
+  progress: MultiSportProgress,
+): Promise<void> {
   const startedAt = Date.now()
-  const reports: Record<string, unknown> = {}
-  const errors: string[] = []
+  const { reports, errors } = progress
   let rowsWritten = 0
-  let failed = 0
   for (const sport of args.sports) {
     try {
       const run = await recomputeOne({ ...args, sport })
@@ -277,7 +320,7 @@ async function handleMultiSport(args: RunArgs & { sports: string[]; includeTrade
       const message = err instanceof Error ? err.message : String(err)
       reports[sport] = { error: message }
       errors.push(`${sport}: ${message}`.slice(0, 240))
-      failed++
+      progress.failed++
     }
   }
   // Manual runs (dry runs, test-draft runs) must not refresh the scheduled heartbeat. A failing
@@ -293,11 +336,11 @@ async function handleMultiSport(args: RunArgs & { sports: string[]; includeTrade
    * The trade market rebuild — scheduled fires only (never a dry or test-draft run), and it does not
    * touch `status`: its outcome lives in its own heartbeat and in `tradeMarket` below.
    */
-  const tradeMarket = !args.dryRun && !args.includeTest && args.includeTradeMarket
-    ? await rebuildTradeMarket(startedAt)
-    : null
-  const status = failed === args.sports.length ? 500 : errors.length > 0 ? 207 : 200
-  return NextResponse.json({ ok: errors.length === 0, reports, tradeMarket }, { status })
+  if (args.dryRun || args.includeTest || !args.includeTradeMarket) return
+  // How the fire splits between the sports and the rebuild: the number to read before making either faster.
+  const sportsMs = Date.now() - startedAt
+  progress.tradeMarket = await rebuildTradeMarket(startedAt)
+  console.log(`[recompute-allfantasy-adp] sports ${sportsMs}ms, trade market ${Date.now() - startedAt - sportsMs}ms`)
 }
 
 export async function GET(req: NextRequest) {
