@@ -61,7 +61,7 @@ export interface DevyCommissionerSettings {
   devyDraftType: 'snake' | 'linear'
   maxYearlyDevyPromotions: number | null
   earlyDeclareBehavior: 'allow' | 'block' | 'commissioner'
-  rookiePickOrderMethod: 'max_pf' | 'reverse_standings' | 'lottery' | 'consolation' | 'custom'
+  rookiePickOrderMethod: DevyPickOrderMethod
   devyPickOrderMethod: 'reverse_standings' | 'lottery' | 'consolation' | 'custom'
   devyPickTradeRules: 'allowed' | 'locked_until_draft' | 'commissioner_only'
   rookiePickTradeRules: 'allowed' | 'locked_until_draft' | 'commissioner_only'
@@ -89,7 +89,7 @@ export interface DevyLeagueConfigShape extends DevyFormatCapabilities, DevyCommi
 export type DevyDraftPhase = 'startup_vet' | 'rookie' | 'devy'
 
 /** Pick order method for rookie/devy drafts. */
-export type DevyPickOrderMethod = 'reverse_standings' | 'lottery' | 'consolation' | 'custom'
+export type DevyPickOrderMethod = 'max_pf' | DevyCommissionerSettings['devyPickOrderMethod']
 
 /** Eligibility result for a player in devy context. */
 export interface DevyEligibilityResult {
