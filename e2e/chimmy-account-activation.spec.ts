@@ -63,7 +63,7 @@ test.describe('Chimmy account activation @db', () => {
       })
       expect((await (await request.get('/api/auth/session')).json()).user?.id).toBe(id)
       const ask = async (message: string, fields: Record<string, string> = {}, status = 200) => {
-        const res = await request.post(path, { multipart: { message, ...fields }, headers: { origin: baseURL! }, timeout: 90000 })
+        const res = await request.post(path, { multipart: { message, ...fields }, headers: { origin: baseURL!, ...(fields.requestId ? { 'x-chimmy-request-id': fields.requestId } : {}) }, timeout: 90000 })
         expect(res.status(), message).toBe(status)
         return res.json()
       }
@@ -82,6 +82,23 @@ test.describe('Chimmy account activation @db', () => {
       // Split the seven sports among the six accounts. A foreign league must
       // leave no sync metadata in a personal connected-accounts answer.
       for (const sport of sports.filter((_, n) => n % tiers.length === i)) {
+        // Exercise score freshness through the signed-in HTTP route. Both rows
+        // are on the same feed. A new observation must not refresh the old one.
+        const observed = new Date()
+        for (const stale of [false, true]) {
+          await db.sportsGame.create({ data: {
+            sport, source: 'espn', externalId: randomUUID(), startTime: observed,
+            homeTeam: (stale ? 'Frozen ' : 'Active ') + sport,
+            awayTeam: 'Visitor ' + sport + (stale ? ' B' : ' A'),
+            homeScore: stale ? 99 : 8, awayScore: 7, status: 'live',
+            fetchedAt: new Date(+observed - (stale ? 3600000 : 0)), expiresAt: tomorrow,
+          } })
+        }
+        const score = await ask('Which ' + sport + ' games are live right now?')
+        expect(score.response).toContain('Active ' + sport)
+        expect(score.response).toContain('7-8')
+        expect(score.response).not.toContain('Frozen ')
+        expect(score.tokenSpend).toBeNull()
         const outsider = await db.appUser.create({ data: { username: 'other' + run + sport } })
         for (const owner of [id, outsider.id]) {
           const league = await db.league.create({ data: {
@@ -94,15 +111,27 @@ test.describe('Chimmy account activation @db', () => {
           expect(answer.tokenSpend).toBeNull()
         }
       }
-      const preview = await ask('When is the NFL draft?', {
-        assistantMode: 'fast_take', analysisPreviewVersion: '1', requestId: randomUUID(),
-      }, 409)
+      const fields = { assistantMode: 'fast_take', analysisPreviewVersion: '1', requestId: randomUUID() }
+      const question = 'When is the NFL draft?'
+      const preview = await ask(question, fields, 409)
+      const replay = await ask(question, fields, 409)
+      expect(replay.analysisPreview).toEqual(preview.analysisPreview)
+      const conflict = await ask('When is the NHL draft?', fields, 409)
+      expect(conflict.code).toBe('chimmy_request_conflict')
       expect(preview.analysisPreview).toMatchObject({
         access: used < limit ? 'daily_answer' : 'tokens', dailyRemaining: limit - used, dailyLimit: limit,
       })
       if (used === limit) {
         expect(preview.analysisPreview.tokenCost).toBeGreaterThan(0)
         expect(preview.analysisPreview.canUnlock).toBe(balance >= preview.analysisPreview.tokenCost)
+        // No real provider calls. An empty wallet cannot unlock a valid quote,
+        // and a funded wallet cannot be debited without a matching quote.
+        const rejected = await ask(question, {
+          ...fields, confirmTokenSpend: 'true', analysisUnlock: 'true',
+          tokenQuote: balance === 0 ? preview.analysisPreview.quote : '',
+        }, 409)
+        expect(rejected.code).toBe('token_confirmation_required')
+        expect(rejected.meta.tokenSpend).toBeNull()
       }
       expect((await db.userTokenBalance.findUniqueOrThrow({ where: { userId: id } })).balance).toBe(balance)
       expect((await db.apiRateLimitRecord.findUniqueOrThrow({ where: { id: counter.id } })).callsMade).toBe(used)
