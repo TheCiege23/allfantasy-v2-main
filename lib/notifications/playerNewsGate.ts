@@ -2,6 +2,7 @@ import 'server-only'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { readPlayerNewsLevel, routePlayerNews, type PlayerNewsLevel, type PlayerNewsRelation } from '@/lib/notification-settings/playerNewsLevel'
+import { isHostedAlertSport } from './hostedRosterAlerts'
 import { isInstantBucket, type StatusBucket } from './playerNewsStatus'
 import type { DispatchNotificationParams } from './NotificationDispatcher'
 
@@ -121,6 +122,17 @@ const CLEAR_STATUSES: readonly StatusBucket[] = ['ir', 'suspended', 'out', 'doub
 /** The two senders that can reach the same manager about the same injury. */
 export type InjuryNewsSender = 'injury_sync' | 'news_check'
 
+/**
+ * Must this person's alert be taken (`claimPlayerNews`) before it is sent? Both senders ask here, so they agree.
+ *
+ * Yes where both of them reach the same person: every manager in the sports of ./hostedRosterAlerts.ts, and in
+ * any sport a manager who claimed a team imported from another platform (./importedRosterAccounts.ts). A
+ * football or college football manager with only hosted leagues keeps plan-then-mark.
+ */
+export function takesAlertBeforeSending(sport: string, userId: string, importedManagers: ReadonlySet<string>): boolean {
+  return isHostedAlertSport(sport) || importedManagers.has(userId)
+}
+
 /** The told record starts over at midnight Eastern, while west coast games are still being played. */
 const OVERNIGHT_MS = 3 * 3_600_000
 
@@ -137,8 +149,8 @@ const OVERNIGHT_MS = 3 * 3_600_000
  *   - a headline that states no clear status, about a player whose status they were told today ("Out" from
  *     the sync, then "Smith to miss Wednesday's game" from the feed).
  *
- * Used for the sports in ./hostedRosterAlerts.ts only; NFL keeps plan-then-mark. An unreadable record
- * reads as "not told", as everywhere in this file.
+ * Who is asked for is `takesAlertBeforeSending`. An unreadable record reads as "not told", as everywhere in
+ * this file.
  */
 export async function claimPlayerNews(userId: string, subject: PlayerNewsSubject, sender: InjuryNewsSender, now: Date = new Date()): Promise<boolean> {
   const buckets = subject.bucket === 'other' ? [subject.bucket, ...CLEAR_STATUSES] : [subject.bucket]

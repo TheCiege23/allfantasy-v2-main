@@ -1,9 +1,9 @@
-import { claimPlayerNews, planPlayerNews, markPlayerNewsTold, playerNewsDispatches, releasePlayerNews, type PlayerNewsPlan, type PlayerNewsSubject } from './playerNewsGate'
+import { claimPlayerNews, planPlayerNews, markPlayerNewsTold, playerNewsDispatches, releasePlayerNews, takesAlertBeforeSending, type PlayerNewsPlan, type PlayerNewsSubject } from './playerNewsGate'
 import { statusBucket } from './playerNewsStatus'
 import { finderPlayerHref } from '@/lib/core-app/finderGuide'
 import type { PlayerNewsRelation } from '@/lib/notification-settings/playerNewsLevel'
 import { createTeamInjuryNewsBatch } from './teamInjuryNewsBatch'
-import { isHostedAlertSport } from './hostedRosterAlerts'
+import { loadClaimedImportedRosters } from './importedRosterAccounts'
 import { resolveLineupImpacts } from './lineupImpact'
 import { lineupImpactCopy } from './lineupImpactCopy'
 import type { DispatchNotificationParams } from './NotificationDispatcher'
@@ -50,6 +50,17 @@ import { listFollowerIdsForTeam } from '@/lib/follows/teamFollows'
 import { resolveNewsTeam, withinTeamFollowDailyCap } from '@/lib/follows/teamFollowAlerts'
 import { alreadyToldAbout, recordToldAbout, type PlayerNewsIdentity } from '@/lib/notifications/playerNewsRepeatGuard'
 import { getTeamInfo } from '@/lib/team-abbrev'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
+
+/**
+ * Kept back from the lineup checks so the alerts already queued can still go out. They are all sent at the end
+ * of the run, and `teamInjuryNewsBatch` sends nothing once the budget is spent: without this, one slow story
+ * would cost every manager the stories before it.
+ */
+const SEND_RESERVE_MS = 60_000
+
+/** Each check reads one manager's rosters league by league: about 1.7 s a person (worker log, 2026-12-30). */
+const LINEUP_CHECKS_AT_ONCE = 4
 
 type OptionalPlayerNewsNotificationModel = {
   findFirst?: (args: unknown) => Promise<unknown>
@@ -111,32 +122,53 @@ const CATEGORY_LABELS: Record<string, string> = {
  * "Burrow throws 4 TDs… Bengals beat Dolphins" is stored as Ja'Marr Chase / MIA, so the gate dropped
  * that story for every manager rostering Chase. The player's team now comes from the registry; the
  * tag only ever chooses between namesakes. A row bound to no single player tells no roster at all.
+ *
+ * 🛑 `ownerId` ON WHAT THIS RETURNS IS THE ACCOUNT TO TELL. The stored column is an account only in leagues
+ * hosted here; in an imported league it is the platform's own id, and 1,292 of 1,327 claimed teams were told
+ * nothing (2026-12-30). Those answer to whoever claimed the team (./importedRosterAccounts.ts), and an imported
+ * team nobody claimed tells nobody.
+ *
+ * ⚠ CLAIMED TEAMS HAVE THEIR OWN QUERY, WITH NO LIMIT. A star is on more than a thousand imported teams, so the
+ * 500 rows of the first query are mostly teams nobody here owns. It is left as it was for hosted leagues, which
+ * means a hosted team can still fall outside those 500 (75 of 779 hosted players had more rows, 2026-12-30).
  */
 async function rosterRowsForBinding(
   binding: NewsPlayerBinding,
   newsName: string,
   sport: string | null | undefined,
+  claimedImportedRosters: () => Promise<Map<string, string>> = loadClaimedImportedRosters,
 ): Promise<Array<{ slotType?: string | null; roster: { ownerId: string; leagueId: string } | null }> | null> {
   if (binding.kind !== 'resolved') return []
   const sk = String(sport ?? '').trim().toUpperCase()
   const spellings = [...new Set([newsName.trim(), binding.identity.name.trim()].filter(Boolean))]
   if (spellings.length === 0) return []
-  const rows = await prisma.redraftRosterPlayer
-    .findMany({
-      where: {
-        OR: spellings.map((s) => ({ playerName: { contains: s, mode: 'insensitive' as const } })),
-        droppedAt: null,
-      },
-      select: {
-        playerId: true, playerName: true, team: true, sport: true, slotType: true,
-        roster: { select: { ownerId: true, leagueId: true } },
-      },
-      take: 500,
+  const named = {
+    OR: spellings.map((s) => ({ playerName: { contains: s, mode: 'insensitive' as const } })),
+    droppedAt: null,
+  }
+  const select = {
+    playerId: true, playerName: true, team: true, sport: true, slotType: true, rosterId: true,
+    roster: { select: { ownerId: true, leagueId: true, season: { select: { league: { select: { platform: true } } } } } },
+  } as const
+  try {
+    const accounts = await claimedImportedRosters()
+    const [stored, imported] = await Promise.all([
+      prisma.redraftRosterPlayer.findMany({ where: named, select, take: 500 }),
+      accounts.size
+        ? prisma.redraftRosterPlayer.findMany({ where: { ...named, rosterId: { in: [...accounts.keys()] } }, select })
+        : [],
+    ])
+    const hosted = stored.filter((r) => isNativePlatform(r.roster?.season?.league?.platform))
+    const claimed = imported.flatMap((r) => {
+      const ownerId = accounts.get(r.rosterId)
+      return ownerId && r.roster ? [{ ...r, roster: { ...r.roster, ownerId } }] : []
     })
+    return [...hosted, ...claimed].filter((r) => rosterRowIsBoundPlayer(binding, r, sk))
+  } catch {
     // null, not []: a FAILED lookup is an incomplete audience, not an empty one. The pending sweep
     // retries it (`recipients-unavailable`); reporting it as "nobody rosters him" stamped it forever.
-    .catch(() => null)
-  return rows ? rows.filter((r) => rosterRowIsBoundPlayer(binding, r, sk)) : null
+    return null
+  }
 }
 
 /**
@@ -486,6 +518,9 @@ export async function dispatchPendingPlayerNewsNotifications(input?: {
   let ledgerUnpersisted = 0
   const stamped: string[] = []
   const injuryBatch = createTeamInjuryNewsBatch(input?.budget)
+  // Read once a run, and only when a story has a player to look for. A failed read is tried again by the next story.
+  let claimedRead: Promise<Map<string, string>> | null = null
+  const claimedImportedRosters = () => (claimedRead ??= loadClaimedImportedRosters().catch((e) => { claimedRead = null; throw e }))
 
   /*
    * 🛑 "CONSIDERED" AND "DELIVERED" WERE ONE STAMP. Every row looked at was stamped
@@ -646,7 +681,7 @@ export async function dispatchPendingPlayerNewsNotifications(input?: {
     }
     // His club NOW: the Sleeper row's team, the registry's only as a fallback (currentTeamForBinding).
     const playerTeam = await currentTeamForBinding(binding, row.sport)
-    const rosterLookup = await rosterRowsForBinding(binding, row.playerName, row.sport)
+    const rosterLookup = await rosterRowsForBinding(binding, row.playerName, row.sport, claimedImportedRosters)
     if (rosterLookup === null) {
       // The roster query FAILED. An incomplete audience, not an empty one — retry rather than stamp.
       await settle(row, 'recipients-unavailable')
@@ -810,9 +845,22 @@ export async function dispatchPendingPlayerNewsNotifications(input?: {
       // Built here, sent with the team batch at the end of the run, so the scan never waits on a send.
       const lineupRequests: DispatchNotificationParams[] = []
       const finderHref = finderPlayerHref({ sport: row.sport, sleeperId: binding.identity.sleeperId, name: row.playerName })
-      for (const [uid, entry] of leaguesOf) {
-        const impacts = await resolveLineupImpacts({ userId: uid, leagueIds: [...entry.all], startingLeagueIds: [...entry.starting], sport: row.sport,
-          sleeperId: binding.identity.sleeperId, playerName: row.playerName, team: playerTeam, bucket: statusBucket(subject.bucket), prior }).catch(() => [])
+      const checks: Array<{ uid: string; impacts: Awaited<ReturnType<typeof resolveLineupImpacts>> }> = []
+      const managers = [...leaguesOf]
+      while (checks.length < managers.length && (!input?.budget || input.budget.remainingMs() > SEND_RESERVE_MS)) {
+        checks.push(...await Promise.all(managers.slice(checks.length, checks.length + LINEUP_CHECKS_AT_ONCE).map(async ([uid, entry]) => ({
+          uid,
+          impacts: await resolveLineupImpacts({ userId: uid, leagueIds: [...entry.all], startingLeagueIds: [...entry.starting], sport: row.sport,
+            sleeperId: binding.identity.sleeperId, playerName: row.playerName, team: playerTeam, bucket: statusBucket(subject.bucket), prior }).catch(() => []),
+        }))))
+      }
+      if (checks.length < managers.length) {
+        // Out of time part way through the managers. Nobody has been told, so the row waits whole for the next run.
+        considered--
+        deferred = rows.length - i
+        break
+      }
+      for (const { uid, impacts } of checks) {
         const copy = lineupImpactCopy(row.playerName, impacts)
         if (!copy) continue
         const impactLeagueIds = impacts.filter(i => i.kind !== 'none').map(i => i.leagueId)
@@ -845,6 +893,8 @@ export async function dispatchPendingPlayerNewsNotifications(input?: {
         d.meta?.lineupBellOnly ? { ...d, skipChannels: bellOnly, meta: { ...d.meta, playerNews: { ...(d.meta.playerNews as object), digest: false } } } : d)
       // `delivery` is left as the gate set it: the team batch groups one headline's rows by it.
       const outgoing = [...lineupRequests, ...gated]
+      const importedManagers = new Set((await claimedImportedRosters()).values())
+      const takesFirst = (user: string) => takesAlertBeforeSending(row.sport, user, importedManagers)
       if (!outgoing.length) { await settle(row, 'all-suppressed'); continue }
       injuryBatch.add(outgoing,async (users,failed)=>{
         const toldNow=[...users]
@@ -858,10 +908,10 @@ export async function dispatchPendingPlayerNewsNotifications(input?: {
           notified++
         }
         await settle(row,failed?'dispatch-failed':toldNow.length?'delivered':'all-suppressed')
-      }, isHostedAlertSport(row.sport) ? {
-        take: user => claimPlayerNews(user, subject, 'news_check'),
-        release: user => releasePlayerNews(user, subject),
-      } : undefined)
+      }, {
+        take: async user => !takesFirst(user) || claimPlayerNews(user, subject, 'news_check'),
+        release: async user => { if (takesFirst(user)) await releasePlayerNews(user, subject) },
+      })
       continue
     }
 

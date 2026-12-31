@@ -53,6 +53,8 @@ vi.mock('@/lib/prisma', () => ({
         return { count: args.where.id.in.length }
       }),
     },
+    // No imported team is claimed here (lib/notifications/importedRosterAccounts.ts).
+    $queryRawUnsafe: async () => [],
     redraftRosterPlayer: {
       // The rostered copy of whoever the story names (the service binds by name, sport and club).
       findMany: vi.fn(async (args: { where: { OR: Array<{ playerName: { contains: string } }> } }) => [

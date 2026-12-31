@@ -6,8 +6,9 @@ import { prisma } from '@/lib/prisma'
 import { dispatchNotification } from '@/lib/notifications/NotificationDispatcher'
 import { importedRosterPlayerId, resolvePlayerNewsIdentity, resolvePlayerNewsRecipients, FINISHED_SEASON_STATUSES, type ResolvedPlayerIdentity } from '@/lib/notifications/playerNewsRecipients'
 import { getNormalizedLineupSections } from '@/lib/roster/LineupTemplateValidation'
-import { alreadyToldPlayerNews, claimPlayerNews, planPlayerNews, markPlayerNewsTold, releasePlayerNews, type PlayerNewsSubject } from '@/lib/notifications/playerNewsGate'
+import { alreadyToldPlayerNews, claimPlayerNews, planPlayerNews, markPlayerNewsTold, releasePlayerNews, takesAlertBeforeSending, type PlayerNewsSubject } from '@/lib/notifications/playerNewsGate'
 import { hostedRosterSpotWhere, isHostedAlertSport } from '@/lib/notifications/hostedRosterAlerts'
+import { loadClaimedImportedRosters } from '@/lib/notifications/importedRosterAccounts'
 import { statusBucket, isMeaningfulStatusChange } from '@/lib/notifications/playerNewsStatus'
 import { resolveLineupImpacts } from '@/lib/notifications/lineupImpact'
 import { lineupImpactCopy, type LineupImpactKind } from '@/lib/notifications/lineupImpactCopy'
@@ -177,9 +178,12 @@ export async function notifySyncedInjuries(sport: string, now = new Date()): Pro
     } catch (e) { errors++; console.error('[injury-alerts]', sport, row.externalId, e) }
   }
   const sendingAt = Date.now()
-  // The 15-minute news check runs beside this one and reaches the same hosted managers: take each alert before sending it.
-  const claims = isHostedAlertSport(sport)
+  // The 15-minute news check runs beside this one and reaches the same managers: take each alert before sending it.
+  const importedManagers = batches.size && !isHostedAlertSport(sport)
+    ? new Set((await loadClaimedImportedRosters().catch(() => new Map<string, string>())).values())
+    : new Set<string>()
   for (const batch of batches.values()) {
+    const claims = takesAlertBeforeSending(sport, batch.userId, importedManagers)
     let sent = false
     const giveBack = async () => { if (claims && !sent) for (const change of batch.changes) await releasePlayerNews(batch.userId, change.subject, now) }
     try {

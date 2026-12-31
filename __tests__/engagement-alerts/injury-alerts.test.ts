@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 const h = vi.hoisted(() => ({ told: vi.fn(), impacts: vi.fn(), observation: vi.fn(), saveObservation: vi.fn(), injuries: vi.fn(), native: vi.fn(), rosters: vi.fn(), profile: vi.fn(), exists: vi.fn(), identity: vi.fn(), recipients: vi.fn(), dispatch: vi.fn() }))
-vi.mock('@/lib/prisma', () => ({ prisma: { sportsDataCache: { findMany: h.told, findUnique: h.observation, upsert: h.saveObservation }, sportsInjury: { findMany: h.injuries }, redraftRosterPlayer: { findMany: h.native }, roster: { findMany: h.rosters }, userProfile: { findUnique: h.profile }, platformNotification: { findUnique: h.exists } } }))
-vi.mock('@/lib/notifications/playerNewsRecipients', async (original) => ({ importedRosterPlayerId: (await original<typeof import('@/lib/notifications/playerNewsRecipients')>()).importedRosterPlayerId, FINISHED_SEASON_STATUSES: ['completed'], resolvePlayerNewsIdentity: h.identity, resolvePlayerNewsRecipients: h.recipients }))
+vi.mock('@/lib/prisma', () => ({ prisma: { $queryRawUnsafe: async () => [], sportsDataCache: { findMany: h.told, findUnique: h.observation, upsert: h.saveObservation }, sportsInjury: { findMany: h.injuries }, redraftRosterPlayer: { findMany: h.native }, roster: { findMany: h.rosters }, userProfile: { findUnique: h.profile }, platformNotification: { findUnique: h.exists } } }))
+vi.mock('@/lib/notifications/playerNewsRecipients', async (original) => ({ importedRosterPlayerId: (await original<typeof import('@/lib/notifications/playerNewsRecipients')>()).importedRosterPlayerId, FINISHED_SEASON_STATUSES: ['completed'], LATEST_SEASON_OF_LEAGUE_SQL: '', resolvePlayerNewsIdentity: h.identity, resolvePlayerNewsRecipients: h.recipients }))
 vi.mock('@/lib/notifications/NotificationDispatcher', () => ({ dispatchNotification: h.dispatch }))
 /*
  * The lineup read (the Player Finder's picker) is stubbed: by default it answers the way its own

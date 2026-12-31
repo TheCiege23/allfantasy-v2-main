@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
   spotQueries: [] as unknown[],
   /** `rosters`: the imported leagues, as their platform sent them. */
   rosters: [] as Array<Record<string, any>>,
+  /** Imported teams somebody here has claimed, as `importedRosterAccounts` finds them. */
+  claimed: [] as Array<Record<string, unknown>>,
   profiles: [] as Array<Record<string, unknown>>,
   rosterQueries: [] as unknown[][],
   lineupChecks: [] as Array<Record<string, unknown>>,
@@ -67,6 +69,7 @@ vi.mock('@/lib/prisma', () => {
       },
       // The real query picks platform and sport, then any roster with the id anywhere in its JSON; the code confirms it.
       $queryRawUnsafe: async (_sql: string, ...args: unknown[]) => {
+        if (Array.isArray(args[0])) return h.claimed
         h.rosterQueries.push(args)
         const [platform, sport, , , id] = args
         return h.rosters.filter((r) => r.league.platform === platform && r.league.sport === sport && JSON.stringify(r.playerData).includes(`"${id}"`))
@@ -128,11 +131,16 @@ const NAME = 'Same Number'
 function spot(sport: string, platform: string, over: Row & { status?: string } = {}): Row {
   const { status = 'active', ownerId = `${platform}-${sport}`, ...rest } = over
   const leagueId = `league-${ownerId}`
-  return { playerId: NUMBER, playerName: NAME, team: 'MIN', sport, slotType: 'UTIL', droppedAt: null,
+  return { playerId: NUMBER, playerName: NAME, team: 'MIN', sport, slotType: 'UTIL', droppedAt: null, rosterId: `roster-${ownerId}`,
     roster: { ownerId, leagueId, season: { status, league: { platform } } }, ...rest }
 }
 function identity(sport: string, ids: Row): Row {
   return { id: `person-${sport}`, sport, canonicalName: NAME, normalizedName: 'same number', currentTeam: 'MIN', ...ids }
+}
+/** Whoever claimed the imported team whose season copy is owned by `owner`, the platform's id for that manager. */
+function claimedBy(owner: string, account: string): Row {
+  return { seasonRosterId: `roster-${owner}`, leagueId: `league-${owner}`, platformUserId: owner, sourceTeamId: '1', importTeamId: null,
+    teamId: `team-${owner}`, externalId: '1', teamPlatformUserId: owner, claimedByUserId: account }
 }
 async function told(sport: string): Promise<string[]> {
   const r = await resolvePlayerNewsIdentity({ sport, playerName: NAME, team: 'MIN' })
@@ -152,6 +160,7 @@ beforeEach(() => {
   h.rosterQueries.length = 0
   h.lineupChecks.length = 0
   h.rosters = []
+  h.claimed = []
   h.profiles = []
   h.injuries = []
   h.news = []
@@ -383,7 +392,8 @@ describe('NBA leagues imported from Sleeper', () => {
   })
   it('🛑 the instant path and the 15-minute check tell him once, whichever runs first', async () => {
     // The news check finds him by name in our copy of his Sleeper league.
-    h.spots.push(spot('NBA', 'sleeper', { ownerId: 'hoops', playerName: STAR }))
+    h.spots.push(spot('NBA', 'sleeper', { ownerId: 'platform-hoops', playerName: STAR }))
+    h.claimed = [claimedBy('platform-hoops', 'hoops')]
     const instant = () => notifySyncedInjuries('NBA')
     const check = () => dispatchPendingPlayerNewsNotifications()
     for (const order of [[instant, check], [check, instant]]) {
@@ -395,6 +405,52 @@ describe('NBA leagues imported from Sleeper', () => {
       await order[1]!()
       expect(sentTo('hoops')).toHaveLength(1)
     }
+  })
+})
+
+describe('football leagues imported from Sleeper', () => {
+  /** One manager, reached by the instant path through his Sleeper id and by the news check through his claim. */
+  beforeEach(() => {
+    h.spots = [spot('NFL', 'sleeper', { ownerId: 'platform-football' }), spot('NFL', 'manual')]
+    h.claimed = [claimedBy('platform-football', 'football')]
+    h.rosters = [{ leagueId: 'league-football', platformUserId: 'platform-football', managerUserId: null, redraftRoster: null,
+      playerData: { players: [NUMBER], starters: [NUMBER] }, league: { platform: 'sleeper', sport: 'NFL', teams: [] } }]
+    h.profiles = [{ userId: 'football', sleeperUserId: 'platform-football' }]
+    injured('NFL'); story('NFL', `${NAME} ruled out Sunday`)
+  })
+  const instant = () => notifySyncedInjuries('NFL')
+  const check = () => dispatchPendingPlayerNewsNotifications()
+  const untold = () => { h.cache.clear(); h.news.forEach((n) => { n.sent = false }) }
+
+  it('🛑 whichever sender runs first, one alert', async () => {
+    for (const order of [[instant, check], [check, instant]]) {
+      h.dispatch.mockClear(); untold()
+      for (const run of order) await run()
+      expect(sentTo('football')).toHaveLength(1)
+    }
+  })
+  it('🛑 the instant path sends while the check is between deciding and sending: still one', async () => {
+    h.duringLineupCheck = async () => { await instant() }
+    await check()
+    expect(sentTo('football')).toHaveLength(1)
+  })
+  it('🛑 the check sends while the instant path is between deciding and sending: still one', async () => {
+    h.duringLineupCheck = async () => { await check() }
+    await instant()
+    expect(sentTo('football')).toHaveLength(1)
+  })
+  it.each([['check', check], ['instant path', instant]])('a send that fails in the %s is given back, and the next run tells him once', async (_name, run) => {
+    h.dispatch.mockResolvedValue({ requested: 1, delivered: 0, suppressed: 0, failed: 1 })
+    await run()
+    h.dispatch.mockClear().mockResolvedValue({ requested: 1, delivered: 1, suppressed: 0, failed: 0 })
+    await run(); await run()
+    expect(sentTo('football')).toHaveLength(1)
+  })
+  it('🛑 the manager with only a hosted football league is still planned, sent and recorded, with nothing taken', async () => {
+    await instant(); await check()
+    const by = (user: string) => [...h.cache].filter(([k]) => k.startsWith('pn-told:') && k.includes(`:${user}:`)).map(([, row]) => (row.data as { by?: string }).by)
+    expect(by('manual-NFL')).toEqual([undefined])
+    expect(by('football')).toEqual(['injury_sync'])
   })
 })
 

@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     playerNewsRecord: { findMany: async () => h.news, updateMany: async () => ({ count: 1 }) },
+    // No imported team is claimed here (lib/notifications/importedRosterAccounts.ts).
+    $queryRawUnsafe: async () => [],
     redraftRosterPlayer: { findMany: async () => h.roster },
     playerIdentityMap: {
       findMany: async () => [{ id: 'pim-nacua', canonicalName: 'Puka Nacua', position: 'WR', currentTeam: 'LAR', sleeperId: '9493' }],

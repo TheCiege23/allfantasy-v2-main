@@ -48,6 +48,8 @@ vi.mock('@/lib/prisma', () => ({
           )),
         ),
     },
+    // No imported team is claimed here (lib/notifications/importedRosterAccounts.ts).
+    $queryRawUnsafe: async () => [],
     redraftRosterPlayer: {
       findMany: async ({ where }: { where: { OR?: Array<{ playerName: { contains: string } }>; playerName?: { equals?: string } } }) => {
         if (where.playerName?.equals != null) return h.roster.filter((r) => r.playerName.toLowerCase() === where.playerName!.equals!.toLowerCase())

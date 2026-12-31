@@ -57,6 +57,8 @@ vi.mock('@/lib/prisma', () => ({
     },
     // Rows whose name contains any of the spellings asked for (OR), or the single `contains` the
     // pre-fix lookup used — so a reverted lookup still returns its candidates and the GATE is tested.
+    // No imported team is claimed here (lib/notifications/importedRosterAccounts.ts).
+    $queryRawUnsafe: async () => [],
     redraftRosterPlayer: {
       findMany: async ({ where }: { where: { OR?: Array<{ playerName: { contains: string } }>; playerName?: { contains?: string; equals?: string } } }) => {
         if (where.playerName?.equals != null) return h.roster.filter((r) => r.playerName.toLowerCase() === where.playerName!.equals!.toLowerCase())
