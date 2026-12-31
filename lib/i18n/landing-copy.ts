@@ -12,9 +12,9 @@
  * The language therefore lives in the URL (`/?lang=es`), which also makes it a
  * real, shareable, indexable address rather than a per-browser preference.
  *
- * 2026-12-25: the hero asks "Will your league survive the offseason?" and its one action is the League
- * Health report (`/league-health`). "Who’s starting tonight?" and its player check moved to their own
- * section right below; everything the note below says about that check still holds there.
+ * 2026-12-31: the hero asks every sport's question, "Is your guy playing tonight?", and its one action is the
+ * player check. "Will your league survive the offseason?" and the League Health form (`/league-health`), the hero
+ * from 2026-12-25, are the section right below it, with a link to them from the hero.
  *
  * 2026-12-03 SIMPLIFICATION (docs/simplify/PLAN.md, Phase 1 — approved mockup
  * artifacts/simplify-phase1). Seven sections became three: the hero sells ONE thing,
@@ -54,7 +54,7 @@ export function resolveLandingLang(raw: string | string[] | undefined): LandingL
  * follows. The example alert cards name platforms only as EXAMPLES, and only platforms that import
  * that sport today (Fantrax for NBA/NHL, Sleeper and ESPN for the NFL).
  */
-function joinList(items: string[], lang: LandingLang): string {
+export function joinList(items: string[], lang: LandingLang): string {
   return new Intl.ListFormat(lang, { style: 'long', type: 'conjunction' }).format(items)
 }
 
@@ -149,12 +149,22 @@ type LandingCopy = {
     menuLabel: string
   }
   hero: {
-    /** Sport chips, in order. Filtered by injury coverage in LandingV4 — see the header note. */
-    sports: { code: string; label: string }[]
-    h1: string
+    /**
+     * Sport chips. LandingV4 shows the ones an injury feed covers, the sports being played now first. `game` is the
+     * sport in a sentence ("fantasy basketball").
+     */
+    sports: { code: string; label: string; game: string }[]
+    /** The line above the headline: what the site is for. `{games}` is every sport, the ones being played now first. */
+    kicker: string
     sub: string
     check: LandingPlayerCheckCopy
+    /** Beside the check: it needs no account. */
+    checkFree: string
+    /** The way down to the League Health form, for the reader who runs a league. */
+    commishLink: string
     ctaPrimary: string
+    /** The alerts link for a member. The card beside it is a made-up player, so it cannot say "see him". */
+    ctaMember: string
     freeNote: string
     /** The App Store / Google Play badges under the hero. Store names stay in English. */
     stores: { label: string; appStoreAlt: string; playAlt: string }
@@ -210,8 +220,8 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
     meta: {
       title: 'Fantasy Sports, Lineup Alerts & Commissioner Tools | AllFantasy',
       description: `Import leagues from ${platforms}. Get fantasy lineup alerts, compare trades and explore Commissioner Hub.`,
-      ogTitle: 'Will your league survive the offseason? | AllFantasy',
-      ogDescription: 'Type your Sleeper username, pick a fantasy league and see its League Health report. Free, no account needed.',
+      ogTitle: 'Is your guy playing tonight? | AllFantasy',
+      ogDescription: 'Fantasy basketball, hockey, football and baseball. Type a player and get the answer before your lineup locks. Free, no account needed.',
     },
     nav: {
       demo: 'Demo',
@@ -229,14 +239,14 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
     },
     hero: {
       sports: [
-        { code: 'NBA', label: 'NBA' },
-        { code: 'NHL', label: 'NHL' },
-        { code: 'MLB', label: 'MLB' },
-        { code: 'NCAAB', label: 'College hoops' },
-        { code: 'NFL', label: 'NFL' },
+        { code: 'NBA', label: 'NBA', game: 'basketball' },
+        { code: 'NHL', label: 'NHL', game: 'hockey' },
+        { code: 'MLB', label: 'MLB', game: 'baseball' },
+        { code: 'NCAAB', label: 'College hoops', game: 'college hoops' },
+        { code: 'NFL', label: 'NFL', game: 'football' },
       ],
-      h1: 'Who’s starting tonight?',
-      sub: 'Check the latest injury update, see which fantasy lineups need a change and find a replacement before the game starts.',
+      kicker: 'Fantasy {games}',
+      sub: 'Type a name. Know before your fantasy lineup locks.',
       check: {
         placeholder: 'Search any player',
         filterLabel: 'Filter players by sport',
@@ -258,7 +268,10 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
         tooMany: 'Too many checks. Try again in a minute.',
         error: 'Could not check right now. Try again.',
       },
+      checkFree: 'Free. No account needed.',
+      commishLink: 'Run a league? Check its health',
       ctaPrimary: 'Get lineup alerts',
+      ctaMember: 'Check my own players',
       freeNote: 'Free. No credit card.',
       stores: { label: 'Get the app', appStoreAlt: 'Download on the App Store', playAlt: 'Get it on Google Play' },
       exampleLabel: 'example',
@@ -412,8 +425,8 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
     meta: {
       title: 'Alertas de alineación y herramientas de fantasy | AllFantasy',
       description: `Importa ligas de ${platforms}. Recibe alertas de fantasy, evalúa intercambios y usa el panel del comisionado.`,
-      ogTitle: '¿Sobrevivirá tu liga a la pretemporada? | AllFantasy',
-      ogDescription: 'Escribe tu usuario de Sleeper, elige una liga de fantasy y mira su informe de Salud de la Liga. Gratis, sin crear cuenta.',
+      ogTitle: '¿Tu jugador juega esta noche? | AllFantasy',
+      ogDescription: 'Fantasy de básquet, hockey, fútbol americano y béisbol. Escribe un jugador y entérate antes de que cierre tu alineación. Gratis, sin crear cuenta.',
     },
     nav: {
       demo: 'Demo',
@@ -431,14 +444,14 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
     },
     hero: {
       sports: [
-        { code: 'NBA', label: 'NBA' },
-        { code: 'NHL', label: 'NHL' },
-        { code: 'MLB', label: 'MLB' },
-        { code: 'NCAAB', label: 'Básquet universitario' },
-        { code: 'NFL', label: 'NFL' },
+        { code: 'NBA', label: 'NBA', game: 'básquet' },
+        { code: 'NHL', label: 'NHL', game: 'hockey' },
+        { code: 'MLB', label: 'MLB', game: 'béisbol' },
+        { code: 'NCAAB', label: 'Básquet universitario', game: 'básquet universitario' },
+        { code: 'NFL', label: 'NFL', game: 'fútbol americano' },
       ],
-      h1: '¿Quién será titular esta noche?',
-      sub: 'Consulta el parte de lesiones, descubre qué alineaciones de fantasy debes cambiar y elige un sustituto antes del partido.',
+      kicker: 'Fantasy de {games}',
+      sub: 'Escribe un nombre y entérate antes de que cierre tu alineación de fantasy.',
       check: {
         placeholder: 'Busca a cualquier jugador',
         filterLabel: 'Filtra jugadores por deporte',
@@ -460,7 +473,10 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
         tooMany: 'Demasiadas búsquedas. Intenta en un minuto.',
         error: 'No pudimos revisarlo ahora. Intenta otra vez.',
       },
+      checkFree: 'Gratis. Sin crear cuenta.',
+      commishLink: '¿Diriges una liga? Revisa su salud',
       ctaPrimary: 'Recibir alertas de alineación',
+      ctaMember: 'Revisar a mis jugadores',
       freeNote: 'Gratis. Sin tarjeta de crédito.',
       stores: { label: 'Descarga la app', appStoreAlt: 'Descárgalo en el App Store', playAlt: 'Descargar en Google Play' },
       exampleLabel: 'ejemplo',
@@ -623,7 +639,6 @@ const homeEn = {
   "survive": "Will your league survive",
   "offseason": "the offseason?",
   "reportLead": "Type your Sleeper username and pick a fantasy league. You’ll see quiet teams, missed lineups and trades, and what to fix before next season.",
-  "heroLead": "One player ruled out. Two lineups to fix.",
   "commishLead": "From one commissioner to another",
   "importLeague": "Import a league",
   "footer": "Footer",
@@ -653,7 +668,7 @@ const homeEn = {
       "Track due dates and outstanding payments. AllFantasy never holds or transfers league funds."
     ]
   ],
-  "headline": "Who’s starting",
+  "headline": "Is your guy playing",
   "tonight": "tonight?",
   "get": "Get",
   "sundays": "your Sundays",
@@ -712,7 +727,6 @@ export const homeMessages: Record<LandingLang, HomeMessages> = {
     "survive": "¿Sobrevivirá tu liga",
     "offseason": "a la pretemporada?",
     "reportLead": "Escribe tu usuario de Sleeper y elige una liga de fantasy. Verás equipos inactivos, alineaciones incompletas e intercambios, y qué arreglar antes de la próxima temporada.",
-    "heroLead": "Un titular descartado. Dos ligas en juego.",
     "commishLead": "Entre comisionados",
     "importLeague": "Importar una liga",
     "footer": "Pie de página",
@@ -742,7 +756,7 @@ export const homeMessages: Record<LandingLang, HomeMessages> = {
         "Consulta fechas y pagos pendientes. AllFantasy no guarda ni transfiere dinero."
       ]
     ],
-    "headline": "¿Quién será titular",
+    "headline": "¿Tu jugador juega",
     "tonight": "esta noche?",
     "get": "Recupera",
     "sundays": "tus domingos.",

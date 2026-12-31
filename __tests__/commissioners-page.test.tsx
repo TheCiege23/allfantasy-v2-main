@@ -109,7 +109,7 @@ describe('/ — every "For commissioners" link goes to #commissioners', () => {
     expect(commishLinks.length).toBeGreaterThanOrEqual(3)
     commishLinks.forEach((a) => expect(a.getAttribute('href')).toBe('#commissioners'))
     const line = doc.querySelector('[data-testid="landing-commish-line"]')
-    expect(doc.querySelector('.af-lp-hero')?.textContent).toContain('20+ years')
+    expect(doc.querySelector('#league-health')?.textContent).toContain('20+ years')
     expect(line?.id).toBe('commissioners')
     expect(line?.querySelector('a')?.getAttribute('href')).toContain('callbackUrl=%2Fimport')
   })
