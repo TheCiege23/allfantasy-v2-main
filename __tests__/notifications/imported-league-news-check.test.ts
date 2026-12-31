@@ -23,6 +23,8 @@ const h = vi.hoisted(() => ({
   lookups: [] as Array<{ sql: string; args: unknown[] }>,
   lookupFails: 0,
   spotsFail: 0,
+  category: 'injury',
+  followers: [] as string[],
   dispatch: vi.fn(),
   lineupCheck: vi.fn(),
 }))
@@ -72,8 +74,8 @@ vi.mock('@/lib/notifications/newsPlayerBinding', () => ({
   currentTeamForBinding: async () => 'DET',
   teamNewsSubject: () => null,
 }))
-vi.mock('@/lib/news/player-news-category', () => ({ classifyPlayerNewsCategory: () => 'injury' }))
-vi.mock('@/lib/follows/playerFollows', () => ({ listFollowerIdsForPlayerIdentity: async () => [] }))
+vi.mock('@/lib/news/player-news-category', () => ({ classifyPlayerNewsCategory: () => h.category }))
+vi.mock('@/lib/follows/playerFollows', () => ({ listFollowerIdsForPlayerIdentity: async () => h.followers }))
 vi.mock('@/lib/follows/teamFollows', () => ({ listFollowerIdsForTeam: async () => [] }))
 vi.mock('@/lib/follows/teamFollowAlerts', () => ({ resolveNewsTeam: async () => null, withinTeamFollowDailyCap: async (ids: string[]) => ids }))
 
@@ -104,6 +106,8 @@ beforeEach(() => {
   h.cache.clear()
   h.lookupFails = 0
   h.spotsFail = 0
+  h.category = 'injury'
+  h.followers = []
   h.dispatch.mockReset().mockResolvedValue({ requested: 1, delivered: 1, suppressed: 0, failed: 0 })
   h.lineupCheck.mockReset().mockImplementation(async (a: { leagueIds: string[]; startingLeagueIds: string[] }) =>
     a.leagueIds.map((leagueId) => ({ leagueId, leagueName: 'League', kind: a.startingLeagueIds.includes(leagueId) ? 'starter_out' : 'none', startName: null, benchName: null, delta: null, freeAgent: null, fixHref: null })))
@@ -177,6 +181,43 @@ describe('leagues hosted here', () => {
     team('manual', 'hosted-1'); story()
     await check()
     expect(h.spotQueries).toEqual([{ where: { OR: [{ playerName: { contains: NAME, mode: 'insensitive' } }], droppedAt: null }, take: 500 }])
+  })
+})
+
+describe('what reaches the phone (owner, 2026-12-31): only news that changes a lineup', () => {
+  const BELL = { sms: true, email: true, push: true }
+  const channels = () => Object.fromEntries((h.dispatch.mock.calls as Array<[{ userIds: string[]; skipChannels: unknown }]>).flatMap(([c]) => c.userIds.map((u) => [u, c.skipChannels])))
+  const tell = async (category: string, headline: string) => {
+    h.category = category
+    h.news.push({ id: `news-${category}`, sport: 'NFL', playerName: NAME, team: 'DET', headline, body: null, impact: 'high', publishedAt: new Date() })
+    await check()
+    expect(unsent()).toBe(0)
+  }
+  beforeEach(() => {
+    team('sleeper', '864321'); claim('864321', 'imported-starter')
+    team('sleeper', '864322', { slotType: 'bench' }); claim('864322', 'imported-bench')
+    team('manual', 'hosted-starter')
+    team('manual', 'hosted-bench', { slotType: 'bench' })
+  })
+  it('🛑 an injury: a starter by push and email, a bench player in the bell only, hosted and imported alike', async () => {
+    await tell('injury', `${NAME} ruled out Sunday`)
+    expect(channels()).toEqual({ 'imported-starter': { sms: true }, 'hosted-starter': { sms: true }, 'imported-bench': BELL, 'hosted-bench': BELL })
+  })
+  it.each([['trade', `${NAME} traded to the Bills`], ['signing', `${NAME} signs a two-year contract extension`]])('🛑 a %s: the bell only, for starters too', async (category, headline) => {
+    await tell(category, headline)
+    expect(channels()).toEqual({ 'imported-starter': BELL, 'hosted-starter': BELL, 'imported-bench': BELL, 'hosted-bench': BELL })
+  })
+  it.each([['suspension', `${NAME} suspended six games`], ['release', `Lions release ${NAME}`]])('🛑 a %s still pushes to whoever starts him: he cannot play', async (category, headline) => {
+    await tell(category, headline)
+    const push = { sms: true, email: true }
+    expect(channels()).toEqual({ 'imported-starter': push, 'hosted-starter': push, 'imported-bench': BELL, 'hosted-bench': BELL })
+  })
+  it.each([['injury', `${NAME} ruled out Sunday`], ['trade', `${NAME} traded to the Bills`]])('🛑 someone who only follows him still gets the push: %s', async (category, headline) => {
+    h.followers = ['fan', 'hosted-bench']
+    await tell(category, headline)
+    expect(channels().fan).toEqual({ sms: true, email: true })
+    // Having him on a team wins over following him, as it always has: one alert, by the roster's rule.
+    expect(channels()['hosted-bench']).toEqual(BELL)
   })
 })
 

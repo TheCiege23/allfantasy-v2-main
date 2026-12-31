@@ -1,4 +1,4 @@
-import { claimPlayerNews, planPlayerNews, markPlayerNewsTold, playerNewsDispatches, releasePlayerNews, takesAlertBeforeSending, type PlayerNewsPlan, type PlayerNewsSubject } from './playerNewsGate'
+import { BELL_ONLY, claimPlayerNews, planPlayerNews, markPlayerNewsTold, playerNewsDispatches, releasePlayerNews, rosterNewsPushes, takesAlertBeforeSending, type PlayerNewsPlan, type PlayerNewsSubject } from './playerNewsGate'
 import { statusBucket } from './playerNewsStatus'
 import { finderPlayerHref } from '@/lib/core-app/finderGuide'
 import type { PlayerNewsRelation } from '@/lib/notification-settings/playerNewsLevel'
@@ -885,12 +885,11 @@ export async function dispatchPendingPlayerNewsNotifications(input?: {
         severity:'high' as const, dedupePrefix:deliveryKey, actionHref:finderHref, actionLabel:'See his leagues',
         meta:{team:playerTeam??'Players without a current team',injuryHeadline:row.headline,sport:row.sport,newsCategory:category}}
       // Rostered, no lineup change: the bell only, and not in the digest.
-      const bellOnly = { sms: true, email: true }
-      for(const [leagueId,userIds] of byLeague) requests.push({...base,userIds:[...userIds],leagueId,category:'injury_alerts',skipChannels:bellOnly,meta:{...base.meta,lineupBellOnly:true}})
+      for(const [leagueId,userIds] of byLeague) requests.push({...base,userIds:[...userIds],leagueId,category:'injury_alerts',skipChannels:BELL_ONLY,meta:{...base.meta,lineupBellOnly:true}})
       if(gatedFollowersOnly.length)requests.push({...base,userIds:gatedFollowersOnly,leagueId:null,category:'followed_players',meta:{...base.meta,followed:true}})
       if(teamFollowersOnly.length)requests.push({...base,userIds:teamFollowersOnly,leagueId:null,category:'followed_teams',meta:{...base.meta,followedTeam:teamAbbr}})
       const gated = requests.flatMap(r => playerNewsDispatches(r, plan, newsInfo, isStarter)).map(d =>
-        d.meta?.lineupBellOnly ? { ...d, skipChannels: bellOnly, meta: { ...d.meta, playerNews: { ...(d.meta.playerNews as object), digest: false } } } : d)
+        d.meta?.lineupBellOnly ? { ...d, skipChannels: BELL_ONLY, meta: { ...d.meta, playerNews: { ...(d.meta.playerNews as object), digest: false } } } : d)
       // `delivery` is left as the gate set it: the team batch groups one headline's rows by it.
       const outgoing = [...lineupRequests, ...gated]
       const importedManagers = new Set((await claimedImportedRosters()).values())
@@ -927,9 +926,14 @@ export async function dispatchPendingPlayerNewsNotifications(input?: {
     const toldNow: string[] = []
     let anyDispatchFailed = false
 
-    for (const [leagueId, userIds] of byLeague) {
+    // A trade or a signing changes nobody's lineup: the bell only, except as `rosterNewsPushes` says.
+    const rosterSends = [...byLeague].flatMap(([leagueId, ids]) => [true, false].map(pushes => ({
+      leagueId, pushes, userIds: [...ids].filter(id => rosterNewsPushes(category, isStarter(id)) === pushes),
+    }))).filter(send => send.userIds.length > 0)
+    for (const { leagueId, userIds, pushes } of rosterSends) {
       const ok = await sendGated({
-        userIds: [...userIds],
+        userIds,
+        ...(pushes ? {} : { skipChannels: BELL_ONLY }),
         category: isInjury ? 'injury_alerts' : 'league_announcements',
         type: isInjury ? 'player_injury_update' : 'player_news_update',
         title,
@@ -940,7 +944,7 @@ export async function dispatchPendingPlayerNewsNotifications(input?: {
         meta: { playerName: row.playerName, team: playerTeam, sport: row.sport, newsCategory: category },
       }, plan, newsInfo, isStarter)
       if (!ok) { anyDispatchFailed = true; continue }
-      recipients += userIds.size
+      recipients += userIds.length
       toldNow.push(...userIds)
     }
 

@@ -59,12 +59,14 @@ export function createTeamInjuryNewsBatch(budget?: { exhausted(): boolean }) {
     }
     const members=[...new Map(entries.map(e=>[e.request.meta?.injuryHeadline??e.request.dedupePrefix??e.request.body,e.request])).values()]
     repeatsSuppressed+=entries.length-members.length
+    // One headline can be bell-only for a player they have and a push for one they follow. They asked for the second.
+    const quiet=entries.every(e=>e.request.skipChannels?.push)
     const digest=createHash('sha256').update(JSON.stringify([first.request.category,first.request.leagueId,first.request.meta?.team,members.map(m=>m.dedupePrefix??m.body).sort()])).digest('hex')
     try {
      const result=await dispatchNotification({...first.request,userIds:[first.user],
       title:String(first.request.meta?.teamName??first.request.meta?.team)+': injury update',
       body:members.map(m=>m.body??m.title).join('\n'),
-      dedupePrefix:'team-injury-news:'+digest,skipChannels:{...first.request.skipChannels,sms:true},
+      dedupePrefix:'team-injury-news:'+digest,skipChannels:{...first.request.skipChannels,sms:true,push:quiet||undefined},
       meta:{...first.request.meta,playerName:undefined,playerCount:members.length,pushTag:'team-injury-news:'+digest,
        // The digest lists every player the batched message names.
        ...(first.request.meta?.playerNews?{playerNews:{...(first.request.meta.playerNews as object),playerName:members.map(m=>(m.meta?.playerNews as {playerName?:string}|undefined)?.playerName??m.title).join(', ')}}:{})},
