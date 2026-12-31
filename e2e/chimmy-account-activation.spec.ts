@@ -1,0 +1,96 @@
+import { test, expect } from '@playwright/test'
+import { PrismaClient } from '@prisma/client'
+import { randomUUID, createHash } from 'node:crypto'
+import bcrypt from 'bcryptjs'
+
+// Run only on the disposable PostgreSQL instance from the onboarding CI job.
+// Never point this fixture at a deployed service or a developer's regular data.
+const isCiDatabase = (value?: string) => {
+  if (!value) return false
+  const url = new URL(value)
+  return url.hostname === '127.0.0.1' && url.port === '5432' && url.pathname === '/allfantasy_ci'
+}
+const sports = ['NFL', 'NBA', 'NHL', 'MLB', 'NCAAF', 'NCAAB', 'SOCCER'] as const
+const tiers = ['free', 'pro', 'war_room', 'commissioner', 'supreme', 'wallet'] as const
+test.describe('Chimmy account activation @db', () => {
+  test.skip(!isCiDatabase(process.env.DATABASE_URL) || !isCiDatabase(process.env.DIRECT_URL) || !process.env.CI,
+    'Requires the disposable onboarding database')
+  test.describe.configure({ mode: 'default', retries: 0 })
+  let db: PrismaClient
+  const run = randomUUID().slice(0, 8)
+  test.beforeAll(async () => {
+    db = new PrismaClient()
+    const startTime = new Date()
+    for (const sport of sports) {
+      await db.sportsGame.create({ data: {
+        sport, startTime, status: 'scheduled', homeTeam: 'Home ' + run, awayTeam: 'Away ' + run,
+        source: 'chimmy_ci', externalId: run, expiresAt: new Date(Date.now() + 3600000),
+      } })
+    }
+  })
+  test.afterAll(async () => { await db?.$disconnect() })
+  for (const [i, tier] of tiers.entries()) {
+    test(tier + ' signs in, reads only its wallet, and gets seven sport counts without a debit', async ({ request, baseURL }) => {
+      test.setTimeout(240000)
+      expect(new URL(baseURL!).hostname).toMatch(/^(127\.0\.0\.1|localhost)$/)
+      const password = randomUUID() + 'Qa!'
+      const username = 'chim' + run + i
+      const paid = tier !== 'free' && tier !== 'wallet'
+      const limit = paid ? 100 : 2
+      const used = [0, 99, 0, 100, 1, 2][i]
+      const balance = [0, 40, 21, 0, 32, 90][i]
+      const now = new Date()
+      const day = new Date(now.toISOString().slice(0, 10) + 'T00:00:00Z')
+      const tomorrow = new Date(+day + 86400000)
+      const { id } = await db.appUser.create({ data: {
+        username, email: username + '@example.invalid', emailVerified: now,
+        passwordHash: await bcrypt.hash(password, 10), passwordSetAt: now,
+      } })
+      await db.userProfile.create({ data: { userId: id, timezone: 'UTC', ageConfirmedAt: now, onboardingCompletedAt: now } })
+      if (paid) await db.adminSubscriptionGrant.create({ data: {
+        userId: id, tier, expiresAt: tomorrow, grantedByAdminId: 'ci', grantedByEmail: 'ci@example.invalid',
+      } })
+      await db.userTokenBalance.create({ data: { userId: id, balance } })
+      const endpoint = (paid ? 'chimmy_plan:' : 'chimmy_free:') + createHash('sha256').update(id).digest('hex').slice(0, 20)
+      const counter = await db.apiRateLimitRecord.create({ data: {
+        provider: 'ai_daily', endpoint, callsMade: used, callsLimit: limit, windowStart: day, windowEnd: tomorrow,
+      } })
+      const path = '/api/chat/chimmy'
+      expect((await request.get(path, { timeout: 120000 })).status()).toBe(401)
+      const { csrfToken } = await (await request.get('/api/auth/csrf')).json()
+      await request.post('/api/auth/callback/credentials', {
+        form: { login: username, password, csrfToken, json: 'true', callbackUrl: baseURL! }, maxRedirects: 0,
+      })
+      expect((await (await request.get('/api/auth/session')).json()).user?.id).toBe(id)
+      const ask = async (message: string, fields: Record<string, string> = {}, status = 200) => {
+        const res = await request.post(path, { multipart: { message, ...fields }, headers: { origin: baseURL! }, timeout: 90000 })
+        expect(res.status(), message).toBe(status)
+        return res.json()
+      }
+      const mine = await ask('Show my token balance')
+      expect(mine).toMatchObject({ tokenSpend: null, source: 'chimmy_read', meta: { free: true, readStatus: 'answered' } })
+      expect(mine.response).toContain(`Balance ${balance} tokens.`)
+      expect(mine.response).toContain(`${limit - used} of ${limit} included answers left`)
+      const shared = await ask('Show my token balance', { chimmyVisibility: 'public' })
+      expect(shared.meta.readStatus).toBe('blocked')
+      expect(shared.response).not.toContain('Balance ')
+      for (const sport of sports) {
+        const res = await ask('How many ' + sport + ' games today?')
+        expect(res).toMatchObject({ tokenSpend: null, helpTopic: 'schedule', meta: { free: true } })
+        expect(res.response).toMatch(new RegExp(sport + ' • [1-9]'))
+      }
+      const preview = await ask('When is the NFL draft?', {
+        assistantMode: 'fast_take', analysisPreviewVersion: '1', requestId: randomUUID(),
+      }, 409)
+      expect(preview.analysisPreview).toMatchObject({
+        access: used < limit ? 'daily_answer' : 'tokens', dailyRemaining: limit - used, dailyLimit: limit,
+      })
+      if (used === limit) {
+        expect(preview.analysisPreview.tokenCost).toBeGreaterThan(0)
+        expect(preview.analysisPreview.canUnlock).toBe(balance >= preview.analysisPreview.tokenCost)
+      }
+      expect((await db.userTokenBalance.findUniqueOrThrow({ where: { userId: id } })).balance).toBe(balance)
+      expect((await db.apiRateLimitRecord.findUniqueOrThrow({ where: { id: counter.id } })).callsMade).toBe(used)
+    })
+  }
+})
