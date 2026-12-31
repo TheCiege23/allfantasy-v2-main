@@ -18,7 +18,7 @@ import { loadBigBrotherRosterLinks } from './rosterLinks'
 const SEASON_ACTOR = 'system:big-brother-season'
 
 /** League states a finished season moves to `completed`; the archive refuses anything else. */
-const STATES_BEFORE_COMPLETION = ['setup', 'pre_draft', 'drafting', 'post_draft', 'in_season', 'playoffs']
+const STATES_BEFORE_COMPLETION = ['setup', 'pre_draft', 'drafting', 'post_draft', 'in_season', 'playoffs'] as const
 
 export interface BigBrotherFinishInput {
   rosters: Array<{ id: string; points: number }>
@@ -88,7 +88,7 @@ export async function finishBigBrotherSeason(leagueId: string, seasonYear: numbe
       update: record,
     })
     if (newer) return
-    await tx.league.updateMany({ where: { id: leagueId, lifecycleState: { in: STATES_BEFORE_COMPLETION } }, data: { lifecycleState: 'completed' } })
+    await tx.league.updateMany({ where: { id: leagueId, lifecycleState: { in: [...STATES_BEFORE_COMPLETION] } }, data: { lifecycleState: 'completed' } })
     const status = nativeLeagueStatusForLifecycle('completed')
     if (status) {
       await tx.league.updateMany({ where: { id: leagueId, lifecycleState: 'completed', platform: { in: [...NATIVE_PLATFORM_VALUES], mode: 'insensitive' } }, data: { status } })

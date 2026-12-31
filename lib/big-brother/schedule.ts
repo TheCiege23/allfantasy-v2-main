@@ -69,7 +69,7 @@ function resolvePlannedDeadlines(config: DeadlineConfig, cycle: ScheduleCycle, t
   for (const event of BB_DEADLINES) {
     // Scores decide the Head of Household, not a clock: the round moves when its fantasy week is final.
     if (event.key === 'hoh') { result.hoh = null; continue }
-    let start = timing.opened[event.phase] ?? previous
+    let start: Date | null = timing.opened[event.phase] ?? previous
     // A commissioner can open the vote later than the round reaches it; the vote then closes counted from there.
     if (event.key === 'eviction' && start && result.voting_open && result.voting_open > start) start = result.voting_open
     const override = event.key === 'eviction' ? cycle.voteDeadlineAt : event.key === 'voting_open' ? cycle.voteOpenedAt : null
