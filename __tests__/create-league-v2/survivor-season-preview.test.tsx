@@ -25,14 +25,14 @@ describe('SurvivorSeasonPreview', () => {
   })
 
   it('says nothing when the season cannot be planned, leaving the one message to Needs attention', () => {
-    // 12 December 2026: new NFL leagues join 2027, whose schedule is not on file.
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-12T17:00:00Z') })
+    // 12 December 2027: new NFL leagues join 2028, whose schedule is not on file.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-12-12T17:00:00Z') })
     const { container } = render(<SurvivorSeasonPreview state={nflSurvivor as never} />)
     expect(container.innerHTML).toBe('')
     const issues = analyzeCreateLeagueCompletion(nflSurvivor as never).filter((issue) => issue.code === 'survivor_unavailable')
     expect(issues).toEqual([{
       code: 'survivor_unavailable',
-      message: 'Available once the 2027 NFL schedule is confirmed.',
+      message: 'Available once the 2028 NFL schedule is confirmed.',
     }])
   })
 })

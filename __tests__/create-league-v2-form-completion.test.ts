@@ -218,11 +218,11 @@ describe('payload normalization unchanged after form layer', () => {
     })
 
     it("when next season's schedule is not on file, says so in plain words instead of 'not enough season'", () => {
-      // NFL, 10 December 2026: new leagues join the 2027 season, whose schedule is not out yet.
-      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-10T17:00:00Z') })
+      // NFL, 10 December 2027: new leagues join the 2028 season, whose schedule is not out yet.
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-12-10T17:00:00Z') })
       const state = { ...nbaSurvivor(12, ''), sport: 'NFL' as const, scoringPresetId: 'ppr', draftScheduleLater: true }
       const issue = analyzeCreateLeagueCompletion(state).find((i) => i.code === 'survivor_unavailable')
-      expect(issue?.message).toBe('Available once the 2027 NFL schedule is confirmed.')
+      expect(issue?.message).toBe('Available once the 2028 NFL schedule is confirmed.')
     })
 
     it('a draft date that leaves too little season is fixed on the Draft step, with the last day that fits', () => {

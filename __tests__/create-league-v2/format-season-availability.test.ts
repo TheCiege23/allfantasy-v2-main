@@ -30,9 +30,16 @@ describe('getFormatSeasonAvailability', () => {
   })
 
   it('names the season new leagues already join when that season is not verified yet', () => {
-    // NFL, 10 December 2026: new leagues join 2027, whose calendar is not on file. Back FOR 2027.
-    expect(getFormatSeasonAvailability('NFL', 'survivor', at('2026-12-10T17:00:00Z')))
-      .toEqual({ available: false, backOn: null, backForSeason: 2027 })
+    // NFL, 10 December 2027: new leagues join 2028, whose calendar is not on file. Back FOR 2028.
+    expect(getFormatSeasonAvailability('NFL', 'survivor', at('2027-12-10T17:00:00Z')))
+      .toEqual({ available: false, backOn: null, backForSeason: 2028 })
+  })
+
+  it('offers football Survivor all winter for 2027, whose dates are on file', () => {
+    for (const sport of ['NFL', 'NCAAF'] as const) {
+      expect(getFormatSeasonAvailability(sport, 'survivor', at('2026-12-30T17:00:00Z'))).toEqual({ available: true })
+      expect(getFormatSeasonAvailability(sport, 'survivor', at('2027-08-20T17:00:00Z'))).toEqual({ available: true })
+    }
   })
 
   it('never greys a format that has no season-length rule', () => {
@@ -43,7 +50,7 @@ describe('getFormatSeasonAvailability', () => {
 
   it('opens college-football Survivor before the verified season and waits for the next calendar after it closes', () => {
     expect(getFormatSeasonAvailability('NCAAF', 'survivor', at('2026-08-23T12:00:00Z'))).toEqual({ available: true })
-    expect(getFormatSeasonAvailability('NCAAF', 'survivor', at('2026-12-20T17:00:00Z')))
-      .toEqual({ available: false, backOn: null, backForSeason: 2027 })
+    expect(getFormatSeasonAvailability('NCAAF', 'survivor', at('2027-12-20T17:00:00Z')))
+      .toEqual({ available: false, backOn: null, backForSeason: 2028 })
   })
 })
