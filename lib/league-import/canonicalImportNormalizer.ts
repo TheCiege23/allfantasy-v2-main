@@ -532,6 +532,12 @@ export function buildCanonicalImportBundle(normalized: NormalizedImportResult): 
         statKey: r.stat_key,
         pointsValue: r.points_value,
         ...(rule.conditional === true ? { conditional: true } : {}),
+        ...(typeof rule.lower === 'number' ? { lower: rule.lower } : {}),
+        ...(typeof rule.upper === 'number' ? { upper: rule.upper } : {}),
+        ...(rule.positionRule === true ? { positionRule: true } : {}),
+        ...(rule.perUnit === true ? { perUnit: true } : {}),
+        ...(rule.once === true ? { once: true } : {}),
+        ...(typeof rule.position_type === 'string' ? { positionType: rule.position_type } : {}),
         ...(positions.length > 0 ? { positions } : {}),
         ...(statName ? { statName } : {}),
       })

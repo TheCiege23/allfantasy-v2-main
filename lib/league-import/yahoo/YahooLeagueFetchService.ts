@@ -827,6 +827,13 @@ function parseYahooSettings(settingsData: any): YahooImportSettings | null {
     .map((stat) => ({
       statId: String(stat.stat_id),
       value: parseNumber(stat.value, 0) ?? 0,
+      ...(stat.bonuses ? { bonuses: getYahooCollectionItems(stat.bonuses)
+        .map(wrapper => mergeYahooEntityFragments(wrapper, 'bonus'))
+        .flatMap(bonus => {
+          const target = parseNumber(bonus.target, null)
+          const points = parseNumber(bonus.points, null)
+          return target == null || points == null ? [] : [{ target, points }]
+        }) } : {}),
     }))
 
   return {

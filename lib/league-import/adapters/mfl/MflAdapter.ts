@@ -173,6 +173,10 @@ export const MflAdapter: ILeagueImportAdapter<MflImportPayload> = {
       return {
         stat_key: `mfl_stat_${rule.code}`,
         points_value: rule.points,
+        ...(rule.positionRule ? { positionRule: true } : {}),
+        ...(rule.perUnit ? { perUnit: true } : {}),
+        ...(rule.once ? { once: true } : {}),
+        ...(rule.conditional ? { conditional: true, lower: rule.lower, upper: rule.upper } : {}),
         ...(positions.length > 0 ? { positions } : {}),
         ...(name ? { stat_name: name } : {}),
       }

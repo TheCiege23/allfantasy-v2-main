@@ -33,6 +33,9 @@ function lazy<T>(fn: () => T): PromiseLike<T> {
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
+    // The league is still hosted on Fleaflicker and has no pending manager claims.
+    league: { findUnique: () => lazy(() => ({ settings: {} })) },
+    leagueManagerClaim: { findMany: () => lazy(() => []) },
     roster: {
       findMany: ({ where }: any) => lazy(() => db.rosters.filter((r) => r.leagueId === where.leagueId).map((r) => ({ ...r }))),
       update: ({ where, data }: any) =>

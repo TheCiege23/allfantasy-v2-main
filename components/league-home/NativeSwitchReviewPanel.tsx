@@ -146,6 +146,14 @@ export function NativeSwitchReviewPanel({ report, review, onCancel, onSaved }: {
       {scoring ? (
         <section className="space-y-2">
           <h4 className="font-black">Scoring for the next season</h4>
+          {scoring.categories.some(row => row.key.startsWith('native_')) ? (
+            <p data-testid="native-scoring-details" className="text-sm text-emerald-200">
+              Imported scoring includes {scoring.categories.filter(row => row.key.startsWith('native_')).length} individual rules below. Their original values apply automatically.
+            </p>
+          ) : null}
+          {scoring.detailRules?.length ? <p className="break-words text-xs text-amber-100">
+            These rules need play details that may be missing from weekly totals. Check the game stats for {scoring.detailRules.join(', ')}.
+          </p> : null}
           {scoring.missing ? <p>We couldn’t read the scoring rules. Start with AllFantasy defaults or edit the points below.</p> : null}
           {scoring.omitted.length ? <p className="break-words text-sm text-amber-100">Unavailable rules will be left out, including {scoring.omitted.join(', ')}.</p> : null}
           {scoring.approximated.length ? <p className="break-words text-sm text-amber-100">Combined rules share one value for {scoring.approximated.join(', ')}.</p> : null}
@@ -157,7 +165,7 @@ export function NativeSwitchReviewPanel({ report, review, onCancel, onSaved }: {
               </ul>
             </details>
           ) : null}
-          <p className="text-xs leading-5 text-white/70">Adjust a supported stat to replace a missing rule. Set a value to zero to turn it off. Past scores stay the same.</p>
+          <p className="text-xs leading-5 text-white/70">{scoring.omitted.length ? 'Adjust a supported stat to replace a missing rule. ' : ''}Set a value to zero to turn it off. Past scores stay the same.</p>
           <label className="block text-xs font-bold">Find a scoring stat
             <input type="search" className={control + ' mt-1 w-full text-base'} placeholder="Passing, rushing, tackles…" value={filter} onChange={e => setFilter(e.target.value)} />
           </label>
@@ -178,14 +186,14 @@ export function NativeSwitchReviewPanel({ report, review, onCancel, onSaved }: {
           {invalid ? <p role="alert">Enter points between −1000 and 1000 for each stat.</p> : null}
           <label className="flex min-h-[44px] items-start gap-2 text-sm">
             <input type="checkbox" data-testid="accept-scoring" className="mt-1 h-4 w-4 shrink-0" checked={accepted} onChange={e => setAccepted(e.target.checked)} />
-            <span>Use these point values and accept the scoring changes listed above.</span>
+            <span>{scoring.omitted.length || scoring.approximated.length || scoring.missing ? 'Use these point values and accept the scoring changes listed above.' : 'Use my edited point values when switching.'}</span>
           </label>
         </section>
       ) : null}
       {report.confirmCommissioner ? <ConfirmHostCommissioner platformLabel={report.platformLabel ?? 'the original platform'} checked={confirmed} onChange={setConfirmed} /> : null}
       {error ? <p role="alert" className="text-sm text-amber-200">{error}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <button type="button" data-testid="save-switch-review" disabled={invalid || (!!report.confirmCommissioner && !confirmed)}
+        <button type="button" data-testid="save-switch-review" disabled={invalid || (!!report.confirmCommissioner && !confirmed) || (!!scoring && !accepted && !scoring.missing && !scoring.omitted.length && !scoring.approximated.length && Object.keys(adjustments).length > 0)}
           className="af-readiness-primary min-h-[44px] rounded-lg px-4 text-xs font-extrabold disabled:opacity-50" onClick={save}>{busy ? 'Saving…' : 'Save review'}</button>
         <button type="button" className={button} onClick={onCancel}>Cancel</button>
       </div>

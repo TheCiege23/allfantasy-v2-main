@@ -1,3 +1,4 @@
+import { nflRuleUnits } from '@/lib/nfl-scoring/nflPointRules'
 import type { ScoringCategory } from '@/lib/sportConfig/types'
 
 /** Authoritative pure category math, shared by live scoring and recorded replays. */
@@ -8,8 +9,9 @@ function bonusBaseYardsKey(catKey: string): string | null {
   return null
 }
 
-export function pointsForCategory(cat: ScoringCategory, rawStats: Record<string, number>): number {
+export function pointsForCategory(cat: ScoringCategory, rawStats: Record<string, number>, position?: string | null): number {
   const pts = cat.defaultPoints
+  if (cat.nflRule) return pts * nflRuleUnits(cat.nflRule, rawStats, position)
   if (cat.minForBonus != null) {
     const base = bonusBaseYardsKey(cat.key)
     if (!base) return 0
@@ -41,11 +43,12 @@ export function scoreStatsWithCategories(
   categories: ScoringCategory[],
   rawStats: Record<string, number>,
   overrides: Record<string, number> = {},
+  position?: string | null,
 ): number {
   let sum = 0
   for (const cat of categories) {
     const mult = overrides[cat.key] ?? cat.defaultPoints
-    sum += pointsForCategory({ ...cat, defaultPoints: mult }, rawStats)
+    sum += pointsForCategory({ ...cat, defaultPoints: mult }, rawStats, position)
   }
   return sum
 }

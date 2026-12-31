@@ -57,6 +57,7 @@ export type NativeReadinessCode =
   | 'reserve_capacity'
   | 'scoring_not_carried'
   | 'scoring_inexact'
+  | 'scoring_play_details'
 
 export type NativeReadinessItem = {
   code: NativeReadinessCode
@@ -299,6 +300,11 @@ export async function checkNativeReadiness(db: Db, leagueId: string, now: Date =
   if (review) {
     applyPlayerReview(translated, review.players)
     for (const row of review.players) if (row.selected && translated.collisions.includes(row.selected.id)) row.conflict = true
+    if (review.scoring?.detailRules.length) items.push({
+      code: 'scoring_play_details', severity: 'heads_up', title: 'Some scoring rules need individual play details',
+      action: 'Check these rules in the review. If the feed only reports a combined total, AllFantasy cannot award the split points automatically.',
+      ...capped(review.scoring.detailRules),
+    })
     const score = items.findIndex(item => item.code === 'scoring_not_carried' || item.code === 'scoring_inexact')
     if (score >= 0 && review.scoring) {
       if (review.scoring.accepted) items.splice(score, 1)

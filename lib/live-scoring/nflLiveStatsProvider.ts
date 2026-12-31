@@ -1,3 +1,4 @@
+import { addNflPointPlays } from '@/lib/live/nflPointPlays'
 import { fetchNflWeekPlayerMap } from '@/lib/workers/providers/survivorSleeper'
 export { fetchNflWeekPlayerMap } from '@/lib/workers/providers/survivorSleeper'
 /**
@@ -147,6 +148,8 @@ export class NflLiveStatsProvider implements LiveStatsProvider {
       const normalized = defense ? normalizeNflTeamDefenseWeeklyStats(raw) : normalizeNflWeeklyStats(raw)
       if (Object.keys(normalized).length > 0) out.set(playerId, normalized)
     }
+    // Keep the weekly feed available even when play detail has not arrived.
+    if (seasonType === 'regular') await addNflPointPlays(this.prisma, query.season, query.week, out).catch(() => undefined)
     return out
   }
 }

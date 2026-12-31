@@ -1,3 +1,4 @@
+import { saveNflPointPlays } from './nflPointPlays'
 import { prisma } from '@/lib/prisma'
 import { cacheBusted } from '@/lib/scores/gameScoreProviders'
 import { normaliseStatus } from './rollingInsightsAdapter'
@@ -210,9 +211,11 @@ export async function refreshPlayByPlayFeed(now: Date = new Date()): Promise<Fee
        * Derivation is cumulative: each poll re-reads the whole plays array, so
        * the line written is always the complete one, not a delta to merge.
        */
-      if (high > since) {
+      // A reversal may change the game without advancing the cursor.
+      if (high > since || game.plays.some(play => play.isReversed)) {
         const meta = await gameWeekMeta(game.gameId)
-        const persisted = await persistIdpForGame(game, meta).catch(() => null)
+        await saveNflPointPlays(prisma, game, meta).catch(() => null)
+        const persisted = high > since ? await persistIdpForGame(game, meta).catch(() => null) : null
         idpWritten += persisted?.playersWritten ?? 0
       }
 

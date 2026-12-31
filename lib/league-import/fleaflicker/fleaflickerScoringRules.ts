@@ -52,8 +52,7 @@ interface NormalizedFleaflickerRule {
    *
    * ⚠ For a flat bonus rule (no `forEvery`, no `pointsPer` — 10 of 48) this is
    * `points.value`, which is the whole bonus rather than a rate. The two are
-   * distinguishable downstream only via `description`/bounds, which is a real
-   * limit of the canonical shape and is recorded rather than papered over.
+   * distinguished downstream by the preserved bounds and once flag.
    */
   points_value: number
   /** Omitted entirely when the rule applies to every position. */
@@ -61,6 +60,9 @@ interface NormalizedFleaflickerRule {
   /** Human-resolvable name, the way MFL rules are resolved. */
   stat_name?: string
   conditional?: true
+  lower?: number
+  upper?: number
+  once?: boolean
 }
 
 function numberOr(value: unknown, fallback: number | null): number | null {
@@ -78,7 +80,10 @@ function numberOr(value: unknown, fallback: number | null): number | null {
 export function ruleRate(rule: FleaflickerScoringRule): number | null {
   const per = numberOr(rule.pointsPer?.value, null)
   if (per != null) return per
-  return numberOr(rule.points?.value, null)
+  const points = numberOr(rule.points?.value, null)
+  // Integer unit rates can omit pointsPer, e.g. 4 points for 2 sacks.
+  const every = numberOr(rule.forEvery, null)
+  return points != null && every != null && every > 1 ? points / every : points
 }
 
 /**
@@ -132,6 +137,9 @@ export function normalizeFleaflickerScoringRules(
         points_value: rate,
         ...(rule.isBonus || rule.boundLower != null || rule.boundUpper != null || rule.rangeType
           ? { conditional: true as const } : {}),
+        ...(rule.boundLower != null ? { lower: rule.boundLower } : {}),
+        ...(rule.boundUpper != null ? { upper: rule.boundUpper } : {}),
+        ...(rule.isBonus && !rule.forEvery ? { once: true } : {}),
         ...(positions ? { positions } : {}),
         ...(statName ? { stat_name: statName } : {}),
       })

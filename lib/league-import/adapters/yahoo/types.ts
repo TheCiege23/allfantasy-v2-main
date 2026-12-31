@@ -33,7 +33,7 @@ export interface YahooImportSettings {
     enabled: boolean | null
     positionType: string | null
   }>
-  statModifiers: Array<{ statId: string; value: number }>
+  statModifiers: Array<{ statId: string; value: number; bonuses?: Array<{ target: number; points: number }> }>
   raw: Record<string, unknown>
 }
 

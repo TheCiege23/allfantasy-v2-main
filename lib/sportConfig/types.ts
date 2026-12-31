@@ -3,6 +3,7 @@
  */
 
 export type ScoringCategory = {
+  nflRule?: import('@/lib/nfl-scoring/nflPointRules').NflPointRule
   key: string
   label: string
   defaultPoints: number

@@ -21,6 +21,7 @@ import {
 import type { ScoringCategory } from '@/lib/sportConfig/types'
 import { commissionerScoringForSeason } from './commissionerScoringHistory'
 import { readPositionPremium, type PositionPremium } from '@/lib/scoring/positionPremium'
+import { readNflPointRules } from '@/lib/nfl-scoring/nflPointRules'
 import { bridgeUiRulesToEngineCategoryPoints } from '@/lib/nfl-scoring/scoringKeyBridge'
 import { importedNcaafScoring } from './importedNcaafScoring'
 import { hostProScoring, importedProScoring, isHostScoredProLeague } from './importedProScoring'
@@ -147,6 +148,17 @@ export function resolveLeagueScoringRules(league: {
       overrides = imported.overrides
     } else {
       overrides = bridgeSportUiScoringStore(cfg.sport, league.settings) ?? bridgeLegacyNflScoringConfig(league)
+      if (cfg.sport === 'NFL') {
+        const rules = readNflPointRules(settings?.nfl_scoring_config)
+        if (rules.length) {
+          // A provider rulebook is complete. Never add a preset's awards to its own tiers.
+          overrides = { ...Object.fromEntries(categories.map(c => [c.key, 0])), ...overrides }
+          categories = [...categories, ...rules.map((rule, index) => ({
+            key: 'native_' + index, label: rule.label, defaultPoints: rule.points, isToggleable: false,
+            group: 'imported', sport: 'NFL', nflRule: rule,
+          }))]
+        }
+      }
     }
   }
   categories = applyScoringPresetToRecPoints(categories, preset, overrides)
