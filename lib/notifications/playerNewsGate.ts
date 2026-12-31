@@ -140,12 +140,12 @@ export type InjuryNewsSender = 'injury_sync' | 'news_check'
 /**
  * Must this person's alert be taken (`claimPlayerNews`) before it is sent? Both senders ask here, so they agree.
  *
- * Yes where both of them reach the same person: every manager in the sports of ./hostedRosterAlerts.ts, and in
- * any sport a manager who claimed a team imported from another platform (./importedRosterAccounts.ts). A
- * football or college football manager with only hosted leagues keeps plan-then-mark.
+ * Yes where both of them can reach the same person: everybody in the sports of ./hostedRosterAlerts.ts, and in
+ * any sport everybody in `managers`: whoever has this player on a team, hosted or imported, or claimed any
+ * imported team. Somebody who only follows him hears from the news check alone and keeps plan-then-mark.
  */
-export function takesAlertBeforeSending(sport: string, userId: string, importedManagers: ReadonlySet<string>): boolean {
-  return isHostedAlertSport(sport) || importedManagers.has(userId)
+export function takesAlertBeforeSending(sport: string, userId: string, managers: ReadonlySet<string>): boolean {
+  return isHostedAlertSport(sport) || managers.has(userId)
 }
 
 /** The told record starts over at midnight Eastern, while west coast games are still being played. */

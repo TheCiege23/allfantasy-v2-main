@@ -3,7 +3,8 @@ import { statusBucket } from './playerNewsStatus'
 import { finderPlayerHref } from '@/lib/core-app/finderGuide'
 import type { PlayerNewsRelation } from '@/lib/notification-settings/playerNewsLevel'
 import { createTeamInjuryNewsBatch } from './teamInjuryNewsBatch'
-import { loadClaimedImportedRosters } from './importedRosterAccounts'
+import { claimedImportedRostersOnce, loadClaimedImportedRosters, type ClaimedImportedRosters } from './importedRosterAccounts'
+import { HOSTED_LEAGUE } from './hostedRosterAlerts'
 import { resolveLineupImpacts } from './lineupImpact'
 import { lineupImpactCopy } from './lineupImpactCopy'
 import type { DispatchNotificationParams } from './NotificationDispatcher'
@@ -50,7 +51,6 @@ import { listFollowerIdsForTeam } from '@/lib/follows/teamFollows'
 import { resolveNewsTeam, withinTeamFollowDailyCap } from '@/lib/follows/teamFollowAlerts'
 import { alreadyToldAbout, recordToldAbout, type PlayerNewsIdentity } from '@/lib/notifications/playerNewsRepeatGuard'
 import { getTeamInfo } from '@/lib/team-abbrev'
-import { isNativePlatform } from '@/lib/league/isNativeLeague'
 
 /**
  * Kept back from the lineup checks so the alerts already queued can still go out. They are all sent at the end
@@ -128,15 +128,15 @@ const CATEGORY_LABELS: Record<string, string> = {
  * nothing (2026-12-30). Those answer to whoever claimed the team (./importedRosterAccounts.ts), and an imported
  * team nobody claimed tells nobody.
  *
- * ⚠ CLAIMED TEAMS HAVE THEIR OWN QUERY, WITH NO LIMIT. A star is on more than a thousand imported teams, so the
- * 500 rows of the first query are mostly teams nobody here owns. It is left as it was for hosted leagues, which
- * means a hosted team can still fall outside those 500 (75 of 779 hosted players had more rows, 2026-12-30).
+ * ⚠ TWO QUERIES, EACH ASKING ONLY FOR TEAMS SOMEBODY HERE HAS, AND NEITHER WITH A LIMIT. A star is on more than a
+ * thousand imported teams, so one query with a limit returned mostly teams nobody here owns, and could leave out
+ * the hosted managers of 75 of 779 players (2026-12-30). A limit here only ever decides who is not told.
  */
 async function rosterRowsForBinding(
   binding: NewsPlayerBinding,
   newsName: string,
   sport: string | null | undefined,
-  claimedImportedRosters: () => Promise<Map<string, string>> = loadClaimedImportedRosters,
+  claimedImportedRosters: ClaimedImportedRosters = loadClaimedImportedRosters,
 ): Promise<Array<{ slotType?: string | null; roster: { ownerId: string; leagueId: string } | null }> | null> {
   if (binding.kind !== 'resolved') return []
   const sk = String(sport ?? '').trim().toUpperCase()
@@ -148,17 +148,16 @@ async function rosterRowsForBinding(
   }
   const select = {
     playerId: true, playerName: true, team: true, sport: true, slotType: true, rosterId: true,
-    roster: { select: { ownerId: true, leagueId: true, season: { select: { league: { select: { platform: true } } } } } },
+    roster: { select: { ownerId: true, leagueId: true } },
   } as const
   try {
     const accounts = await claimedImportedRosters()
-    const [stored, imported] = await Promise.all([
-      prisma.redraftRosterPlayer.findMany({ where: named, select, take: 500 }),
+    const [hosted, imported] = await Promise.all([
+      prisma.redraftRosterPlayer.findMany({ where: { ...named, roster: { season: { league: HOSTED_LEAGUE } } }, select }),
       accounts.size
         ? prisma.redraftRosterPlayer.findMany({ where: { ...named, rosterId: { in: [...accounts.keys()] } }, select })
         : [],
     ])
-    const hosted = stored.filter((r) => isNativePlatform(r.roster?.season?.league?.platform))
     const claimed = imported.flatMap((r) => {
       const ownerId = accounts.get(r.rosterId)
       return ownerId && r.roster ? [{ ...r, roster: { ...r.roster, ownerId } }] : []
@@ -518,9 +517,8 @@ export async function dispatchPendingPlayerNewsNotifications(input?: {
   let ledgerUnpersisted = 0
   const stamped: string[] = []
   const injuryBatch = createTeamInjuryNewsBatch(input?.budget)
-  // Read once a run, and only when a story has a player to look for. A failed read is tried again by the next story.
-  let claimedRead: Promise<Map<string, string>> | null = null
-  const claimedImportedRosters = () => (claimedRead ??= loadClaimedImportedRosters().catch((e) => { claimedRead = null; throw e }))
+  // Read once a run, and only when a story has a player to look for.
+  const claimedImportedRosters = claimedImportedRostersOnce()
 
   /*
    * 🛑 "CONSIDERED" AND "DELIVERED" WERE ONE STAMP. Every row looked at was stamped
@@ -892,8 +890,8 @@ export async function dispatchPendingPlayerNewsNotifications(input?: {
         d.meta?.lineupBellOnly ? { ...d, skipChannels: BELL_ONLY, meta: { ...d.meta, playerNews: { ...(d.meta.playerNews as object), digest: false } } } : d)
       // `delivery` is left as the gate set it: the team batch groups one headline's rows by it.
       const outgoing = [...lineupRequests, ...gated]
-      const importedManagers = new Set((await claimedImportedRosters()).values())
-      const takesFirst = (user: string) => takesAlertBeforeSending(row.sport, user, importedManagers)
+      const teamManagers = new Set([...rostered, ...(await claimedImportedRosters()).values()])
+      const takesFirst = (user: string) => takesAlertBeforeSending(row.sport, user, teamManagers)
       if (!outgoing.length) { await settle(row, 'all-suppressed'); continue }
       injuryBatch.add(outgoing,async (users,failed)=>{
         const toldNow=[...users]
