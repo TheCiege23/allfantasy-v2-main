@@ -375,6 +375,7 @@ function TradeCard({ trade, sport }: { trade: TradeRecord; sport: string }) {
                   <span className="af-tr-grade-why">
                     {(() => {
                       const net = side.gradeBasis === 'Realized' ? realizedNet(side.gradeNote) : null
+                      if (net != null && side.gradeWaitsOnPicks) return lg.realizedWaits(signed(net))
                       return net != null ? lg.realizedShort(signed(net)) : `${copy(side.gradeBasis)} · ${copy(side.gradeNote ?? '')}`
                     })()}
                   </span>

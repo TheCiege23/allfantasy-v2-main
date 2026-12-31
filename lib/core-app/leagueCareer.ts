@@ -1,4 +1,5 @@
 import 'server-only'
+import { hasUnusedPick } from '@/lib/trade-intel/tradeResult'
 import { leagueWeekProgress } from './leagueWeekProgress'
 
 import { prisma } from '@/lib/prisma'
@@ -106,9 +107,21 @@ export type CareerTradeMoment = {
   partner: string
   net: number
   initialGrade: GradeLetter
-  currentGrade: GradeLetter
+  /** Null while a pick in the trade is unused: the points so far stand, the result does not yet. */
+  currentGrade: GradeLetter | null
   received: string[]
   sent: string[]
+}
+
+/**
+ * Your best and toughest trade, by points. A trade still waiting on its picks is neither: the picks count as nothing
+ * so far, which made every player-for-picks deal the "toughest". With nothing settled yet, the points so far are used
+ * and the card says there is no final grade. PURE; `moments` is not empty.
+ */
+export function bestAndWorstTrade(moments: readonly CareerTradeMoment[]): { best: CareerTradeMoment; worst: CareerTradeMoment } {
+  const settled = moments.filter((t) => t.currentGrade != null)
+  const byNet = [...(settled.length > 0 ? settled : moments)].sort((a, b) => b.net - a.net)
+  return { best: byNet[0]!, worst: byNet[byNet.length - 1]! }
 }
 
 export type CareerTradeJourneyPoint = { date: string; value: number }
@@ -573,7 +586,7 @@ async function loadTradeStory(
       partner: others.join(', ') || m.unknownPartner,
       net: side.cumulativeNet,
       initialGrade: side.initialGrade,
-      currentGrade: side.currentGrade,
+      currentGrade: hasUnusedPick(trade) ? null : side.currentGrade,
       received: assetLabels(side, 'in'),
       sent: assetLabels(side, 'out'),
     }
@@ -627,13 +640,11 @@ async function loadTradeStory(
   if (quiet) awards.push({ key: 'quiet', title: m.quiet, subtitle: m.quietNote, winner: managers.get(quiet[0]) ?? m.unknownTeamName, countLabel: m.tradeCount(quiet[1]) })
   if (zeroPair) awards.push({ key: 'frenemies', title: m.frenemies, subtitle: m.frenemiesNote, winner: zeroPair.map((id) => managers.get(id) ?? m.unknownTeamName).join(' & '), countLabel: m.tradeCount(0) })
 
-  const byNet = [...mine].sort((a, b) => b.net - a.net)
   return {
     available: true,
     data: {
       trades: [...mine].reverse(),
-      best: byNet[0],
-      worst: byNet[byNet.length - 1],
+      ...bestAndWorstTrade(mine),
       journey,
       finalValue: Math.round(cumulative),
       awards,

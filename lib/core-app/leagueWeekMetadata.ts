@@ -10,6 +10,8 @@ export type LeagueWeekMetadata = {
   status: string | null
   /** The league's sport — the schedule's "week is played" fact is NFL-only (see leagueWeekProgress). */
   sport: string | null
+  /** ESPN names a season that runs over New Year by its second year; every other platform by its first. */
+  platform?: string | null
   settings: { leg?: string | null }
   /** The platform sets the lineup itself, after the games (`isBestBallLeagueRow`, read without the settings blob). */
   bestBall?: boolean
@@ -38,7 +40,7 @@ export async function readLeagueWeekMetadata(ids: string[], idSpace: 'internal' 
   if (!ids.length) return []
   try {
     const rows = await prisma.$queryRaw<StoredRow[]>(Prisma.sql`
-      SELECT id, "platformLeagueId", season, status, sport::text AS sport,
+      SELECT id, "platformLeagueId", season, status, sport::text AS sport, platform,
         jsonb_build_object('leg', COALESCE(
           settings->>'current_week', settings->>'currentWeek', settings->>'leg',
           settings#>>'{sleeper,leg}', settings#>>'{sleeper,current_week}', settings#>>'{sleeper,currentWeek}',

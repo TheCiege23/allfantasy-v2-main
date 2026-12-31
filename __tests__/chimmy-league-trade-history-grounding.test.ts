@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   leagueFindMany: vi.fn(),
   leagueTeamFindMany: vi.fn(),
   snapshotFindMany: vi.fn(),
+  seasonFindMany: vi.fn(),
 }))
 
 vi.mock('@/lib/prisma', () => ({
@@ -16,6 +17,7 @@ vi.mock('@/lib/prisma', () => ({
     leagueTeam: { findMany: mocks.leagueTeamFindMany },
     tradeAnalysisSnapshot: { findMany: mocks.snapshotFindMany },
     leagueTradeHistory: { findMany: mocks.historyFindMany },
+    leagueDynastySeason: { findMany: mocks.seasonFindMany },
     leagueTrade: { findMany: mocks.tradeFindMany },
     sportsPlayer: { findMany: mocks.sportsPlayerFindMany },
   },
@@ -68,6 +70,52 @@ describe('buildLeagueTradeHistoryContext', () => {
       { externalId: 'sleeper:5859', sleeperId: '5859', name: 'Brian Thomas Jr.' },
       { externalId: 'sleeper:2216', sleeperId: '2216', name: 'Old Reliable' },
     ])
+  })
+
+  /* 2026-12-30: Sleeper gives a league a new id every year; 74% of the trades on file sit under an earlier one. */
+  describe('earlier seasons of the same league', () => {
+    const row = (user: string, over: Record<string, unknown> = {}) =>
+      trade({ transactionId: 'tx-2024', season: 2024, tradeDate: new Date('2024-10-01T00:00:00.000Z'), partnerRosterId: 4, history: { sleeperUsername: user, sleeperLeagueId: 'id-2024' }, ...over })
+    beforeEach(() => {
+      mocks.seasonFindMany.mockResolvedValue([{ platformLeagueId: 'id-2024' }, { platformLeagueId: '1234567890' }])
+      mocks.leagueFindMany.mockResolvedValue([])
+      mocks.leagueTeamFindMany.mockResolvedValue([
+        { leagueId: 'lg1', externalId: '1', platformUserId: 'u-ann', teamName: 'Ann FC', ownerName: 'ann' },
+        { leagueId: 'lg1', externalId: '2', platformUserId: 'u-bo', teamName: 'Bo Squad', ownerName: 'bo' },
+        // Took over seat 4 after 2024.
+        { leagueId: 'lg1', externalId: '4', platformUserId: 'u-new', teamName: 'Newcomers', ownerName: 'newbie' },
+      ])
+    })
+
+    it('🛑 reads every season’s league id, not just this year’s', async () => {
+      await buildLeagueTradeHistoryOutcome('lg1', 'user-1')
+      expect(mocks.historyFindMany.mock.calls[0]![0].where).toEqual({ sleeperLeagueId: { in: ['1234567890', 'id-2024'] } })
+      expect(mocks.seasonFindMany.mock.calls[0]![0].where).toEqual({ leagueId: 'lg1', provider: 'sleeper' })
+    })
+
+    it('🛑 names the manager who made the old trade, never whoever holds that seat now', async () => {
+      mocks.tradeFindMany.mockResolvedValue([row('u-ann'), row('u-bo', { partnerRosterId: 1 })])
+      const out = await buildLeagueTradeHistoryOutcome('lg1', 'user-1')
+      if (out.kind !== 'ok') throw new Error(out.kind)
+      expect(out.text).toContain('Ann FC')
+      expect(out.text).toContain('Bo Squad')
+      expect(out.text).not.toContain('Newcomers')
+    })
+
+    it('names nobody when the old trade has only one side on file', async () => {
+      mocks.tradeFindMany.mockResolvedValue([row('u-ann')])
+      const out = await buildLeagueTradeHistoryOutcome('lg1', 'user-1')
+      if (out.kind !== 'ok') throw new Error(out.kind)
+      expect(out.text).toContain('another manager')
+      expect(out.text).not.toContain('Newcomers')
+    })
+
+    it('answers from this season alone when the seasons cannot be read', async () => {
+      mocks.seasonFindMany.mockRejectedValue(new Error('down'))
+      const out = await buildLeagueTradeHistoryOutcome('lg1', 'user-1')
+      expect(out.kind).toBe('ok')
+      expect(mocks.historyFindMany.mock.calls[0]![0].where).toEqual({ sleeperLeagueId: '1234567890' })
+    })
   })
 
   it('renders completed trades with resolved player names', async () => {

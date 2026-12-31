@@ -254,7 +254,7 @@
 .af-tr-grade-why {
   font-size: 11px;
   line-height: 1.45;
-  color: var(--faint);
+  color: var(--muted);
 }
 
 /* THE league grade, per side — see TradeCard. */

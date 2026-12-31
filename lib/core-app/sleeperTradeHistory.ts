@@ -9,6 +9,7 @@ import { currentTradeIds } from '@/lib/trade-intel/sleeperTradeSync'
 import { archiveCompletedFeedTrades } from '@/lib/import-os/collector/archiveFeedTrades'
 import { loadTradeExpectation, tradeExpectationShared } from '@/lib/trade-intel/tradeExpectationLoader'
 import { hasNoSignal } from '@/lib/trade-intel/tradeGradeEmail'
+import { hasUnusedPick } from '@/lib/trade-intel/tradeResult'
 import type { TradeExpectation } from '@/lib/trade-intel/tradeExpectation'
 import type { ResolvedPlayerMedia } from '@/lib/player-media'
 import { attachPlayerMediaBatch } from '@/lib/player-media'
@@ -55,6 +56,8 @@ export function toTradeRecord(
   const mine = trade.sides.find((s) => viewerOwnerId != null && s.ownerId === viewerOwnerId)
   const side = mine ?? trade.sides[0]
   const provisional = hasNoSignal(trade)
+  // The points so far are a fact and stay; the result letter waits until every pick in the trade is used.
+  const waiting = !provisional && hasUnusedPick(trade)
   return {
     transactionId: trade.id,
     season: Number(trade.season), week: trade.week,
@@ -86,7 +89,8 @@ export function toTradeRecord(
         // after the picks, in the order `completedTradeInputs` prices a side. Absent on an old payload.
         picks: [...s.picksIn.map((p) => p.label), ...(s.faabIn != null && s.faabIn > 0 ? [`$${s.faabIn} FAAB`] : [])],
         pickDrafted: [...s.picksIn.map((p) => p.resolved?.name?.trim() || null), ...(s.faabIn != null && s.faabIn > 0 ? [null] : [])],
-        grade: provisional ? projected?.letter ?? null : s.currentGrade,
+        grade: provisional ? projected?.letter ?? null : waiting ? null : s.currentGrade,
+        ...(waiting ? { gradeWaitsOnPicks: true } : {}),
         gradeBasis: provisional ? 'Market' : 'Realized',
         gradeNote: provisional
           ? expectationNote(expectation, s.rosterId)

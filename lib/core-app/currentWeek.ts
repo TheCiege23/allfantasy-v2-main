@@ -2,6 +2,7 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { readLeagueWeekMetadata } from './leagueWeekMetadata'
 import { leagueWeekFromSettings } from './seasonTimeline'
+import { lineupSeasonOpen } from '@/lib/season-week/seasonCouldHaveStarted'
 
 /**
  * Which week of `WeeklyMatchup` is "this week".
@@ -38,13 +39,44 @@ import { leagueWeekFromSettings } from './seasonTimeline'
 
 export type CurrentWeek = { seasonYear: number; week: number }
 
-/** Portfolio default: the most common provider period in the newest season. */
-export function resolveStatedWeek(leagues: Array<{ season: number | null; settings: unknown }>): CurrentWeek | null {
-  const periods = leagues.flatMap((league) => {
+type StatedWeekLeague = {
+  season: number | null
+  settings: unknown
+  /** With `season`, decides whether this league's season is the one being played. Absent reads as NFL. */
+  sport?: string | null
+  platform?: string | null
+}
+
+/**
+ * Is this league's season the one its sport is on now: opened (from a week before the first games), and the
+ * sport's next one not?
+ */
+function isSeasonInPlay(league: StatedWeekLeague, now: Date): boolean {
+  if (league.season == null) return false
+  return lineupSeasonOpen(league, now) && !lineupSeasonOpen({ ...league, season: league.season + 1 }, now)
+}
+
+/**
+ * Portfolio default: the most common provider period, in the season being played.
+ *
+ * 🛑 NOT SIMPLY "THE NEWEST SEASON". One baseball league made early for 2027 stated week 1, and on 2026-12-30 that
+ * made week 1 the week of every football league its owner had: closed trade deadlines read "10W LEFT" and September
+ * trades read as new. A league whose season has not opened has no say while another league's has.
+ *
+ * ⚠ ONE SPORT ANSWERS, THE ONE WITH THE MOST LEAGUES. Weeks are counted per sport (NBA week 11 is NFL week 17), so
+ * the most common number ACROSS sports is nobody's week. A caller with one league at hand should read that league's.
+ */
+export function resolveStatedWeek(leagues: StatedWeekLeague[], now: Date = new Date()): CurrentWeek | null {
+  const stated = leagues.flatMap((league) => {
     const week = leagueWeekFromSettings(league.settings)
-    return league.season != null && week != null ? [{ seasonYear: league.season, week }] : []
+    return league.season != null && week != null ? [{ league, sport: String(league.sport ?? 'NFL').toUpperCase(), seasonYear: league.season, week }] : []
   })
-  if (!periods.length) return null
+  if (!stated.length) return null
+  const inPlay = stated.filter((row) => isSeasonInPlay(row.league, now))
+  const bySport = new Map<string, typeof stated>()
+  for (const row of inPlay) bySport.set(row.sport, [...(bySport.get(row.sport) ?? []), row])
+  // Nothing in play (every league is early, or finished long ago): the newest season on file, as before.
+  const periods = [...bySport.values()].sort((a, b) => b.length - a.length)[0] ?? stated
   const newestSeason = Math.max(...periods.map((period) => period.seasonYear))
   const counts = new Map<number, number>()
   for (const period of periods) {

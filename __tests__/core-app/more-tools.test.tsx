@@ -39,6 +39,13 @@ describe('the Tools hub, after it left the nav', () => {
     expect(homeless).toEqual([])
   })
 
+  it('🛑 the Trade History card opens the page that lists the trades', () => {
+    const hub = buildToolsHub({ issues: [], stats: { leaguesPlayed: 1, tradesOnFile: 9, connectedLeagues: 1 }, selectedLeagueId: null })
+    const card = hub.groups.flatMap((g) => g.tools).find((t) => t.id === 'trade-history')
+    expect(card).toMatchObject({ href: '/core/trades', tier: 'free' })
+    expect(card?.leavesShell).toBeFalsy()
+  })
+
   it('maps each screen key to its link set, and nothing else', () => {
     expect(moreToolsScreenFor('trades')).toBe('trades')
     expect(moreToolsScreenFor('draft-hq')).toBe('draft')
@@ -51,15 +58,13 @@ describe('the Tools hub, after it left the nav', () => {
 
 describe('MoreToolsLinks', () => {
   /* The trade tools are one tool since 2026-11-12; the finder is on the Trades screen this list sits on. */
-  it('lists the Trade Analyzer and Trade History on Trades, with Trade History marked Pro', () => {
+  /* 2026-12-30: "Trade History" opened the old finder. The completed trades are on this screen already. */
+  it('lists the Trade Analyzer on Trades, and no link that promises a history and opens the finder', () => {
     render(<MoreToolsLinks screen="trades" language="en" />)
     const section = screen.getByTestId('more-tools-trades')
     expect(within(section).getByRole('heading').textContent).toBe('More tools')
     const links = within(section).getAllByRole('link')
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/trade-evaluator', '/af-legacy?tab=finder'])
-    const history = links[1]!
-    expect(history.textContent).toContain('Trade History')
-    expect(history.textContent).toContain('Pro')
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/trade-evaluator'])
     expect(links[0]!.textContent).not.toContain('Pro')
   })
 

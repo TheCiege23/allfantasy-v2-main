@@ -82,7 +82,7 @@ type TradeRow = {
   picksReceived: unknown
   partnerName?: string | null
   partnerRosterId?: number | null
-  history?: { sleeperUsername: string | null } | null
+  history?: { sleeperUsername: string | null; sleeperLeagueId?: string | null } | null
 }
 
 function sameName(a: string | null | undefined, b: string): boolean {
@@ -134,6 +134,27 @@ async function readTeamLabels(
     // No team names means the ids below fall back to plain wording — never a guess.
   }
   return { byUser, byRoster }
+}
+
+/**
+ * This league's id in each earlier season.
+ *
+ * 🛑 SLEEPER GIVES A LEAGUE A NEW ID EVERY YEAR, AND THIS READ ONLY KNEW THIS YEAR'S (2026-12-30). 40,746 of the
+ * 55,201 completed trades on file sit under an earlier id, so "what did I trade away in 2024" was answered with no
+ * trade on file. The importer records each season's id here; 97% of those trades are reached through it.
+ *
+ * A failed read answers from this season alone, as before.
+ */
+async function earlierSeasonLeagueIds(leagueId: string, league: { platform: string; platformLeagueId: string }): Promise<string[]> {
+  try {
+    const seasons = await prisma.leagueDynastySeason.findMany({
+      where: { leagueId, provider: league.platform.toLowerCase() },
+      select: { platformLeagueId: true },
+    })
+    return [...new Set(seasons.map((s) => s.platformLeagueId).filter((id) => id && id !== league.platformLeagueId))]
+  } catch {
+    return []
+  }
 }
 
 function idList(value: unknown): string[] {
@@ -383,10 +404,11 @@ export async function buildLeagueTradeHistoryOutcome(
   const provider = typeof space === 'object' ? space.provider : null
   if (platform !== 'sleeper' && !provider) return afFallback ?? { kind: 'not-sleeper', platform: league.platform }
 
+  const earlierIds = await earlierSeasonLeagueIds(leagueId, league)
   let histories: Array<{ id: string }>
   try {
     histories = await prisma.leagueTradeHistory.findMany({
-      where: { sleeperLeagueId: league.platformLeagueId },
+      where: earlierIds.length > 0 ? { sleeperLeagueId: { in: [league.platformLeagueId, ...earlierIds] } } : { sleeperLeagueId: league.platformLeagueId },
       select: { id: true },
     })
   } catch {
@@ -414,7 +436,7 @@ export async function buildLeagueTradeHistoryOutcome(
         picksReceived: true,
         partnerName: true,
         partnerRosterId: true,
-        history: { select: { sleeperUsername: true } },
+        history: { select: { sleeperUsername: true, sleeperLeagueId: true } },
       },
     })) as unknown as TradeRow[]
   } catch {
@@ -431,9 +453,28 @@ export async function buildLeagueTradeHistoryOutcome(
     // An older row may hold a real username; a bare number is an id we could not name.
     return { label: raw && !/^\d+$/.test(raw) ? raw : 'an unnamed manager', names: raw ? [raw] : [] }
   }
-  /** The other side, by stored name when there is one, else by roster id. */
+  /** Every manager recorded on a trade: each side stores its own row. */
+  const managersOf = new Map<string, Set<string>>()
+  for (const r of rows) {
+    const raw = r.history?.sleeperUsername?.trim()
+    if (raw) managersOf.set(r.transactionId, (managersOf.get(r.transactionId) ?? new Set<string>()).add(raw))
+  }
+  /**
+   * The other side, by stored name when there is one, else by roster id.
+   *
+   * ⚠ A ROSTER ID NAMES TODAY'S MANAGER, SO IT IS NOT ASKED ABOUT AN EARLIER SEASON. A team changes hands between
+   * seasons, and the seat would credit the newcomer with the old manager's trade. There the other side's own row says
+   * who it was, or nobody is named.
+   */
   const sideB = (r: TradeRow): TeamLabel => {
     const stored = r.partnerName?.trim() ?? ''
+    const leagueOfRow = r.history?.sleeperLeagueId ?? null
+    if (leagueOfRow != null && leagueOfRow !== league.platformLeagueId) {
+      const mine = r.history?.sleeperUsername?.trim() ?? ''
+      const others = [...(managersOf.get(r.transactionId) ?? [])].filter((id) => id !== mine)
+      const known = others.length === 1 ? teams.byUser.get(others[0]!) : undefined
+      return { label: stored || known?.label || 'another manager', names: [stored, ...(known?.names ?? [])].filter(Boolean) }
+    }
     const team = r.partnerRosterId != null ? teams.byRoster.get(String(r.partnerRosterId)) : undefined
     return { label: stored || team?.label || 'another manager', names: [stored, ...(team?.names ?? [])].filter(Boolean) }
   }

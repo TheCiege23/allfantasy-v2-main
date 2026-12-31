@@ -209,11 +209,12 @@ export async function loadPlayerShares(
  */
 async function loadTeamSplit(
   counts: ReadonlyArray<{ sleeperId: string; starts: number }>,
-  leagues: ReadonlyArray<{ season: number | null; settings: unknown }>,
+  leagues: ReadonlyArray<{ season: number | null; settings: unknown; sport?: string | null; platform?: string | null }>,
 ): Promise<TeamSplit | null> {
   const starting = counts.filter((c) => c.starts > 0)
   if (starting.length === 0) return null
-  const stated = resolveStatedWeek([...leagues])
+  // Football leagues only, like the players: another sport's week number names no NFL bye.
+  const stated = resolveStatedWeek(leagues.filter((l) => String(l.sport ?? 'NFL').toUpperCase() === 'NFL'))
   const [catalog, byes] = await Promise.all([
     prisma.sportsPlayer
       // NFL only, like the counts it is handed: an unscoped Sleeper-id read can return another sport's row.

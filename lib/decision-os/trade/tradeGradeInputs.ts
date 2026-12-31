@@ -121,6 +121,11 @@ const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : n
  * season and round can come from.
  */
 const SELF_DESCRIBING_PICK = /^(?:fdp|pick):(\d{4}):(\d{1,2})(?::|$)/
+/** Whose pick a self-describing reference names. Null for any other id, and for one that stops at the round. */
+export function originalRosterIdOfPickRef(ref: string | null | undefined): string | null {
+  return ref && SELF_DESCRIBING_PICK.test(ref) ? str(ref.split(':').slice(3).join(':')) : null
+}
+
 /** A redraft league's current-draft pick id: `rdp:<draftSessionId>:<round>:<originalRosterId>`. Round is group 1. */
 export const REDRAFT_PICK = /^rdp:[^:]+:(\d{1,3}):.+$/
 

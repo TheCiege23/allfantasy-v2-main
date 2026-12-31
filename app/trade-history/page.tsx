@@ -1,30 +1,9 @@
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import { redirect } from 'next/navigation';
-import { prisma } from '@/lib/prisma';
-import TradeHistoryFeed from '@/components/TradeHistoryFeed';
 
-export default async function TradeHistoryPage() {
-  const session = (await getServerSession(authOptions as any)) as {
-    user?: { id?: string };
-  } | null;
-
-  if (!session?.user?.id) redirect('/login?callbackUrl=/trade-history');
-
-  const trades = await (prisma as any).tradeShare.findMany({
-    where: { userId: session.user.id },
-    orderBy: { createdAt: 'desc' },
-    take: 20,
-  });
-
-  return (
-    <div className="min-h-screen bg-[#0a0a0f] py-16">
-      <div className="container mx-auto px-4 max-w-3xl">
-        <h1 className="text-4xl font-bold mb-8 text-center bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent">
-          Trade History
-        </h1>
-        <TradeHistoryFeed trades={trades} />
-      </div>
-    </div>
-  );
+/**
+ * The old Trade History page. It listed only trades someone had shared by link, and nobody ever has (0 rows on
+ * 2026-12-30), so every manager who opened it read "No trades yet" with real trades on file. The Trades page has them.
+ */
+export default function TradeHistoryPage() {
+  redirect('/core/trades');
 }

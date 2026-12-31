@@ -144,6 +144,36 @@ describe('a superflex slot with no quarterback in it is an open quarterback spot
   })
 })
 
+/* 2026-12-30: the third back who starts in the FLEX every week was marked down 4% as a player the team would not miss. */
+describe('a player who starts in the flex is a starter, not spare depth', () => {
+  const needOf = (rostered: string[], starters = ONE_QB) => computeRosterNeed({ requirements: readSlotRequirements(starters)!, rostered })
+  const REST = ['QB', 'WR', 'WR', 'TE', 'K', 'DEF']
+
+  it('🛑 three backs for two RB slots and a FLEX: none of them is extra', () => {
+    const need = needOf([...REST, 'RB', 'RB', 'RB'])
+    expect(need.byPosition.find((p) => p.position === 'RB')).toMatchObject({ surplus: 0, flexStarters: 1 })
+    expect(counterpartyPriceDelta({ position: 'RB', need, subject: 'you' })!.factor).toBe(1)
+  })
+
+  it('a fourth back has nowhere to start, and the reason counts the flex', () => {
+    const d = counterpartyPriceDelta({ position: 'RB', need: needOf([...REST, 'RB', 'RB', 'RB', 'RB']), subject: 'you' })!
+    expect(d.factor).toBeLessThan(1)
+    expect(d.basis).toBe('you already start 3 RB counting the flex and carry 1 more, so another is worth slightly less to you')
+  })
+
+  it('a superflex spot counts for a back only while no quarterback fills it', () => {
+    const backs = ['RB', 'RB', 'RB', 'RB']
+    const rb = (qbs: string[]) => needOf([...qbs, ...backs, 'WR', 'WR', 'TE', 'K', 'DEF'], SUPERFLEX).byPosition.find((p) => p.position === 'RB')!
+    expect(rb(['QB']).surplus).toBe(0)
+    expect(rb(['QB', 'QB']).surplus).toBe(1)
+  })
+
+  it('[control] a position no flex takes is unchanged', () => {
+    const d = counterpartyPriceDelta({ position: 'K', need: needOf([...REST, 'RB', 'RB', 'K']), subject: 'you' })!
+    expect(d.basis).toBe('you already start 1 K and carry 1 more, so another is worth slightly less to you')
+  })
+})
+
 describe('counterpartyPriceDelta: a preference, stated as one', () => {
   const need = computeRosterNeed({
     requirements: readSlotRequirements(ONE_QB)!,

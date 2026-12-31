@@ -451,7 +451,7 @@ function TradeStory({ story, language }: { story: CareerTradeStory; language: st
         <div>
           {story.trades.map((trade) => (
             <div className="af-lc-trade-row" key={trade.id}>
-              <span className="af-lc-trade-grade" data-band={bandOf(trade.currentGrade)}>{trade.currentGrade}</span>
+              <span className="af-lc-trade-grade" data-band={trade.currentGrade ? bandOf(trade.currentGrade) : 'mid'} title={trade.currentGrade ? undefined : m.gradeWaits}>{trade.currentGrade ?? '—'}</span>
               <span><strong>{m.withPartner(trade.partner)}</strong><small>{formatDate(trade.date, language)} · {m.week(trade.week)}</small></span>
               <strong className="af-num" data-tone={trade.net >= 0 ? 'good' : 'bad'}>{signed(trade.net, language)}</strong>
             </div>
@@ -506,7 +506,7 @@ function TradeMoment({
         <p><span>{m.received}</span>{moment.received.length ? moment.received.slice(0, 4).join(' · ') : m.noAssets}</p>
         <p><span>{m.sent}</span>{moment.sent.length ? moment.sent.slice(0, 4).join(' · ') : m.noAssets}</p>
       </div>
-      <span className="af-lc-grade-change">{m.gradeChange(moment.initialGrade, moment.currentGrade)}</span>
+      <span className="af-lc-grade-change">{moment.currentGrade ? m.gradeChange(moment.initialGrade, moment.currentGrade) : m.gradeWaits}</span>
     </article>
   )
 }

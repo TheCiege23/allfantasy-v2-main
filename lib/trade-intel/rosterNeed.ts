@@ -97,7 +97,9 @@ type PositionNeed = {
    */
   superflex?: number
   superflexOpen?: number
-  /** Bodies beyond the dedicated requirement — and, for quarterbacks, beyond the superflex slots they start in. */
+  /** Everyone but quarterbacks: how many past the dedicated slots can start in a flex. They are starters, not surplus. */
+  flexStarters?: number
+  /** Bodies beyond every spot they could start in: dedicated slots, then flex (for quarterbacks, superflex). */
   surplus: number
 }
 
@@ -184,6 +186,23 @@ export function computeRosterNeed(args: {
     qb.superflex = superflex
     qb.superflexOpen = Math.max(0, superflex - qb.surplus)
     qb.surplus = Math.max(0, qb.surplus - superflex)
+  }
+
+  /*
+   * 🛑 A FLEX IS A STARTING SPOT (trade vision audit, 2026-12-30). The third running back who starts in the FLEX every
+   * week was counted as spare depth, so sending him was marked down 4% as a player the team would not miss.
+   *
+   * ⚠ TWO POSITIONS CAN CLAIM ONE FLEX, AND BOTH ARE BELIEVED. With three backs, three receivers and one FLEX, one of
+   * the six sits, and nothing here says which. A discount is only for a player who has nowhere to start.
+   */
+  const superflexOpen = byPosition.find((p) => p.position === 'QB')?.superflexOpen ?? 0
+  for (const row of byPosition) {
+    if (row.position === 'QB' || row.surplus === 0) continue
+    const takes = requirements.flex.filter((f) => f.eligible.includes(row.position))
+    const spots = takes.filter((f) => !f.eligible.includes('QB')).length + (takes.some((f) => f.eligible.includes('QB')) ? superflexOpen : 0)
+    if (spots === 0) continue
+    row.flexStarters = Math.min(spots, row.surplus)
+    row.surplus -= row.flexStarters
   }
 
   /*
@@ -324,7 +343,7 @@ export function counterpartyPriceDelta(args: {
   if (row && row.surplus > 0) {
     return {
       factor: 1 - SURPLUS_DISCOUNT,
-      basis: `${they} already start ${row.required + (row.superflex ?? 0)} ${pos} and carry ${row.surplus} more, so another is worth slightly less to ${them}`,
+      basis: `${they} already start ${row.required + (row.superflex ?? 0) + (row.flexStarters ?? 0)} ${pos}${row.flexStarters ? ' counting the flex' : ''} and carry ${row.surplus} more, so another is worth slightly less to ${them}`,
     }
   }
 
