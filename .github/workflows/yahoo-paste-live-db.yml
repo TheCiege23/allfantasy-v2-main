@@ -35,6 +35,10 @@ on:
       - 'lib/league-runtime/materializeRedraftRosterPlayers.ts'
       - 'lib/player-identity/otherSportSleeperNames.ts'
       - '__tests__/league-import/other-sport-names.db.integration.test.ts'
+      # The roster sync moves the season copy's slots to the platform's lineup (imported-lineup-slots test).
+      - 'lib/import-os/collector/syncImportedLineupSlots.ts'
+      - 'lib/league-runtime/redraftSlotType.ts'
+      - '__tests__/league-import/imported-lineup-slots.db.integration.test.ts'
       - 'prisma/schema.prisma'
       - '__tests__/league-import/missing-season.db.integration.test.ts'
       - '__tests__/league-import/yahoo-paste-live-db.test.ts'
@@ -75,3 +79,5 @@ jobs:
         run: npx vitest run __tests__/league-import/missing-season.db.integration.test.ts
       - name: Correct season roster rows named after another sport's player
         run: npx vitest run __tests__/league-import/other-sport-names.db.integration.test.ts
+      - name: Follow the platform's lineup in the season copy of an imported league
+        run: npx vitest run __tests__/league-import/imported-lineup-slots.db.integration.test.ts

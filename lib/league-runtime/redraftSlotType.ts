@@ -4,9 +4,10 @@
  *
  * `Roster.playerData` is where a roster lives; `RedraftRosterPlayer` is the projection the redraft
  * engines read — weekly scoring (`lib/redraft/weekFinalizer.ts`, `scoringEngine.ts`) decides who
- * scores from `slotType`. Two writers keep the projection: `materializeRedraftRosterPlayers` when it
- * CREATES rows, and the lineup engine (`lib/roster-lineup-engine/redraftSlotSync.ts`) on every
- * native lineup save. They share these functions so they cannot disagree about what a slot is.
+ * scores from `slotType`. The writers that keep the projection: `materializeRedraftRosterPlayers` when it
+ * CREATES rows, the lineup engine (`lib/roster-lineup-engine/redraftSlotSync.ts`) on every native lineup
+ * save, and the roster sync of an imported league (`lib/import-os/collector/syncImportedLineupSlots.ts`).
+ * They share these functions so they cannot disagree about what a slot is.
  *
  * Pure and dependency-free (moved out of materializeRedraftRosterPlayers.ts, 2026-09-27).
  */
