@@ -31,6 +31,10 @@ on:
       - 'lib/import-os/collector/refreshRedraftRosterPlayersAfterSync.ts'
       - 'lib/league-import/canonicalSeasonMaterialization.ts'
       - 'lib/league-import/importedSeasonSports.ts'
+      # The same pass finds and corrects rows named after another sport's player (other-sport-names test).
+      - 'lib/league-runtime/materializeRedraftRosterPlayers.ts'
+      - 'lib/player-identity/otherSportSleeperNames.ts'
+      - '__tests__/league-import/other-sport-names.db.integration.test.ts'
       - 'prisma/schema.prisma'
       - '__tests__/league-import/missing-season.db.integration.test.ts'
       - '__tests__/league-import/yahoo-paste-live-db.test.ts'
@@ -69,3 +73,5 @@ jobs:
         run: npx vitest run __tests__/league-import/yahoo-paste-live-db.test.ts
       - name: Give an imported league the season its import never made
         run: npx vitest run __tests__/league-import/missing-season.db.integration.test.ts
+      - name: Correct season roster rows named after another sport's player
+        run: npx vitest run __tests__/league-import/other-sport-names.db.integration.test.ts

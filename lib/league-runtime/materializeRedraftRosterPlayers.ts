@@ -11,11 +11,14 @@ import {
   providerIdentityColumn,
   resolveProviderRosterPlayers,
 } from '@/lib/player-identity/resolveProviderRosterPlayers'
+import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
+import { isOtherSportsPlayer, otherSportSleeperNames } from '@/lib/player-identity/otherSportSleeperNames'
 import { byeForTeam, resolveTeamByeWeeks } from '@/lib/schedule/teamByeWeeks'
 import { getNormalizedPlayerData } from '@/lib/player-data/getNormalizedPlayerData'
 import { serializeUnifiedPlayerForApi } from '@/lib/player-data/serializeUnifiedPlayerForApi'
 import { platformOnlyAuthority, resolveWriteAuthority } from '@/lib/league/write-authority'
 import { loadTeamsRunOnAllFantasy } from '@/lib/league/switching/switchedTeamsServer'
+import { isOfficialOnAllFantasy } from '@/lib/league/switching/switchingLeague'
 import { tellCommissionerOfDoubleClaims, type DoubleClaim } from '@/lib/league/switching/doubleClaimNotice'
 import { reconcileRosterRedraftLinks } from './reconcileRosterRedraftLinks'
 import { completeImportedSeasonRosters } from './completeImportedSeasonRosters'
@@ -56,7 +59,8 @@ export interface MaterializeResult {
   rostersLinked: number
   playersCreated: number
   /**
-   * Rows that already existed carrying the id as the name, repaired in place.
+   * Rows that already existed carrying the id as the name, or another sport's player with the same
+   * Sleeper id, repaired in place.
    *
    * 🛑 THIS COUNTER EXISTS BECAUSE THE CREATE-ONLY VERSION COULD NOT SELF-HEAL. 58,596 rows were
    * written by the first run with `playerName` set to the Sleeper id, and re-running skipped every
@@ -98,6 +102,9 @@ const EMPTY: MaterializeResult = {
   playersDropped: 0,
 }
 
+/** The other-sport names of a roster where nothing is in doubt, which is nearly every one. */
+const NOBODY: ReadonlyMap<string, string[]> = new Map()
+
 /** What a row needs from a resolved player, whichever platform's resolver answered. */
 type RosterPlayerMetadata = Pick<ResolvedSleeperPlayer, 'name' | 'position' | 'team' | 'sport'>
 
@@ -112,6 +119,10 @@ type RosterPlayerMetadata = Pick<ResolvedSleeperPlayer, 'name' | 'position' | 't
  *
  * The one field that DOES follow `playerData` after creation is `slotType`, and only on a native
  * lineup save: `lib/roster-lineup-engine/redraftSlotSync.ts`, one-way, same rule as here.
+ *
+ * ⚠ TWO KINDS OF BROKEN ROW ARE CORRECTED IN PLACE, both of them this module's own work: a row still
+ * named by its id, and an imported row named after another sport's player with the same Sleeper id
+ * (`otherSportSleeperNames`). Neither is a two-way sync: no player joins or leaves a roster by it.
  */
 export async function materializeRedraftRosterPlayersForLeague(
   leagueId: string,
@@ -176,6 +187,12 @@ export async function materializeRedraftRosterPlayersForLeague(
    */
   const platformOwnsRoster = league != null && resolveWriteAuthority(platformOnlyAuthority(league.platform)) !== 'NATIVE'
   const runOnAllFantasy = await loadTeamsRunOnAllFantasy(leagueId)
+  /*
+   * A row named after another sport's player is corrected only while the platform runs the whole league.
+   * Once it is official on AllFantasy its rows are AllFantasy's record. Asked of the settings read above
+   * and not of `runOnAllFantasy`, which answers "nobody switched" when its own read fails.
+   */
+  const mayCorrectNames = platformOwnsRoster && !isOfficialOnAllFantasy(league?.settings)
 
   /*
    * RULE 1 OF A SWITCHING LEAGUE: A PLAYER CLAIMED ON BOTH SIDES STAYS WITH THE TEAM THAT SWITCHED.
@@ -292,7 +309,7 @@ export async function materializeRedraftRosterPlayersForLeague(
 
     const existing = await prisma.redraftRosterPlayer.findMany({
       where: { rosterId: r.redraftRosterId, droppedAt: null },
-      select: { playerId: true, acquisitionType: true },
+      select: { playerId: true, acquisitionType: true, playerName: true },
     })
     const have = new Set(existing.map((e) => e.playerId))
 
@@ -358,10 +375,34 @@ export async function materializeRedraftRosterPlayersForLeague(
       // Dormant is the normal case; an outage here must not keep the roster empty.
     }
 
+    const importedFor = (playerId: string) =>
+      platformOwnsRoster ? (readImportedPlayerMetadata(r.playerData, platform, playerId) ?? snapshotMetadata[playerId] ?? null) : null
+    /*
+     * 🛑 A NAME CAN BE PRESENT AND BE SOMEBODY ELSE'S. Sleeper numbers each sport from one, and until
+     * 2026-12-14 an NBA import was named from the football list: 4,420 of 4,496 live NBA rows held the
+     * football player with that number, his position, and a starting slot named after it. The rosters'
+     * own name lists were rebuilt correctly since; the rows were "already present", so nothing went back.
+     *
+     * The other sports are asked only about ids where two names disagree, so a healthy roster asks nothing.
+     */
+    const disagree = (a: string | null | undefined, b: string | null | undefined) => Boolean(a && b && !playerNamesAgree(a, b))
+    const importedRowNames = (playerId: string) =>
+      existing.filter((e) => e.playerId === playerId && e.acquisitionType === 'imported' && e.playerName !== playerId).map((e) => e.playerName)
+    const inDoubt = platform === 'sleeper'
+      ? playerIds.filter((playerId) => {
+          const listed = importedFor(playerId)?.name
+          const own = byPlatformId.get(playerId)?.name
+          return disagree(listed, own) || (mayCorrectNames && importedRowNames(playerId).some((name) => disagree(name, listed ?? own)))
+        })
+      : []
+    const otherSports = inDoubt.length > 0 ? await otherSportSleeperNames(inDoubt, sport) : NOBODY
+
     const pending: LiveRowData[] = []
     for (const playerId of playerIds) {
-      const imported = platformOwnsRoster ? (readImportedPlayerMetadata(r.playerData, platform, playerId) ?? snapshotMetadata[playerId] ?? null) : null
       const canonical = byPlatformId.get(playerId)
+      const listed = importedFor(playerId)
+      // The roster's own list outranks the catalog, unless what it names is another sport's player.
+      const imported = isOtherSportsPlayer(listed?.name, canonical?.name, otherSports.get(playerId)) ? null : listed
       const dto = imported ? { name: imported.name, position: imported.position ?? canonical?.position ?? null, team: imported.team ?? canonical?.team ?? null, sport } : canonical
       const extra = byUnifiedId.get(playerId)
 
@@ -392,7 +433,35 @@ export async function materializeRedraftRosterPlayersForLeague(
          * something better, and only when the stored row still carries the id-as-name signature —
          * a row someone else enriched properly is left alone.
          */
-        if (dto?.name) {
+        const otherSportsName = mayCorrectNames
+          ? importedRowNames(playerId).find((name) => isOtherSportsPlayer(name, dto?.name, otherSports.get(playerId)))
+          : undefined
+        if (dto?.name && otherSportsName) {
+          /*
+           * Everything the wrong name brought with it goes too. The slot is included because a starter's
+           * slot IS their position (`slotTypeFor`), so a football position there is part of the damage, and
+           * because the platform sets this lineup. The stored name is in the filter: a row somebody else
+           * corrected since it was read no longer matches and is left alone.
+           */
+          const corrected = await prisma.redraftRosterPlayer.updateMany({
+            where: {
+              rosterId: r.redraftRosterId,
+              playerId,
+              droppedAt: null,
+              acquisitionType: 'imported',
+              playerName: otherSportsName,
+            },
+            data: {
+              playerName: dto.name,
+              position: dto.position ?? 'UNK',
+              team: dto.team ?? null,
+              byeWeek: byeForTeam(byeByTeam, dto.team),
+              slotType: slotTypeFor(r.playerData, playerId, dto.position ?? null),
+            },
+          })
+          result.playersRepaired += corrected.count
+          if (corrected.count === 0) result.playersAlreadyPresent += 1
+        } else if (dto?.name) {
           const repaired = await prisma.redraftRosterPlayer.updateMany({
             where: {
               rosterId: r.redraftRosterId,

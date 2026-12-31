@@ -37,6 +37,7 @@ import { FANTRAX_PERIOD_CALENDAR_SPORTS } from '@/lib/league-import/fantrax/fant
 import { IMPORTED_SEASON_SPORTS } from '@/lib/league-import/importedSeasonSports'
 import { nameUnknownSeasonRosters, refreshSeasonRosterRecords, type SeasonRosterRecordRefresh } from '@/lib/league-runtime/refreshSeasonRosterRecords'
 import type { MaterializeResult } from '@/lib/league-runtime/materializeRedraftRosterPlayers'
+import { isOtherSportsPlayer } from '@/lib/player-identity/otherSportSleeperNames'
 
 interface LeagueNeedingWork {
   leagueId: string
@@ -48,6 +49,8 @@ interface LeagueNeedingWork {
   unlinked: number
   /** The league has teams and rosters but no season at all, so there is nothing to link to until one is made. */
   noSeason?: boolean
+  /** Active imported rows named after another sport's player with the same Sleeper id. */
+  misnamed?: number
 }
 
 interface RefreshAfterSyncResult {
@@ -61,6 +64,8 @@ interface RefreshAfterSyncResult {
   carriedOver: number
   /** Of those, leagues listed only because a roster there has no redraft link yet. */
   unlinkedOnly: number
+  /** Rows named after another sport's player, across every league listed. 0 once they are all corrected. */
+  misnamedRows: number
   refreshed: number
   /** Needed work, but past the league cap or the time budget. Found again next run. */
   deferred: number
@@ -163,7 +168,7 @@ async function defaultMaterialize(leagueId: string) {
  * errs toward a wasted refresh, never toward a skipped one. Native leagues are excluded by the
  * same platform values `isNativePlatform` uses: their redraft engines own the roster.
  */
-async function findLeaguesNeedingWork(limit = 200): Promise<LeagueNeedingWork[]> {
+async function findLeaguesOutOfStep(limit: number): Promise<LeagueNeedingWork[]> {
   const native = [...NATIVE_PLATFORM_VALUES]
   const seasonSports = [...IMPORTED_SEASON_SPORTS]
   const fantraxPeriodSports = [...FANTRAX_PERIOD_CALENDAR_SPORTS]
@@ -290,6 +295,63 @@ async function findLeaguesNeedingWork(limit = 200): Promise<LeagueNeedingWork[]>
   }))
 }
 
+/**
+ * Sleeper leagues whose season roster rows are named after another sport's player, with how many.
+ *
+ * 🛑 WITHOUT THIS THE REPAIR WAITS FOR A ROSTER MOVE. The materializer corrects these rows, but it only
+ * visits a league that has a stale, missing or unlinked row, and a league where nobody moves has none. A
+ * wrong name is invisible to all three counts: the row exists and its player is on the roster.
+ *
+ * ⚠ THE RULE IS THE MATERIALIZER'S OWN (`isOtherSportsPlayer`), APPLIED HERE TO WHAT THE QUERY FINDS, NOT
+ * WRITTEN AGAIN IN SQL. A league listed here that the materializer then declines to correct would be
+ * listed on every run for good, and take a slot from one that can be helped. So a row is only listed when
+ * this sport's own Sleeper player is on file, which is all the materializer needs to correct it.
+ *
+ * ⚠ FOOTBALL LEAGUES ARE NOT ASKED. The football list is the one the wrong names came FROM: 0 of 401,762
+ * football rows held a basketball player on 2026-12-30, and joining them all took over 90 seconds against
+ * 0.1 for the rest. The materializer still corrects such a row in any league it visits.
+ */
+async function findOtherSportNames(): Promise<Map<string, number>> {
+  const rows = await prisma.$queryRaw<Array<{ leagueId: string; rowId: string; held: string; own: string; other: string }>>`
+    WITH held AS MATERIALIZED (
+      SELECT g."leagueId", upper(l.sport::text) AS sport, p.id, p."playerId", p."playerName"
+      FROM leagues l
+      JOIN rosters g ON g."leagueId" = l.id
+      JOIN redraft_roster_players p ON p."rosterId" = g."redraftRosterId"
+      WHERE lower(l.platform) = 'sleeper' AND l.sport::text <> 'NFL'
+        AND l.settings::jsonb #> '{switching,official}' IS NULL
+        AND p."droppedAt" IS NULL AND p."acquisitionType" = 'imported'
+        AND coalesce(g."playerData"->'players', '[]'::jsonb) ? p."playerId")
+    SELECT h."leagueId", h.id AS "rowId", h."playerName" AS held, own.name AS own, other.name AS other
+    FROM held h
+    JOIN "SportsPlayer" other ON other."sleeperId" = h."playerId" AND other.source = 'sleeper'
+                             AND other.sport <> h.sport AND lower(other.name) = lower(h."playerName")
+    JOIN "SportsPlayer" own ON own."sleeperId" = h."playerId" AND own.source = 'sleeper' AND own.sport = h.sport
+  `
+  const byLeague = new Map<string, Set<string>>()
+  for (const row of rows) {
+    if (!isOtherSportsPlayer(row.held, row.own, [row.other])) continue
+    byLeague.set(row.leagueId, (byLeague.get(row.leagueId) ?? new Set()).add(row.rowId))
+  }
+  return new Map([...byLeague].map(([leagueId, ids]) => [leagueId, ids.size]))
+}
+
+/** Every league the pass should visit: out of step with its rosters, or holding another sport's names. */
+async function findLeaguesNeedingWork(limit = 200): Promise<LeagueNeedingWork[]> {
+  const listed = await findLeaguesOutOfStep(limit)
+  /* An extra reason to visit a league, so its failure never costs the list the pass already had. */
+  const misnamed = await findOtherSportNames().catch((err) => {
+    console.warn('[sync] Could not look for rows named after another sport\'s player', err instanceof Error ? err.message.slice(0, 160) : err)
+    return new Map<string, number>()
+  })
+  const out = listed.map((league) => ({ ...league, misnamed: misnamed.get(league.leagueId) ?? 0 }))
+  const already = new Set(listed.map((league) => league.leagueId))
+  for (const [leagueId, count] of misnamed) {
+    if (!already.has(leagueId)) out.push({ leagueId, stale: 0, missing: 0, unlinked: 0, noSeason: false, misnamed: count })
+  }
+  return out
+}
+
 export async function refreshRedraftRosterPlayersAfterSync(
   input: RefreshAfterSyncInput,
 ): Promise<RefreshAfterSyncResult> {
@@ -304,6 +366,7 @@ export async function refreshRedraftRosterPlayersAfterSync(
     skippedClean: 0,
     carriedOver: 0,
     unlinkedOnly: 0,
+    misnamedRows: 0,
     refreshed: 0,
     deferred: 0,
     playersDropped: 0,
@@ -345,7 +408,7 @@ export async function refreshRedraftRosterPlayersAfterSync(
     const needing = await discover()
     out.discoveryMs = now() - discoveryStarted
     out.needingWork = needing.length
-    const gap = (n: LeagueNeedingWork) => n.stale + n.missing
+    const gap = (n: LeagueNeedingWork) => n.stale + n.missing + (n.misnamed ?? 0)
     // Rows to repair come first; a league listed only for a missing link is still worth a slot,
     // because until it is materialized once, nothing else will ever give it one.
     const rank = (a: LeagueNeedingWork, b: LeagueNeedingWork) => gap(b) - gap(a) || b.unlinked - a.unlinked
@@ -355,6 +418,7 @@ export async function refreshRedraftRosterPlayersAfterSync(
     const changedFirst = needing.filter((n) => changedSet.has(n.leagueId)).sort(rank)
     const carryOver = needing.filter((n) => !changedSet.has(n.leagueId)).sort(rank)
     out.unlinkedOnly = needing.filter((n) => gap(n) === 0 && n.unlinked > 0).length
+    out.misnamedRows = needing.reduce((sum, n) => sum + (n.misnamed ?? 0), 0)
     out.skippedClean = changed.filter((id) => !needingIds.has(id)).length
     out.carriedOver = carryOver.length
     queue = [...changedFirst, ...carryOver].map((n) => n.leagueId)
