@@ -35,22 +35,43 @@ function page(lang: 'en' | 'es') {
 }
 
 describe('what it is, in the first screen', () => {
-  it.each(LANDING_LANGS)('%s: the line under the headline identifies fantasy, and so does the one under the player check', (lang) => {
-    // The headline is a question; the line under it says what for.
-    expect(page(lang).doc.querySelector('.af-lp-hero .af-lp-sub')?.textContent).toMatch(/fantasy/i)
-    expect(getLandingCopy(lang, PRICES).hero.sub).toMatch(/fantasy/i)
+  it.each(LANDING_LANGS)('%s: the lines around the headline identify fantasy, and so does the League Health section', (lang) => {
+    // The headline is a question; the lines around it say what for.
+    const { doc } = page(lang)
+    expect(doc.querySelector('.af-lp-hero .af-lp-sub')?.textContent).toMatch(/fantasy/i)
+    expect(doc.querySelector('.af-lp-hero .aft-kicker')?.textContent).toMatch(/fantasy/i)
+    expect(doc.querySelector('#league-health .af-lp-sub')?.textContent).toMatch(/fantasy/i)
   })
 
-  it('asks the one question, in both languages (owner, 2026-12-25)', () => {
+  it('asks the one question, in both languages (2026-12-31)', () => {
     const headline = (lang: 'en' | 'es') => page(lang).doc.querySelector('[data-testid="landing-hero-headline"]')?.textContent
-    expect(headline('en')).toBe('Will your league survive the offseason?')
-    expect(headline('es')).toBe('¿Sobrevivirá tu liga a la pretemporada?')
+    expect(headline('en')).toBe('Is your guy playing tonight?')
+    expect(headline('es')).toBe('¿Tu jugador juega esta noche?')
     expect(page('en').doc.querySelectorAll('h1')).toHaveLength(1)
+  })
+
+  it('the first line names every sport, and no one sport has the headline', () => {
+    const { doc } = page('en')
+    for (const { game } of getLandingCopy('en', PRICES).hero.sports) expect(doc.querySelector('.af-lp-hero .aft-kicker')?.textContent, game).toContain(game)
+    expect(doc.querySelector('h1')?.textContent).not.toMatch(/football|basketball|hockey|baseball|league/i)
+    expect(doc.querySelector('.af-lp-hero .af-lp-sub')?.textContent).not.toMatch(/football|Sunday/i)
+  })
+
+  it('the sports being played now come first', () => {
+    const chips = (now: string) => {
+      const html = renderToStaticMarkup(<LandingV4 lang="en" launch={null} now={new Date(now)} />)
+      const doc = new DOMParser().parseFromString(html, 'text/html')
+      return [...doc.querySelectorAll('.af-lp-sports-chips li[data-sport]')].map((li) => li.getAttribute('data-sport'))
+    }
+    expect(chips('2027-01-10T18:00:00Z')).toEqual(['NBA', 'NHL', 'NFL', 'MLB'])
+    expect(chips('2027-07-10T18:00:00Z')[0]).toBe('MLB')
+    // Order only: every sport is there all year.
+    expect([...chips('2027-07-10T18:00:00Z')].sort()).toEqual(['MLB', 'NBA', 'NFL', 'NHL'])
   })
 
   it('the countdown comes after the hero, not before it, before the demo, commissioner tools, plans and FAQ', () => {
     const { doc } = page('en')
-    const order = ['.af-lp-hero', '[data-testid="launch-banner"]', '#tonight', '#demo', '.af-lp-commish', '#pricing', '#faq'].map((sel) => {
+    const order = ['.af-lp-hero', '[data-testid="launch-banner"]', '#league-health', '#demo', '.af-lp-commish', '#pricing', '#faq'].map((sel) => {
       const el = doc.querySelector(sel)
       expect(el, sel).not.toBeNull()
       return [...doc.querySelectorAll('*')].indexOf(el as Element)
@@ -92,8 +113,22 @@ describe('platforms: every sentence reads the live list', () => {
 })
 
 describe('the hero: one question and one action', () => {
-  it.each(LANDING_LANGS)('%s: a username form that works without JavaScript, and nothing else to press', (lang) => {
+  it.each(LANDING_LANGS)('%s: the player check is the only form, and the words beside it hold one quiet link', (lang) => {
     const hero = page(lang).doc.querySelector('.af-lp-hero')!
+    expect(hero.querySelectorAll('form')).toHaveLength(1)
+    expect(hero.querySelector('form [data-testid="landing-player-check-input"]')).not.toBeNull()
+    expect(hero.querySelectorAll('button[type="submit"]')).toHaveLength(1)
+    // A commissioner is one tap from the form that was here before.
+    const links = [...hero.querySelectorAll('.af-lp-hero-text a')]
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['#league-health'])
+    expect(hero.ownerDocument.querySelector('#league-health form')).not.toBeNull()
+  })
+})
+
+describe('League Health, one section below the hero', () => {
+  it.each(LANDING_LANGS)('%s: a username form that works without JavaScript, and nothing else to press', (lang) => {
+    const hero = page(lang).doc.querySelector('#league-health')!
+    expect(hero.querySelector('h2')?.textContent).toBe(lang === 'es' ? '¿Sobrevivirá tu liga a la pretemporada?' : 'Will your league survive the offseason?')
     const form = hero.querySelector('form')
     expect(form?.getAttribute('action')).toBe('/league-health')
     expect(form?.getAttribute('method')).toBe('get')
@@ -113,7 +148,7 @@ describe('the hero: one question and one action', () => {
   })
 })
 
-describe('"Who’s starting tonight?": the player check, one section below the hero', () => {
+describe('"Is your guy playing tonight?": the player check in the hero', () => {
   it('sport chips are only sports an injury feed covers', () => {
     // Control: the coverage verdict really separates sports today.
     expect(injuryCoverageFor('NBA').covered).toBe(true)

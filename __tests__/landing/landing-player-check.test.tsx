@@ -126,6 +126,26 @@ describe('guest player check', () => {
     expect(result.querySelector('.af-lp-card-tag')).toBeNull()
   })
 
+  it("shows the player page's answer when there is one, and asks for it in this browser's time zone", async () => {
+    const answer = { tone: 'none', verdict: 'No game tonight', lines: ['The Boston Celtics play next on Sunday, January 3 at 7:30 PM, at the Miami Heat.'] }
+    fetchMock.mockImplementation(async (url: unknown) => ({
+      ok: true,
+      status: 200,
+      json: async () => (String(url).startsWith('/api/players/status') ? { player: rows[0], status: { kind: 'none', designation: null, detail: null, reportedAt: null }, answer } : rows),
+    }))
+    renderCheck()
+    fireEvent.change(screen.getByTestId('landing-player-check-input'), { target: { value: 'vale' } })
+    fireEvent.mouseDown(await screen.findByRole('option', { name: /^Marcus Vale(?!z)/ }))
+    const result = await screen.findByTestId('landing-player-check-result')
+    expect(screen.getByTestId('landing-player-check-verdict').textContent).toBe('No game tonight')
+    expect(result.textContent).toContain(answer.lines[0])
+    // "No injury report" beside "No game tonight" would be two answers to one question.
+    expect(result.textContent).not.toContain(copy.none)
+    expect(result.querySelector('.af-lp-card-tag')).toBeNull()
+    const asked = new URL(String(fetchMock.mock.calls.at(-1)![0]), 'http://x').searchParams
+    expect(Object.fromEntries(asked)).toEqual({ id: 'p1', lang: 'en', tz: Intl.DateTimeFormat().resolvedOptions().timeZone })
+  })
+
   it('the answer ends with the sign-up button, tagged for alerts', async () => {
     renderCheck()
     fireEvent.change(screen.getByTestId('landing-player-check-input'), { target: { value: 'vale' } })

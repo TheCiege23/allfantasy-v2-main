@@ -4,7 +4,7 @@ import { getLandingLivePlatformNames } from './landingConnectPlatforms'
 import { signupUrlWithIntent } from '@/lib/auth/auth-intent-resolver'
 import Link from 'next/link'
 import {
-  getLandingCopy, homeMessages,
+  getLandingCopy, homeMessages, joinList,
   DEFAULT_LANDING_LANG,
   LANDING_LANGS,
   type LandingLang,
@@ -17,6 +17,7 @@ import { LandingReportExample, LandingReportForm } from '@/components/league-rep
 import { LaunchBanner } from '@/components/launch/LaunchBanner'
 import { HolidaySaleStrip } from '@/components/launch/HolidaySaleStrip'
 import { injuryCoverageFor } from '@/lib/injuries/injuryReadPort'
+import { sportsNowFirst } from '@/lib/landing/sportsNow'
 import type { FoundingOfferView } from '@/lib/monetization/foundingMember'
 import { BrandShield } from '@/components/brand/BrandShield'
 // af-core.css carries the .af-core token layer (--surface, --line, --accent …).
@@ -127,9 +128,12 @@ export function LandingV4({
   lang = DEFAULT_LANDING_LANG,
   signedIn = false,
   launch = null,
+  now = new Date(),
 }: {
   lang?: LandingLang
   signedIn?: boolean
+  /** Only decides which sports come first. */
+  now?: Date
   /**
    * The pre-launch banner's data — app/page.tsx passes it only while the paywall has not started.
    * Null (the default) renders no banner, so this component carries no clock of its own.
@@ -166,7 +170,7 @@ export function LandingV4({
    */
   const alertsSignupHref = '/signup?from=alerts&callbackUrl=%2Fcore%2Fplayers'
   const alertsCta = signedIn
-    ? { href: '/core/players', label: c.hero.check.gateCtaSignedIn }
+    ? { href: '/core/players', label: c.hero.ctaMember }
     : { href: alertsSignupHref, label: c.hero.ctaPrimary }
 
   /*
@@ -174,7 +178,8 @@ export function LandingV4({
    * get one (`injuryCoverageFor`): college sports and soccer have no source, so they never appear,
    * and the day a feed lands its chip appears with no copy change.
    */
-  const alertSports = c.hero.sports.filter((s) => injuryCoverageFor(s.code).covered)
+  const sports = sportsNowFirst(c.hero.sports, now)
+  const alertSports = sports.filter((s) => injuryCoverageFor(s.code).covered)
 
   return (
     /*
@@ -270,22 +275,57 @@ export function LandingV4({
         </div>
       </nav>
 
-      {/* ── Hero: one question and one action, answered before signup (2026-12-25) ── */}
-      <header className="af-lp-hero af-lp-hero--check">
+      {/*
+        ── Hero: one question and one action, answered before signup ──
+        The question is every sport's (2026-12-31). From 2026-12-25 it was "Will your league survive the
+        offseason?", whose form reads football leagues only; it is now the section right under this one.
+      */}
+      <header className="af-lp-hero af-lp-hero--check" id="tonight">
         <HeroCrest text={text} />
         <div className="af-lp-hero-text">
+          <span className="aft-kicker">{c.hero.kicker.replace('{games}', joinList(sports.map((s) => s.game), lang))}</span>
           {/*
             THE PERFORMANCE GATE LOOKS FOR THIS TEST ID. A test id rather than the class:
             `af-lp-h1` is a styling hook and renaming it during a redesign is legitimate.
           */}
-          <span className="aft-kicker">{c.commish.label}</span>
           <h1 className="af-lp-h1" data-testid="landing-hero-headline">
-            {text.survive} <em>{text.offseason}</em>
+            {text.headline} <em>{text.tonight}</em>
           </h1>
-          <p className="af-lp-sub">{text.reportLead}</p>
-          <LandingReportForm lang={lang} />
+          <p className="af-lp-sub">{c.hero.sub}</p>
+          <LandingPlayerCheck
+            copy={c.hero.check}
+            sports={alertSports}
+            signupHref={alertsSignupHref}
+            signedInHref="/core/players"
+            signedIn={signedIn}
+            lang={c.htmlLang}
+            coveredSports={GUEST_CHECK_SPORTS.filter((s) => injuryCoverageFor(s).covered)}
+          />
+          <div className="af-lp-hero-cta-line">
+            {signedIn ? null : <span className="af-lp-hero-free">{c.hero.checkFree}</span>}
+            <a href="#league-health" className="af-lp-hero-link" data-testid="landing-hero-commish">
+              {c.hero.commishLink} ↓
+            </a>
+          </div>
         </div>
-        <LandingReportExample lang={lang} />
+
+        {/* What an account adds, shown rather than told: the alert, and the way to get it. */}
+        <div className="af-lp-hero-side">
+          <LandingAlertCard
+            examples={c.hero.examples}
+            exampleLabel={c.hero.exampleLabel}
+            justNow={c.hero.exampleJustNow}
+            statusOut={c.hero.statusOut}
+            statusQuestionable={c.hero.statusQuestionable}
+          />
+          <div className="af-lp-hero-cta-line">
+            <Link href={alertsCta.href} className="af-lp-hero-link" data-testid="landing-alerts-primary">
+              {alertsCta.label} →
+            </Link>
+            {signedIn ? null : <span className="af-lp-hero-free">{c.hero.freeNote}</span>}
+          </div>
+          <LandingStoreBadges page="landing" copy={c.hero.stores} lang={lang} />
+        </div>
       </header>
 
       {/*
@@ -302,38 +342,17 @@ export function LandingV4({
         <LaunchBanner startsAt={launch.startsAt} lang={lang} signedIn={signedIn} founding={launch.founding} />
       ) : null}
 
-      {/* ── Who's starting tonight? The hero until 2026-12-25; the same check, one section down. ── */}
-      <section className="af-lp-tonight" id="tonight" aria-labelledby="af-lp-tonight-h2">
+      {/* ── For the reader who runs a league: the League Health report, still answered before signup. ── */}
+      <section className="af-lp-health" id="league-health" aria-labelledby="af-lp-health-h2">
         <div className="af-lp-hero-text">
-          <h2 className="af-lp-commish-h2" id="af-lp-tonight-h2">
-            {text.headline} <em>{text.tonight}</em>
+          <span className="aft-kicker">{c.commish.label}</span>
+          <h2 className="af-lp-commish-h2" id="af-lp-health-h2">
+            {text.survive} <em>{text.offseason}</em>
           </h2>
-          <p className="af-lp-sub"><strong>{text.heroLead}</strong> {c.hero.sub}</p>
-          <LandingPlayerCheck
-            copy={c.hero.check}
-            sports={alertSports}
-            signupHref={alertsSignupHref}
-            signedInHref="/core/players"
-            signedIn={signedIn}
-            lang={c.htmlLang}
-            coveredSports={GUEST_CHECK_SPORTS.filter((s) => injuryCoverageFor(s).covered)}
-          />
-          <div className="af-lp-hero-cta-line">
-            {signedIn ? null : <span className="af-lp-hero-free">{c.hero.freeNote}</span>}
-            <Link href={alertsCta.href} className="af-lp-hero-link" data-testid="landing-alerts-primary">
-              {alertsCta.label} →
-            </Link>
-          </div>
-          <LandingStoreBadges page="landing" copy={c.hero.stores} lang={lang} />
+          <p className="af-lp-sub">{text.reportLead}</p>
+          <LandingReportForm lang={lang} />
         </div>
-
-        <LandingAlertCard
-          examples={c.hero.examples}
-          exampleLabel={c.hero.exampleLabel}
-          justNow={c.hero.exampleJustNow}
-          statusOut={c.hero.statusOut}
-          statusQuestionable={c.hero.statusQuestionable}
-        />
+        <LandingReportExample lang={lang} />
       </section>
 
       <HomeTour key={lang} text={text} platforms={getLandingLivePlatformNames()} />

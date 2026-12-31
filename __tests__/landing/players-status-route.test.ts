@@ -15,6 +15,9 @@ vi.mock('@/lib/rate-limit', () => ({
   getClientIp: () => '127.0.0.1',
 }))
 
+const page = vi.hoisted(() => ({ guestPlayerAnswer: vi.fn() }))
+vi.mock('@/lib/landing/guestPlayerAnswer', () => page)
+
 import { GET } from '@/app/api/players/status/route'
 
 const josh = { id: 'lb', name: 'Josh Allen', sport: 'NFL', position: 'LB', team: 'JAX' }
@@ -24,6 +27,7 @@ const ask = (id: string) => GET(new Request(`http://localhost/api/players/status
 beforeEach(() => {
   db.findFirst.mockReset().mockResolvedValue(josh)
   injuries.resolveInjuryFacts.mockReset()
+  page.guestPlayerAnswer.mockReset().mockResolvedValue(null)
 })
 
 describe('GET /api/players/status', () => {
@@ -42,5 +46,29 @@ describe('GET /api/players/status', () => {
   it('no match and no collision is still "none"', async () => {
     injuries.resolveInjuryFacts.mockResolvedValue({ byPlayer: new Map(), ambiguous: [], coverage })
     expect((await (await ask('lb')).json()).status.kind).toBe('none')
+  })
+
+  it("sends the player page's answer, asked for in the visitor's language and time zone", async () => {
+    db.findFirst.mockResolvedValue({ ...josh, source: 'sleeper', externalId: 'sleeper:13', sleeperId: '13' })
+    injuries.resolveInjuryFacts.mockResolvedValue({ byPlayer: new Map(), ambiguous: [], coverage })
+    const answer = { tone: 'none', verdict: 'No hay partido esta semana', lines: [] }
+    page.guestPlayerAnswer.mockResolvedValue(answer)
+    expect((await (await ask('lb&lang=es&tz=America%2FDenver')).json()).answer).toEqual(answer)
+    expect(page.guestPlayerAnswer).toHaveBeenCalledWith(
+      { name: 'Josh Allen', sport: 'NFL', team: 'JAX', source: 'sleeper', externalId: 'sleeper:13', sleeperId: '13' },
+      { lang: 'es', timeZone: 'America/Denver' },
+    )
+  })
+
+  it('an unknown language or an overlong time zone is ignored, not refused', async () => {
+    injuries.resolveInjuryFacts.mockResolvedValue({ byPlayer: new Map(), ambiguous: [], coverage })
+    expect((await ask(`lb&lang=fr&tz=${'x'.repeat(80)}`)).status).toBe(200)
+    expect(page.guestPlayerAnswer.mock.calls[0]![1]).toEqual({ lang: 'en', timeZone: undefined })
+  })
+
+  it('the injury report still answers when the page cannot be read', async () => {
+    injuries.resolveInjuryFacts.mockResolvedValue({ byPlayer: new Map(), ambiguous: ['Josh Allen'], coverage })
+    page.guestPlayerAnswer.mockRejectedValue(new Error('no database'))
+    expect(await (await ask('lb')).json()).toMatchObject({ status: { kind: 'unclear' }, answer: null })
   })
 })

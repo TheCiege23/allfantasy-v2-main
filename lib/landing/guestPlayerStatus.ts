@@ -22,6 +22,13 @@ import { rosterBadgeStatus } from '@/lib/injuries/injuryStatusDisplay'
 
 export type GuestStatusKind = 'out' | 'ir' | 'questionable' | 'none' | 'unknown' | 'unclear'
 
+/** The player page's own answer ("Yes", "No", "No game tonight"), with the game in it. */
+export interface GuestAnswer {
+  tone: 'bad' | 'warn' | 'good' | 'none'
+  verdict: string
+  lines: string[]
+}
+
 export interface GuestPlayerStatus {
   player: { id: string; name: string; sport: string; position: string | null; team: string | null }
   status: {
@@ -33,6 +40,8 @@ export interface GuestPlayerStatus {
     /** ISO time the provider reported it, only when kind is a status. */
     reportedAt: string | null
   }
+  /** Null for a sport with no player pages (college, soccer), or when the page's facts could not be read. */
+  answer?: GuestAnswer | null
 }
 
 /** The subset of `InjuryFact` this needs — kept structural so the test needs no server module. */
