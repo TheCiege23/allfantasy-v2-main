@@ -7,6 +7,7 @@ import { slotText } from '@/lib/core-app/playerMovesCopy'
 import { playerFinderMessages } from '@/lib/core-app/messages/playerFinder'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
+import { playerPageMessages } from '@/lib/i18n/player-page-copy'
 
 /**
  * The "Ask Chimmy" verdict card — computed, not generated.
@@ -59,6 +60,7 @@ export function PlayerVerdict({
 }) {
   const { language } = useOptionalLanguage()
   const m = useMessages(playerFinderMessages)
+  const page = useMessages(playerPageMessages)
   if (impact.length === 0) return null
 
   const benched = impact.filter((i) => !i.isStarting)
@@ -158,7 +160,7 @@ export function PlayerVerdict({
             <span className="af-pf-verdict-league">{i.leagueName}</span>
             <span className="af-pf-verdict-slot af-num">{slotText(i.exactSlot ?? i.slot, language)}</span>
             <span className="af-pf-verdict-pts af-num">
-              {i.afPoints.available ? fmt(i.afPoints.data.points) : '—'}
+              {i.idle ? page.noGameHere(i.idle) : i.afPoints.available ? fmt(i.afPoints.data.points) : '—'}
             </span>
           </li>
         ))}

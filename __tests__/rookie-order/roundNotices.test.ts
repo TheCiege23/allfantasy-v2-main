@@ -9,6 +9,7 @@ vi.mock('server-only', () => ({}))
 
 const db = vi.hoisted(() => ({
   $queryRaw: vi.fn(),
+  leagueTeam:{findMany:vi.fn(async()=>[{claimedByUserId:'manager'},{claimedByUserId:'commish'}])},
   league: { findUnique: vi.fn(), update: vi.fn() },
   userProfile: { findUnique: vi.fn() },
 }))
@@ -144,6 +145,16 @@ describe('the hourly sweep', () => {
     expect(await runRookieOrderRoundNotices()).toMatchObject({ announced: 0, skipped: { no_change: 1 } })
     expect(db.league.update).not.toHaveBeenCalled()
     expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it('notifies each member once when the default order becomes final', async () => {
+    db.$queryRaw.mockResolvedValue([{id:'L',standard:true}])
+    refresh.mockResolvedValue({...view(final),automationActive:false,standardFinal:true})
+    db.league.findUnique.mockResolvedValue(leagueRow())
+    await runRookieOrderRoundNotices()
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({
+      userIds:['commish','manager'],skipChannels:{sms:true,email:true,push:true},
+    }))
   })
 
   it('posts in league chat as a host announcement when chosen, in the commissioner language', async () => {

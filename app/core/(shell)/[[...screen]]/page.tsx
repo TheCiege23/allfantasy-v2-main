@@ -104,6 +104,7 @@ import { normalizeFinderSport } from '@/lib/core-app/finderSports'
 import { readComparisonMove } from '@/lib/core-app/comparisonMove'
 import { getPlayerLeagueView } from '@/lib/core-app/playerLeagueView'
 import { getPlayerTradeVisual } from '@/lib/core-app/playerTradeVisual'
+import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
 import { getManagerPresence } from '@/lib/core-app/managerPresence'
 import { loadGameDayTriage } from '@/lib/core-app/gameDayTriageLoader'
 import { getPlayerDepth } from '@/lib/core-app/playerDepth'
@@ -3006,6 +3007,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
   const valueTrendRead =
     activeKey === 'players' && playerDetail
       ? loadValueTrend({
+          sport: playerDetail.player.sport,
           sleeperId: playerDetail.player.sleeperId ?? null,
           leagueIds: userId && playerDetail.leagues.available ? (selectedLeagueId ? [selectedLeagueId] : finderLeagueIds) : [],
           yourLeagueIds: playerDetail.leagues.available ? playerDetail.leagues.data.filter((s) => s.isYours).map((s) => s.leagueId) : [],
@@ -3211,7 +3213,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
    * line) that would have thrown on every signed-in Player Finder view.
    */
   const playerTradeVisual =
-    !playerCompare && playerDepthOpen && playerLeagueView?.ownership.kind === 'other' && selectedLeagueId && playerDetail?.player.sleeperId
+    !playerCompare && playerDepthOpen && playerLeagueView?.ownership.kind === 'other' && selectedLeagueId && playerDetail?.player.sleeperId && usesNflPrices(playerDetail.player.sport)
       ? await getPlayerTradeVisual(selectedLeagueId, playerDetail.player.sleeperId, userId, leagueCtx).catch(
           () => null,
         )

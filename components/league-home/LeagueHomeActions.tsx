@@ -5,6 +5,7 @@ import { ListOrdered, ShieldCheck, X } from 'lucide-react'
 import type { HomeRookieOrder } from '@/lib/rookie-order/homeRookieOrder'
 import './league-home-actions.css'
 
+const MemberPicks = lazy(() => import('@/components/league-settings/MemberRookiePicks'))
 const LiveOrder = lazy(() => import('@/components/league-settings/LiveRookieOrderPanel').then(m => ({ default: m.LiveRookieOrderPanel })))
 const SleeperBoard = lazy(() => import('@/components/core-app/commissioner/SleeperRookieBoard').then(m => ({ default: m.SleeperRookieBoard })))
 const Operations = lazy(() => import('@/components/core-app/commissioner/HubOperations').then(m => ({ default: m.HubOperations })))
@@ -69,9 +70,7 @@ export function LeagueHomeActions({ leagueId, name, commissioner, home = true, d
               </section>}
               {commissioner && dynasty ? (
                 sleeperBoard ? <SleeperBoard id={leagueId} /> : <LiveOrder leagueId={leagueId} />
-              ) : !order && <p>{dynasty
-                ? 'The final rookie draft order hasn’t been saved yet. Check with your commissioner for the projected order.'
-                : 'This league has no separate rookie draft order.'}</p>}
+              ) : dynasty ? <MemberPicks leagueId={leagueId} /> : !order && <p>This league has no separate rookie draft order.</p>}
             </>}
           </Suspense>
         </div>

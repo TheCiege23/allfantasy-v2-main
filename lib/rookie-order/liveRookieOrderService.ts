@@ -1,5 +1,9 @@
 import { activeSpecialRookieOrder } from './specialRookieOrder'
 import 'server-only'
+import { loadPickReview } from './loadPickReview'
+import type { PickReview } from './pickReview'
+import { automaticRookieOrderMethod } from './automaticRookieOrder'
+import { engineConfigForMethod } from './nextDraftRookieOrder'
 
 /**
  * Live rookie order: settings, entitlement and the saved final order.
@@ -96,7 +100,7 @@ export async function isLeagueEntitledToLiveRookieOrder(commissionerUserId: stri
   return decision.allowed
 }
 
-async function writeLiveSettings(leagueId: string, next: LiveRookieOrderSettings): Promise<void> {
+async function writeLiveSettings(leagueId: string, next: Partial<LiveRookieOrderSettings>): Promise<void> {
   const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
   const settings = asRecord(league?.settings)
   const rookie = asRecord(settings.rookie_draft_order)
@@ -108,6 +112,8 @@ async function writeLiveSettings(leagueId: string, next: LiveRookieOrderSettings
 }
 
 export type LiveRookieOrderView = {
+  review?: PickReview
+  standardFinal?: boolean
   /** The season the order is FOR. */
   draftSeason: number
   basedOnSeason: number
@@ -129,23 +135,33 @@ export type LiveRookieOrderView = {
  */
 export async function refreshLiveRookieOrder(
   leagueId: string,
-  opts: { config?: RookieOrderConfig; entitled?: boolean } = {},
+  opts: { config?: RookieOrderConfig; entitled?: boolean; viewerId?:string; readOnly?:boolean; standard?:boolean } = {},
 ): Promise<LiveRookieOrderView | null> {
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { userId: true, settings: true, platform: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { userId: true, settings: true, platform: true, leagueType:true, bestBallMode:true } })
   if (!league) return null
   const loaded = await loadRookieOrderInput(leagueId)
   if (!loaded) return null
 
   const settings = readLiveRookieOrderSettings(league.settings)
-  const config = opts.config ?? settings.config
+  const dynasty = opts.viewerId || opts.standard
+    ? await prisma.dynastyLeagueConfig.findUnique({where:{leagueId},select:{rookiePickOrderMethod:true}})
+    : null
+  const method = await automaticRookieOrderMethod(league,{configMethod:dynasty?.rookiePickOrderMethod})
+  const special = activeSpecialRookieOrder(league.settings) || ['weighted_lottery','lottery'].includes(dynasty?.rookiePickOrderMethod ?? '')
+  const standard = !special && !settings.enabled && !!method
+  const baseline = standard && method ? engineConfigForMethod(method) : settings.config
+  const config = opts.config ?? baseline
   const result = computeRookieOrder({ ...loaded.input, config })
 
   const entitled = opts.entitled ?? (await isLeagueEntitledToLiveRookieOrder(league.userId))
-  const automationActive = !activeSpecialRookieOrder(league.settings) && settings.enabled && (entitled || settings.enabledForSeason === loaded.season)
+  const automationActive = !special && settings.enabled && (entitled || settings.enabledForSeason === loaded.season)
 
   let saved = settings
   const alreadySaved = settings.finalOrder?.basedOnSeason === loaded.season
-  if (automationActive && result.phase === 'final' && !alreadySaved && !opts.config) {
+  const standardFinal = opts.standard && standard && result.phase==='final' &&
+    result.slots.some(s=>s.finish==='Champion') && !loaded.notes.some(note=>note.includes('Waiting for')) &&
+    (result.config.nonPlayoff!=='reverse_max_pf' || result.maxPfSource==='max_pf')
+  if (!opts.readOnly && (automationActive || standardFinal) && result.phase === 'final' && !alreadySaved && !opts.config) {
     saved = {
       ...settings,
       finalOrder: {
@@ -159,10 +175,15 @@ export async function refreshLiveRookieOrder(
         savedAt: new Date().toISOString(),
       },
     }
-    await writeLiveSettings(leagueId, saved)
+    await writeLiveSettings(leagueId, {finalOrder:saved.finalOrder})
   }
 
   return {
+    ...(standardFinal ? { standardFinal:true } : {}),
+    ...(opts.viewerId && (opts.config || standard || (settings.enabled && !special)) ? {
+      review:await loadPickReview(leagueId,opts.viewerId,loaded,result,opts.config
+        ? computeRookieOrder({...loaded.input,config:baseline}).slots.map(s=>s.teamId) : undefined)
+    } : {}),
     draftSeason: loaded.season + 1,
     basedOnSeason: loaded.season,
     source: loaded.source,

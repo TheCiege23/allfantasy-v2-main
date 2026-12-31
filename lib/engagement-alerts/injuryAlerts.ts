@@ -6,7 +6,7 @@ import { prisma } from '@/lib/prisma'
 import { dispatchNotification } from '@/lib/notifications/NotificationDispatcher'
 import { importedRosterPlayerId, resolvePlayerNewsIdentity, resolvePlayerNewsRecipients, FINISHED_SEASON_STATUSES, type ResolvedPlayerIdentity } from '@/lib/notifications/playerNewsRecipients'
 import { getNormalizedLineupSections } from '@/lib/roster/LineupTemplateValidation'
-import { alreadyToldPlayerNews, claimPlayerNews, planPlayerNews, markPlayerNewsTold, releasePlayerNews, takesAlertBeforeSending, type PlayerNewsSubject } from '@/lib/notifications/playerNewsGate'
+import { BELL_ONLY, alreadyToldPlayerNews, claimPlayerNews, planPlayerNews, markPlayerNewsTold, releasePlayerNews, takesAlertBeforeSending, type PlayerNewsSubject } from '@/lib/notifications/playerNewsGate'
 import { hostedRosterSpotWhere } from '@/lib/notifications/hostedRosterAlerts'
 import { claimedImportedRostersOnce } from '@/lib/notifications/importedRosterAccounts'
 import { statusBucket, isMeaningfulStatusChange } from '@/lib/notifications/playerNewsStatus'
@@ -216,7 +216,7 @@ export async function notifySyncedInjuries(sport: string, now = new Date()): Pro
         severity: changes.some(c => isUnavailableStatus(c.status)) ? 'high' : 'medium',
         dedupePrefix: sourceKey,
         // A lineup alert is push + email now; anything else is the bell only. Neither is in the daily digest.
-        skipChannels: impact ? { sms: true } : { sms: true, email: true },
+        skipChannels: impact ? { sms: true } : BELL_ONLY,
         meta: { sport, team: batch.team, playerCount: changes.length, ...(impact?.fixHref ? { lineupFixHref: impact.fixHref } : {}), eventKey: digest, pushTag: sourceKey,
           ...(impact ? { lineupImpact: impact.kind } : {}),
           playerNews: { playerName: changes.map(c => c.playerName).join(', '), team: batch.team, status: changes.map(c => c.status).join(', '), starter: batch.starter, delivery: impact ? 'instant' : 'bell', digest: false } },

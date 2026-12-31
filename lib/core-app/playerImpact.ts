@@ -105,6 +105,16 @@ export type LeagueImpact = {
    * ./startOver.ts.
    */
   startOver: StartOver | null
+  /**
+   * His club has no game in the period this league sets lineups for: today in a daily lineup league, this week in any
+   * other. His points are then a true zero, which on screen reads as a mistake, so say this instead.
+   */
+  idle?: 'day' | 'week' | null
+  /**
+   * He cannot be moved here now, by the lineup screen's own lock: his game today or his first one this week has
+   * started, or the whole league is locked. AllFantasy leagues only. No swap is offered beside it.
+   */
+  locked?: 'day' | 'week' | 'league' | null
 }
 
 type PlayerRow = {

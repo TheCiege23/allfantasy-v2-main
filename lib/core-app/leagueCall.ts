@@ -71,6 +71,13 @@ export function inactiveListClock(team: string | null, kickoffs: Kickoffs): stri
   return Number.isFinite(t) ? kickoffClock(new Date(t - 90 * 60_000).toISOString()) : null
 }
 
+/** AllFantasy's own lock, in words. */
+const LOCKED_WHY = {
+  day: 'His game has started — nothing can move now.',
+  week: 'His first game this week has started, so he is locked until next week.',
+  league: 'Lineups are locked in this league right now.',
+} as const
+
 /**
  * He will not play, so he is nobody's replacement. Read with the shared rules: a word list of its own here knew
  * "Suspended" but not the feed's "Suspension", nor "60-day IL" or "PUP".
@@ -128,6 +135,9 @@ export function leagueCall(args: {
   if (args.gameState === 'live') {
     return { ...base, kind: 'locked', tone: 'none', headline: 'Locked', why: 'His game has started — nothing can move now.', swap: null }
   }
+  if (impact.locked) {
+    return { ...base, kind: 'locked', tone: 'none', headline: 'Locked', why: LOCKED_WHY[impact.locked], swap: null }
+  }
 
   if (impact.isStarting) {
     const options = impact.replacements.available ? impact.replacements.data : []
@@ -150,7 +160,9 @@ export function leagueCall(args: {
         kind: 'sit',
         tone: 'warn',
         headline: `Start ${best.name} instead`,
-        why: `${best.name} projects ${fmt(best.delta)} over him under this league's scoring.`,
+        why: impact.idle
+          ? `${impact.idle === 'day' ? 'He has no game today' : 'He has no game this week'}. ${best.name} projects ${(best.afPoints ?? best.delta).toFixed(1)} under this league's scoring.`
+          : `${best.name} projects ${fmt(best.delta)} over him under this league's scoring.`,
         swap: { startId: best.playerId, startName: best.name, benchId: player.sleeperId, benchName: player.name },
       }
     }

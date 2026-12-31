@@ -40,27 +40,36 @@ export async function runRookieOrderRoundNotices(opts?: { limit?: number; deadli
   const run: RookieOrderRoundNoticeRun = { leagues: 0, refreshed: 0, announced: 0, notified: 0, posted: 0, skipped: {}, failures: [] }
   const skip = (reason: string) => (run.skipped[reason] = (run.skipped[reason] ?? 0) + 1)
   // Least recently announced first, so a long list is worked through rather than starved.
-  const ids = await prisma.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM leagues
-    WHERE settings -> 'rookie_draft_order' -> 'live' ->> 'enabled' = 'true'
+  const ids = await prisma.$queryRaw<Array<{ id: string; standard?: boolean }>>`
+    SELECT id, (settings #>> '{rookie_draft_order,live,enabled}') IS NULL AS standard FROM leagues
+    WHERE (settings #>> '{rookie_draft_order,live,enabled}' = 'true'
+      OR (settings #>> '{rookie_draft_order,live,enabled}' IS NULL
+        AND COALESCE(settings #>> '{rookie_draft_order,enabled}', 'true') <> 'false'
+        AND ("isDynasty" OR "leagueType" IN ('dynasty','devy','c2c'))
+        AND season BETWEEN EXTRACT(YEAR FROM CURRENT_DATE)::int - CASE WHEN EXTRACT(MONTH FROM CURRENT_DATE)<=3 THEN 1 ELSE 0 END
+                       AND EXTRACT(YEAR FROM CURRENT_DATE)::int
+        AND (platform='manual' OR EXISTS (SELECT 1 FROM league_teams t WHERE t."leagueId"=leagues.id AND t."claimedByUserId" IS NOT NULL))))
       AND NOT (
         COALESCE(settings -> 'rookie_draft_order' -> 'live' -> 'lastRoundNotice' ->> 'phase', '') = 'final'
         AND COALESCE(settings -> 'rookie_draft_order' -> 'live' -> 'lastRoundNotice' ->> 'season', '') = season::text
       )
-    ORDER BY COALESCE(settings -> 'rookie_draft_order' -> 'live' -> 'lastRoundNotice' ->> 'at', '') ASC, id
+    ORDER BY standard, COALESCE(settings #>> '{rookie_draft_order,live,lastRoundNotice,at}', '') ASC,
+      md5(id || date_trunc('hour',CURRENT_TIMESTAMP)::text)
     LIMIT ${Math.max(1, Math.min(opts?.limit ?? DEFAULT_LEAGUE_LIMIT, 200))}`
 
-  for (const { id: leagueId } of ids) {
+  for (const { id: leagueId, standard } of ids) {
     if (Date.now() >= deadline) break
     run.leagues += 1
     try {
-      const view = await refreshLiveRookieOrder(leagueId)
+      const view = standard
+        ? await refreshLiveRookieOrder(leagueId,{standard:true,entitled:false})
+        : await refreshLiveRookieOrder(leagueId)
       if (!view) {
         skip('no_season_data')
         continue
       }
       run.refreshed += 1
-      if (!view.automationActive) {
+      if (!view.automationActive && !view.standardFinal) {
         skip('not_entitled')
         continue
       }
@@ -71,31 +80,28 @@ export async function runRookieOrderRoundNotices(opts?: { limit?: number; deadli
         skip(view.result.phase === 'regular_season' ? 'regular_season' : 'no_change')
         continue
       }
-      // Marked before announcing: a failed send is retried by nobody, but a crash after a send must
-      // not announce the same round twice. The notification and chat post are idempotent on `key` too.
-      await writeLastRoundNotice(leagueId, change.next)
-      run.announced += 1
-
       const choice = readRoundNoticeSettings(league.settings)
       const lang = await commissionerLanguage(league.userId)
       const text = roundNoticeText(change, view.draftSeason, lang)
       const leagueName = league.name ?? (lang === 'es' ? 'tu liga' : 'your league')
       if (choice.notify) {
         const { dispatchNotification } = await import('@/lib/notifications/NotificationDispatcher')
-        await dispatchNotification({
-          userIds: [league.userId],
+        const delivery = await dispatchNotification({
+          userIds: change.final ? await finalRecipients(leagueId,league.userId) : [league.userId],
+          ...(change.final ? {skipChannels:{sms:true,email:true,push:true}} : {}),
           category: 'commissioner_alerts',
           type: 'rookie_order_round',
           title: text.title,
           body: `${leagueName}: ${text.body}`,
           smsBody: lang === 'es' ? `AllFantasy: el orden del draft de novatos de ${leagueName} cambió. Ábrelo en la app.` : `AllFantasy: the ${leagueName} rookie draft order changed. Open the app to see it.`,
-          actionHref: leagueSettingsHomeHref(leagueId, 'draft'),
+          actionHref: change.final ? '/league/'+encodeURIComponent(leagueId) : leagueSettingsHomeHref(leagueId, 'draft'),
           actionLabel: lang === 'es' ? 'Ver orden' : 'See order',
           leagueId,
           severity: change.final ? 'medium' : 'low',
           dedupePrefix: change.key,
           meta: { season: change.season, lockedCount: change.lockedCount, total: change.total, final: change.final },
         })
+        if (delivery?.failed) throw new Error('Some order notifications failed. Retry with the same per-member keys.')
         run.notified += 1
       }
       if (choice.chat) {
@@ -108,6 +114,9 @@ export async function runRookieOrderRoundNotices(opts?: { limit?: number; deadli
         })
         if (posted) run.posted += 1
       }
+      // Stable notification and chat keys make a retry safe if delivery fails.
+      await writeLastRoundNotice(leagueId, change.next)
+      run.announced += 1
     } catch (e) {
       run.failures.push({ leagueId, error: e instanceof Error ? e.message : String(e) })
     }
@@ -129,4 +138,19 @@ async function writeLastRoundNotice(leagueId: string, next: LastRoundNotice): Pr
     where: { id: leagueId },
     data: { settings: { ...settings, rookie_draft_order: { ...rookie, live: { ...liveRookieOrderRaw(settings), lastRoundNotice: next } } } as never },
   })
+}
+
+async function finalRecipients(leagueId:string,commissioner:string) {
+  const [claims,league] = await Promise.all([
+    prisma.leagueTeam.findMany({where:{leagueId,claimedByUserId:{not:null},role:{not:'viewer'}},select:{claimedByUserId:true}}),
+    prisma.league.findUnique({where:{id:leagueId},select:{platform:true}}),
+  ])
+  const recipients = new Set([commissioner])
+  for (const team of claims) if (team.claimedByUserId) recipients.add(team.claimedByUserId)
+  if (league?.platform==='manual') {
+    const rosters = await prisma.roster.findMany({where:{leagueId},select:{platformUserId:true,managerUserId:true}})
+    const users = await prisma.appUser.findMany({where:{id:{in:rosters.map(r=>r.managerUserId||r.platformUserId)}},select:{id:true}})
+    for (const user of users) recipients.add(user.id)
+  }
+  return [...recipients]
 }

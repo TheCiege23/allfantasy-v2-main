@@ -13,7 +13,7 @@ vi.mock('next/link', () => ({
 import { LeagueActionCards } from '@/components/core-app/player-finder/LeagueActionCards'
 import { PhoneFold } from '@/components/core-app/player-finder/PhoneFold'
 import { PhoneSearchDock } from '@/components/core-app/player-finder/PhoneSearchDock'
-import { buildLeagueCards, cardForFree, cardForSlot, type LeagueCardAdvice } from '@/lib/core-app/leagueActions'
+import { buildLeagueCards, cardForFree, cardForSlot, type LeagueCardAdvice, type NotExpected } from '@/lib/core-app/leagueActions'
 import type { LeagueSlot } from '@/lib/core-app/playerFinder'
 import type { FreeAgentBidRow } from '@/lib/core-app/freeAgentBids'
 
@@ -49,8 +49,8 @@ const free = (over: Partial<FreeAgentBidRow> = {}): FreeAgentBidRow => ({
   ...over,
 })
 
-const told = (over: Partial<LeagueCardAdvice>): LeagueCardAdvice => ({ place: 'start', advice: null, act: false, doubt: null, link: null, ...over })
-const known = (advice: Record<string, LeagueCardAdvice> = {}, ruledOut = false) => ({ advice: new Map(Object.entries(advice)), ruledOut })
+const told = (over: Partial<LeagueCardAdvice>): LeagueCardAdvice => ({ place: 'start', advice: null, act: false, doubt: null, link: null, idle: null, ...over })
+const known = (advice: Record<string, LeagueCardAdvice> = {}, notExpected: NotExpected = null) => ({ advice: new Map(Object.entries(advice)), notExpected })
 /** L1: take him out of the lineup. L2: put him in it. */
 const ADVICE = known({
   L1: told({ advice: { kind: 'takeOut', start: 'Tank Bigsby' }, act: true }),
@@ -122,9 +122,10 @@ describe('leagueActions', () => {
     expect(cardForFree(free({ claim: null })).primary).toBeNull()
   })
 
-  it('free and ruled out: he can still be added, but we say he is out and stop recommending it', () => {
+  it('free and ruled out, or doubtful: he can still be added, but we say so and stop recommending it', () => {
     expect(cardForFree(free())).toMatchObject({ filled: true, say: null })
-    expect(cardForFree(free(), true)).toMatchObject({ filled: false, say: { kind: 'ruledOut' }, primary: { kind: 'add' } })
+    expect(cardForFree(free(), 'ruledOut')).toMatchObject({ filled: false, say: { kind: 'ruledOut' }, primary: { kind: 'add' } })
+    expect(cardForFree(free(), 'doubtful')).toMatchObject({ filled: false, say: { kind: 'doubtful' }, primary: { kind: 'add' } })
   })
 
   it('cards: yours first, then free, then other managers’ — and a free row for a league already held is not doubled', () => {

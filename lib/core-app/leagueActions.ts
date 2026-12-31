@@ -53,7 +53,9 @@ export type LeagueActionCard = {
   /** Everything else, for the sheet. */
   more: LeagueAction[]
   /** One line under his slot: what to do here, or that nothing needs doing. Null when we cannot say. */
-  say?: LeagueAdvice | { kind: 'ruledOut' } | null
+  say?: LeagueAdvice | { kind: 'ruledOut' } | { kind: 'doubtful' } | null
+  /** No game today, or this week, in this league's lineup period: said where his points would be. */
+  idle?: 'day' | 'week' | null
   /** The man the advice says to start, when he may not play either. */
   doubt?: string | null
   /** Draw the button filled. In your own leagues that is a promise: only a change we recommend gets it. */
@@ -61,7 +63,10 @@ export type LeagueActionCard = {
 }
 
 /** What a league's card takes from the shared advice (leagueCardAdvice.ts). */
-export type LeagueCardAdvice = Pick<YourLeagueRow, 'place' | 'advice' | 'act' | 'doubt' | 'link'>
+export type LeagueCardAdvice = Pick<YourLeagueRow, 'place' | 'advice' | 'act' | 'doubt' | 'link' | 'idle'>
+
+/** The open player is not expected to play, and the word for it. */
+export type NotExpected = 'ruledOut' | 'doubtful' | null
 
 function action(kind: LeagueActionKind, link: PlatformLink): LeagueAction {
   return { kind, href: link.href, external: link.external, platformLabel: link.platformLabel }
@@ -140,9 +145,9 @@ function withAdvice(card: LeagueActionCard, row: LeagueCardAdvice | undefined): 
   // Best ball has its own line and no lineup to set.
   if (card.state === 'other' || card.bestBall || !row) return card
   // The advice was worked out for `place`, so the card names the same one.
-  const said = { ...card, state: row.place, say: row.advice, doubt: row.doubt, filled: row.act }
-  // His game is on: no lineup button can work.
-  if (row.advice?.kind === 'started') return { ...said, primary: null, filled: false }
+  const said = { ...card, state: row.place, say: row.advice, doubt: row.doubt, filled: row.act, idle: row.idle }
+  // His game is on, or he is locked: no lineup button can work.
+  if (row.advice?.kind === 'started' || row.advice?.kind === 'locked') return { ...said, primary: null, filled: false }
   // Nobody on the bench can come in: the button makes the pickup the line above it names.
   if (row.advice?.kind === 'pickUp' && row.link?.opens === 'add') {
     const add: LeagueAction = { kind: 'add', who: row.advice.name, href: row.link.href, external: row.link.external, platformLabel: row.link.platform }
@@ -155,8 +160,8 @@ function withAdvice(card: LeagueActionCard, row: LeagueCardAdvice | undefined): 
   return { ...said, primary: { ...card.primary, kind: verb }, more: verb === 'bench' ? [card.primary, ...card.more] : card.more }
 }
 
-/** A league where nobody has him — the claim. Adding a man who is ruled out is possible, not advised. */
-export function cardForFree(row: FreeAgentBidRow, ruledOut = false): LeagueActionCard {
+/** A league where nobody has him — the claim. Adding a man who is not expected to play is possible, not advised. */
+export function cardForFree(row: FreeAgentBidRow, notExpected: NotExpected = null): LeagueActionCard {
   return {
     leagueId: row.leagueId,
     leagueName: row.leagueName,
@@ -166,8 +171,8 @@ export function cardForFree(row: FreeAgentBidRow, ruledOut = false): LeagueActio
     bestBall: false,
     primary: row.claim ? action('add', row.claim) : null,
     more: [leagueHome(row.leagueId)],
-    say: ruledOut ? { kind: 'ruledOut' } : null,
-    filled: !ruledOut,
+    say: notExpected ? { kind: notExpected } : null,
+    filled: !notExpected,
   }
 }
 
@@ -183,12 +188,12 @@ const rank = (c: LeagueActionCard): number => (c.filled && c.state !== 'free' &&
 export function buildLeagueCards(
   slots: readonly LeagueSlot[],
   free: readonly FreeAgentBidRow[],
-  known: { advice: ReadonlyMap<string, LeagueCardAdvice>; ruledOut: boolean },
+  known: { advice: ReadonlyMap<string, LeagueCardAdvice>; notExpected: NotExpected },
 ): LeagueActionCard[] {
   const held = new Set(slots.map((s) => s.leagueId))
   return [
     ...slots.map((s) => withAdvice(cardForSlot(s), known.advice.get(s.leagueId))),
-    ...free.filter((f) => !held.has(f.leagueId)).map((f) => cardForFree(f, known.ruledOut)),
+    ...free.filter((f) => !held.has(f.leagueId)).map((f) => cardForFree(f, known.notExpected)),
   ].sort((a, b) => rank(a) - rank(b) || ORDER[a.state] - ORDER[b.state])
 }
 

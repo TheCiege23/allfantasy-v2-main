@@ -946,6 +946,7 @@ describe('Player Finder — the loaders’ reasons', () => {
     'lib/core-app/snapShare.ts',
     'lib/core-app/finderNextGames.ts',
     'lib/core-app/playerDepth.ts',
+    'lib/core-app/notPlaying.ts',
   ].map((p) => readFileSync(join(process.cwd(), p), 'utf8'))
 
   it('each key is written by a loader today, and each reads Spanish', () => {

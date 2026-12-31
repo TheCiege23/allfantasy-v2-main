@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
 import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import { computeLeagueProjectedPoints, extractScoringSettings } from '@/lib/projections/leagueScoring'
 import { readWeekMarketContextByTeam, type TeamMarketContext } from '@/lib/odds/gameOddsReads'
@@ -248,8 +249,8 @@ export async function loadLeagueValueMap(sleeperIds: readonly string[], leagueId
   const out = new Map<string, Map<string, LeagueValue>>()
   if (leagueIds.length === 0 || sleeperIds.length === 0) return out
   const leagues = await prisma.league
-    .findMany({ where: { id: { in: [...leagueIds] } }, select: { id: true, settings: true, leagueType: true } })
-    .catch(() => [] as Array<{ id: string; settings: unknown; leagueType: string | null }>)
+    .findMany({ where: { id: { in: [...leagueIds] } }, select: { id: true, settings: true, leagueType: true, sport: true } })
+    .catch(() => [] as Array<{ id: string; settings: unknown; leagueType: string | null; sport: string }>)
   const [{ marketContextFor }, { getMarketValues, playerValueForLeague }] = await Promise.all([
     import('@/lib/trade-intel/marketContext'),
     import('@/lib/trade-intel/marketValueService'),
@@ -257,6 +258,7 @@ export async function loadLeagueValueMap(sleeperIds: readonly string[], leagueId
   const byContext = new Map<string, Promise<Awaited<ReturnType<typeof getMarketValues>>>>()
   await Promise.all(
     leagues.map(async (l) => {
+      if (!usesNflPrices(l.sport)) return
       const s = asRecord(l.settings) ?? {}
       const teams = Number(s.leagueSize) || 12
       const ctx = marketContextFor(l.settings, l.leagueType, teams)
@@ -322,7 +324,7 @@ export async function getPlayerDepth(
 
   const slotLeagueIds = detail.leagues.available ? detail.leagues.data.map((l) => l.leagueId) : []
   const leagueValues =
-    opts.includeValues !== false && player.sleeperId && slotLeagueIds.length > 0
+    opts.includeValues !== false && usesNflPrices(player.sport) && player.sleeperId && slotLeagueIds.length > 0
       ? await loadLeagueValues(player.sleeperId, slotLeagueIds).catch(() => null)
       : null
 

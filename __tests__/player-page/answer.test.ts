@@ -159,6 +159,21 @@ describe('a game that has started', () => {
 })
 
 describe('no game in the window', () => {
+  it('after midnight, a game later the same day is the one asked about', () => {
+    // 4:22 AM Eastern on Thursday the 31st; the game is that afternoon at 4:00 PM.
+    const now = new Date('2026-12-31T09:22:00Z')
+    const next = { at: '2026-12-31T21:00:00.000Z', home: false, opponent: 'Minnesota Timberwolves', week: null, timeSet: true, exhibition: false }
+    const facts = { ...lebron, standing: standing('clear'), schedule: { state: 'none' as const, game: null, next, week: null } }
+    const here = buildPlayerAnswer(facts, { ...eastern, now })
+    expect(here.tone).toBe('good')
+    expect(here.lines.join(' ')).toContain('at 4:00 PM')
+    expect(here.lines.join(' ')).not.toContain('play next')
+    // 9:30 PM on Wednesday in Los Angeles: tonight is still tonight, and there is no game in it.
+    const west = buildPlayerAnswer(facts, { ...eastern, timeZone: 'America/Los_Angeles', now: new Date('2026-12-31T05:30:00Z') })
+    expect(west.verdict).toBe('No game tonight')
+    expect(west.lines.join(' ')).toContain('Thursday, December 31')
+  })
+
   it('says there is no game before anything else, and keeps the injury', () => {
     const next: PageGame = { ...sunday, week: null, opponent: 'Phoenix Suns', at: '2026-12-31T02:00:00Z' }
     const a = buildPlayerAnswer({ ...lebron, schedule: { state: 'none', game: null, next, week: null } }, eastern)

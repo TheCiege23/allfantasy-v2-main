@@ -26,6 +26,7 @@ import { buildLeagueHomePulse } from '@/lib/decision-os/league-pulse'
 import { getLeagueContext, type LeagueContextEnvelope } from '@/lib/league-context/leagueContextService'
 import { getMatchupCenter } from '@/lib/matchup-intel/matchupCenterService'
 import { getMarketValues, playerValue, type MarketValuesPayload } from '@/lib/trade-intel/marketValueService'
+import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
 import { getLeagueH2H } from '@/lib/league-history/sleeperH2HService'
 import { listLeagueDrafts } from '@/lib/draft-intel/sleeperDraftIntelService'
 import { listAfLeagueTrades } from '@/lib/league-trade-engine/tradeService'
@@ -494,8 +495,8 @@ async function buildCommandCenter(userId: string): Promise<CommandCenterPayload>
       }
     }
 
-    // ── Portfolio: roster market value + movers ──
-    if (myRoster) {
+    // ── Portfolio: roster market value + movers (the chart is NFL) ──
+    if (myRoster && usesNflPrices(league.sport)) {
       const vKey = `${pricesOnDynastyChart(context.variant)}:${context.variant.superflex}:${context.teams}:${context.scoring.format}`
       let values = valuesByKey.get(vKey) ?? null
       if (!values) {

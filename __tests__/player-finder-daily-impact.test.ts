@@ -9,6 +9,11 @@ const outlook = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/prisma', () => ({ prisma: db }))
 vi.mock('@/lib/projections/dailySportOutlook', () => ({ loadDailySportOutlook: outlook }))
 vi.mock('@/lib/redraft/sportConfig', () => ({ getRedraftSportConfig: () => ({ flexPositions: {} }) }))
+// The lineup lock has its own suite (player-finder-native-lineup.test.ts): nothing is locked here.
+vi.mock('@/lib/roster-lineup-engine/lineupLockService', () => ({
+  loadLeagueWeekContext: async () => ({ season: 2026, week: 2 }),
+  resolveFullLineupLockContext: async () => ({ locked: false, lockedPlayerIds: [] }),
+}))
 
 import { getFinderDailyImpact } from '@/lib/core-app/playerFinderDailyImpact'
 

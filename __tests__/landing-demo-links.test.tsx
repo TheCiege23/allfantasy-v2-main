@@ -38,7 +38,7 @@ describe('landing: try before you sign up', () => {
 
   it.each(LANDING_LANGS)('%s: the League Health report and the player check are both open before any account', (lang) => {
     const doc = page(lang)
-    expect(doc.querySelector('.af-lp-hero [data-testid="landing-report-username"]')).not.toBeNull()
+    expect(doc.querySelector('#league-health [data-testid="landing-report-username"]')).not.toBeNull()
     expect(doc.querySelector('#tonight [data-testid="landing-player-check-input"]')).not.toBeNull()
   })
 })

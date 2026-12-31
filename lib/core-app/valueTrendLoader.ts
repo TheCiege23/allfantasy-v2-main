@@ -3,6 +3,7 @@ import 'server-only'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { loadPlayerValueHistory } from '@/lib/player-values/playerValueHistory'
+import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
 import { CROSS_LEAGUE_BOOK, describeValueBook, valueBookFor, type ValueBook } from './valueBook'
 import {
   NUDGE_MIN_VALUE,
@@ -71,6 +72,8 @@ export function clearValueTrendCache(): void {
 }
 
 export async function loadValueTrend(args: {
+  /** The player's sport. The chart is NFL and keyed by Sleeper id, so any other sport has no trend here. */
+  sport: string | null
   sleeperId: string | null
   /** Leagues in scope (the card's own league list); empty when signed out. */
   leagueIds: readonly string[]
@@ -79,7 +82,7 @@ export async function loadValueTrend(args: {
   includeNudge: boolean
   now?: Date
 }): Promise<ValueTrend | null> {
-  if (!args.sleeperId) return null
+  if (!args.sleeperId || !usesNflPrices(args.sport)) return null
   const now = args.now ?? new Date()
 
   const leagues = args.leagueIds.length

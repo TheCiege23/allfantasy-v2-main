@@ -49,6 +49,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ leag
   // Not a pure read: with automation on and the title game decided, this saves the final order.
   const view = await refreshLiveRookieOrder(a.leagueId, {
     entitled: canAutomate,
+    viewerId: a.userId,
     config: preview
       ? parseRookieOrderConfig({
           nonPlayoff: url.searchParams.get('nonPlayoff'),

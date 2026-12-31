@@ -1,0 +1,10 @@
+.af-pick-review{margin:12px 6px;padding:12px;background:#0c2136;border:1px solid #315571;border-radius:12px;color:#eaf6ff;font:500 14px/1.45 system-ui;overflow-wrap:anywhere}
+.af-pick-review summary{font-weight:750;cursor:pointer;color:#71e7ff}
+.af-pick-review summary span,.af-pick-review small{display:block;font-weight:500;color:#b5cce1}
+.af-pick-review label{display:block;margin:12px 0 6px;font-weight:700}
+.af-pick-review select{display:block;width:100%;min-width:0;min-height:44px;border:1px solid #466782;border-radius:8px;background:#071524;color:#fff;font-size:16px;padding:6px;margin-top:4px;text-overflow:ellipsis}
+.af-pick-review p{margin:6px 0;font-size:13px}
+.af-pick-review ol{padding:0;list-style:none;margin:8px 0 0}
+.af-pick-review li{display:grid;grid-template-columns:53px minmax(0,1fr);gap:6px;padding:9px 4px;border-top:1px solid #28455c}
+.af-pick-review li b,.af-pick-review strong{color:#7ceafa;font-variant-numeric:tabular-nums}
+.af-pick-review li[data-owned=true]{background:#0b3a46;box-shadow:inset 3px 0 #61e8ff}

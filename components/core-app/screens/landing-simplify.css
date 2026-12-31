@@ -12,16 +12,19 @@
   align-items: center;
 }
 
-/* "Who's starting tonight?": the player check and its example, one section below the hero. */
-.af-lp-tonight {
+/* "Will your league survive the offseason?": the League Health form and its example, one section below the hero. */
+.af-lp-health {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 440px);
   align-items: center;
   gap: 48px;
   padding: clamp(56px, 7vw, 110px) 40px;
 }
-.af-core.af-field .af-lp-tonight h2 {
-  margin: 0 0 24px;
+.af-core.af-field .af-lp-health h2 {
+  margin: 14px 0 24px;
+}
+.af-core.af-field .af-lp-health .af-lp-sub {
+  margin-bottom: 0;
 }
 /* The form follows its sentence closely; the form has its own space above it. */
 .af-core.af-field .af-lp-hero--check .af-lp-sub {
@@ -198,6 +201,27 @@
 .af-lp-check-detail {
   margin: 8px 0 0;
   line-height: 1.5;
+}
+/* The answer itself: the one thing the page asked about, so it is the biggest word in the card. */
+.af-lp-check-verdict {
+  margin: 10px 0 0;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--text);
+}
+.af-lp-check-verdict[data-tone='good'] {
+  color: var(--good);
+}
+.af-lp-check-verdict[data-tone='warn'] {
+  color: var(--warn);
+}
+.af-lp-check-verdict[data-tone='bad'] {
+  color: var(--bad);
+}
+.af-lp-check-verdict ~ .af-lp-check-detail {
+  color: var(--text2);
+  font-size: 15px;
 }
 .af-lp-check-gate {
   display: flex;
@@ -628,15 +652,15 @@
 /* ── Phone ───────────────────────────────────────────────────── */
 @media (max-width: 900px) {
   .af-lp-hero--check,
-  .af-lp-tonight {
+  .af-lp-health {
     grid-template-columns: minmax(0, 1fr);
     gap: 28px;
   }
-  .af-lp-tonight {
+  .af-lp-health {
     padding-inline: clamp(16px, 3.1vw, 40px);
   }
   /* Once a guest has an answer, it IS the example: the demo card steps aside so he shows once. */
-  .af-lp-tonight:has(.af-lp-check-result) .af-lp-alert {
+  .af-lp-hero--check:has(.af-lp-check-result) .af-lp-hero-side {
     display: none;
   }
 }
@@ -676,11 +700,24 @@ html[data-mode='light'] .af-core.af-lp.af-field {
   --shadow: 0 40px 120px -60px rgba(0, 0, 0, 0.9);
 }
 
-/*
- * The username box and its button have to be on the first screen. "the offseason?" fits one line at this
- * size; at the site's usual brush size it takes two and pushes the button off an iPhone or a laptop
- * (measured 2026-12-25: 706px down at 390px wide, now 575).
- */
+.af-lp-hero-side {
+  justify-self: center;
+  /* Centred, it slid down the page the moment an answer opened beside it. */
+  align-self: start;
+  width: 100%;
+  max-width: 440px;
+  min-width: 0;
+}
+/* The hero draws its picture bare on the field. This one is small print, so it keeps its card. */
+.af-core.af-field .af-lp-hero-side .af-lp-alert {
+  padding: 18px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+/* The search box and its button have to be on the first screen, on an iPhone and on a laptop. */
 .af-core.af-field .af-lp-hero--check .af-lp-h1 em {
   font-size: 1.18em;
 }
@@ -698,6 +735,22 @@ html[data-mode='light'] .af-core.af-lp.af-field {
 @media (min-width: 561px) {
   .af-core.af-field .af-lp-hero--check .af-lp-h1 em {
     white-space: nowrap;
+  }
+}
+/* A foldable on its side: wide, and only as tall as a phone is broad. */
+@media (min-width: 561px) and (max-width: 900px) and (max-height: 560px) {
+  .af-core.af-field .af-lp-hero--check {
+    padding-top: 18px;
+  }
+  .af-core.af-field .af-lp-hero--check .af-lp-h1 {
+    margin: 8px 0 12px;
+    font-size: 42px;
+  }
+}
+/* "¿Sobrevivirá" is one word, and wider than a folded phone at the size the other headings use. */
+@media (max-width: 560px) {
+  .af-core.af-field[lang^='es'] .af-lp-health h2 {
+    font-size: clamp(28px, 9vw, 40px);
   }
 }
 /* A laptop: about 650px of page under the browser's own bars. */

@@ -19,6 +19,7 @@
  * trade's own transaction, an offer made before that draft was created is refused at processing
  * rather than moving a pick the draft has already been built without.
  */
+import { assertPickFits, UnplacedPickError } from '@/lib/rookie-order/draftRights'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { OPEN_DRAFT_SESSION_STATUSES } from '@/lib/draft-room/currentDraftSession'
@@ -236,8 +237,11 @@ export async function consumeNativeFuturePicksForDraft(
     const override = overrides.get(row.id)
     if (override && 'skip' in override) continue
     const round = override?.round ?? row.round
-    if (row.currentOwnerId === row.originalRosterId || round > args.rounds) continue
-    if (!nameByRoster.has(row.originalRosterId) || !nameByRoster.has(row.currentOwnerId)) continue
+    if (row.currentOwnerId === row.originalRosterId) continue
+    assertPickFits(round, args.rounds, row.originalRosterId, row.currentOwnerId, nameByRoster)
+    if (traded.some(t => t.round === round && t.originalRosterId === row.originalRosterId)) {
+      throw new UnplacedPickError('Two trades resolve to the same pick. Review conditional pick terms.')
+    }
     traded.push({
       round,
       originalRosterId: row.originalRosterId,

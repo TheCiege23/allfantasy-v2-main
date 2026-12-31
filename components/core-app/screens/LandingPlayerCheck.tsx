@@ -177,7 +177,9 @@ export function LandingPlayerCheck({
     setResult(null)
     setLoading(true)
     try {
-      const res = await fetch(`/api/players/status?id=${encodeURIComponent(player.id)}`)
+      // The answer names a time ("tonight at 7:30 PM"), so it is asked for in the visitor's own zone and language.
+      const asked = new URLSearchParams({ id: player.id, lang, tz: Intl.DateTimeFormat().resolvedOptions().timeZone ?? '' })
+      const res = await fetch(`/api/players/status?${asked}`)
       if (seq !== statusSeq.current) return
       if (res.status === 429) {
         setMessage(copy.tooMany)
@@ -349,12 +351,24 @@ export function LandingPlayerCheck({
               <strong>{result.player.name}</strong>
               <span>{[result.player.position, result.player.team, result.player.sport].filter(Boolean).join(' · ')}</span>
             </span>
-            {untagged ? null : (
+            {result.answer || untagged ? null : (
               <span className="af-lp-card-tag" data-tone={tone}>
                 {label}
               </span>
             )}
           </div>
+          {result.answer ? (
+            <>
+              <p className="af-lp-check-verdict" data-tone={result.answer.tone} data-testid="landing-player-check-verdict">
+                {result.answer.verdict}
+              </p>
+              {result.answer.lines.map((line) => (
+                <p key={line} className="af-lp-check-detail">
+                  {line}
+                </p>
+              ))}
+            </>
+          ) : (
           <p className="af-lp-check-detail">
             {status.kind === 'unknown'
               ? copy.unknown.replace('{sport}', result.player.sport)
@@ -366,6 +380,7 @@ export function LandingPlayerCheck({
                       .filter(Boolean)
                       .join(' · ')}
           </p>
+          )}
           <div className="af-lp-check-gate">
             <strong>{copy.gate}</strong>
             <Link

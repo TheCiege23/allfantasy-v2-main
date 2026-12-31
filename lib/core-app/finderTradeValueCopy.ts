@@ -183,6 +183,8 @@ const REASON_ES: Record<string, string> = {
   // lib/core-app/playerTradeVisual.ts — the card
   'sign in to build a trade for him': 'inicia sesión para armar un intercambio por él',
   'league not found': 'no se encontró la liga',
+  'trade packages are built for NFL leagues only, so use the Trade Center for this league':
+    `los paquetes de intercambio son solo para ligas de la NFL; usa el ${coreUiCopy('Trade Center', 'es')} para esta liga`,
   'you need a claimed team in this league to build a trade': 'necesitas un equipo reclamado en esta liga para armar un intercambio',
   [`${FOREIGN_IDS_UNREADABLE.toLowerCase()}, so we can't tell who holds him`]: `${coreUiCopy(FOREIGN_IDS_UNREADABLE.toLowerCase(), 'es')}, así que no sabemos quién lo tiene`,
   'he is not on any roster we can read here — claim him instead of trading for him':

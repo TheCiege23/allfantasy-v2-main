@@ -119,6 +119,21 @@ export async function markPlayerNewsTold(userIds: string[], subject: PlayerNewsS
 /** Every status a story can state clearly. A headline that states none of them is 'other'. */
 const CLEAR_STATUSES: readonly StatusBucket[] = ['ir', 'suspended', 'out', 'doubtful', 'questionable', 'active']
 
+/**
+ * News about a player on your own team that changes no lineup: the in-app bell, nothing that buzzes
+ * (owner, 2026-10-25, and again 2026-12-31 after pushes had been switched on for all of it). Every sender
+ * uses this one value. People who only FOLLOW the player or his team asked to hear, and keep their push.
+ */
+export const BELL_ONLY = { sms: true, email: true, push: true } as const
+
+/** Not injuries, but he cannot play: for a manager starting him, a suspension or a release still pushes. */
+const CANNOT_PLAY = new Set(['suspension', 'release'])
+
+/** Does a story other than an injury still reach the phone of a manager who has him? */
+export function rosterNewsPushes(category: string, starter: boolean): boolean {
+  return starter && CANNOT_PLAY.has(category)
+}
+
 /** The two senders that can reach the same manager about the same injury. */
 export type InjuryNewsSender = 'injury_sync' | 'news_check'
 
@@ -186,6 +201,7 @@ type PlayerNewsDigestInfo = { playerName: string; team?: string | null; position
 
 /**
  * The two dispatches a plan becomes. Instant: push + bell, never email. Digest: bell only.
+ * `params.skipChannels` can only quieten the instant half: pass `BELL_ONLY` for news that changes no lineup.
  * Both bell rows carry `meta.playerNews`, which is what the daily digest email reads.
  */
 export function playerNewsDispatches(

@@ -153,6 +153,8 @@ test.describe("@growth landing page click audit", () => {
       await page.goto("/", { waitUntil: "domcontentloaded" })
 
       await expect(page.locator("h1").first()).toBeVisible()
+      await expect(page.getByTestId("landing-player-check-input")).toBeVisible()
+      await expect(page.getByTestId("landing-player-check-submit")).toBeInViewport()
       await expect(page.getByTestId("landing-hero-primary")).toBeVisible()
       await expect(page.getByTestId("landing-mobile-primary")).toBeVisible()
 
@@ -184,7 +186,7 @@ test.describe("@growth landing page click audit", () => {
 
     // Keep the original conversion contract after the full width matrix.
     await page.locator(".af-lp-mobile-menu summary").click()
-    // The hero's one action since 2026-12-25: a Sleeper username opens the League Health page.
+    // One section below the hero since 2026-12-31: a Sleeper username opens the League Health page.
     await page.getByTestId("landing-report-username").fill("af-click-audit")
     await page.getByTestId("landing-hero-primary").click()
     await expect(page).toHaveURL(/\/league-health\?.*u=af-click-audit/, { timeout: 60_000 })

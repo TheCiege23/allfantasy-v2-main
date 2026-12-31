@@ -231,8 +231,20 @@ const CAN_PLAY: ReadonlySet<Standing['kind']> = new Set(['clear', 'probable', 'q
 /** A Spanish time ends in its own period ("p. m."), so a sentence that ends with one needs no second. */
 const clean = (text: string) => text.replace(/\bm\.\./g, 'm.')
 
+/**
+ * The schedule's day turns at 5 AM Eastern, so that a late game still belongs to its own night. From midnight until
+ * then, a man with a game this afternoon was "No game tonight". If the reader's own date is already the game's, that
+ * game is the one he is asking about; in Los Angeles it is still the evening before.
+ */
+function onReadersDay(facts: PlayerPageFacts, clock: Clock): PlayerPageFacts {
+  const { state, next } = facts.schedule
+  if (state !== 'none' || !next || windowOf(facts.sport) === 'week') return facts
+  if (localDay(new Date(next.at), clock.timeZone) !== localDay(clock.now, clock.timeZone)) return facts
+  return { ...facts, schedule: { ...facts.schedule, state: 'upcoming', game: next, next: null } }
+}
+
 export function buildPlayerAnswer(facts: PlayerPageFacts, clock: Clock & { zoneIsTheirs: boolean }): PlayerAnswer {
-  const answer = composeAnswer(facts, clock)
+  const answer = composeAnswer(onReadersDay(facts, clock), clock)
   return { ...answer, lines: answer.lines.map(clean), checked: clean(answer.checked) }
 }
 
