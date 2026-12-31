@@ -20,6 +20,7 @@ import { backfillTradeFaab } from './tradeFaabBackfill'
 import { runBoardSportLearning } from './boardSportLearning'
 import type { BoardSportMarket } from './boardSportLearner'
 import { runHoldoutCheck, type HoldoutDoc } from './holdoutCheck'
+import { runTradeStock, type TradeStockRun } from './tradeStockJob'
 
 /**
  * The SCHEDULED writer for the AllFantasy trade market (rides `/api/cron/recompute-allfantasy-adp`).
@@ -72,6 +73,8 @@ export type ScheduledMarketRecalcResult = {
   boardSports: { off?: true; markets: BoardSportMarket[]; written: boolean } | null
   /** Do the learned numbers hold on later trades (`holdoutCheck.ts`)? Null: switched off, too few dated trades, or the pass failed. */
   holdout: HoldoutDoc | null
+  /** Which way players are moving in our own finished trades (`tradeStockJob.ts`), for the player card. Null: the pass failed. */
+  tradeStock: TradeStockRun | null
   /**
    * Where the pick, posture and need markets came from: the STRUCTURAL pass (every season from 2020, older dynasty
    * trades priced on the historical series), or — when that pass failed — the market's widest window.
@@ -104,6 +107,7 @@ export async function runScheduledMarketRecalc(
     faabBackfill?: typeof backfillTradeFaab
     boardSports?: typeof runBoardSportLearning
     holdout?: typeof runHoldoutCheck
+    tradeStock?: typeof runTradeStock
   } = {},
 ): Promise<ScheduledMarketRecalcResult> {
   const recalc = opts.recalc ?? recalculateFormatMarkets
@@ -219,6 +223,9 @@ export async function runScheduledMarketRecalc(
   // Last and best-effort: labelling old trades must never cost the markets this run already wrote.
   const formatBackfill = await (opts.stampAll ?? stampAllTradeFormats)(prisma).catch(() => null)
 
+  // After the labels, because it counts each trade under its kind of league. Best-effort, and its own document.
+  const tradeStock = await (opts.tradeStock ?? runTradeStock)(prisma, { now }).catch(() => null)
+
   return {
     written: books.reduce((s, b) => s + b.written, 0),
     published: books.reduce((s, b) => s + b.published, 0),
@@ -239,5 +246,6 @@ export async function runScheduledMarketRecalc(
     structural,
     boardSports,
     holdout,
+    tradeStock,
   }
 }

@@ -32,6 +32,7 @@ import { MIN_PLAUSIBLE_SLATE } from './byeWeeks'
 import { dailyTeamCode, isDailyGamesCardSport, selectDailyNextGames, type DailyGameRow } from './dailyNextGames'
 import { readDailySlateRows } from './dailySlateRows'
 import { CROSS_LEAGUE_BOOK, valueBookFor, type ValueBook } from './valueBook'
+import { loadPlayerTradeStock, type PlayerTradeStock } from '@/lib/trade-market/tradeStockRead'
 import type { SectionState } from './leagueHome'
 import { isUnpriced, loadPlayerMarketValue, type PlayerMarketValue } from './playerMarketValue'
 import type { CoreDepthAccess } from './coreDepthAccess'
@@ -449,6 +450,11 @@ export type PlayerCardData = {
   schedule: SectionState<PlayerCardSchedule | PlayerCardDailySchedule>
   byeWeek: number | null
   trades: SectionState<PlayerCardTrade[]>
+  /**
+   * Which way he is moving in the trades finished on AllFantasy, in the same kind of league as his price. Totals only.
+   * Absent when he has not been traded enough to say anything; the card then shows nothing.
+   */
+  tradeStock?: PlayerTradeStock | null
   comps: SectionState<PlayerCardComp[]>
   news: SectionState<PlayerCardNews[]>
   /** His latest availability designation, when one was reported recently. */
@@ -2037,7 +2043,7 @@ export async function getPlayerCard(req: PlayerCardRequest): Promise<PlayerCardD
     : Promise.resolve(null)
 
   // prettier-ignore
-  const [market, ownershipBoard, projections, news, blurbs, injury, injuryFeedRow, trades, league, future, afEngine] = await Promise.all([
+  const [market, ownershipBoard, projections, news, blurbs, injury, injuryFeedRow, trades, league, future, afEngine, tradeStock] = await Promise.all([
     nflCard
       ? loadMarket(player.sleeperId, player.position, book)
       : Promise.resolve(unavailable('Market prices are published for NFL players only.') as SectionState<PlayerCardMarket>),
@@ -2096,6 +2102,7 @@ export async function getPlayerCard(req: PlayerCardRequest): Promise<PlayerCardD
     player.sleeperId && projWeek && String(player.sport ?? '').toUpperCase() !== 'NCAAF'
       ? lookupAfEngineProjections([player.sleeperId], projWeek, player.sport).catch(() => new Map())
       : Promise.resolve(new Map()),
+    loadPlayerTradeStock({ sport: sportKey, sleeperId: player.sleeperId, book }).catch(() => null),
   ])
 
   const boardValue = await boardValuePromise
@@ -2225,6 +2232,7 @@ export async function getPlayerCard(req: PlayerCardRequest): Promise<PlayerCardD
     schedule,
     byeWeek,
     trades,
+    ...(tradeStock ? { tradeStock } : {}),
     comps,
     news: mergedNews,
     injury,

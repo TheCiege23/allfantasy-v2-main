@@ -134,6 +134,12 @@ async function rebuildTradeMarket(startedAt: number): Promise<
           ),
           // Did each learner hold on later trades? A `not_held` book is ignored by the grades until it holds again.
           ...(r.holdout?.rows ?? []).map((h) => `hold-out ${h.learner} ${h.book}: ${describeHoldout(h)}`),
+          // The player card's trade stock, per kind of league. No arrow is a normal answer: it needs a lot of trades.
+          ...(r.tradeStock == null
+            ? ['trade stock: the pass failed this run']
+            : r.tradeStock.off
+              ? ['trade stock: off (TRADE_STOCK=off)']
+              : r.tradeStock.books.map((b) => `trade stock ${b.sport} ${b.book}: ${b.trades} trades, ${b.players} players; ${b.up} up, ${b.down} down, ${b.steady} no big move`)),
           // NBA / MLB / NHL / NCAAB / soccer: posture and need from the board values saved with each trade (shadow).
           ...(r.boardSports?.markets ?? []).map(
             (m) =>

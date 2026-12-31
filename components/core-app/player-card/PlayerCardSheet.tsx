@@ -20,6 +20,7 @@ import { useOverlayContainment } from '../useOverlayContainment'
 import PlayerHighlights from './PlayerHighlights'
 import PlayerRecentClips from '../highlights/PlayerRecentClips'
 import { CoreDepthLock, FreeUntilNote } from '../CoreDepthLock'
+import { TradeStockPanel } from './TradeStockPanel'
 import { scheduleProjectionNote, scheduleRowValue } from '@/lib/core-app/scheduleProjectionNote'
 import { gameDayAndClock } from '@/lib/core-app/kickoffLabel'
 import { kickoffText } from '@/lib/core-app/kickoffText'
@@ -572,6 +573,15 @@ export default function PlayerCardSheet({
 
   const crest = team && !isNoTeam(team) ? teamLogoUrl(sport, team) : null
 
+  /* The panel's button opens the History tab, so it is there only when that tab holds trades this reader may see. */
+  const hasTradesToOpen = !depthLocked && tabs.includes('history') && Boolean(league ? league.trades.length : data?.trades.available)
+  const seeTrades = () => {
+    setTab('history')
+    const el = document.getElementById('af-pc-tab-history')
+    el?.focus({ preventScroll: true })
+    el?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  }
+
   /* The owner line above the name: who holds him here. Nothing when it is not known. */
   const ownerLine = !league
     ? null
@@ -688,7 +698,12 @@ export default function PlayerCardSheet({
 
         <div className="af-pc-body">
           {/* hero ──────────────────────────────────────────────── */}
-          <div className="af-pc-hero" style={{ '--af-pc-band': bandColour(sport, team) } as React.CSSProperties} data-testid="player-card-hero">
+          <div
+            className="af-pc-hero"
+            style={{ '--af-pc-band': bandColour(sport, team) } as React.CSSProperties}
+            data-stock={data?.tradeStock ? '' : undefined}
+            data-testid="player-card-hero"
+          >
             {crest ? <FallbackImg className="af-pc-hero-mark" src={crest} alt="" width={260} height={260} fallback={null} /> : null}
             <div className="af-pc-hero-face">
               {image ? (
@@ -825,6 +840,9 @@ export default function PlayerCardSheet({
                 </div>
               ) : null}
             </div>
+            {data?.tradeStock ? (
+              <TradeStockPanel stock={data.tradeStock} language={language} inLeague={league != null} onSeeTrades={hasTradesToOpen ? seeTrades : undefined} />
+            ) : null}
           </div>
 
           {status === 'loading' ? <p className="af-pc-absent">{c.loading}</p> : null}
