@@ -79,6 +79,21 @@ test.describe('Chimmy account activation @db', () => {
         expect(res).toMatchObject({ tokenSpend: null, helpTopic: 'schedule', meta: { free: true } })
         expect(res.response).toMatch(new RegExp(sport + ' • [1-9]'))
       }
+      // Split the seven sports among the six accounts. A foreign league must
+      // leave no sync metadata in a personal connected-accounts answer.
+      for (const sport of sports.filter((_, n) => n % tiers.length === i)) {
+        const outsider = await db.appUser.create({ data: { username: 'other' + run + sport } })
+        for (const owner of [id, outsider.id]) {
+          const league = await db.league.create({ data: {
+            tenantId: 'allfantasy', userId: owner, sport, name: 'QA ' + sport,
+            platform: 'allfantasy', platformLeagueId: randomUUID(),
+          } })
+          const answer = await ask('Show my connected accounts', { leagueId: league.id })
+          expect(answer.meta.readStatus).toBe('answered')
+          expect(answer.response.includes('Selected league')).toBe(owner === id)
+          expect(answer.tokenSpend).toBeNull()
+        }
+      }
       const preview = await ask('When is the NFL draft?', {
         assistantMode: 'fast_take', analysisPreviewVersion: '1', requestId: randomUUID(),
       }, 409)
