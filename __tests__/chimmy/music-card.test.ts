@@ -71,7 +71,7 @@ describe('wiring', () => {
   it('the route lets a music request through the off-topic filter and returns the card', () => {
     const route = read('app/api/chat/chimmy/route.ts')
     expect(route).toMatch(/!mockDraftBoard && !isMusicRequest\(message\) && [^\n]*!hasSportsContent\(domainInput, hasImage\)/)
-    expect(route).toMatch(/musicCards: \[\] as MusicCard\[\] \}/)
+    expect(route).toMatch(/musicCards: \[\] as MusicCard\[\](?:,| \})/)
     expect(route).toMatch(/\.\.\.\(toolContext\.musicCards\.length > 0 \? \{ musicCard: toolContext\.musicCards\[0\] \} : \{\}\)/)
   })
   it('the Chimmy drawer reads the card and draws it under the answer', () => {
