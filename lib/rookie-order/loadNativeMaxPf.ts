@@ -10,7 +10,8 @@ import 'server-only'
  */
 import { prisma } from '@/lib/prisma'
 import { buildBestBallSlots, buildLeagueStatScorer, leagueIsBestBall } from '@/lib/redraft/scoringEngine'
-import { optimalGames, type Performance } from './optimalGames'
+import { MLB_PITCHING_STAT_KEYS } from '@/lib/scoring-runtime/mlbStatNormalization'
+import { thresholdGames, optimalGames, type Performance } from './optimalGames'
 import { readGamesCountSetting } from '@/lib/redraft/gamesCount'
 import { playerPositions } from './nativeMaxPf'
 import { isDailyLineupScoringEnabled, dailySlotFor, loadDailyLineups, loadDailyLockStarts, daysInWindow, dayKey, daysOnRoster, lockStartOnFor, loadPlayerDailyStats } from '@/lib/redraft/dailyLineups'
@@ -115,9 +116,9 @@ export async function loadNativeMaxPf(args: {
   if ((daily || byGame) && !devy && scorer) {
     const { readGamesLimits } = await import('@/lib/redraft/gamesLimits')
     const limits = readGamesLimits(args.league.settings, sport)
-    // Don't publish an unconstrained total as Max PF for an innings or goalie threshold.
-    if (limits?.goalieMinStarts || limits?.inningsMax || limits?.inningsMin || limits?.pitcherStartsMax)
-      return {kind:'unsupported', reason: 'games_count'}
+    const threshold = limits && (limits.goalieMinStarts || limits.inningsMax || limits.inningsMin || limits.pitcherStartsMax)
+    // Multiple interacting limit types cannot be evaluated as independent optimizations.
+    if (threshold && (!daily || byGame || limits?.gamesPlayedCaps)) return {kind:'unsupported',reason:'games_count'}
     const { gamesCountDb, loadWeekGameScores } = await import('@/lib/redraft/gamesCountStore')
     const { resolveDailySportWeekWindow } = await import('@/lib/season-week/dailySportSeasonStarts')
     const { ensureDailySportSeasonStart } = await import('@/lib/season-week/deriveDailySportSeasonStart')
@@ -161,12 +162,17 @@ export async function loadNativeMaxPf(args: {
           const entries = games?.get(p.playerId)?.filter(g=>g.day===key)
           if (!line && !entries?.length) continue
           const points = line ? scorer(line.stats,p.position) : Math.max(...(entries ?? []).map(g=>scorer(g.stats,p.position)))
-          lines.get(p.rosterId)!.push({day:key,week,playerId:p.playerId,positions:playerPositions(p.position),points})
+          const positions=playerPositions(p.position)
+          const raw=line?.stats ?? {}
+          const goalie = sport==='NHL' && positions.includes('G') && Object.keys(raw).some(k=>k.startsWith('g_'))
+          const pitcher = sport==='MLB' && Object.keys(raw).some(k=>MLB_PITCHING_STAT_KEYS.has(k))
+          const count=goalie ? raw.gp ?? 1 : pitcher ? raw.outs ?? Math.round((raw.ip??0)*3) : undefined
+          lines.get(p.rosterId)!.push({day:key,week,playerId:p.playerId,positions,points,count,starts:raw.gs})
         }
       }
     }
     const maxPfByTeam = daily
-      ? new Map([...lines].map(([id, rows])=>[id,optimalGames(rows,slots,perWeek,limits?.gamesPlayedCaps)]))
+      ? new Map([...lines].map(([id, rows])=>[id,threshold && limits ? thresholdGames(rows,slots,limits) : optimalGames(rows,slots,perWeek,limits?.gamesPlayedCaps)]))
       : nativeSeasonMaxPf({weeks,teams,slots,positionOf:id=>positionOf.get(id)??null,pointsOf:(id,w)=>weeklyPoints.get(id+':'+w)??null}).maxPfByTeam
     return {kind:'computed',result:{weeks,maxPfByTeam,carried:0,fromCurrent:0}}
   }

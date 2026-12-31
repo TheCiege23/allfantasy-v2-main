@@ -65,7 +65,13 @@ async function carryOverImportedFuturePicks(tx: Tx, args: {
   const data: Prisma.FutureDraftPickCreateManyInput[] = []
   for (const row of rows) {
     const verdict = classifyImportedFuturePick(row, args.rosterIdByExternalId, horizonStart)
-    if (verdict.kind === 'unmapped') { result.skippedUnmapped++; continue }
+    if (verdict.kind === 'unmapped') {
+      if (row.originalRosterId !== row.currentOwnerId && (horizonStart == null || row.pickSeason >= horizonStart)) {
+        refuse('Match every team holding a traded future pick before carrying rosters over.')
+      }
+      result.skippedUnmapped++
+      continue
+    }
     if (verdict.kind === 'notTraded') { result.skippedNotTraded++; continue }
     if (verdict.kind === 'pastSeason') { result.skippedPastSeason++; continue }
     data.push({

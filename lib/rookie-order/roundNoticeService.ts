@@ -48,8 +48,7 @@ export async function runRookieOrderRoundNotices(opts?: { limit?: number; deadli
         AND ("isDynasty" OR "leagueType" IN ('dynasty','devy','c2c'))
         AND season BETWEEN EXTRACT(YEAR FROM CURRENT_DATE)::int - CASE WHEN EXTRACT(MONTH FROM CURRENT_DATE)<=3 THEN 1 ELSE 0 END
                        AND EXTRACT(YEAR FROM CURRENT_DATE)::int
-        AND ("updatedAt" > CURRENT_TIMESTAMP - INTERVAL '45 days')
-        AND EXISTS (SELECT 1 FROM league_teams t WHERE t."leagueId"=leagues.id AND t."claimedByUserId" IS NOT NULL)))
+        AND (platform='manual' OR EXISTS (SELECT 1 FROM league_teams t WHERE t."leagueId"=leagues.id AND t."claimedByUserId" IS NOT NULL))))
       AND NOT (
         COALESCE(settings -> 'rookie_draft_order' -> 'live' -> 'lastRoundNotice' ->> 'phase', '') = 'final'
         AND COALESCE(settings -> 'rookie_draft_order' -> 'live' -> 'lastRoundNotice' ->> 'season', '') = season::text
@@ -87,7 +86,7 @@ export async function runRookieOrderRoundNotices(opts?: { limit?: number; deadli
       const leagueName = league.name ?? (lang === 'es' ? 'tu liga' : 'your league')
       if (choice.notify) {
         const { dispatchNotification } = await import('@/lib/notifications/NotificationDispatcher')
-        await dispatchNotification({
+        const delivery = await dispatchNotification({
           userIds: change.final ? await finalRecipients(leagueId,league.userId) : [league.userId],
           ...(change.final ? {skipChannels:{sms:true,email:true,push:true}} : {}),
           category: 'commissioner_alerts',
@@ -102,6 +101,7 @@ export async function runRookieOrderRoundNotices(opts?: { limit?: number; deadli
           dedupePrefix: change.key,
           meta: { season: change.season, lockedCount: change.lockedCount, total: change.total, final: change.final },
         })
+        if (delivery?.failed) throw new Error('Some order notifications failed. Retry with the same per-member keys.')
         run.notified += 1
       }
       if (choice.chat) {

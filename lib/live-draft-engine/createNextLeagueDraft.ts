@@ -369,6 +369,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
   }
 
   // Order: worst-to-first for a rookie draft, the league's usual order otherwise.
+  let providerRights: string[] | undefined
   let slotOrder: SlotOrderEntry[] | null = null
   let orderSource: NextDraftOrderSource = 'default'
   let rounds = previous.rounds
@@ -444,8 +445,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
       }
     }
 
-    // Standings seat the draft unless the league switched the automatic order off: worst record
-    // first by default, lowest max PF for an AF Commissioner league that chose it
+    // Apply the configured standings method only when no saved order takes priority.
     // (lib/rookie-order/automaticRookieOrder.ts). A configured weighted lottery must have produced
     // a complete draw above.
     const method = lotteryLeague
@@ -457,7 +457,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
             { configMethod: dynasty?.rookiePickOrderMethod ?? null },
           )
     // Imported engine IDs identify LeagueTeam rows, not last season's RedraftRoster.
-    if (!slotOrder && !native && method && method !== 'weighted_lottery') {
+    if (!slotOrder && league.platform && !native && method && method !== 'weighted_lottery') {
       const { loadRookieOrderInput } = await import('@/lib/rookie-order/loadRookieOrderInput')
       const loaded = await loadRookieOrderInput(leagueId)
       if (loaded?.source==='imported' && loaded.season===incoming.season-1) {
@@ -473,6 +473,11 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
           return {ok:false, code:'ROOKIE_ORDER_UNAVAILABLE',message:'Wait for the final standings and match every imported team to a draft seat.'}
         }
         if (!dynasty?.rookieDraftRounds && loaded.providerRounds) rounds=resolveRookieDraftRounds(loaded.providerRounds)
+        if (loaded.providerTrades === null) {
+          return {ok:false, code:'ROOKIE_PICKS_UNRESOLVED', message:'Sleeper pick ownership is unavailable. Retry after the feed refreshes.'}
+        }
+        providerRights = loaded.providerTrades?.filter(t => t.original !== t.owner || !t.owner)
+          .map(t => JSON.stringify([t.round, loaded.rosterIdForTeam.get(t.original), loaded.rosterIdForTeam.get(t.owner)])).sort()
         slotOrder=mapped
         orderSource='standings'
       }
@@ -650,6 +655,12 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
         : kind === 'rookie'
           ? await importedDraftRights(tx, leagueId, incoming.season, rounds, slotOrder ?? [], draftRosters)
           : []
+      if (providerRights) {
+        const stored = tradedPicks.map(t => JSON.stringify([t.round, t.originalRosterId, t.newRosterId])).sort()
+        if (stored.length !== providerRights.length || providerRights.some((key, i) => key !== stored[i])) {
+          throw new UnplacedPickError('Pick ownership differs from Sleeper. Refresh the import and verify trades before opening the draft.')
+        }
+      }
       if (kind === 'rookie' && draftType === 'auction') {
         // Settle protected/conditional picks in this transaction. Refuse uncertain outcomes; a
         // thrown error rolls the draft, term settlements, and consumed pick rows back together.

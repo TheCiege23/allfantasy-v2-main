@@ -27,7 +27,7 @@ vi.mock('@/lib/redraft/scoringEngine', () => ({
   buildLeagueStatScorer: () => (stats: Record<string, number>) => stats.pts ?? 0,
 }))
 
-import { optimalGames } from '@/lib/rookie-order/optimalGames'
+import { optimalGames, thresholdGames } from '@/lib/rookie-order/optimalGames'
 import { nativeMaxPfNote, nativeSeasonMaxPf, rosterForWeek } from '@/lib/rookie-order/nativeMaxPf'
 import { loadNativeMaxPf } from '@/lib/rookie-order/loadNativeMaxPf'
 
@@ -143,6 +143,15 @@ describe('the read', () => {
     expect(optimalGames(lines,slots,2)).toBe(106)
     expect(optimalGames(lines,slots,2,{G:2})).toBe(99)
     expect(optimalGames(lines,[...slots,{slot:'UTIL',count:1,eligible:['*']}],2)).toBe(154)
+  })
+
+  it('handles goalie minimums and the full day crossing a pitching limit',()=>{
+    const rows=[9,-2,15].map((points,i)=>({playerId:String(i),positions:['G'],day:String(i),points,count:1,starts:1,week:1}))
+    const slots=[{slot:'G',eligible:['G'],count:1}]
+    expect(thresholdGames(rows,slots,{goalieMinStarts:3})).toBe(22)
+    expect(thresholdGames(rows,slots,{goalieMinStarts:4})).toBe(0)
+    expect(thresholdGames(rows,slots,{pitcherStartsMax:1})).toBe(15)
+    expect(thresholdGames(rows.map(r=>({...r,count:5})),slots,{inningsMax:2})).toBe(24)
   })
 
   it('no finished week: not computed', async () => {

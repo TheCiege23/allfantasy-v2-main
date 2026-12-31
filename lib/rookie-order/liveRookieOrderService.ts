@@ -100,7 +100,7 @@ export async function isLeagueEntitledToLiveRookieOrder(commissionerUserId: stri
   return decision.allowed
 }
 
-async function writeLiveSettings(leagueId: string, next: LiveRookieOrderSettings): Promise<void> {
+async function writeLiveSettings(leagueId: string, next: Partial<LiveRookieOrderSettings>): Promise<void> {
   const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
   const settings = asRecord(league?.settings)
   const rookie = asRecord(settings.rookie_draft_order)
@@ -175,7 +175,7 @@ export async function refreshLiveRookieOrder(
         savedAt: new Date().toISOString(),
       },
     }
-    await writeLiveSettings(leagueId, saved)
+    await writeLiveSettings(leagueId, {finalOrder:saved.finalOrder})
   }
 
   return {

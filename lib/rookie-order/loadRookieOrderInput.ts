@@ -19,10 +19,7 @@ import 'server-only'
  * caller can seat the order without guessing (see `resolveRookieDraftSlotOrderForLeague`).
  *
  * Native leagues get true Max PF from their own weeks (./loadNativeMaxPf.ts): each team's best
- * possible lineup in every finished regular-season week, scored by the league's rules. Where matchups
- * are scored some other way (daily lineups, games count, the devy engine) teams get `maxPf: null`,
- * so the engine falls back to points for and says so in its warnings rather than calling points for
- * "Max PF" — the mislabel `lib/league/rookieDraftOrder.ts` ships today.
+ * possible lineup in every finished regular-season week, scored by the league's rules. Missing stats or unsupported limits are explicitly flagged.
  */
 
 import { prisma } from '@/lib/prisma'
