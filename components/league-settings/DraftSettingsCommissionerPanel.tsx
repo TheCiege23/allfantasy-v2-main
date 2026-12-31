@@ -195,7 +195,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
 
   // Rookie draft order (dynasty/C2C/devy only)
   const [isDynastyLike, setIsDynastyLike] = useState(false)
-  const [rookieMode, setRookieMode] = useState<'worst_to_first' | 'reverse_max_pf' | SpecialRookieOrderMode>('worst_to_first')
+  const [rookieMode, setRookieMode] = useState<'worst_to_first' | 'reverse_max_pf' | SpecialRookieOrderMode>('reverse_max_pf')
   const [supportsSpecialOrders, setSupportsSpecialOrders] = useState(false)
   const [activeSpecialMode, setActiveSpecialMode] = useState<SpecialRookieOrderMode | null>(null)
   const [rookiePreviewMode, setRookiePreviewMode] = useState<string | null>(null)
@@ -205,7 +205,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
   const [lottery, setLottery] = useState<{ format: RookieLotteryFormat; ranking: RookieLotteryRanking }>({ format: 'nba_2027', ranking: 'record' })
   const [savedLottery, setSavedLottery] = useState(lottery)
   const [lotteryTeams, setLotteryTeams] = useState(0)
-  // Whether the owner's plan lets lowest max PF be automated (the route's `canAutomate`).
+  // Whether the owner's plan permits Max PF lottery weighting (the route's `canAutomate`).
   const [rookieCanAutomate, setRookieCanAutomate] = useState(false)
   const [rookieSlots, setRookieSlots] = useState<Array<{
     slot: number; teamName: string; ownerName: string; avatarUrl: string | null
@@ -300,7 +300,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
       if (!res.ok || data.error) { setRookieWarning(t('lsEd.dr.loadFailed')); return }
       setIsDynastyLike(true)
       if (!mode) {
-        setRookieMode(data.savedMode ?? data.mode ?? 'worst_to_first')
+        setRookieMode(data.savedMode ?? data.mode ?? 'reverse_max_pf')
         setRookieEnabled(data.enabled ?? false)
         if (data.lotterySettings) { setLottery(data.lotterySettings); setSavedLottery(data.lotterySettings) }
       }
@@ -1000,8 +1000,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
                 description={t(rookieMode === 'nba_lottery' ? 'lsEd.dr.rookieUseLotteryDesc' : 'draft.autoSetOrderDesc')}
                 enabled={rookieEnabled} onChange={setRookieEnabled}
               />
-              {/* Worst record first is free; only lowest max PF needs the owner's plan. */}
-              {!rookieCanAutomate && (rookieMode === 'reverse_max_pf' || (rookieMode === 'nba_lottery' && lottery.ranking === 'max_pf' && savedLottery.ranking !== 'max_pf')) ? (
+              {!rookieCanAutomate && (rookieMode === 'nba_lottery' && lottery.ranking === 'max_pf' && savedLottery.ranking !== 'max_pf') ? (
                 <p className="text-[11px] leading-snug text-white/45" data-testid="rookie-auto-plan">
                   {t('lsEd.dr.rookieAutoPlan')}{' '}
                   <a href="/upgrade?plan=commissioner" className="font-semibold text-violet-300 underline">{t('lsEd.dr.rookieAutoUpgrade')}</a>

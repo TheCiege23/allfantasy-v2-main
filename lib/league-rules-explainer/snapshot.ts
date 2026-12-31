@@ -504,10 +504,7 @@ export function tankingPenaltyRule(settings: unknown): TankingPenaltyRule {
  * method whatever the engine did, so it could say "reverse max PF" over a draft seated worst record
  * first.
  *
- * WORST RECORD FIRST IS THE DEFAULT (lib/rookie-order/automaticRookieOrder.ts). A league that never
- * saved the automatic-order toggle is seated worst record first, whatever standings method its dynasty
- * config names, so that is what the popup says. Switched off, or with the dynasty method `commissioner`,
- * the draft takes the league's own order and reads as the commissioner setting it.
+ * The standard default is lowest Max PF, with original playoff seeds and finalists last.
  */
 export function effectiveRookieDraftOrder(configMethod: string | null | undefined, leagueSettings: unknown): string | null {
   const special = activeSpecialRookieOrder(leagueSettings)
@@ -515,9 +512,9 @@ export function effectiveRookieDraftOrder(configMethod: string | null | undefine
   if (isWeightedRookieLottery(configMethod)) return 'weighted_lottery'
   const rookie = record(record(leagueSettings).rookie_draft_order)
   if (record(rookie.live).enabled === true) return 'live'
-  if (rookie.enabled === true) return rookie.mode === 'reverse_max_pf' ? 'auto_reverse_max_pf' : 'auto_worst_to_first'
+  if (rookie.enabled === true) return rookie.mode === 'worst_to_first' ? 'auto_worst_to_first' : 'auto_reverse_max_pf'
   if (configMethod === 'max_pf' || configMethod === 'reverse_standings') {
-    return rookie.enabled === false ? 'commissioner' : 'auto_worst_to_first'
+    return rookie.enabled === false ? 'commissioner' : configMethod === 'max_pf' ? 'auto_reverse_max_pf' : 'auto_worst_to_first'
   }
   return configMethod ?? null
 }

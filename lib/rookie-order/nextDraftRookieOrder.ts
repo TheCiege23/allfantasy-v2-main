@@ -3,7 +3,7 @@
  *
  * 🛑 THE CREATED DRAFT AND THE SETTINGS PREVIEW USED TWO DIFFERENT RULES (dynasty walkthrough, 2026-12-01).
  * The preview (`lib/league/rookieDraftOrder.ts`) and the live order use the engine
- * (`rookieOrderEngine.ts`): every non-playoff team first, then the playoff field by finish, and true
+ * (`rookieOrderEngine.ts`): every non-playoff team first, then the playoff field by seed, and true
  * Max PF for "Reverse Max PF". `createNextLeagueDraft` sorted the standings itself, held back only the
  * champion and the runner-up, and ranked "Max PF" on points scored. So a semifinal loser could pick
  * ahead of a team that missed the playoffs, a team could still tank its way up by benching its best
@@ -21,12 +21,12 @@ import { computeRookieOrder, type RookieOrderConfig } from './rookieOrderEngine'
 import type { LoadedRookieOrderInput } from './loadRookieOrderInput'
 import type { AutomaticRookieOrderMethod } from './automaticRookieOrder'
 
-/** The automatic methods as engine settings. The playoff field is always ordered by finish, then seed. */
+/** The automatic methods as engine settings. The playoff field is always ordered by original seed with finalists last. */
 export function engineConfigForMethod(method: AutomaticRookieOrderMethod): RookieOrderConfig {
   return {
     // A season-total best ball league ranks on points scored (automaticRookieOrder.ts).
     nonPlayoff: method === 'max_pf' ? 'reverse_max_pf' : method === 'reverse_points' ? 'reverse_points_for' : 'reverse_record',
-    playoff: 'finish_then_seed',
+    playoff: 'reverse_seed',
     withinRound: 'worse_seed',
   }
 }

@@ -53,7 +53,7 @@ export type LiveRookieOrderSettings = {
 }
 
 const NON_PLAYOFF: readonly NonPlayoffOrderMethod[] = ['reverse_max_pf', 'reverse_points_for', 'reverse_record']
-const PLAYOFF: readonly PlayoffOrderMethod[] = ['finish_then_seed', 'reverse_record', 'reverse_max_pf']
+const PLAYOFF: readonly PlayoffOrderMethod[] = ['reverse_seed', 'finish_then_seed', 'reverse_record', 'reverse_max_pf']
 const WITHIN: readonly WithinRoundOrder[] = ['worse_seed', 'reverse_max_pf', 'reverse_points_for']
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -185,6 +185,9 @@ export async function saveLiveRookieOrderSettings(
     ...current,
     enabled: input.enabled,
     config: input.config,
+    finalOrder: (Object.keys(input.config) as (keyof RookieOrderConfig)[]).every(
+      key => current.config[key] === input.config[key],
+    ) ? current.finalOrder : null,
     enabledForSeason: input.enabled ? input.season : current.enabledForSeason,
     roundNotices: input.roundNotices ?? current.roundNotices,
   }

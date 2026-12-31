@@ -18,7 +18,7 @@
  * won the final picked 6th of 9 in the dynasty full-season simulation). Now, whenever the league has a
  * season to read (`loadRookieOrderInput`, native and imported alike), the order IS the engine's, with
  * `worst_to_first` → reverse record and `reverse_max_pf` → reverse Max PF for the non-playoff teams and
- * the playoff finish, then seed, for the playoff field — the same rule the live order uses by default.
+ * original seed with the finalists last, for the playoff field — the same rule the live order uses by default.
  * The old sort below runs only when there is no season to read, or a team cannot be matched.
  */
 
@@ -173,13 +173,7 @@ export async function computeRookieDraftOrder(
   // Playoff teams (champion last, runner-up 2nd to last)
   for (let i = 0; i < playoff.length; i++) {
     const team = playoff[i]
-    const isLast = i === playoff.length - 1
-    const isSecondLast = i === playoff.length - 2
-
-    let playoffFinish: string
-    if (isLast) playoffFinish = 'Champion'
-    else if (isSecondLast) playoffFinish = 'Runner-Up'
-    else playoffFinish = `Seed ${team.currentRank ?? (playoffTeamCount - i)}`
+    const playoffFinish = `Projected seed ${team.currentRank ?? (playoffTeamCount - i)}`
 
     slots.push({
       slot: slotNum++,
@@ -256,9 +250,9 @@ export async function getRookieDraftOrderConfig(
   })
   const settings = (league?.settings as Record<string, unknown>) ?? {}
   const config = settings.rookie_draft_order as { mode?: string; enabled?: boolean } | undefined
-  if (!config) return null
+  if (!config || typeof config.enabled !== 'boolean') return null
   return {
-    mode: config.mode === 'reverse_max_pf' || isSpecialRookieOrderMode(config.mode) ? config.mode : 'worst_to_first',
+    mode: config.mode === 'worst_to_first' || isSpecialRookieOrderMode(config.mode) ? config.mode : 'reverse_max_pf',
     enabled: Boolean(config.enabled),
   }
 }
@@ -267,7 +261,7 @@ export async function getRookieDraftOrderConfig(
 
 function resolvePlayoffTeamCount(settings: Record<string, unknown>, teamCount: number): number {
   const explicit = settings.playoff_teams ?? settings.playoffTeamCount ?? settings.playoff_team_count
-  if (typeof explicit === 'number' && explicit > 0) return Math.min(explicit, teamCount)
+  if (typeof explicit === 'number' && explicit >= 0) return Math.min(explicit, teamCount)
   // Default: top half, max 6
   return Math.min(6, Math.ceil(teamCount / 2))
 }
@@ -292,11 +286,11 @@ type OrderTeamRow = {
 
 /** The legacy modes as engine settings: they differ only in how the non-playoff teams are ordered. */
 const LEGACY_MODE_ENGINE_CONFIG: Record<RookieDraftOrderMode, RookieOrderConfig> = {
-  worst_to_first: { nonPlayoff: 'reverse_record', playoff: 'finish_then_seed', withinRound: 'worse_seed' },
-  reverse_max_pf: { nonPlayoff: 'reverse_max_pf', playoff: 'finish_then_seed', withinRound: 'worse_seed' },
+  worst_to_first: { nonPlayoff: 'reverse_record', playoff: 'reverse_seed', withinRound: 'worse_seed' },
+  reverse_max_pf: { nonPlayoff: 'reverse_max_pf', playoff: 'reverse_seed', withinRound: 'worse_seed' },
 }
 /** `worst_to_first` in a season-total best ball league: fewest points first. */
-const SEASON_TOTAL_ENGINE_CONFIG: RookieOrderConfig = { nonPlayoff: 'reverse_points_for', playoff: 'finish_then_seed', withinRound: 'worse_seed' }
+const SEASON_TOTAL_ENGINE_CONFIG: RookieOrderConfig = { nonPlayoff: 'reverse_points_for', playoff: 'reverse_seed', withinRound: 'worse_seed' }
 
 /**
  * The engine's order as this file's slots, or null when there is no season to read or any engine team
@@ -328,6 +322,8 @@ async function engineRookieDraftOrder(
     const rosterId = loaded.rosterIdForTeam.get(s.teamId)
     const team = rosterId ? teamByRoster.get(rosterId) : undefined
     if (!team) return null
+    const stat = loaded.input.teams.find(t => t.teamId === s.teamId)
+    const max = config.nonPlayoff === 'reverse_max_pf' && result.maxPfSource === 'max_pf' ? stat?.maxPf : null
     const playoff = s.group === 'playoff'
     slots.push({
       slot: s.slot,
@@ -335,12 +331,12 @@ async function engineRookieDraftOrder(
       teamName: team.teamName,
       ownerName: team.ownerName,
       avatarUrl: team.avatarUrl,
-      orderValue: byRecord ? team.wins : (team.pointsFor ?? 0),
+      orderValue: byRecord ? team.wins : (max ?? team.pointsFor ?? 0),
       orderLabel: playoff
         ? s.finish ?? 'Playoffs'
         : byRecord
           ? `${team.wins}-${team.losses}${team.ties ? `-${team.ties}` : ''}`
-          : `${(team.pointsFor ?? 0).toFixed(1)} PF`,
+          : `${(max ?? team.pointsFor ?? 0).toFixed(1)} ${max != null ? 'Max PF' : 'PF'}`,
       isPlayoffTeam: playoff,
       playoffFinish: playoff ? s.finish : null,
     })

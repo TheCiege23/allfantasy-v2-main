@@ -47,7 +47,7 @@ describe('readLiveRookieOrderSettings', () => {
     const s = readLiveRookieOrderSettings({ rookie_draft_order: { live: { config: { nonPlayoff: 'coin_flip' } } } })
     expect(s).toEqual({
       enabled: false,
-      config: { nonPlayoff: 'reverse_max_pf', playoff: 'finish_then_seed', withinRound: 'worse_seed' },
+      config: { nonPlayoff: 'reverse_max_pf', playoff: 'reverse_seed', withinRound: 'worse_seed' },
       enabledForSeason: null,
       finalOrder: null,
       roundNotices: { notify: true, chat: false },

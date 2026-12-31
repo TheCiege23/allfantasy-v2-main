@@ -3,11 +3,7 @@
  * PUT: Save the rookie draft order config (league owner only).
  * Only for dynasty/C2C/devy leagues, future seasons (not first season).
  *
- * WORST RECORD FIRST IS FREE AND ON BY DEFAULT (owner's decision, 2026-11-19;
- * lib/rookie-order/automaticRookieOrder.ts). Any commissioner can switch the automatic order on or
- * off. Only switching it on with LOWEST MAX PF FIRST is the league owner's AF Commissioner plan,
- * refused here with AF_COMMISSIONER_REQUIRED. A max PF config already saved keeps its setting after
- * a plan lapses, and the draft is then seated worst record first.
+ * The standard Max PF order is free. Lottery ranking has its own gate.
  */
 import { commissionerAccessResponse, canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { after, NextRequest, NextResponse } from 'next/server'
@@ -57,7 +53,7 @@ async function tradedFirsts(leagueId: string, userId: string, season: number) {
   return owners
 }
 
-/** The dynasty settings' order method. `enabled`: on unless switched off; worst record first is the default. */
+/** The dynasty settings' order method. `enabled`: on unless switched off; lowest Max PF is the default. */
 async function rookieOrderState(leagueId: string, settings: unknown): Promise<{ method: string | null; enabled: boolean }> {
   const dynasty = await prisma.dynastyLeagueConfig
     .findUnique({ where: { leagueId }, select: { rookiePickOrderMethod: true } })
@@ -118,7 +114,7 @@ export async function GET(
       broadcast,
     })
   }
-  const [savedConfig, canAutomate, { enabled }] = await Promise.all([
+  const [savedConfig, canAutomate, { enabled, method }] = await Promise.all([
     getRookieDraftOrderConfig(leagueId),
     isCommissioner ? isLeagueEntitledToLiveRookieOrder(league.userId) : Promise.resolve(false),
     rookieOrderState(leagueId, league.settings),
@@ -126,7 +122,7 @@ export async function GET(
   const supportsSpecialOrders = isNativePlatform(league.platform)
   const requestedMode = search.get('mode')
   const previewMode = requestedMode === 'reverse_max_pf' || requestedMode === 'worst_to_first' ||
-    (supportsSpecialOrders && isSpecialRookieOrderMode(requestedMode)) ? requestedMode : savedConfig?.mode ?? 'worst_to_first'
+    (supportsSpecialOrders && isSpecialRookieOrderMode(requestedMode)) ? requestedMode : savedConfig?.mode ?? (method === 'reverse_standings' ? 'worst_to_first' : 'reverse_max_pf')
   const result = isSpecialRookieOrderMode(previewMode)
     ? await previewSpecialRookieOrder(leagueId, previewMode).then(async (preview) => {
       const broadcast = previewMode === 'nba_lottery' ? rookieLotteryBroadcast(preview.lottery) : null
@@ -156,7 +152,7 @@ export async function GET(
     activeSpecialMode,
     enabled,
     isCommissioner,
-    /** The league owner holds AF Commissioner, so lowest max PF first can be automated. */
+    /** The league owner holds AF Commissioner, for premium lottery options. */
     canAutomate,
   })
 }
@@ -182,7 +178,7 @@ export async function PUT(
   }
 
   const body = await req.json().catch(() => ({}))
-  const mode = body.mode === 'reverse_max_pf' || isSpecialRookieOrderMode(body.mode) ? body.mode : 'worst_to_first'
+  const mode = body.mode === 'worst_to_first' || isSpecialRookieOrderMode(body.mode) ? body.mode : 'reverse_max_pf'
   if (isSpecialRookieOrderMode(mode) && !isNativePlatform(league.platform)) {
     return NextResponse.json({ error: 'This draft order requires a league hosted on AllFantasy.' }, { status: 400 })
   }
@@ -197,8 +193,7 @@ export async function PUT(
   if (enabled && mode === 'consolation_finish' && (league.playoffLowerBracket === 'none' || league.playoffLowerBracket === 'toilet_bowl')) {
     return NextResponse.json({ error: 'Set the lower bracket to Consolation in Playoff Settings before enabling this draft order.' }, { status: 409 })
   }
-  // Max PF is the paid part of the rookie order wherever it is used. A league already on it keeps it.
-  const choosesMaxPf = mode === 'reverse_max_pf' || (lottery?.ranking === 'max_pf' && before.ranking !== 'max_pf')
+  const choosesMaxPf = (lottery?.ranking === 'max_pf' && before.ranking !== 'max_pf')
   if (enabled && choosesMaxPf && !(await isLeagueEntitledToLiveRookieOrder(league.userId))) {
     return NextResponse.json(
       {
@@ -210,12 +205,12 @@ export async function PUT(
     )
   }
 
-  // What the settings page showed before this save: a league that never saved one is on, worst record first.
+  // What the settings page showed before this save: a league that never saved one is on by default.
   const [oldConfig, old] = await Promise.all([
     getRookieDraftOrderConfig(leagueId),
     rookieOrderState(leagueId, league.settings),
   ])
-  const oldMode = oldConfig?.mode ?? 'worst_to_first'
+  const oldMode = oldConfig?.mode ?? (old.method === 'reverse_standings' ? 'worst_to_first' : 'reverse_max_pf')
   const wheel = mode === 'draft_wheel' && enabled ? await initialDraftWheel(leagueId) : undefined
   await saveRookieDraftOrderConfig(leagueId, { mode, enabled, wheel, ...(lottery ? { lottery } : {}), userId: session.user.id })
 

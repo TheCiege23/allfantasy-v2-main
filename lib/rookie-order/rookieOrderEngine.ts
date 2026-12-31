@@ -1,25 +1,6 @@
 /**
- * Live rookie / next-season draft order.
- *
- * The commissioner picks how non-playoff teams are ordered (reverse Max PF by default) and how
- * playoff teams are ordered (playoff finish, then seed, by default). This engine turns the season's
- * standings and whatever playoff games have been decided so far into a full draft order, with each
- * slot marked `locked` (it can no longer move) or `provisional` (it still depends on a game).
- *
- * It is run again after every playoff round, so the order fills itself in:
- *
- *   regular season final    → non-playoff slots lock; playoff teams provisional by seed
- *   each playoff round ends → the teams eliminated in that round lock into their tier
- *   title game decided      → runner-up second to last, champion last; `phase: 'final'`
- *
- * ## The tier rule
- *
- * A playoff team eliminated in round r picks before every team eliminated in a later round, and
- * the champion picks last. Teams eliminated in the SAME round are ordered by `withinRound` — the
- * worse seed first by default. A placement game (a 3rd-place game) does NOT reorder them: the
- * product rule is that seed decides between the semifinal losers whether or not they played for
- * 3rd, so the place is shown as the slot's finish and nothing else. Byes need no special case: a
- * bye team simply has no game in round 1.
+ * By default non-playoff teams draft by ascending Max PF. Only the finalists
+ * move out of original seed order. finish_then_seed keeps elimination tiers.
  *
  * ## A lower bracket that plays for the pick
  *
@@ -40,9 +21,8 @@
  * Pure: no prisma, no clock, no randomness. Final tiebreak is `teamId`, so the same input always
  * gives the same order.
  */
-
 export type NonPlayoffOrderMethod = 'reverse_max_pf' | 'reverse_points_for' | 'reverse_record'
-export type PlayoffOrderMethod = 'finish_then_seed' | 'reverse_record' | 'reverse_max_pf'
+export type PlayoffOrderMethod = 'reverse_seed' | 'finish_then_seed' | 'reverse_record' | 'reverse_max_pf'
 export type WithinRoundOrder = 'worse_seed' | 'reverse_max_pf' | 'reverse_points_for'
 
 export type RookieOrderConfig = {
@@ -54,7 +34,7 @@ export type RookieOrderConfig = {
 
 export const DEFAULT_ROOKIE_ORDER_CONFIG: RookieOrderConfig = {
   nonPlayoff: 'reverse_max_pf',
-  playoff: 'finish_then_seed',
+  playoff: 'reverse_seed',
   withinRound: 'worse_seed',
 }
 
@@ -274,7 +254,7 @@ export function computeRookieOrder(input: RookieOrderInput): RookieOrderResult {
     slots.push({ slot: slots.length + 1, teamId: t.teamId, name: t.name, group: 'playoff', status, finish, reason })
 
   // ── Playoff results ignored: one ordering for every playoff team. ──
-  if (config.playoff !== 'finish_then_seed') {
+  if (config.playoff === 'reverse_max_pf' || config.playoff === 'reverse_record') {
     const method: NonPlayoffOrderMethod = config.playoff === 'reverse_max_pf' ? 'reverse_max_pf' : 'reverse_record'
     playoff.sort(nonPlayoffComparator(method, ctx)).forEach((t, i) => {
       const value = method === 'reverse_record' ? recordLabel(t) : `${ctx.metric(t).toFixed(1)} ${ctx.metricLabel}`
@@ -321,6 +301,33 @@ export function computeRookieOrder(input: RookieOrderInput): RookieOrderResult {
   }
 
   const seedDesc = (a: RookieOrderTeam, b: RookieOrderTeam) => (b.playoffSeed ?? 0) - (a.playoffSeed ?? 0)
+  if (config.playoff === 'reverse_seed') {
+    // Use the title matchup even before it has a winner. Some feeds only
+    // publish the next round later, so two survivors also establish the pair.
+    const survivors = playoff.filter(t => !eliminatedIn.has(t.teamId))
+    const finalists = new Set([titleGame?.teamA, titleGame?.teamB].filter((id): id is string => !!id))
+    if (survivors.length === 2 && !championId) survivors.forEach(t => finalists.add(t.teamId))
+    const pairKnown = finalists.size === 2
+    const decided = pairKnown && !!championId && finalists.has(championId)
+    const bySeed = [...playoff].sort(seedDesc)
+    let allWorseEliminated = true
+    for (const t of bySeed) {
+      if (finalists.has(t.teamId)) continue
+      const round = eliminatedIn.get(t.teamId)
+      allWorseEliminated = allWorseEliminated && round != null
+      const locked = pairKnown || allWorseEliminated
+      const place = finishByTeam.get(t.teamId)
+      const finish = place != null ? `${ordinal(place)} place` : round != null ? `Lost in ${roundName(round, finalRound)}` : `Alive (seed ${t.playoffSeed})`
+      push(t, locked ? 'locked' : 'provisional', finish, `Original seed ${t.playoffSeed} — worse seed picks first`)
+    }
+    for (const t of bySeed.filter(t => finalists.has(t.teamId))) {
+      if (!decided) push(t, 'provisional', 'Finalist', 'Title game pending')
+      else if (t.teamId !== championId) push(t, 'locked', 'Runner-up', 'Lost the title — picks second to last')
+    }
+    if (decided) push(bySeed.find(t => t.teamId === championId)!, 'locked', 'Champion', 'Won the title — picks last')
+    return { ...base, phase: (decided || !playoff.length) && !lowerPending ? 'final' : 'playoffs', slots }
+  }
+
   const within =
     config.withinRound === 'reverse_max_pf'
       ? chain((a, b) => ctx.metric(a) - ctx.metric(b), seedDesc)

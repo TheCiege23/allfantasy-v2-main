@@ -146,7 +146,7 @@ describe('playoff bracket size', () => {
   })
 })
 
-describe('rookie draft order: worst record first is free, automating lowest max PF is AF Commissioner', () => {
+describe('rookie draft order: standard Max PF and record ordering are free', () => {
   function putRequest(body: unknown) {
     return new Request('http://localhost/api/commissioner/leagues/league-1/rookie-draft-order', {
       method: 'PUT',
@@ -166,23 +166,20 @@ describe('rookie draft order: worst record first is free, automating lowest max 
     })
   })
 
-  it('🛑 with no plan, turning lowest max PF on is refused and nothing is saved; worst record first is saved', async () => {
+  it('both standard automatic orders are free', async () => {
     const { PUT } = await import('@/app/api/commissioner/leagues/[leagueId]/rookie-draft-order/route')
     const res = await PUT(putRequest({ mode: 'reverse_max_pf', enabled: true }) as never, params)
-    expect(res.status).toBe(402)
-    expect(await res.json()).toMatchObject({ errorCode: 'AF_COMMISSIONER_REQUIRED', upgradePath: '/upgrade?plan=commissioner' })
-    expect(ownerEntitledMock).toHaveBeenCalledWith(FREE_COMMISSIONER)
-    expect(saveRookieConfigMock).not.toHaveBeenCalled()
-    // Worst record first is free: `enabled` defaults to on, and the save goes through.
+    expect(res.status).toBe(200)
+    expect(saveRookieConfigMock).toHaveBeenCalledWith('league-1', { mode: 'reverse_max_pf', enabled: true, userId: FREE_COMMISSIONER })
     expect((await PUT(putRequest({ mode: 'worst_to_first' }) as never, params)).status).toBe(200)
     expect(saveRookieConfigMock).toHaveBeenCalledWith('league-1', { mode: 'worst_to_first', enabled: true, userId: FREE_COMMISSIONER })
   })
 
-  it('the chat note names only what changed: a league that never saved an order was already on, worst record first', async () => {
+  it('the chat note names only what changed: a league that never saved an order was already on, lowest Max PF first', async () => {
     const { PUT } = await import('@/app/api/commissioner/leagues/[leagueId]/rookie-draft-order/route')
-    await PUT(putRequest({ mode: 'worst_to_first', enabled: true }) as never, params)
+    await PUT(putRequest({ mode: 'reverse_max_pf', enabled: true }) as never, params)
     expect(notifyCommissionerChange).not.toHaveBeenCalled()
-    await PUT(putRequest({ mode: 'worst_to_first', enabled: false }) as never, params)
+    await PUT(putRequest({ mode: 'reverse_max_pf', enabled: false }) as never, params)
     expect(vi.mocked(notifyCommissionerChange).mock.calls[0]![3]).toEqual([{ field: 'Rookie Draft Auto-Order', oldValue: 'On', newValue: 'Off' }])
   })
 

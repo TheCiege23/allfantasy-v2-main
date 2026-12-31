@@ -79,7 +79,7 @@ function Board({board}:{board:SleeperBoard}) {
         <div className="kicker">{a.label}</div><strong>{a.value}</strong><small>{a.name}</small>
         <svg aria-hidden viewBox="0 0 32 32">{icons[i]}</svg>
       </div>)}</div>
-    <div className="hint">Select a team for its review and shareable report card.{!board.ownershipKnown && ' Pick ownership unavailable.'}</div>
+    <div className="hint">{board.rule} Select a team for its report.{!board.ownershipKnown && ' Pick ownership unavailable.'}</div>
     <div className="line cols"><span>Pick</span><span>Original team / Pick owner</span><span>{season-1} Max PF</span><span>{season} Max PF</span><span>Change</span><span>Draft move</span></div>
     {[false,true].map(play=>{
       const group=rows.filter(r=>r.playoff===play)
@@ -89,7 +89,7 @@ function Board({board}:{board:SleeperBoard}) {
         <div className={'group'+(pending?' play':'')}>
           <svg aria-hidden viewBox="0 0 24 24">{pending ? <><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></> : <><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></>}</svg>
           {pending===0?'Confirmed · '+group.length+' picks':pending===group.length?'Projected · '+pending+' picks':(group.length-pending)+' confirmed · '+pending+' projected'}
-          <em>{play?'Elimination round, then seed':'Lowest Max PF first'}</em>
+          <em>{play ? board.playoffLabel : board.nonPlayoffLabel}</em>
         </div>
         {group.map(r=>{
           const slot=Number(r.pick.slice(2))
@@ -116,7 +116,7 @@ function Board({board}:{board:SleeperBoard}) {
       </div>
     })}
     <footer>Sleeper · {board.ownershipKnown ? rows.filter(r=>r.tradedTo).length+' traded first-round picks' : 'Pick ownership unavailable'}
-      <span>Rank 1 = lowest Max PF overall. Draft movement compares original slots before trades. Within each elimination round, worse seeds pick first. Runner-up picks second last, champion last.</span>
+      <span>Rank 1 = lowest Max PF overall. Draft movement compares original slots before trades. {board.rule}</span>
     </footer>
   </>
 }
@@ -177,4 +177,3 @@ export function SleeperRookieBoard({ id, initial, asOf }: {
     {board && <Board board={board}/>}
   </section>
 }
-
