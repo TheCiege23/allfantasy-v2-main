@@ -521,7 +521,7 @@ describe('a saved rookie order wins over standings', () => {
     expect(seated().at(-1)).toBe('R-a') // the champion picks last
   })
 
-  it('🛑 worst record first is the default: a league that said nothing is seated from standings, with no plan', async () => {
+  it('lowest Max PF is the default: a league that said nothing is seated from standings, with no plan', async () => {
     rookieLeague({})
     m.entitled.mockResolvedValue(false)
     const r = await createNextLeagueDraft('L1', 'commish')
@@ -541,12 +541,12 @@ describe('a saved rookie order wins over standings', () => {
     expect(seated()).toEqual(['R-a', 'R-b', 'R-c', 'R-d'])
   })
 
-  it('🛑 lowest max PF, but the commissioner no longer holds AF Commissioner: worst record first, not the startup seating', async () => {
+  it('standard Max PF seating needs no subscription', async () => {
     rookieLeague()
     m.entitled.mockResolvedValueOnce(false)
     const r = await createNextLeagueDraft('L1', 'commish')
     expect(r).toMatchObject({ ok: true, orderSource: 'standings' })
-    expect(m.entitled).toHaveBeenCalledWith('commish')
+    expect(m.entitled).not.toHaveBeenCalled()
     expect(seated().at(-1)).toBe('R-a')
   })
 })

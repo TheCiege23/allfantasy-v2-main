@@ -1,7 +1,3 @@
-/**
- * The automatic rookie draft order. Worst record first is the free default; a league can switch it off
- * (or name the commissioner's own order), and lowest max PF first is an AF Commissioner / AF Supreme mode.
- */
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/rookie-order/liveRookieOrderService', async (orig) => ({ ...(await orig<typeof import('@/lib/rookie-order/liveRookieOrderService')>()), isLeagueEntitledToLiveRookieOrder: vi.fn(async () => true) }))
@@ -17,10 +13,10 @@ const OFF = { rookie_draft_order: { enabled: false, mode: 'reverse_max_pf' } }
 const LIVE_ONLY = { rookie_draft_order: { live: { enabled: false } } }
 
 describe('automaticRookieOrderFromSettings', () => {
-  it('a league that never saved the toggle is seated worst record first, whatever its dynasty method', () => {
-    expect(automaticRookieOrderFromSettings({})).toBe('reverse_standings')
-    expect(automaticRookieOrderFromSettings(null)).toBe('reverse_standings')
-    expect(automaticRookieOrderFromSettings(LIVE_ONLY, 'max_pf')).toBe('reverse_standings')
+  it('a league that never saved the toggle defaults to lowest Max PF', () => {
+    expect(automaticRookieOrderFromSettings({})).toBe('max_pf')
+    expect(automaticRookieOrderFromSettings(null)).toBe('max_pf')
+    expect(automaticRookieOrderFromSettings(LIVE_ONLY, 'max_pf')).toBe('max_pf')
     expect(automaticRookieOrderSwitch(LIVE_ONLY)).toBe('unset')
   })
   it('switched off, or the dynasty method is the commissioner’s own order: standings seat nothing', () => {
@@ -35,10 +31,10 @@ describe('automaticRookieOrderFromSettings', () => {
   })
 })
 
-describe('automaticRookieOrderMethod — only lowest max PF needs the plan', () => {
+describe('automaticRookieOrderMethod — standard ordering needs no plan', () => {
   it('worst record first never asks about the plan, even with no commissioner on file', async () => {
     const isEntitled = vi.fn(async () => false)
-    expect(await automaticRookieOrderMethod({ userId: 'c', settings: {} }, { isEntitled })).toBe('reverse_standings')
+    expect(await automaticRookieOrderMethod({ userId: 'c', settings: {} }, { isEntitled })).toBe('max_pf')
     expect(await automaticRookieOrderMethod({ userId: null, settings: ON_WORST }, { isEntitled })).toBe('reverse_standings')
     expect(await automaticRookieOrderMethod({ userId: 'c', settings: OFF }, { isEntitled })).toBeNull()
     expect(await automaticRookieOrderMethod({ userId: 'c', settings: {} }, { isEntitled, configMethod: 'commissioner' })).toBeNull()
@@ -47,16 +43,16 @@ describe('automaticRookieOrderMethod — only lowest max PF needs the plan', () 
   it('lowest max PF on the plan: max PF', async () => {
     expect(await automaticRookieOrderMethod({ userId: 'c', settings: ON_PF }, { isEntitled: async () => true })).toBe('max_pf')
   })
-  it('lowest max PF without the plan, or with a failed plan check: worst record first, never the startup seating', async () => {
-    expect(await automaticRookieOrderMethod({ userId: 'c', settings: ON_PF }, { isEntitled: async () => false })).toBe('reverse_standings')
-    expect(await automaticRookieOrderMethod({ userId: 'c', settings: ON_PF }, { isEntitled: async () => { throw new Error('down') } })).toBe('reverse_standings')
-    expect(await automaticRookieOrderMethod({ userId: null, settings: ON_PF })).toBe('reverse_standings')
+  it('lowest max PF without the plan, or with a failed plan check: still Max PF', async () => {
+    expect(await automaticRookieOrderMethod({ userId: 'c', settings: ON_PF }, { isEntitled: async () => false })).toBe('max_pf')
+    expect(await automaticRookieOrderMethod({ userId: 'c', settings: ON_PF }, { isEntitled: async () => { throw new Error('down') } })).toBe('max_pf')
+    expect(await automaticRookieOrderMethod({ userId: null, settings: ON_PF })).toBe('max_pf')
   })
 })
 
 describe('the rules popup', () => {
-  it('a league that said nothing reads as worst record first; switched off reads as set by the commissioner', () => {
-    expect(effectiveRookieDraftOrder('max_pf', {})).toBe('auto_worst_to_first')
+  it('a league that said nothing reads as Max PF; switched off reads as set by the commissioner', () => {
+    expect(effectiveRookieDraftOrder('max_pf', {})).toBe('auto_reverse_max_pf')
     expect(effectiveRookieDraftOrder('reverse_standings', {})).toBe('auto_worst_to_first')
     expect(effectiveRookieDraftOrder('max_pf', OFF)).toBe('commissioner')
     expect(effectiveRookieDraftOrder('commissioner', {})).toBe('commissioner')
@@ -76,10 +72,10 @@ describe('the standings "draft order if the season ended today" preview', () => 
     expect(await readDraftOrderRule({ id: 'L', settings: ON_PF })).toEqual({ kind: 'lowest_points' })
     expect(await readDraftOrderRule({ id: 'L', settings: ON_WORST })).toEqual({ kind: 'reverse_standings' })
   })
-  it('a native dynasty league that saved nothing is drawn worst record first, the order its rookie draft uses', async () => {
+  it('a native dynasty league that saved nothing is drawn by lowest points, the order its rookie draft uses', async () => {
     const { readDraftOrderRule } = await import('@/lib/core-app/standingsDraftOrder')
-    expect(await readDraftOrderRule({ ...dynasty, settings: {} })).toEqual({ kind: 'reverse_standings' })
-    expect(await readDraftOrderRule({ ...dynasty, settings: LIVE_ONLY })).toEqual({ kind: 'reverse_standings' })
+    expect(await readDraftOrderRule({ ...dynasty, settings: {} })).toEqual({ kind: 'lowest_points' })
+    expect(await readDraftOrderRule({ ...dynasty, settings: LIVE_ONLY })).toEqual({ kind: 'lowest_points' })
   })
   it('🛑 nothing is invented for a redraft or imported league, or one whose kind is unknown', async () => {
     const { readDraftOrderRule } = await import('@/lib/core-app/standingsDraftOrder')

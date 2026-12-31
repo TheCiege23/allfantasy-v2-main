@@ -50,7 +50,7 @@
 .af-rookies .now i {background:#64e6ff}
 .af-rookies .shift {font-weight:670;font-size:15px;color:#dfeafe}
 .af-rookies .review {padding:24px 30px;background:#06111e;border:1px solid #35546c;border-radius:14px;margin:0 20px 16px}
-.af-rookies .review h3 {font:400 28px/1.14 Anton,Impact,Archivo,sans-serif;text-transform:uppercase;margin:0 0 10px}
+.af-rookies .review h3 {font:400 28px/1.14 Anton,Impact,Archivo,sans-serif;text-transform:none;overflow-wrap:anywhere;margin:0 0 10px}
 .af-rookies .review p {line-height:1.5;font-size:15px;color:#c6d6ea;margin:8px 0}
 .af-rookies .review table {border-collapse:collapse;width:100%;text-align:right;font-size:15px;margin:16px 0}
 .af-rookies td, .af-rookies th {padding:9px;border-bottom:1px solid #263950}
@@ -123,4 +123,3 @@
 
 .af-rookies .delta .sub{font-size:12px}
 @container(max-width:740px){.af-rookies .delta .sub{font-size:11px;white-space:nowrap}}
-

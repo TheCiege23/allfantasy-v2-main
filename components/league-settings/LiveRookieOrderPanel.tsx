@@ -62,7 +62,7 @@ const fill = (s: string, vars: Record<string, string | number>) =>
   Object.entries(vars).reduce((acc, [k, v]) => acc.split(`{{${k}}}`).join(String(v)), s)
 
 const NON_PLAYOFF = ['reverse_max_pf', 'reverse_points_for', 'reverse_record'] as const
-const PLAYOFF = ['finish_then_seed', 'reverse_record', 'reverse_max_pf'] as const
+const PLAYOFF = ['reverse_seed', 'finish_then_seed', 'reverse_record', 'reverse_max_pf'] as const
 const WITHIN = ['worse_seed', 'reverse_max_pf', 'reverse_points_for'] as const
 
 const DEFAULT_NOTICES: RoundNotices = { notify: true, chat: false }
@@ -84,7 +84,7 @@ function pickLabel(round: number, slot: number) {
 }
 
 export function LiveRookieOrderPanel({ leagueId }: { leagueId: string }) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const ids = { auto: useHydrationSafeId(), np: useHydrationSafeId(), po: useHydrationSafeId(), wr: useHydrationSafeId(), rnN: useHydrationSafeId(), rnC: useHydrationSafeId() }
   const base = `/api/commissioner/leagues/${encodeURIComponent(leagueId)}/rookie-draft-order/live`
 
@@ -192,7 +192,7 @@ export function LiveRookieOrderPanel({ leagueId }: { leagueId: string }) {
           options={NON_PLAYOFF.map((v) => ({ value: v, label: t(`lsEd.dr.live.np.${v}`) }))}
           onChange={(v) => change('nonPlayoff', v)} />
         <Field id={ids.po} label={t('lsEd.dr.live.playoff')} value={config.playoff}
-          options={PLAYOFF.map((v) => ({ value: v, label: t(`lsEd.dr.live.po.${v}`) }))}
+          options={PLAYOFF.map((v) => ({ value: v, label: v === 'reverse_seed' ? (language === 'es' ? 'Orden inverso de siembra, subcampeón y campeón al final' : 'Reverse original seed, runner-up then champion last') : t(`lsEd.dr.live.po.${v}`) }))}
           onChange={(v) => change('playoff', v)} />
         {config.playoff === 'finish_then_seed' && (
           <Field id={ids.wr} label={t('lsEd.dr.live.withinRound')} value={config.withinRound}

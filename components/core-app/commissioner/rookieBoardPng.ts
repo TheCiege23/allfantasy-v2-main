@@ -159,7 +159,7 @@ export async function rookieBoardPng(board:SleeperBoard, team?:TeamRow) {
       rect(0,y,1000,40,count?'#2d2730':'#103145')
       const title=count===0?'CONFIRMED   /   '+group.length+' PICKS':count===group.length?'PROJECTED   /   '+count+' PICKS':(group.length-count)+' CONFIRMED   /   '+count+' PROJECTED'
       label(title,28,y+26,15,accent,750)
-      label(group[0].playoff?'Elimination round, then seed':'Lowest Max PF first',974,y+26,14,accent,600,'right')
+      label(group[0].playoff ? board.playoffLabel : board.nonPlayoffLabel,974,y+26,14,accent,600,'right')
       y+=40
       for(const r of group){
         const i=rows.indexOf(r)
@@ -196,4 +196,3 @@ export async function rookieBoardPng(board:SleeperBoard, team?:TeamRow) {
   }
   return new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('PNG unavailable')),'image/png'))
 }
-

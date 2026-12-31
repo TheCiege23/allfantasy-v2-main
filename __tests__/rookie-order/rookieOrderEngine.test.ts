@@ -115,7 +115,7 @@ describe('computeRookieOrder — options and edge cases', () => {
       teams,
       regularSeasonComplete: true,
       playoffGames: qf,
-      config: { withinRound: 'reverse_max_pf' },
+      config: { playoff: 'finish_then_seed', withinRound: 'reverse_max_pf' },
     })
     expect(ids(r).slice(6, 8)).toEqual(['s5', 's6'])
   })
@@ -182,5 +182,33 @@ describe('playoff game adapters', () => {
       { round: 2, kind: 'championship', place: null, teamA: 'a', teamB: 'b', winner: 'a' },
       { round: 2, kind: 'placement', place: 3, teamA: 'c', teamB: 'd', winner: null },
     ])
+  })
+})
+
+describe('Original seed across elimination rounds', () => {
+  const teams = Array.from({ length: 16 }, (_, i) => team(String(i+1), {
+    playoffSeed: i < 8 ? i+1 : null, maxPf: 2000-i, pointsFor: 1000+i,
+  }))
+  const quarters = [g(1,'1','8','1'), g(1,'4','5','4'), g(1,'3','6','6'), g(1,'2','7','7')]
+  const semis = [g(2,'1','7','7'), g(2,'4','6','4')]
+  const playoffGames = [...quarters, ...semis, g(3,'7','4')]
+  const input = { teams, regularSeasonComplete: true, playoffGames }
+  it('NFC Dreaming locks pick 13 for seed 2 only once both finalists are known', () => {
+    const early = computeRookieOrder({ ...input, playoffGames: quarters })
+    expect(early.slots.find(s => s.teamId === '2')?.status).toBe('provisional')
+    const board = computeRookieOrder(input)
+    expect(ids(board)).toEqual(['16','15','14','13','12','11','10','9','8','6','5','3','2','1','7','4'])
+    expect(status(board)).toBe('llllllllllllllpp')
+    for (const winner of ['4','7']) {
+      const result = computeRookieOrder({ ...input, playoffGames: [...quarters,...semis,g(3,'7','4',winner)] })
+      expect(ids(result).slice(0,14)).toEqual(ids(board).slice(0,14))
+      expect(result.slots[14].finish).toBe('Runner-up')
+      expect(result.slots[15]).toMatchObject({teamId:winner,finish:'Champion'})
+      expect(result.phase).toBe('final')
+    }
+  })
+  it('preserves a commissioner choice to rank by elimination round', () => {
+    const order = computeRookieOrder({ ...input, config: { playoff:'finish_then_seed' } })
+    expect(ids(order).slice(8)).toEqual(['8','5','3','2','6','1','7','4'])
   })
 })

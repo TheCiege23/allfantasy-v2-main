@@ -1,4 +1,4 @@
-import { computeRookieOrder } from './rookieOrderEngine'
+import { computeRookieOrder, DEFAULT_ROOKIE_ORDER_CONFIG, type RookieOrderConfig } from './rookieOrderEngine'
 import { playoffGamesFromSleeperBracket } from './playoffGameAdapters'
 import type { SleeperBracketGame } from '@/lib/league-import/sleeper/bracketPlacements'
 
@@ -47,12 +47,13 @@ function seasonStats(rosters: Roster[], id: number) {
 
 type Trade = { season: string | number; round: number; roster_id: number; owner_id: number }
 
-export function sleeperBoard({ league, rosters, users, games, history, trades }: {
+export function sleeperBoard({ league, rosters, users, games, history, trades, config = DEFAULT_ROOKIE_ORDER_CONFIG }: {
+  config?: RookieOrderConfig
   trades?: Trade[] | null; history?: History; league: League; rosters: Roster[]; users: User[]; games: SleeperBracketGame[] | null
 }) {
   const count = league.settings.playoff_teams
   const ids = new Set(rosters.map(r => r.roster_id))
-  if (ids.size !== league.total_rosters || ids.size !== rosters.length || !count)
+  if (ids.size !== league.total_rosters || ids.size !== rosters.length || !Number.isInteger(count) || count < 0)
     throw new Error('Waiting for complete Sleeper rosters and playoff settings.')
   const field = new Set((games ?? []).flatMap(g => [g.t1, g.t2]).filter((id): id is number => !!id))
   if (!field.size && count === ids.size) ids.forEach(id => field.add(id))
@@ -61,13 +62,17 @@ export function sleeperBoard({ league, rosters, users, games, history, trades }:
 
   const teams = rosters.map(({ roster_id, owner_id, settings: s }) => {
     const user = users.find(u => u.user_id === owner_id)
+    const teamName = user?.metadata?.team_name?.trim().replace(/\s+/g, ' ')
+    const manager = user?.display_name?.trim()
     const logo = user?.metadata?.avatar
     const image = logo && /^https:\/\/(?:[\w-]+\.)*sleepercdn\.com\//i.test(logo)
       ? logo : user?.avatar ? 'https://sleepercdn.com/avatars/thumbs/' + encodeURIComponent(user.avatar) : null
     if (typeof s.ppts !== 'number') throw new Error('Waiting for Sleeper Max PF. No points-for substitution.')
     return {
       teamId: String(roster_id), image,
-      name: (user?.metadata?.team_name?.trim() || user?.display_name || 'Roster ' + roster_id).replace(/\s+/g, ' '),
+      name: teamName && manager && teamName.toLowerCase() !== manager.toLowerCase()
+        ? teamName + ' (@' + manager + ')'
+        : teamName || manager || 'Roster ' + roster_id,
       wins: s.wins, losses: s.losses, ties: s.ties,
       pointsFor: (s.fpts * 100 + (s.fpts_decimal ?? 0)) / 100,
       maxPf: (s.ppts * 100 + (s.ppts_decimal ?? 0)) / 100,
@@ -80,7 +85,17 @@ export function sleeperBoard({ league, rosters, users, games, history, trades }:
     .forEach((t,i) => { t.playoffSeed = i + 1 })
 
   const playoffGames = playoffGamesFromSleeperBracket(games ?? [], String)
-  const result = computeRookieOrder({ teams, playoffGames, regularSeasonComplete: true })
+  const result = computeRookieOrder({ teams, playoffGames, regularSeasonComplete: true, config })
+  const nonPlayoffLabel = { reverse_record: 'Worst record first', reverse_max_pf: 'Lowest Max PF first', reverse_points_for: 'Lowest points scored first' }[config.nonPlayoff]
+  const playoffLabel = {
+    reverse_seed: 'Reverse original seed',
+    finish_then_seed: 'Elimination round, then ' + { worse_seed: 'seed', reverse_max_pf: 'Max PF', reverse_points_for: 'points scored' }[config.withinRound],
+    reverse_record: 'Worst record first',
+    reverse_max_pf: 'Lowest Max PF first',
+  }[config.playoff]
+  const finalistsLast = config.playoff === 'reverse_seed' || config.playoff === 'finish_then_seed'
+  const rule = nonPlayoffLabel + (count ? '. Playoffs by ' + playoffLabel.toLowerCase() : '') +
+    (count && finalistsLast ? '. Runner-up second last, champion last.' : '.')
   const title = league.name.trim() + ' · ' + (Number(league.season) + 1) + ' rookie order'
   const season = Number(league.season)
   const owners = new Map(teams.map(t => [Number(t.teamId),Number(t.teamId)]))
@@ -95,7 +110,7 @@ export function sleeperBoard({ league, rosters, users, games, history, trades }:
   const slots = result.slots.map(slot => {
     const team = teams.find(t => t.teamId === slot.teamId)!
     const seed = team.playoffSeed
-    const finish = slot.finish?.startsWith('Alive') ? '' : slot.finish
+    const finish = slot.finish?.startsWith('Alive') || slot.finish === 'Seed ' + seed ? '' : slot.finish
     const id = Number(team.teamId)
     const current = seasonStats(rosters, id)!
     const prior = history?.rosters ?? []
@@ -123,13 +138,13 @@ export function sleeperBoard({ league, rosters, users, games, history, trades }:
     tradedTo: row.ownerId && row.ownerId !== row.id ? slots.find(s=>s.id===row.ownerId)!.name : null,
     held: ownershipKnown ? slots.filter(s=>s.ownerId===row.id).map(s=>s.pick+(s.pending?'*':'')) : null,
   }))
-  const chat = [title, ownershipKnown ? '' : 'Pick ownership unavailable.', 'Original slots • Max PF low to high, then elimination round (worse seed first).',
+  const chat = [title, ownershipKnown ? '' : 'Pick ownership unavailable.', 'Original slots • ' + rule,
     ...rows.map(r => [r.pick + (r.pending ? '* ' : ' ') + r.name + (r.tradedTo ? ' → ' + r.tradedTo : ''), r.max + ' Max PF',
       r.detail === 'Non-playoff' ? '' : r.detail].filter(Boolean).join(' | ')),
-    rows.some(r => r.pending) ? '* Projected • Runner-up second last, champion last.' : '',
+    rows.some(r => r.pending) ? '* Projected' : '',
   ].filter(Boolean).join('\n')
   return {
-    title, rows, chat, season, leagueName: league.name.trim(), ownershipKnown,
+    title, rows, chat, season, rule, nonPlayoffLabel, playoffLabel, leagueName: league.name.trim(), ownershipKnown,
     logo: league.avatar ? 'https://sleepercdn.com/avatars/' + encodeURIComponent(league.avatar) : null,
   }
 }
@@ -187,4 +202,3 @@ export function reviewSummary(r: TeamRow) {
     (wins>0?' more':' fewer') + (Math.abs(wins)===1?' game.':' games.')) : 'Previous season unavailable.')
   return record + (r.tradedTo ? ' '+r.tradedTo+' owns this team’s '+(r.pending?'projected ':'')+r.pick+' pick.' : '')
 }
-

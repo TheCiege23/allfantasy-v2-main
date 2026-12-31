@@ -237,7 +237,7 @@ async function loadImported(league: {
   const inBracket = new Set(playoffGames.flatMap((g) => [g.teamA, g.teamB]).filter((t): t is string => t != null))
   const seedOrder = teamRows
     .filter((t) => inBracket.has(t.id))
-    .sort((a, b) => b.wins - a.wins || (b.pointsFor ?? 0) - (a.pointsFor ?? 0))
+    .sort((a, b) => 2 * (b.wins - a.wins) + (b.ties ?? 0) - (a.ties ?? 0) || (b.pointsFor ?? 0) - (a.pointsFor ?? 0))
   const seedByTeam = new Map(seedOrder.map((t, i) => [t.id, i + 1]))
   if (inBracket.size > 0) notes.push('Seeds are re-derived from record, then points for (Sleeper default seeding).')
 

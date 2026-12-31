@@ -21,7 +21,7 @@ import { formatRecord, type StandingsBoard } from './standingsModel'
  *   1. `settings.draft_order_mode === 'weighted_lottery'` — the lottery's own config and odds;
  *   2. `settings.rookie_draft_order.enabled` — worst record first, or fewest points first.
  *
- *   3. a native dynasty-family league that saved nothing — worst record first, the free default the
+ *   3. a native dynasty-family league that saved nothing — lowest Max PF first, the default the
  *      rookie draft is seated by (lib/rookie-order/automaticRookieOrder.ts).
  *
  * Anything else is null and the section is not drawn: a redraft or imported league, a league that
@@ -79,10 +79,10 @@ export async function readDraftOrderRule(league: {
 
   const rookie = settings.rookie_draft_order as { mode?: unknown; enabled?: unknown } | undefined
   if (rookie && rookie.enabled === true) {
-    return rookie.mode === 'reverse_max_pf' ? { kind: 'lowest_points' } : { kind: 'reverse_standings' }
+    return rookie.mode === 'worst_to_first' ? { kind: 'reverse_standings' } : { kind: 'lowest_points' }
   }
 
-  // The free default: a native dynasty-family league that saved nothing drafts worst record first.
+  // The free default: a native dynasty-family league that saved nothing drafts by lowest Max PF.
   if (automaticRookieOrderSwitch(settings) !== 'unset' || !isNativeFuturePickLeague(league)) return null
   if (readLiveRookieOrderSettings(settings).enabled) return null
   const dynasty = await prisma.dynastyLeagueConfig
@@ -90,7 +90,8 @@ export async function readDraftOrderRule(league: {
     .catch(() => null)
   const method = dynasty?.rookiePickOrderMethod ?? null
   if (isWeightedRookieLottery(method)) return null
-  return automaticRookieOrderFromSettings(settings, method) === 'reverse_standings' ? { kind: 'reverse_standings' } : null
+  const order = automaticRookieOrderFromSettings(settings, method)
+  return order === 'max_pf' ? { kind: 'lowest_points' } : order ? { kind: 'reverse_standings' } : null
 }
 
 /**
@@ -132,7 +133,7 @@ export function buildDraftOrderPreview(board: StandingsBoard, rule: DraftOrderRu
     rule.kind === 'lottery'
       ? `A weighted lottery decides the first ${lotteryPicks} ${lotteryPicks === 1 ? 'pick' : 'picks'}; the rest fall in reverse order of the table.`
       : rule.kind === 'lowest_points'
-        ? 'Fewest points for picks first — the league’s rule.'
+        ? 'Fewest points for picks first in this projection. The draft uses Max PF when available.'
         : 'Worst record picks first — the league’s rule.'
 
   return {

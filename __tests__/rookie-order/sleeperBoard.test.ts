@@ -46,6 +46,22 @@ describe('Sleeper commissioner draft board', () => {
 })
 
 describe('franchise reviews', () => {
+  it('identifies the manager separately from a custom team name and pick holder', () => {
+    const x = fixture()
+    const board = sleeperBoard({
+      ...x,
+      rosters: x.rosters.map(r => ({...r, owner_id: String(r.roster_id)})),
+      users: [
+        {user_id:'6', display_name:'Manager', metadata:{team_name:'χρυσή πινελιά'}},
+        {user_id:'2', display_name:'Holder', metadata:{team_name:'Holder'}},
+      ],
+      trades: [{season:'2027', round:1, roster_id:6, owner_id:2}],
+    })
+    expect(board.rows[0].name).toBe('χρυσή πινελιά (@Manager)')
+    expect(board.rows[0].tradedTo).toBe('Holder')
+    expect(board.chat).toContain('χρυσή πινελιά (@Manager) → Holder')
+  })
+
   it('compares the same roster after a manager change, independently of pick trades', () => {
     const x = fixture()
     const rosters = x.rosters.map(r => ({...r, owner_id: 'old', settings: {...r.settings}}))
@@ -91,3 +107,19 @@ describe('original slots and traded 2027 first-rounders', () => {
   })
 })
 
+
+it('uses the chosen playoff rule on the board and in shared text', () => {
+  const x = fixture()
+  const games = [
+    { r:1, t1:1, t2:6, w:1 }, { r:1, t1:2, t2:5, w:5 },
+    { r:2, t1:1, t2:4, w:1 }, { r:2, t1:5, t2:3, w:3 },
+    { r:3, t1:1, t2:3, w:3, p:1 },
+  ]
+  const data = { ...x, games, league:{...x.league, settings:{playoff_teams:6,type:2}} }
+  const board = sleeperBoard(data)
+  expect(board.rows.map(r=>r.id)).toEqual([6,5,4,2,1,3])
+  expect(board.chat).toContain('reverse original seed')
+  const custom = sleeperBoard({...data, config:{nonPlayoff:'reverse_record',playoff:'finish_then_seed',withinRound:'worse_seed'}})
+  expect(custom.rows.map(r=>r.id)).toEqual([6,2,5,4,1,3])
+  expect(custom.chat).toContain('elimination round')
+})

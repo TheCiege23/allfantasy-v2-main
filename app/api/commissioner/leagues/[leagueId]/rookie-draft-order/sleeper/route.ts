@@ -4,6 +4,10 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { commissionerAccessResponse } from '@/lib/league/commissionerAccess'
 import { liveLeagueRosters, liveLeagueUsers, liveRookieFeed } from '@/lib/sleeper/liveLeagueFeed'
+import { readLiveRookieOrderSettings } from '@/lib/rookie-order/liveRookieOrderService'
+import { automaticRookieOrderFromSettings } from '@/lib/rookie-order/automaticRookieOrder'
+import { engineConfigForMethod } from '@/lib/rookie-order/nextDraftRookieOrder'
+import { activeSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrder'
 import { sleeperBoard } from '@/lib/rookie-order/sleeperBoard'
 
 export const dynamic = 'force-dynamic'
@@ -26,19 +30,27 @@ export async function GET(_req: Request, { params }: { params: Promise<{ leagueI
   if (refused) return refused
   const imported = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { platform: true, platformLeagueId: true, sport: true, isDynasty: true },
+    select: { leagueType: true, settings: true, platform: true, platformLeagueId: true, sport: true, isDynasty: true },
   })
   const id = imported?.platformLeagueId
   if (!id || !/^\d+$/.test(id) || imported?.platform?.toLowerCase() !== 'sleeper' ||
-      !imported.isDynasty || String(imported.sport ?? 'NFL').toUpperCase() !== 'NFL')
+      (!imported.isDynasty && !['dynasty', 'devy', 'c2c', 'keeper'].includes(String(imported.leagueType).toLowerCase())) || String(imported.sport ?? 'NFL').toUpperCase() !== 'NFL')
     return NextResponse.json({ error: 'League unavailable' }, { status: 404 })
 
+  const dynasty = await prisma.dynastyLeagueConfig.findUnique({ where: { leagueId }, select: { rookiePickOrderMethod: true } })
+  const method = dynasty?.rookiePickOrderMethod
+  const live = readLiveRookieOrderSettings(imported.settings)
+  const automatic = automaticRookieOrderFromSettings(imported.settings, method)
+  if (activeSpecialRookieOrder(imported.settings) || method === 'weighted_lottery' || method === 'lottery' || (!live.enabled && !automatic)) {
+    return NextResponse.json({ error: 'This league uses a custom draft order. Check the commissioner’s draft settings.' }, { status: 409 })
+  }
+  const config = live.enabled ? live.config : engineConfigForMethod(automatic ?? 'max_pf')
   const [league,rosters,users,games,trades] = await Promise.all([
     liveRookieFeed<Input['league']>(id,'league'), liveLeagueRosters(id), liveLeagueUsers(id),
     liveRookieFeed<Input['games']>(id,'winners_bracket'), liveRookieFeed<Input['trades']>(id,'traded_picks'),
   ])
   // All-roster playoffs can be projected before Sleeper publishes the first matchup.
-  if (!league || !rosters || !users || (!games && league.settings.playoff_teams !== league.total_rosters))
+  if (!league || !rosters || !users || (!games && league.settings.playoff_teams > 0 && league.settings.playoff_teams !== league.total_rosters))
     return NextResponse.json({ error: 'Waiting for the Sleeper playoff bracket and rosters.' }, { status: 503 })
   const [prior,draft] = await Promise.all([
     league.previous_league_id ? liveLeagueRosters(league.previous_league_id) : null,
@@ -52,7 +64,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ leagueI
   if (!hasStats(rosters)) return NextResponse.json({ error: 'Waiting for roster stats.' }, { status: 503 })
   try {
     const board = sleeperBoard({
-      league, rosters, games: games ?? [], trades: Array.isArray(trades) ? trades : null,
+      config, league, rosters, games: games ?? [], trades: Array.isArray(trades) ? trades : null,
       users: users.map(u => ({...u, display_name: u.display_name ?? '', metadata: u.metadata ?? undefined})),
       history: { rosters: prior && hasStats(prior) ? prior : undefined, slots },
     })
@@ -62,4 +74,3 @@ export async function GET(_req: Request, { params }: { params: Promise<{ leagueI
     return NextResponse.json({ error }, { status: 503 })
   }
 }
-

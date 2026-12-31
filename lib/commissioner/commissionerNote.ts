@@ -134,6 +134,7 @@ const VALUE_ES: Record<string, string> = {
   reverse_max_pf: 'máx PF más bajo primero',
   reverse_points_for: 'menos puntos a favor primero',
   reverse_record: 'peor récord primero',
+  reverse_seed: 'por siembra inversa, subcampeón y campeón al final',
   finish_then_seed: 'por resultado en los playoffs, el campeón al final',
   worse_seed: 'peor siembra primero',
   // Divisions

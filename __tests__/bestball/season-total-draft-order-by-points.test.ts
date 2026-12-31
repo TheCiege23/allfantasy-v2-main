@@ -88,22 +88,22 @@ describe('automaticRookieOrderMethod: a season-total league is seated by points'
     expect(await automaticRookieOrderMethod({ userId: 'c', settings, bestBallMode: true })).toBe('reverse_points')
     expect(await automaticRookieOrderMethod({ userId: 'c', settings, leagueType: 'best_ball' })).toBe('reverse_points')
     // [control] the same settings on a league that is not best ball.
-    expect(await automaticRookieOrderMethod({ userId: 'c', settings, leagueType: 'dynasty' })).toBe('reverse_standings')
+    expect(await automaticRookieOrderMethod({ userId: 'c', settings, leagueType: 'dynasty' })).toBe('max_pf')
   })
-  it('the paid Max PF choice stays Max PF; without the plan it falls to points, not the record', async () => {
+  it('an explicit Max PF choice stays Max PF on every plan', async () => {
     const settings = { ...SEASON_TOTAL, ...ON_PF }
     expect(await automaticRookieOrderMethod({ userId: 'c', settings }, { isEntitled: yes })).toBe('max_pf')
-    expect(await automaticRookieOrderMethod({ userId: 'c', settings }, { isEntitled: no })).toBe('reverse_points')
-    expect(await automaticRookieOrderMethod({ userId: null, settings })).toBe('reverse_points')
+    expect(await automaticRookieOrderMethod({ userId: 'c', settings }, { isEntitled: no })).toBe('max_pf')
+    expect(await automaticRookieOrderMethod({ userId: null, settings })).toBe('max_pf')
   })
   it('switched off, or the commissioner’s own order: still nothing', async () => {
     expect(await automaticRookieOrderMethod({ userId: 'c', settings: { ...SEASON_TOTAL, ...OFF } })).toBeNull()
     expect(await automaticRookieOrderMethod({ userId: 'c', settings: SEASON_TOTAL }, { configMethod: 'commissioner' })).toBeNull()
   })
-  it('[control] head-to-head best ball, a tournament and a plain league keep worst record first', async () => {
-    expect(await automaticRookieOrderMethod({ userId: 'c', settings: H2H })).toBe('reverse_standings')
-    expect(await automaticRookieOrderMethod({ userId: 'c', settings: TOURNAMENT })).toBe('reverse_standings')
-    expect(await automaticRookieOrderMethod({ userId: 'c', settings: {} })).toBe('reverse_standings')
+  it('[control] head-to-head best ball, a tournament and a plain league default to Max PF', async () => {
+    expect(await automaticRookieOrderMethod({ userId: 'c', settings: H2H })).toBe('max_pf')
+    expect(await automaticRookieOrderMethod({ userId: 'c', settings: TOURNAMENT })).toBe('max_pf')
+    expect(await automaticRookieOrderMethod({ userId: 'c', settings: {} })).toBe('max_pf')
   })
 })
 

@@ -1,8 +1,3 @@
-/**
- * The Draft tab's rookie draft order (DraftSettingsCommissionerPanel → PUT .../rookie-draft-order): the
- * preview and worst record first are free; automating lowest max PF is the league owner's AF Commissioner
- * plan — the route says which through `canAutomate`, and refuses with AF_COMMISSIONER_REQUIRED.
- */
 import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
@@ -56,11 +51,11 @@ describe('legacy rookie draft order, on the Draft tab', () => {
     expect(calls.find((c) => c.method === 'PUT')!.body).toEqual({ mode: 'worst_to_first', enabled: true })
   })
 
-  it('without the plan, choosing lowest max PF says it is part of AF Commissioner', async () => {
+  it('lowest max PF is available without the plan', async () => {
     stub({ canAutomate: false, savedMode: 'reverse_max_pf', enabled: true })
     const r = render(<DraftSettingsCommissionerPanel leagueId="l1" />)
-    expect((await r.findByTestId('rookie-auto-plan')).textContent).toContain(translations.en['lsEd.dr.rookieAutoPlan'])
-    expect(autoSwitch(r).disabled).toBe(false)
+    await waitFor(() => expect(autoSwitch(r).disabled).toBe(false))
+    expect(r.queryByTestId('rookie-auto-plan')).toBeNull()
   })
 
   it('on the plan: no note, the switch works, and the save sends it', async () => {
