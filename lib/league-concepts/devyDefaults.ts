@@ -95,7 +95,7 @@ interface DevySettings {
   startupDraftType: EngineDraftType
   rookieDraftType: EngineDraftType
   devyDraftType: EngineDraftType
-  rookiePickOrderMethod: 'reverse_standings'
+  rookiePickOrderMethod: 'max_pf'
   devyPickOrderMethod: 'reverse_standings'
   devyPickTradeRules: 'allowed'
   rookiePickTradeRules: 'allowed'
@@ -539,7 +539,7 @@ function buildDevySettings(
     startupDraftType: draftSettings.startupDraft.draftType,
     rookieDraftType: draftSettings.rookieDraft.draftType,
     devyDraftType: draftSettings.devyDraft.draftType,
-    rookiePickOrderMethod: 'reverse_standings',
+    rookiePickOrderMethod: 'max_pf',
     devyPickOrderMethod: 'reverse_standings',
     devyPickTradeRules: 'allowed',
     rookiePickTradeRules: 'allowed',

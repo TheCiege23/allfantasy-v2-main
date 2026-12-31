@@ -11669,11 +11669,11 @@ model DevyLeagueConfig {
   startupVetRounds              Int?
   bestBallEnabled               Boolean  @default(false)
   startupDraftType              String   @default("snake") @db.VarChar(16)
-  rookieDraftType               String   @default("snake") @db.VarChar(16)
+  rookieDraftType               String   @default("linear") @db.VarChar(16)
   devyDraftType                 String   @default("snake") @db.VarChar(16)
   maxYearlyDevyPromotions       Int?
   earlyDeclareBehavior          String   @default("allow") @db.VarChar(24)
-  rookiePickOrderMethod         String   @default("reverse_standings") @db.VarChar(32)
+  rookiePickOrderMethod         String   @default("max_pf") @db.VarChar(32)
   devyPickOrderMethod           String   @default("reverse_standings") @db.VarChar(32)
   devyPickTradeRules            String   @default("allowed") @db.VarChar(24)
   rookiePickTradeRules          String   @default("allowed") @db.VarChar(24)
@@ -12168,9 +12168,9 @@ model C2CLeagueConfig {
   proBenchSize                      Int      @default(12)
   proIRSize                         Int      @default(3)
   startupDraftType                  String   @default("snake") @db.VarChar(16)
-  rookieDraftType                   String   @default("snake") @db.VarChar(16)
+  rookieDraftType                   String   @default("linear") @db.VarChar(16)
   collegeDraftType                  String   @default("snake") @db.VarChar(16)
-  rookiePickOrderMethod             String   @default("reverse_standings") @db.VarChar(32)
+  rookiePickOrderMethod             String   @default("max_pf") @db.VarChar(32)
   collegePickOrderMethod            String   @default("reverse_standings") @db.VarChar(32)
   /// PROMPT 3: Hybrid championship â€” weight for pro season (0â€“100); college = 100 - hybridProWeight.
   hybridProWeight                   Int      @default(60)

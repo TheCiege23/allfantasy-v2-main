@@ -192,7 +192,7 @@ export async function rookieBoardPng(board:SleeperBoard, team?:TeamRow) {
       }
     }
     label('SLEEPER   /   '+(board.ownershipKnown?rows.filter(r=>r.tradedTo).length+' TRADED FIRST-ROUND PICKS':'PICK OWNERSHIP UNAVAILABLE'),28,y+35,15,muted,700)
-    label('Rank 1 = lowest Max PF overall. Draft moves compare original slots. Projected picks can change.',28,y+63,15,muted,500)
+    label(board.orderNotice || 'Rank 1 = lowest Max PF overall. Draft moves compare original slots. Projected picks can change.',28,y+63,15,muted,500)
   }
   return new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('PNG unavailable')),'image/png'))
 }

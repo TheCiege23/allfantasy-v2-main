@@ -109,7 +109,14 @@
 .af-rookies textarea{background:#10203a}
 .af-rookies .actions button:disabled{opacity:.65}
 .af-rookies h1,.af-rookies h2{max-width:63%;overflow-wrap:anywhere}
-.af-rookies .art b{position:absolute;color:#64e6ff;font:800 14cqw Archivo,system-ui,sans-serif;right:9%;top:50%;transform:translateY(-50%)}
+.af-rookies .art b{color:var(--mint);font:800 min(9cqw,55px)/1 Archivo,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:-.04em}
+.af-rookies .order-notice{display:flex;gap:10px;padding:12px 16px;background:#282331;color:#f4e8d6;font-size:14px;line-height:1.4;border-block:1px solid #695039}
+.af-rookies .order-notice svg{width:19px;height:19px;flex:none;stroke:var(--gold);fill:none;stroke-width:2}
+.af-rookies .order-notice strong{display:block;color:var(--gold);margin-bottom:2px}
+.af-rookies .projection{display:block;color:var(--gold);font-size:12px;font-weight:750;margin-top:3px}
+.af-rookies .pick{box-sizing:border-box;font-variant-numeric:tabular-nums;white-space:nowrap}
+.af-rookies .pick:not(.medal){border:1px solid #39768d;background:linear-gradient(145deg,#17465d,#0b2538);box-shadow:inset 0 2px #72e6ff30,0 2px 3px #0003}
+.af-rookies .pending .pick{border:1px dashed var(--gold);background:#392f28;box-shadow:none}
 .af-rookies .avatar{position:relative;flex:none;width:46px;height:46px;background:#27426c;border-radius:50%;display:grid;place-items:center}
 .af-rookies .avatar img{position:absolute;inset:0;height:100%;width:100%}
 .af-rookies .owner,.af-rookies .card small,.af-rookies .review{overflow-wrap:anywhere}
@@ -119,7 +126,7 @@
 .af-rookies .team>div:last-child{min-width:0}
 .af-rookies .group{height:auto}
 @container(max-width:900px){.af-rookies .avatar{width:35px;height:35px}}
-@container(max-width:450px){.af-rookies .avatar{width:28px;height:28px}.af-rookies .group{flex-wrap:wrap}.af-rookies .actions button{font-size:12px;padding:8px}.af-rookies .team{gap:5px}.af-rookies .row{grid-template-columns:43px minmax(0,1fr) 84px;gap:5px;padding-inline:7px}.af-rookies .pick{width:41px;font-size:16px}}
+@container(max-width:450px){.af-rookies .avatar{width:28px;height:28px}.af-rookies .group{flex-wrap:wrap}.af-rookies .actions button{font-size:12px;padding:8px}.af-rookies .team{gap:5px}.af-rookies .row{grid-template-columns:43px minmax(0,1fr) 84px;gap:5px;padding-inline:7px}.af-rookies .pick{width:43px;font-size:16px}}
 
 .af-rookies .delta .sub{font-size:12px}
 @container(max-width:740px){.af-rookies .delta .sub{font-size:11px;white-space:nowrap}}

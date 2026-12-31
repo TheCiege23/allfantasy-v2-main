@@ -74,6 +74,10 @@ function Board({board}:{board:SleeperBoard}) {
       <div className="eyebrow"><span className="brand">All<b>Fantasy</b></span> / COMMISH HUB</div>
       <h1>{board.leagueName}</h1><h2>{season+1} Rookie Draft <span>Round 1 &nbsp; / &nbsp; {rows.length} teams</span></h2>
     </header>
+    {board.orderNotice && <div className="order-notice" role="status">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>
+      <div><strong>{board.championshipPending ? 'Championship pending' : 'Draft order in progress'}</strong>{board.orderNotice}</div>
+    </div>}
     <div className="cards">{boardHighlights(rows).map((a,i)=>
       <div key={a.label} className="card" style={{color:['var(--mint)','var(--sky)','var(--gold)'][i]}}>
         <div className="kicker">{a.label}</div><strong>{a.value}</strong><small>{a.name}</small>
@@ -99,7 +103,7 @@ function Board({board}:{board:SleeperBoard}) {
               <div className="team">
                 <div className="avatar">{Array.from(r.name)[0]}{r.image && <img key={r.image} src={r.image} crossOrigin="anonymous" alt="" onError={e=>{e.currentTarget.style.display='none'}}/>}</div>
                 <div><div className="name">{r.name}</div>
-                  <div className="sub">{r.current.record} · {r.detail}{r.pending?' · Projected':''}</div>
+                  <div className="sub">{r.current.record} · {r.detail}{r.pending && <span className="projection">{board.championshipPending ? 'Awaiting final' : 'Projected'}</span>}</div>
                   {r.tradedTo && <span className="owner">↳ Traded to {r.tradedTo}</span>}
                 </div>
               </div>
