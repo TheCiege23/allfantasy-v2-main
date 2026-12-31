@@ -11,11 +11,6 @@ import { notifyCommissionerChange } from '@/lib/commissioner/CommissionerChangeN
  *  - Rookie draft order (dynasty/C2C/devy/keeper). Both modes are a deterministic sort of
  *    last season, yet saving required `commissioner_ai_tools`.
  *
- * ⚠ THE ROOKIE ORDER WAS REVISITED 2026-10-27, AT THE OWNER'S CALL. Previewing and saving a mode
- * stay free, but switching AUTOMATIC ordering on is now AF Commissioner, the same rule as the
- * live rookie order (`rookie-draft-order/live`), which sells that automation. The wrong gate
- * (`commissioner_ai_tools`) is still gone; the right one is the owner's plan.
- *
  * Every test here runs as a commissioner with NO plan, through the real handler, unless it says otherwise.
  */
 

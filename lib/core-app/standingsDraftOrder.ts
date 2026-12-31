@@ -133,7 +133,7 @@ export function buildDraftOrderPreview(board: StandingsBoard, rule: DraftOrderRu
     rule.kind === 'lottery'
       ? `A weighted lottery decides the first ${lotteryPicks} ${lotteryPicks === 1 ? 'pick' : 'picks'}; the rest fall in reverse order of the table.`
       : rule.kind === 'lowest_points'
-        ? 'Max PF order projected using points scored until Max PF is available.'
+        ? 'Fewest points for picks first in this projection. The draft uses Max PF when available.'
         : 'Worst record picks first — the league’s rule.'
 
   return {
