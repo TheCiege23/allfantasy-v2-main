@@ -63,6 +63,8 @@ import { automaticRookieOrderMethod } from '@/lib/rookie-order/automaticRookieOr
 import { engineRookieOrderForNextDraft } from '@/lib/rookie-order/nextDraftRookieOrder'
 import { ensureRookieDraftLottery } from '@/lib/draft-lottery/rookieDraftLottery'
 
+import { importedDraftRights, UnplacedPickError } from '@/lib/rookie-order/draftRights'
+
 class CombinedDraftPickError extends Error {}
 
 export type NextDraftKind = 'rookie' | 'standard'
@@ -117,6 +119,7 @@ export type CreateNextDraftResult =
         | 'ROOKIE_LOTTERY_UNAVAILABLE'
         | 'ROOKIE_ORDER_UNAVAILABLE'
         | 'ROOKIE_LOTTERY_DRAW_REQUIRED'
+        | 'ROOKIE_PICKS_UNRESOLVED'
         | 'ROOKIE_AUCTION_PICKS_UNRESOLVED'
         | 'COMBINED_DRAFT_UNAVAILABLE'
         | 'COMBINED_DRAFT_PICKS_UNRESOLVED'
@@ -453,6 +456,27 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
             { userId: league.userId ?? null, settings: league.settings, leagueType: league.leagueType, bestBallMode: league.bestBallMode },
             { configMethod: dynasty?.rookiePickOrderMethod ?? null },
           )
+    // Imported engine IDs identify LeagueTeam rows, not last season's RedraftRoster.
+    if (!slotOrder && !native && method && method !== 'weighted_lottery') {
+      const { loadRookieOrderInput } = await import('@/lib/rookie-order/loadRookieOrderInput')
+      const loaded = await loadRookieOrderInput(leagueId)
+      if (loaded?.source==='imported' && loaded.season===incoming.season-1) {
+        const { computeRookieOrder } = await import('@/lib/rookie-order/rookieOrderEngine')
+        const { engineConfigForMethod } = await import('@/lib/rookie-order/nextDraftRookieOrder')
+        const { readLiveRookieOrderSettings } = await import('@/lib/rookie-order/liveRookieOrderService')
+        const live = readLiveRookieOrderSettings(leagueSettings)
+        const result = computeRookieOrder({...loaded.input,config:live.enabled?live.config:engineConfigForMethod(method)})
+        const mapped = expansionFirst(result.slots.map(s=>({
+          slot:s.slot,rosterId:loaded.rosterIdForTeam.get(s.teamId)??'',displayName:s.name
+        })))
+        if (result.phase!=='final' || !seatsEveryRoster(mapped,activeDraftRosters)) {
+          return {ok:false, code:'ROOKIE_ORDER_UNAVAILABLE',message:'Wait for the final standings and match every imported team to a draft seat.'}
+        }
+        if (!dynasty?.rookieDraftRounds && loaded.providerRounds) rounds=resolveRookieDraftRounds(loaded.providerRounds)
+        slotOrder=mapped
+        orderSource='standings'
+      }
+    }
     if (!slotOrder && outgoingId && method) {
       const standings = await prisma.redraftRoster.findMany({
         where: { leagueId, seasonId: outgoingId },
@@ -539,7 +563,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
   const fromState = league.lifecycleState
   try {
     const created = await prisma.$transaction(async (tx) => {
-      if (kind === 'rookie' && draftType === 'auction' && native) await lockNativeFuturePicks(tx, leagueId)
+      if (kind === 'rookie' && native && !special && !combined) await lockNativeFuturePicks(tx, leagueId)
       if (special && !combined) {
         await lockNativeFuturePicks(tx, leagueId)
         const latestDraft = await tx.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER, select: { id: true } })
@@ -623,7 +647,9 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
             slotOrder: slotOrder ?? [],
             now,
           })
-        : []
+        : kind === 'rookie'
+          ? await importedDraftRights(tx, leagueId, incoming.season, rounds, slotOrder ?? [], draftRosters)
+          : []
       if (kind === 'rookie' && draftType === 'auction') {
         // Settle protected/conditional picks in this transaction. Refuse uncertain outcomes; a
         // thrown error rolls the draft, term settlements, and consumed pick rows back together.
@@ -716,6 +742,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
       tradedPicksApplied: created.tradedPicksApplied,
     }
   } catch (error) {
+    if (error instanceof UnplacedPickError) return { ok: false, code: 'ROOKIE_PICKS_UNRESOLVED', message: error.message }
     if (error instanceof CombinedDraftPickError) return { ok: false, code: 'COMBINED_DRAFT_PICKS_UNRESOLVED', message: error.message }
     if (error instanceof RookieAuctionPickError) return { ok: false, code: 'ROOKIE_AUCTION_PICKS_UNRESOLVED', message: error.message }
     if (!isUniqueViolation(error)) throw error

@@ -34,6 +34,7 @@ vi.mock('@/lib/prisma', () => {
     $executeRaw: vi.fn(async () => 1),
     draftSession: { create: m.draftSessionCreate, update: m.draftSessionUpdate },
     league: { update: m.leagueUpdate, findUnique: m.leagueFindUnique },
+    leagueTeam: { findMany: async () => ['a','b','c','d'].map((id,i) => ({id, externalId: String(i+1), claimedByUserId:null, platformUserId:'user-'+id})) },
     futureDraftPick: { findMany: m.pickFindMany, updateMany: m.pickUpdateMany },
   }
   return {
@@ -351,16 +352,17 @@ describe('createNextLeagueDraft', () => {
     })
   })
 
-  it('an imported league’s pick rows are never read (they are provider team ids)', async () => {
+  it('maps imported pick owners to native seats without consuming provider rows', async () => {
     m.leagueFindUnique.mockResolvedValue(league({ platform: 'sleeper' }))
+    m.pickFindMany.mockResolvedValue([{round: 2, originalRosterId:'1', currentOwnerId:'2'}])
     m.seasonFindMany.mockResolvedValue([{ id: 'season-1', season: 2026, status: 'complete' }])
     m.ensureShell.mockResolvedValue({ id: 'season-2', season: 2027 })
     m.redraftRosterFindMany.mockResolvedValue(lastSeason)
 
     const r = await createNextLeagueDraft('L1', 'commish')
 
-    expect(r).toMatchObject({ ok: true, tradedPicksApplied: 0 })
-    expect(m.pickFindMany).not.toHaveBeenCalled()
+    expect(r).toMatchObject({ ok: true, tradedPicksApplied: 1 })
+    expect(m.draftSessionUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: { tradedPicks: [expect.objectContaining({ round:2, originalRosterId:'R-a',newRosterId:'R-b' })] } }))
     expect(m.pickUpdateMany).not.toHaveBeenCalled()
   })
 

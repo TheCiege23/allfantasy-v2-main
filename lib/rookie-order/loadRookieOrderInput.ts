@@ -48,6 +48,8 @@ export type LoadedRookieOrderInput = {
   /** The season the results are FROM. The order is for `season + 1`. */
   season: number
   input: Omit<RookieOrderInput, 'config'>
+  providerTrades?: import('./pickReview').ReviewTrade[] | null
+  providerRounds?: number
   rosterIdForTeam: Map<string, string | null>
   notes: string[]
   /**
@@ -83,9 +85,9 @@ export async function loadRookieOrderInput(leagueId: string, options?: { skipMax
 
 /** Why a native league has no true Max PF; the order then uses points for. */
 const NATIVE_MAX_PF_UNSUPPORTED: Record<NativeMaxPfUnsupported, string> = {
-  daily_lineups: 'Max PF is not computed for daily-lineup leagues yet; points for is used.',
-  games_count: 'Max PF is not computed when only some games count; points for is used.',
-  devy_engine: 'Max PF is not computed for devy-scored leagues yet; points for is used.',
+  daily_lineups: 'Daily game history is incomplete; points for is used.',
+  games_count: 'Individual game data is missing or extra pitching/goalie constraints apply; points for is used.',
+  devy_engine: 'Official pro scoring is missing; points for is used.',
   no_scoring: 'Max PF needs the league scoring, which could not be read; points for is used.',
   no_slots: 'Max PF needs the league lineup slots, which could not be read; points for is used.',
   no_finished_week: 'No regular-season week is final yet, so there is no Max PF; points for is used.',
@@ -203,6 +205,8 @@ async function loadNative(
 }
 
 async function loadImported(league: {
+  platform?: string | null
+  sport?: string | null
   id: string
   season: number
   platformLeagueId: string
@@ -229,6 +233,31 @@ async function loadImported(league: {
   const notes: string[] = []
   const season = league.season
   const teamByExternal = new Map(teamRows.map((t) => [t.externalId, t.id]))
+  const resolveRosterId = buildRosterIdResolver(rosters, teamRows)
+  if (league.platform?.toLowerCase()==='sleeper' && league.sport==='NFL' && /^\d+$/.test(league.platformLeagueId)) {
+    const { liveLeagueRosters, liveLeagueUsers, liveRookieFeed } = await import('@/lib/sleeper/liveLeagueFeed')
+    const { sleeperSeason } = await import('./sleeperBoard')
+    type Data = Parameters<typeof import('./sleeperBoard').sleeperBoard>[0]
+    const id = league.platformLeagueId
+    const [source, rows, users, games, trades] = await Promise.all([
+      liveRookieFeed<Data['league']>(id,'league'),liveLeagueRosters(id),liveLeagueUsers(id),
+      liveRookieFeed<Data['games']>(id,'winners_bracket'),liveRookieFeed<Data['trades']>(id,'traded_picks'),
+    ])
+    if (source && Number(source.season)===season && rows?.length && users && games?.length) {
+      try {
+        const field = sleeperSeason(source, rows as Data['rosters'], users.map(u=>({...u,display_name:u.display_name??'',metadata:u.metadata??undefined})),games)
+        const teams = field.teams.map(t=>({...t,teamId:teamByExternal.get(t.teamId)??''}))
+        if (teams.every(t=>t.teamId) && teams.length===teamRows.length) return {
+          source:'imported',season,notes:[],providerRounds:source.settings.draft_rounds,
+          providerTrades:trades?.filter(t=>Number(t.season)===season+1).map(t=>({
+            original:teamByExternal.get(String(t.roster_id))??'',owner:teamByExternal.get(String(t.owner_id))??'',round:t.round,
+          })) ?? null,
+          rosterIdForTeam:new Map(teamRows.map(t=>[t.id,resolveRosterId(t.id)])),
+          input:{teams,regularSeasonComplete:true,playoffGames:playoffGamesFromSleeperBracket(games,i=>teamByExternal.get(String(i))??null)},
+        }
+      } catch { notes.push('Waiting for the full playoff field.') }
+    }
+  }
   const bracket = storedBracketGames(asRecord(dynastySeason?.metadata).playoffStructure)
   const playoffGames = playoffGamesFromSleeperBracket(bracket, (rosterId) => teamByExternal.get(String(rosterId)) ?? null)
 
@@ -266,7 +295,6 @@ async function loadImported(league: {
     playoffSeed: seedByTeam.get(t.id) ?? null,
   }))
 
-  const resolveRosterId = buildRosterIdResolver(rosters, teamRows)
   return {
     source: 'imported',
     season,

@@ -37,7 +37,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ leagueI
       (!imported.isDynasty && !['dynasty', 'devy', 'c2c', 'keeper'].includes(String(imported.leagueType).toLowerCase())) || String(imported.sport ?? 'NFL').toUpperCase() !== 'NFL')
     return NextResponse.json({ error: 'League unavailable' }, { status: 404 })
 
-  const dynasty = await prisma.dynastyLeagueConfig.findUnique({ where: { leagueId }, select: { rookiePickOrderMethod: true } })
+  const [dynasty, claim] = await Promise.all([
+    prisma.dynastyLeagueConfig.findUnique({ where: { leagueId }, select: { rookiePickOrderMethod: true, rookieDraftType: true, rookieDraftRounds: true } }),
+    prisma.leagueTeam.findFirst({ where: { leagueId, claimedByUserId: userId }, select: { externalId:true } }),
+  ])
   const method = dynasty?.rookiePickOrderMethod
   const live = readLiveRookieOrderSettings(imported.settings)
   const automatic = automaticRookieOrderFromSettings(imported.settings, method)
@@ -64,6 +67,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ leagueI
   if (!hasStats(rosters)) return NextResponse.json({ error: 'Waiting for roster stats.' }, { status: 503 })
   try {
     const board = sleeperBoard({
+      draft: {rounds:dynasty?.rookieDraftRounds,format:dynasty?.rookieDraftType,viewer:claim?.externalId},
       config, league, rosters, games: games ?? [], trades: Array.isArray(trades) ? trades : null,
       users: users.map(u => ({...u, display_name: u.display_name ?? '', metadata: u.metadata ?? undefined})),
       history: { rosters: prior && hasStats(prior) ? prior : undefined, slots },

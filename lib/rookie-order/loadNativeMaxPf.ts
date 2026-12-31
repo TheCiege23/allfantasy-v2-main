@@ -5,17 +5,15 @@ import 'server-only'
  * saved weekly lineups, its players' positions and their weekly stat lines, then hands them to the
  * pure computation. All Postgres; a handful of bulk reads, never one query per player.
  *
- * Scored the way matchups score — `buildLeagueStatScorer` over `player_weekly_scores` — and only where
- * matchups score that way. Leagues whose weekly score is built differently answer `unsupported`, and
- * the rookie order keeps its points-for fallback with its note:
- *   daily lineups   NBA / NHL / MLB leagues that set a lineup per day
- *   games count     best-N-games or lock-in leagues
- *   devy engine     devy / C2C leagues scored by the devy engine
+ * Daily and per-game formats use the individual scoring lines. Devy uses the official pro pool.
  * Best ball is the one shortcut: its weekly score already IS the optimal lineup, so Max PF = points for.
  */
 import { prisma } from '@/lib/prisma'
 import { buildBestBallSlots, buildLeagueStatScorer, leagueIsBestBall } from '@/lib/redraft/scoringEngine'
-import { isDailyLineupScoringEnabled } from '@/lib/redraft/dailyLineups'
+import { optimalGames, type Performance } from './optimalGames'
+import { readGamesCountSetting } from '@/lib/redraft/gamesCount'
+import { playerPositions } from './nativeMaxPf'
+import { isDailyLineupScoringEnabled, dailySlotFor, loadDailyLineups, loadDailyLockStarts, daysInWindow, dayKey, daysOnRoster, lockStartOnFor, loadPlayerDailyStats } from '@/lib/redraft/dailyLineups'
 import { gamesCountActive } from '@/lib/redraft/gamesCount'
 import { leagueUsesDevyEngine } from '@/lib/devy/scoringEligibilityEngine'
 import { nativeSeasonMaxPf, type NativeMaxPfResult, type NativeMaxPfTeam } from './nativeMaxPf'
@@ -40,11 +38,12 @@ export async function loadNativeMaxPf(args: {
 }): Promise<NativeMaxPfLoad> {
   const sport = String(args.league.sport ?? 'NFL').toUpperCase()
   if (leagueIsBestBall(args.league)) return { kind: 'best_ball' }
-  if (isDailyLineupScoringEnabled(args.league.settings, sport)) return { kind: 'unsupported', reason: 'daily_lineups' }
-  if (gamesCountActive(args.league.settings, sport)) return { kind: 'unsupported', reason: 'games_count' }
-  if (await leagueUsesDevyEngine(args.leagueId)) return { kind: 'unsupported', reason: 'devy_engine' }
-  const scorer = buildLeagueStatScorer({ sport, settings: args.league.settings })
-  if (!scorer) return { kind: 'unsupported', reason: 'no_scoring' }
+  const daily = isDailyLineupScoringEnabled(args.league.settings, sport)
+  const gameMode = readGamesCountSetting(args.league.settings, sport)
+  const byGame = gamesCountActive(args.league.settings, sport)
+  const devy = await leagueUsesDevyEngine(args.leagueId)
+  const scorer = buildLeagueStatScorer({ sport, settings: args.league.settings, season: args.season })
+  if (!scorer && !devy) return { kind: 'unsupported', reason: 'no_scoring' }
   const slots = buildBestBallSlots(sport, args.league.settings)
   if (slots.length === 0) return { kind: 'unsupported', reason: 'no_slots' }
 
@@ -63,7 +62,7 @@ export async function loadNativeMaxPf(args: {
     // Dropped players too: a week's saved lineup can name someone the team has since released.
     prisma.redraftRosterPlayer.findMany({
       where: { rosterId: { in: [...args.teamIds] } },
-      select: { rosterId: true, playerId: true, position: true, sport: true, slotType: true, droppedAt: true },
+      select: { rosterId: true, playerId: true, position: true, sport: true, slotType: true, droppedAt: true, team: true, addedAt: true, acquisitionType: true, isKept: true },
     }),
   ])
   const teamByAfRoster = new Map(links.filter((l) => l.redraftRosterId).map((l) => [l.id, l.redraftRosterId as string]))
@@ -103,18 +102,87 @@ export async function loadNativeMaxPf(args: {
   }))
 
   const playerIds = [...new Set([...assignments.map((a) => a.playerId), ...rosterRows.map((r) => r.playerId)])]
+  if (devy) {
+    const states = await prisma.devyPlayerState.findMany({
+      where: { leagueId: args.leagueId, rosterId: { in: [...args.teamIds] } },
+      select: { rosterId: true, playerId: true, bucketState: true },
+    })
+    for (const team of teams) {
+      const pool = states.filter(p => p.rosterId === team.teamId)
+      if (pool.length) team.current = pool.filter(p => ['active_starter','active_bench'].includes(p.bucketState)).map(p => p.playerId)
+    }
+  }
+  if ((daily || byGame) && !devy && scorer) {
+    const { readGamesLimits } = await import('@/lib/redraft/gamesLimits')
+    const limits = readGamesLimits(args.league.settings, sport)
+    // Don't publish an unconstrained total as Max PF for an innings or goalie threshold.
+    if (limits?.goalieMinStarts || limits?.inningsMax || limits?.inningsMin || limits?.pitcherStartsMax)
+      return {kind:'unsupported', reason: 'games_count'}
+    const { gamesCountDb, loadWeekGameScores } = await import('@/lib/redraft/gamesCountStore')
+    const { resolveDailySportWeekWindow } = await import('@/lib/season-week/dailySportSeasonStarts')
+    const { ensureDailySportSeasonStart } = await import('@/lib/season-week/deriveDailySportSeasonStart')
+    const { heldFromSeasonStart } = await import('@/lib/redraft/bestBallWeekRoster')
+    const { guillotineByeDayKey } = await import('@/lib/guillotine/byeDayLoad')
+    const perWeek = gameMode.mode === 'best_n' ? gameMode.n : gameMode.mode === 'lock_in' ? 1 : 1000
+    const lines = new Map(teams.map(t => [t.teamId, [] as Performance[]]))
+    const weeklyPoints = new Map<string,number>()
+    for (const week of weeks) {
+      const bye = await guillotineByeDayKey({leagueId:args.leagueId, sport, settings:args.league.settings, season:args.season, week})
+      const games = byGame ? await loadWeekGameScores(gamesCountDb(prisma), {playerIds, sport, season:args.season, week}) : null
+      if (games && !games.size) return {kind:'unsupported',reason:'games_count'}
+      if (!daily) {
+        for (const [id, entries] of games ?? []) {
+          const points = entries.filter(g => g.day !== bye).map(g => scorer(g.stats,positionOf.get(id) ?? null))
+          weeklyPoints.set(id+':'+week, points.sort((a,b)=>b-a).slice(0,perWeek).reduce((a,b)=>a+b,0))
+        }
+        continue
+      }
+      if (!resolveDailySportWeekWindow(sport,args.season,week)) await ensureDailySportSeasonStart(sport,args.season,{db:prisma as never})
+      const window = resolveDailySportWeekWindow(sport,args.season,week)
+      if (!window) return {kind:'unsupported',reason:'daily_lineups'}
+      const [savedDays, locks, stats] = await Promise.all([
+        loadDailyLineups(prisma,{redraftRosterIds:args.teamIds,window}),
+        loadDailyLockStarts(prisma,{sport,season:args.season,week}),
+        games ? null : loadPlayerDailyStats(prisma,{playerIds,sport,season:args.season,window}),
+      ])
+      if (stats && !stats.size) return {kind:'unsupported',reason:'daily_lineups'}
+      const days = daysInWindow(window).filter(d=>dayKey(d)!==bye)
+      const seen = new Set<string>()
+      for (const p of rosterRows) {
+        const held = heldFromSeasonStart(p) ? {...p,addedAt:null} : p
+        for (const day of daysOnRoster(held,days,lockStartOnFor(locks,p))) {
+          const slot = dailySlotFor(savedDays,p.rosterId,p.playerId,day) ?? p.slotType
+          if (RESERVE_SLOTS.has(slot.toLowerCase())) continue
+          const key = dayKey(day)
+          const unique = [p.rosterId,p.playerId,key].join('|')
+          if (seen.has(unique)) continue
+          seen.add(unique)
+          const line = stats?.get(p.playerId)?.get(key)
+          const entries = games?.get(p.playerId)?.filter(g=>g.day===key)
+          if (!line && !entries?.length) continue
+          const points = line ? scorer(line.stats,p.position) : Math.max(...(entries ?? []).map(g=>scorer(g.stats,p.position)))
+          lines.get(p.rosterId)!.push({day:key,week,playerId:p.playerId,positions:playerPositions(p.position),points})
+        }
+      }
+    }
+    const maxPfByTeam = daily
+      ? new Map([...lines].map(([id, rows])=>[id,optimalGames(rows,slots,perWeek,limits?.gamesPlayedCaps)]))
+      : nativeSeasonMaxPf({weeks,teams,slots,positionOf:id=>positionOf.get(id)??null,pointsOf:(id,w)=>weeklyPoints.get(id+':'+w)??null}).maxPfByTeam
+    return {kind:'computed',result:{weeks,maxPfByTeam,carried:0,fromCurrent:0}}
+  }
   const stats = playerIds.length
     ? await prisma.playerWeeklyScore.findMany({
         where: { playerId: { in: playerIds }, season: args.season, week: { in: weeks } },
-        select: { playerId: true, week: true, sport: true, stats: true },
+        select: { playerId: true, week: true, sport: true, stats: true, fantasyPts: true },
       })
     : []
   const points = new Map<string, number>()
   for (const s of stats) {
     if (String(s.sport ?? '').toUpperCase() !== (sportOf.get(s.playerId) ?? sport)) continue
-    points.set(`${s.playerId}:${s.week}`, scorer((s.stats ?? {}) as Record<string, number>, positionOf.get(s.playerId) ?? null))
+    points.set(`${s.playerId}:${s.week}`, devy ? Number(s.fantasyPts ?? 0) : scorer!((s.stats ?? {}) as Record<string, number>, positionOf.get(s.playerId) ?? null))
   }
 
+  if (devy && !stats.some(s=>s.fantasyPts != null)) return {kind:'unsupported',reason:'devy_engine'}
   return {
     kind: 'computed',
     result: nativeSeasonMaxPf({

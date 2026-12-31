@@ -279,16 +279,17 @@ describe('the draft that uses it', () => {
     expect(rows[0]).toMatchObject({ status: 'used', usedInDraftSessionId: 'draft-2027' })
   })
 
-  it('a round the draft does not have, or a team not in it, is consumed but not applied', async () => {
+  it('unplaceable traded picks block the draft and stay active', async () => {
     const { db, rows } = fakeDb({
       rows: [
         { id: 'x', leagueId: 'L1', pickSeason: 2027, round: 3, originalRosterId: 'R-a', currentOwnerId: 'R-b', status: 'active', traded: true, sourceTradeId: 't0' },
         { id: 'y', leagueId: 'L1', pickSeason: 2027, round: 1, originalRosterId: 'R-gone', currentOwnerId: 'R-b', status: 'active', traded: true, sourceTradeId: 't0' },
       ],
     })
-    const traded = await consumeNativeFuturePicksForDraft(db as never, { leagueId: 'L1', season: 2027, draftSessionId: 'd', rounds: 2, slotOrder })
-    expect(traded).toEqual([])
-    expect(rows.every((r) => r.status === 'used')).toBe(true)
+    for (const rounds of [2, 3]) {
+      await expect(consumeNativeFuturePicksForDraft(db as never, { leagueId: 'L1', season: 2027, draftSessionId: 'd', rounds, slotOrder })).rejects.toThrow(/cannot be placed/)
+      expect(rows.every((r) => r.status === 'active')).toBe(true)
+    }
   })
 })
 
