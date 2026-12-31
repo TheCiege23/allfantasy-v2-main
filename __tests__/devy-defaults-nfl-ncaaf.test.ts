@@ -60,7 +60,7 @@ describe('NFL/NCAAF devy creation defaults', () => {
       taxiSize: 6,
       rookieDraftRounds: 4,
       devyDraftRounds: 4,
-      rookiePickOrderMethod: 'reverse_standings',
+      rookiePickOrderMethod: 'max_pf',
       devyPickOrderMethod: 'reverse_standings',
     })
     expect(contract?.proPlayerPoolRules).toMatchObject({
