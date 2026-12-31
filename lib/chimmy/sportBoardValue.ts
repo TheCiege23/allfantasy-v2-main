@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { leftOutRulesNote } from '@/lib/core-app/leftOutRulesNote'
+import { seasonLabelFor } from '@/lib/decision-os/trade/sportPointsContext'
 import { priceBoardPlayer } from '@/lib/decision-os/trade/sportPointsValue'
 import { isDynastyGradedSport, playerDynastyValue } from '@/lib/decision-os/trade/sportDynastyValue'
 import { BOARD_VALUE_SPORTS, boardGamesText, boardSample, boardSampleText, boardUnit, loadLeagueValueBoard, type LeagueValueBoardDeps } from '@/lib/sport-values/leagueValueBoard'
@@ -77,7 +78,9 @@ export async function buildSportBoardValueContext(
   if (leftOut) lines.push(`- ${leftOut} Say so if the user asks how the number was made.`)
   const sample = boardSample(player)
   if (sample) {
-    const from = ctx.window.baselineSeasonLabel ? ` from the ${ctx.window.baselineSeasonLabel} season (this season has too few games yet)` : ''
+    // His own season first: a player back from a missed year is priced from the season before it.
+    const fromSeason = player.sourceSeason != null && player.sourceSeason < ctx.window.season ? seasonLabelFor(player.sourceSeason, sport) : ctx.window.baselineSeasonLabel
+    const from = fromSeason ? ` from the ${fromSeason} season (this season has too few games yet)` : ''
     lines.push(`- The projection rests on ${boardSampleText(sample)}${from}${sample.thin ? ' — a thin sample, so say the value is less certain' : ''}.`)
   }
   if (ctx.dynasty && isDynastyGradedSport(sport)) {

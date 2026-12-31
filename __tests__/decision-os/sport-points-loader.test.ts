@@ -17,7 +17,7 @@ const db = vi.hoisted(() => ({
   identities: [] as Array<{ id: string; rollingInsightsId: string | null; sleeperId: string | null; canonicalName?: string; currentTeam?: string; position?: string; fantraxId?: string; espnId?: string; mflId?: string; fleaflickerId?: string }>,
   rosters: [] as Array<{ playerData: unknown }>,
   cache: [] as Array<{ cacheKey: string; data: unknown }>,
-  priorNbaStats: [] as Array<{ playerId: string; stats: unknown }>,
+  priorNbaStats: [] as Array<{ playerId: string; season: string; stats: unknown }>,
   // Soccer's per-match rows (`player_game_stats`), both seasons.
   matchRows: [] as Array<{ playerId: string; season: number; team: string; gameId: string; gameDate: Date; normalizedStatMap: unknown }>,
   // `SportsPlayer` age rows, for a dynasty league's multi-season grade.
@@ -45,7 +45,7 @@ vi.mock('@/lib/prisma', () => ({
     },
     playerIdentityMap: { findMany: vi.fn(async () => db.identities) },
     sportsPlayer: { findMany: vi.fn(async () => db.sportsPlayers) },
-    fantasyStatLine: { findMany: vi.fn(async ({ where }: { where: { playerId: { in: string[] } } }) => db.priorNbaStats.filter((r) => where.playerId.in.includes(r.playerId))) },
+    fantasyStatLine: { findMany: vi.fn(async ({ where }: { where: { playerId: { in: string[] }; season: { in: string[] } } }) => db.priorNbaStats.filter((r) => where.playerId.in.includes(r.playerId) && where.season.in.includes(r.season))) },
     roster: { findMany: vi.fn(async () => db.rosters) },
     sportsDataCache: {
       findMany: vi.fn(async () => db.cache),
@@ -149,7 +149,7 @@ describe('loadSportPointsBase', () => {
     const league = { id: 'L', settings: { scoringSettings: { rules: { points: 1 } } }, leagueType: 'redraft', leagueSize: 2 }
     const load = () => loadSportPointsBase({ sport: 'NBA', league, now: NOW })
     expect(await load()).toMatchObject({ ok: false, valuationGap: 'projection_coverage' })
-    const prior = (playerId: string, games_played: number, points: number) => ({ playerId, stats: { regular_season: { games_played, points } } })
+    const prior = (playerId: string, games_played: number, points: number) => ({ playerId, season: '2025', stats: { regular_season: { games_played, points } } })
     db.priorNbaStats = [prior('returner', 40, 800), prior('current', 60, 600), prior('thin', 3, 60)]
     expect(await load()).toMatchObject({ ok: false, valuationGap: 'projection_coverage' })
     db.priorNbaStats.push(prior('thin', 10, 120))
@@ -160,6 +160,30 @@ describe('loadSportPointsBase', () => {
       { id: 'current', sampleGames: 10, sourceSeason: 2026, perGame: 30 },
       { id: 'rookie', sampleGames: 4, sourceSeason: 2026, perGame: 40 },
       { id: 'thin', sampleGames: 10, sourceSeason: 2025, perGame: 12 },
+    ])
+  })
+
+  it('prices an NBA player who missed last season hurt from the season before, and never from an older one', async () => {
+    // Production, 2026-12-31: Tyrese Haliburton had 8 games this season, none in 2025 and 73 in 2024, so he had no value.
+    nbaPlayer('back', 'Back From Injury', 'PG', { points: 19 }, 8, 2026)
+    nbaPlayer('few', 'Few Last Season', 'C', { points: 5 }, 1, 2026)
+    nbaPlayer('both', 'Played Both', 'C', { points: 50 }, 4, 2026)
+    nbaPlayer('old', 'Long Gone', 'C', { points: 9 }, 2, 2026)
+    nbaPlayer('steady', 'Steady', 'C', { points: 30 }, 25, 2026)
+    schedule(['T1', 'T2'], 40, null)
+    const row = (playerId: string, season: string, games_played: number, points: number) => ({ playerId, season, stats: { regular_season: { games_played, points } } })
+    // Older rows first: the newest season wins by its year, not by the order the database returns.
+    db.priorNbaStats = [row('back', '2024', 73, 1387), row('few', '2024', 36, 360), row('few', '2025', 7, 70),
+      row('both', '2024', 70, 700), row('both', '2025', 60, 1200), row('old', '2023', 80, 1600)]
+    const league = { id: 'L', settings: { scoringSettings: { rules: { points: 1 } } }, leagueType: 'redraft', leagueSize: 2 }
+    const result = await loadSportPointsBase({ sport: 'NBA', league, now: NOW })
+    if (!result.ok) throw new Error(result.reason)
+    expect(result.ctx.board).toMatchObject([
+      { id: 'back', sampleGames: 73, sourceSeason: 2024, perGame: 19 },
+      { id: 'few', sampleGames: 36, sourceSeason: 2024, perGame: 10 },
+      { id: 'both', sampleGames: 60, sourceSeason: 2025, perGame: 20 },
+      { id: 'old', sampleGames: 2, sourceSeason: 2026, perGame: 9 },
+      { id: 'steady', sampleGames: 25, sourceSeason: 2026, perGame: 30 },
     ])
   })
 

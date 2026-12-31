@@ -939,15 +939,17 @@ async function loadSnapshotLines(
     return { ok: true, season: games.season, games, lines: active }
   }
   if (sport === 'NBA') {
-    // The projection writer switches after three games. Trade values require ten, so use
-    // the previous regular season for the same current player while their new sample is thin.
+    // The projection writer switches after three games. Trade values require ten, so while a current
+    // player's new sample is thin, use his latest regular season that has ten: last season, or the one
+    // before it for a player who missed last season hurt (Tyrese Haliburton, 2026).
     const thin = new Map(lines.filter((line) => line.sourceSeason === season && line.sampleGames != null &&
       !meetsSampleBar(line)).map((line) => [line.id, line]))
     if (thin.size) {
       const prior = await prisma.fantasyStatLine.findMany({
-        where: { sport, season: String(season - 1), week: 0, source: 'rolling_insights', playerId: { in: [...thin.keys()] } },
-        select: { playerId: true, stats: true },
+        where: { sport, season: { in: [String(season - 1), String(season - 2)] }, week: 0, source: 'rolling_insights', playerId: { in: [...thin.keys()] } },
+        select: { playerId: true, season: true, stats: true },
       }).catch(() => [])
+      prior.sort((a, b) => Number(b.season) - Number(a.season))
       for (const row of prior) {
         const line = thin.get(row.playerId)
         const aggregate = extractSeasonAggregate(row.stats)
@@ -956,7 +958,8 @@ async function loadSnapshotLines(
         if (Object.keys(stats).length === 0) continue
         line.stats = stats
         line.sampleGames = aggregate.gamesPlayed
-        line.sourceSeason = season - 1
+        line.sourceSeason = Number(row.season)
+        thin.delete(row.playerId)
       }
     }
   }
