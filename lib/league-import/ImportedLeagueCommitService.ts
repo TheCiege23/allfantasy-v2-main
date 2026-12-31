@@ -767,6 +767,13 @@ async function resolveSelfManagerId(
   return null
 }
 
+/** What kind of error it was, for a log line that may carry no data: the database's code, else the error's name. */
+function errorKind(err: unknown): string {
+  const code = (err as { code?: unknown } | null | undefined)?.code
+  if (typeof code === 'string' && /^\w{1,40}$/.test(code)) return code
+  return err instanceof Error ? err.name : typeof err
+}
+
 /**
  * Run one post-create bootstrap step, recording a failure instead of only logging it.
  *
@@ -791,11 +798,11 @@ export async function runBootstrapStep(
   fn: () => Promise<void>,
 ): Promise<void> {
   const startedAt = Date.now()
-  let failed = false
+  let failure: string | null = null
   try {
     await fn()
   } catch (err) {
-    failed = true
+    failure = errorKind(err)
     const detail = err instanceof Error ? err.message : String(err)
     console.warn(`[ImportedLeagueCommitService] ${code} non-fatal:`, err)
     into.push({
@@ -806,11 +813,19 @@ export async function runBootstrapStep(
     })
   } finally {
     /*
-     * One line per step so an import's time can be read from the logs. Several steps share a failure
-     * code, so the message names which one. No league, user or provider data goes in this line.
+     * One line per step so an import's time can be read from the logs. No league, user or provider data goes in
+     * this line: a failure gives the kind of error only, and the full reason stays in the warning above.
+     *
+     * ⚠ A STEP THAT WORKED MUST NOT READ AS ONE THAT DID NOT. This line used to print the failure code and message
+     * for every step, with "failed" added at the end only on a real failure, and 19 good imports were taken for
+     * lost rosters (2026-12-24 to 2026-12-31). The code now appears in the logs only when the step really failed.
      */
+    const step = `[import-timing] step=${code.replace(/_FAILED$/, '')}`
+    const ms = Date.now() - startedAt
     console.info(
-      `[import-timing] step=${code} what="${message.slice(0, 60)}" ms=${Date.now() - startedAt}${failed ? ' failed' : ''}`,
+      failure === null
+        ? `${step} result=ok ms=${ms}`
+        : `${step} result=failed ms=${ms} error=${failure} what="${message.slice(0, 60)}"`,
     )
   }
 }

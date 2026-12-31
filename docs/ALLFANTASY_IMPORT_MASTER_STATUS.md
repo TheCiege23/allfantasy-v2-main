@@ -164,6 +164,8 @@ before each run.
 
 `[import-timing]` log lines (from `756ea8b1e`): one per bootstrap step, and one per commit with
 `gate / fetch_normalize / persist / after_persist` milliseconds. Phase names and numbers only.
+A step line says `result=ok` or `result=failed`. Lines logged before that was added name every step by its
+failure code (`step=BOOTSTRAP_ROSTERS_FAILED`), and only the ones ending in the word `failed` are failures.
 
 ### Staging test accounts (Phase 2)
 
