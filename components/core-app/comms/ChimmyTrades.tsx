@@ -1,5 +1,6 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { readerLocale } from '@/lib/i18n/appLocale'
 import { useEffect, useState } from 'react'
 import type { TradeGradesPayload } from '@/lib/trade-intel/sleeperTradeGradeService'
@@ -254,6 +255,7 @@ export function ChimmyTrades({ leagueId, onAsk }: { leagueId: string; onAsk: (qu
             <button type="button" className="af-cm-quickbtn" onClick={() => onAsk(`Explain completed trade ${t.id} (${t.season}, week ${t.week}): ${t.sides.map(s => `${s.teamName || s.managerName} received ${[...s.playersIn.map(p => p.name), ...s.picksIn.map(p => p.label), ...(s.faabIn ? [`$${s.faabIn} FAAB`] : [])].join(', ')}`).join('; ')}. How does it affect my team in this league?${m.answerIn}`)}>{m.askChimmy}</button>
           </article>
         })}
+        {graded?.length ? <FantasyCalcCredit /> : null}
         {history?.ledger?.notes.map(note => <p key={note}>{note}</p>)}
         {history?.ledger?.trades.slice(0, visible).map(t => <article key={t.id}><strong>{m.seasonNoGrade(t.season)}</strong>{t.sides.map(s => <p key={s.teamId}>{m.whoReceived(s.managerName)} {s.received.map(p => p.name || p.playerId).join(', ')}</p>)}</article>)}
         {!graded && history && !trades.length && !history.ledger?.trades.length && <p>{m.noHistory}</p>}

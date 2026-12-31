@@ -1,5 +1,6 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import type { LegacyPackageGrade } from '@/lib/legacy/legacyPackageGrade'
 
 /**
@@ -47,6 +48,7 @@ export default function LegacyOneGrade({
           <div className="text-[11px] text-white/40">
             You send {grade.giveValue.toLocaleString()} · you get {grade.getValue.toLocaleString()} in league value · {grade.basis}
           </div>
+          <FantasyCalcCredit style={{ marginTop: 2 }} />
         </div>
       )}
     </div>

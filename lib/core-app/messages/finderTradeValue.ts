@@ -43,7 +43,7 @@ export const finderTradeValueMessages = defineMessages<TradeValueCopy>({
     youGive: 'You give',
     youGet: 'You get',
     nothing: 'Nothing',
-    marketValueTitle: 'AllFantasy market value',
+    marketValueTitle: 'Market value',
     gradePrefix: (reason) => `Grade: ${reason}`,
     deltaToYou: (v) => `${v} market value to you`,
     otherPackages: 'Other packages',
@@ -51,7 +51,7 @@ export const finderTradeValueMessages = defineMessages<TradeValueCopy>({
     nothingBalanced:
       'The package finder found nothing balanced from your surplus positions. Try the Trade Center to build one by hand.',
     sendItOn: (p) => `Send it on ${p}`,
-    valuesFoot: (mode, ppr, numQbs) => `Values are AllFantasy market values (${mode}, ${ppr} PPR, ${numQbs === 2 ? 'superflex' : '1QB'}).`,
+    valuesFoot: (mode, ppr, numQbs) => `Values start from FantasyCalc’s NFL prices (${mode}, ${ppr} PPR, ${numQbs === 2 ? 'superflex' : '1QB'}).`,
     neverSends: (p) => `AllFantasy never sends a trade — you send it on ${p}.`,
     windowTitle: 'Trade window · when they move',
     windowsTitle: 'Trade windows · who’s reachable',
@@ -161,7 +161,7 @@ export const finderTradeValueMessages = defineMessages<TradeValueCopy>({
     youGive: tradeVisualCopy('You give', 'es'),
     youGet: tradeVisualCopy('You get', 'es'),
     nothing: coreUiCopy('Nothing', 'es'),
-    marketValueTitle: 'Valor de mercado de AllFantasy',
+    marketValueTitle: 'Valor de mercado',
     gradePrefix: (reason) => `Calificación: ${reason}`,
     deltaToYou: (v) => `${v} de valor de mercado para ti`,
     otherPackages: 'Otros paquetes',
@@ -171,7 +171,7 @@ export const finderTradeValueMessages = defineMessages<TradeValueCopy>({
     valuesFoot: (mode, ppr, numQbs) => {
       // playerFinderCopy's basis words ("dinastía · superflex"), with the PPR between them as in English.
       const [modeEs, qb] = finderCopy('es').valueBasis(mode, numQbs === 2).split(' · ')
-      return `Los valores son valores de mercado de AllFantasy (${modeEs}, ${ppr} PPR, ${qb}).`
+      return `Los valores parten de los precios de la NFL de FantasyCalc (${modeEs}, ${ppr} PPR, ${qb}).`
     },
     neverSends: (p) => `AllFantasy nunca envía un intercambio: lo envías tú en ${p}.`,
     windowTitle: 'Ventana de intercambio · cuándo se mueven',

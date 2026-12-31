@@ -35,6 +35,10 @@ vi.mock('@/lib/prisma', () => ({
           .slice(0, take ?? Infinity)
           .map((r) => ({ cacheKey: r.cacheKey, data: clone(r.data) }))
       }),
+      findUnique: vi.fn(async ({ where }: { where: { cacheKey: string } }) => {
+        const r = h.table.get(where.cacheKey)
+        return r ? { cacheKey: r.cacheKey, data: clone(r.data), expiresAt: r.expiresAt, createdAt: r.createdAt } : null
+      }),
       upsert: vi.fn(async ({ where, create, update }: { where: { cacheKey: string }; create: Row; update: Omit<Row, 'cacheKey'> }) => {
         const prev = h.table.get(where.cacheKey)
         h.table.set(where.cacheKey, prev ? { ...prev, ...update, data: clone(update.data) } : { ...create, data: clone(create.data) })
@@ -268,6 +272,18 @@ describe('the daily catch-up captures every profile the warm did not reach', () 
     // And a second run the same day does nothing at all.
     const again = await catchUpFantasyCalcProfileCaptures({ now: NOW })
     expect(again).toMatchObject({ alreadyCaptured: 2, capturedFromCache: 0, fetched: 0 })
+  })
+
+  it('🛑 just after midnight a board under three hours old waits for a later run; it is not fetched again', async () => {
+    const early = new Date('2026-10-04T00:05:00.000Z')
+    vi.setSystemTime(early)
+    cached(profile(14), '2026-10-03T23:00:00.000Z')
+    expect(await catchUpFantasyCalcProfileCaptures({ now: early })).toMatchObject({ fetched: 0, deferred: 1, capturedFromCache: 0 })
+    expect(h.fetch).not.toHaveBeenCalled()
+    const later = new Date('2026-10-04T02:05:00.000Z')
+    vi.setSystemTime(later)
+    expect(await catchUpFantasyCalcProfileCaptures({ now: later })).toMatchObject({ fetched: 1, deferred: 0 })
+    expect(h.table.has(profileCaptureKey(profile(14), '2026-10-04'))).toBe(true)
   })
 
   it('respects the per-run fetch cap, and the next run continues where it stopped', async () => {

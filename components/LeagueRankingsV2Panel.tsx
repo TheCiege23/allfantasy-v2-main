@@ -1,5 +1,6 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { readPlanRefusal } from '@/lib/monetization/planRefusal'
 import { buildDynastyRoadmapRequest } from '@/lib/rankings-engine/dynastyRoadmapRequest'
@@ -1693,6 +1694,7 @@ export default function LeagueRankingsV2Panel({ leagueId, leagueName, username }
       )}
 
       <DemandHeatmap leagueId={leagueId} week={data?.week ?? 0} />
+      <FantasyCalcCredit />
     </div>
   )
 }

@@ -6,6 +6,7 @@
  * players, needs-tagged. Every formula renders verbatim from the payload.
  */
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { readerLocale } from '@/lib/i18n/appLocale'
 import { sleeperPlayerHeadshot } from '@/lib/sports-data/headshots'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -181,6 +182,7 @@ export function WaiverIntel({ leagueId, remaining, surface = 'deck' }: { leagueI
             ) : null}
             <div className="bdx-rail-empty" style={{ marginTop: 8 }}>
               {intel.formulaNotes.map(copy).join(' ')}
+              <FantasyCalcCredit />
             </div>
           </div>
         </div>

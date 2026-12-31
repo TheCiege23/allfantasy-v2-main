@@ -11,6 +11,8 @@ import '@/components/core-app/af-career-share.css'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { careerShareMessages } from '@/lib/core-app/messages/careerShare'
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import { messagesFor, translateKnown } from '@/lib/i18n/messages'
 
 /**
@@ -563,6 +565,7 @@ export function CareerShare({
                       <div><dt>{m.drafted}</dt><dd>{wrapped.manager.draftPicks}</dd></div>
                     </dl>
                     <p className="af-cs-note"><b>{m.bestTrade}</b> {wrapped.manager.bestTrade ? `${wrapped.manager.bestTrade.partner ? m.tradeWith(wrapped.manager.bestTrade.partner) : m.tradeGraded}${wrapped.manager.bestTrade.differential != null ? ` · ${m.tradeValue(`${wrapped.manager.bestTrade.differential >= 0 ? '+' : ''}${Math.round(wrapped.manager.bestTrade.differential)}`)}` : ''}` : m.noTrade}</p>
+                    {wrapped.manager.bestTrade?.differential != null && mayShowFantasyCalc(league?.sport) ? <FantasyCalcCredit /> : null}
                     <p className="af-cs-note"><b>{m.outlook}</b> {outlook}</p>
                   </>
                 )

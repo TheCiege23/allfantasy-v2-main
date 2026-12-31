@@ -1,5 +1,6 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { startTransition, useOptimistic, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -1470,6 +1471,7 @@ export function PlayerFinder({
               ) : (
                 <Unavailable reason={gatedReason(detail.leagues)} />
               )}
+              {leagueValues && Object.values(leagueValues).some(Boolean) ? <FantasyCalcCredit /> : null}
               {signedIn && foldOtherRows ? (
                 <button
                   type="button"

@@ -15,6 +15,8 @@ import { previewTokenSpend, type TokenSpendClientPreview } from '@/lib/tokens/cl
 import { InContextMonetizationCard } from '@/components/monetization/InContextMonetizationCard'
 import { readPlanRefusal } from '@/lib/monetization/planRefusal'
 import { TokenSpendPreflightModal } from '@/components/monetization/TokenSpendPreflightModal'
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 
 type AlertSeverity = 'low' | 'medium' | 'high' | 'critical'
 type AlertStatus = 'open' | 'approved' | 'dismissed' | 'resolved' | 'snoozed'
@@ -942,6 +944,7 @@ export default function AICommissionerPanel({ leagueId }: { leagueId: string }) 
                 {insights.controversialTrades.length === 0 ? (
                   <p className="text-[11px] text-white/50">No controversial trades detected in this cycle.</p>
                 ) : null}
+                {insights.controversialTrades.slice(0, 3).some((trade) => trade.graded && mayShowFantasyCalc(trade.sport)) ? <FantasyCalcCredit style={{ color: 'rgba(255, 255, 255, 0.8)' }} /> : null}
               </div>
             </div>
           </>

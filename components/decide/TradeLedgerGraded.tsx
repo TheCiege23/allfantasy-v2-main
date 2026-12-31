@@ -11,6 +11,7 @@
  * engine render verbatim.
  */
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { useEffect, useState } from 'react'
 import { shareCardImage } from '@/components/decide/shareCard'
@@ -424,6 +425,7 @@ export function TradeLedgerGraded({ leagueId }: { leagueId: string }) {
               ))}
             </div>
           ) : null}
+          <FantasyCalcCredit />
         </>
       )}
     </div>

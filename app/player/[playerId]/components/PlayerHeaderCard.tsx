@@ -1,5 +1,7 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import { useEffect, useState } from 'react'
 import { TrendingUp, TrendingDown, Minus, AlertTriangle } from 'lucide-react'
 import type { PlayerIdentity } from '../PlayerProfileClient'
@@ -134,6 +136,7 @@ export function PlayerHeaderCard({
             <span className="text-white/40">{player.sport}</span>
           </div>
 
+          {outlook?.currentValue != null && mayShowFantasyCalc(player.sport) ? <FantasyCalcCredit /> : null}
           {/* Quick stats row */}
           <div className="mt-3 flex flex-wrap gap-2">
             {outlook?.currentValue != null && (

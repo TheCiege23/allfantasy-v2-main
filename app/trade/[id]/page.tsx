@@ -1,3 +1,4 @@
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { prisma } from '@/lib/prisma';
 import { notFound } from 'next/navigation';
 import { Badge } from '@/components/ui/badge';
@@ -122,6 +123,7 @@ export default async function TradeSharePage(props: { params: Promise<{ id: stri
                     leagueChosen
                     leagueOptionCount={0}
                   />
+                  <FantasyCalcCredit />
                   {analysis.winner && (
                     <div data-testid="shared-trade-winner">
                       <span className="text-sm text-gray-400">Winner:</span>

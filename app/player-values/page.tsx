@@ -1,3 +1,4 @@
+import { LinkedFantasyCalc } from '@/components/attribution/FantasyCalcCredit'
 import type { Metadata } from 'next'
 
 import {
@@ -246,8 +247,8 @@ export default function PlayerValuesPage() {
             </Card>
           </section>
 
-          <p className="text-[11px] leading-[1.6] text-[#5d648a]">
-            Offensive player values come from FantasyCalc&apos;s market consensus. Everything on
+          <p className="text-[13px] leading-[1.6] text-[#8f97bd]">
+            Offensive player values come from <LinkedFantasyCalc text="FantasyCalc" />&apos;s market consensus. Everything on
             this page was measured against real league data on {EVIDENCE_MEASURED_ON} and is
             reproduced by the same constants the pricing code uses.
           </p>

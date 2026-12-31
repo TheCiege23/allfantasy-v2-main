@@ -88,6 +88,7 @@ type DraftPickTradePanelRootProps = {
   className: string
   presentationVariant?: 'default' | 'redraft_snake'
   leagueName?: string
+  sport?: string | null
   tradesLocked: boolean
   pickTradeEnabled: boolean
   draftSessionStatus: string
@@ -886,7 +887,7 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
                               is not graded — the line above says why. The draft-position delta stays: it
                               is a fact. The old fairness and good/risky-move chips are gone: private scales.
                             */}
-                            <DraftPickTradeGradeLine grade={builderAnalysis.tradeGrade} partnerName={selectedPartner?.displayName ?? null} />
+                            <DraftPickTradeGradeLine grade={builderAnalysis.tradeGrade} partnerName={selectedPartner?.displayName ?? null} sport={props.sport} />
                             <div className="flex flex-wrap items-center gap-2">
                               {builderAnalysis.verdict === 'not_graded' ? null : (
                                 <span
@@ -962,6 +963,7 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
           ) : (
             <OffersTab
               rs={rs}
+              sport={props.sport}
               pickLabel={pickLabel}
               loading={loading}
               tradesLocked={tradesLocked}
@@ -995,6 +997,7 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
 
 function OffersTab(props: {
   rs: boolean
+  sport?: string | null
   pickLabel: PickLabel
   loading: boolean
   tradesLocked: boolean
@@ -1095,6 +1098,7 @@ function OffersTab(props: {
                 key={p.id}
                 variant="incoming"
                 rs={rs}
+                sport={props.sport}
                 pickLabel={pickLabel}
                 proposal={p}
                 reviewId={reviewId}
@@ -1224,6 +1228,7 @@ function PickFlowChip(props: { label: string; value: string; variant: 'give' | '
 function OfferCard(props: {
   variant: 'incoming'
   rs: boolean
+  sport?: string | null
   pickLabel: PickLabel
   proposal: ProposalSummary
   reviewId: string | null
@@ -1360,7 +1365,7 @@ function OfferCard(props: {
           <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/40">Private review</p>
           {aiReview ? (
             <div className="mt-4 rounded-2xl border border-white/[0.1] bg-black/45 p-5">
-              <DraftPickTradeGradeLine grade={aiReview.tradeGrade} partnerName={p.proposerName ?? null} />
+              <DraftPickTradeGradeLine grade={aiReview.tradeGrade} partnerName={p.proposerName ?? null} sport={props.sport} />
               <div className="flex flex-wrap items-center gap-2">
                 {aiReview.verdict === 'not_graded' ? null : (
                   <span className={`inline-block rounded-full border px-3 py-1 text-[11px] font-bold uppercase ${verdictChipClass(aiReview.verdict)}`}>

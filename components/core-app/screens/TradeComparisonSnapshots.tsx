@@ -1,4 +1,5 @@
 'use client'
+import { FANTASYCALC_CREDIT_TEXT } from '@/lib/fantasycalc-credit'
 import { prepareCanvasFonts } from '@/lib/fonts/prepareCanvasFonts'
 import { tradeVisualCopy } from '@/lib/core-app/tradeVisualCopy'
 import { getIntlLocale, type LanguageCode } from '@/lib/i18n/constants'
@@ -88,6 +89,11 @@ function downloadCard(item: TradeSnapshot, language: LanguageCode) {
   ctx.font = '20px Archivo, sans-serif'
   ctx.fillText(`${copy('As of')} ${safeDate(item.at,locale)} · ${copy(item.uncertainty)}`.slice(0, 105), 48, 555)
   ctx.fillText(copy('Value comparison only · Acceptance and future performance are not predicted'), 48, 590,1104)
+  if (item.sport === 'NFL') {
+    ctx.textAlign = 'right'
+    ctx.fillText(FANTASYCALC_CREDIT_TEXT, 1152, 64)
+    ctx.textAlign = 'left'
+  }
   const anchor = document.createElement('a')
   anchor.href = canvas.toDataURL('image/png')
   anchor.download = `allfantasy-trade-${item.id}.png`

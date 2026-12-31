@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
 
-const h = vi.hoisted(() => ({ probe: vi.fn() }))
+const h = vi.hoisted(() => ({ probe: vi.fn(), fantasyCalcHealth: vi.fn() }))
 
 vi.mock('@/lib/admin-dashboard/aiProviderEntitlementProbe', () => ({ probeAiProviders: h.probe }))
+vi.mock('@/lib/fantasycalc-db', () => ({ getFantasyCalcCacheHealth: h.fantasyCalcHealth }))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     $queryRaw: vi.fn(async () => [{ ok: 1 }]),
@@ -48,6 +49,7 @@ beforeEach(() => {
     vi.stubEnv(k, '')
   }
   h.probe.mockResolvedValue(MEASURED)
+  h.fantasyCalcHealth.mockResolvedValue({ totalKeys: 1, freshKeys: 1, latestSyncedAt: new Date().toISOString() })
 })
 
 afterEach(() => {
@@ -80,6 +82,20 @@ describe('admin SystemHealthResolver', () => {
     const { api } = await getSystemHealth()
     expect(api.openai.status).toBe('unknown')
     expect(api.grok.status).toBe('unknown')
+  })
+
+  it('🛑 reads when FantasyCalc’s values last arrived, and never calls FantasyCalc to find out', async () => {
+    const hoursAgo = (n: number) => ({ totalKeys: 1, freshKeys: 1, latestSyncedAt: new Date(Date.now() - n * 3_600_000).toISOString() })
+    expect((await getSystemHealth()).api.fantasycalc.status).toBe('active')
+    h.fantasyCalcHealth.mockResolvedValue(hoursAgo(4))
+    expect((await getSystemHealth()).api.fantasycalc.status).toBe('active')
+    h.fantasyCalcHealth.mockResolvedValue(hoursAgo(9))
+    expect((await getSystemHealth()).api.fantasycalc.status).toBe('stale')
+    h.fantasyCalcHealth.mockResolvedValue({ totalKeys: 0, freshKeys: 0, latestSyncedAt: null })
+    expect((await getSystemHealth()).api.fantasycalc.status).toBe('unknown')
+    h.fantasyCalcHealth.mockRejectedValue(new Error('db down'))
+    expect((await getSystemHealth()).api.fantasycalc.status).toBe('unknown')
+    expect(calledHosts().some((u) => u.includes('fantasycalc'))).toBe(false)
   })
 
   it('keeps the non-AI provider checks as they were', async () => {

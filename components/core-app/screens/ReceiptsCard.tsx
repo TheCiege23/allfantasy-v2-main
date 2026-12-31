@@ -1,5 +1,6 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { Fragment, type ReactNode } from 'react'
 import Link from 'next/link'
 import type { ChimmyAddReceipt, ChimmyReceipt, DecisionReceiptsData, LineupReceipt, StartCallReceipt, WaiverReceipt } from '@/lib/core-app/decisionReceipts'
@@ -243,6 +244,7 @@ function AfRecord({ r, language }: { r: LedgerRecordView; language: string }) {
           <span className="af3a-mono">{r.trades.map((t) => m.tradeLetter(t.letter, t.netPerWeek, t.n)).join(' · ')}</span>
         </p>
       ) : null}
+      {r.trades ? <FantasyCalcCredit /> : null}
     </div>
   )
 }

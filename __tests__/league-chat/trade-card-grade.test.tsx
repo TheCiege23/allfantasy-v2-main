@@ -114,9 +114,10 @@ describe('TradeCardView', () => {
   })
 
   it('a card from before the grade renders as it did — market value, no grade line', () => {
-    render(<TradeCardView card={{ ...base, valueGave: 3560, valueGot: 8800 }} />)
+    const { container } = render(<TradeCardView card={{ ...base, valueGave: 3560, valueGot: 8800 }} />)
     expect(screen.queryByTestId('trade-card-grade')).toBeNull()
-    expect(screen.getByText('Market value, from FantasyCalc.')).toBeTruthy()
+    expect(container.textContent).toContain('Market value, from FantasyCalc.')
+    expect(container.querySelectorAll('a[href="https://fantasycalc.com"]')).toHaveLength(1)
   })
 
   it('the line helper matches what the card prints', () => {

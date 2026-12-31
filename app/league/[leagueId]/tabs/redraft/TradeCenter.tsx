@@ -22,6 +22,8 @@ import {
 import { ReverseTradeDialog } from '@/components/league-trade/ReverseTradeDialog'
 import { TradeOfferAdvice } from '@/components/trades/TradeOfferAdvice'
 import { TradeSettlementReview } from '@/components/trades/TradeSettlementReview'
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import { previewNativeTradeReversal, requestNativeTradeReversal } from '@/lib/trade-reversal/client'
 import { explainTradeReview } from '@/lib/redraft/tradeReviewWindow'
 import {
@@ -90,6 +92,7 @@ export function TradeCenter({
   currentWeek = 1,
   myRosterId = null,
   isCommissioner = false,
+  sport,
 }: {
   leagueId: string
   seasonId: string | null
@@ -97,6 +100,8 @@ export function TradeCenter({
   currentWeek?: number
   myRosterId?: string | null
   isCommissioner?: boolean
+  /** The league's sport: only NFL grades are made from FantasyCalc's values. */
+  sport?: string | null
 }) {
   const { t, tInterpolate, language } = useOptionalLanguage()
   const plural = (key: string, count: number) => tInterpolate(`${key}.${count === 1 ? 'one' : 'many'}`, { count })
@@ -500,6 +505,8 @@ export function TradeCenter({
         />
       ) : null}
 
+      {seasonId && mayShowFantasyCalc(sport) ? <FantasyCalcCredit /> : null}
+
       {seasonId ? (
         <TradeCenterModal
           open={modalOpen}
@@ -516,6 +523,7 @@ export function TradeCenter({
           faabByRosterId={faabByRosterId}
           onSubmitted={() => void refresh()}
           initialReceiverRosterId={discoveryPartnerId}
+          sport={sport}
         />
       ) : null}
     </div>

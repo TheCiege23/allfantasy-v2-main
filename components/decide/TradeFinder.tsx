@@ -12,6 +12,7 @@
  * unlinked accounts and no-match rosters.
  */
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { readerLocale } from '@/lib/i18n/appLocale'
 import { useEffect, useState } from 'react'
 import type { TradeFinderPayload } from '@/lib/trade-intel/tradeFinderService'
@@ -214,6 +215,7 @@ export function TradeFinder({
                   <br />{t('decide.finder.couldntSync').replace('{{list}}', finder.missing.join(', '))}
                 </>
               ) : null}
+              <FantasyCalcCredit />
             </div>
           </div>
         </>

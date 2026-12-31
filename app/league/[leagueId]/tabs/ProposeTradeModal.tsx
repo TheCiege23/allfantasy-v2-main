@@ -1,5 +1,7 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import '@/components/core-app/af-core.css'
 import { TradeOfferReviewPanel } from '@/components/core-app/screens/TradeOfferReviewPanel'
 import { draftAfterChange, type DraftChange } from '@/lib/league-trade-engine/draftCounterEdit'
@@ -1357,6 +1359,7 @@ export function ProposeTradeModal({
             <div className="af-tp-grade" data-testid="composer-deal-grade-box">
               <p className="af-tp-sum-label">How this trade grades</p>
               <DealGrade teams={sentenceTeams} grades={dealGrades} loading={composedGradeLoading} testId="composer-deal-grade" />
+              {mayShowFantasyCalc(sport) ? <FantasyCalcCredit /> : null}
             </div>
             {!isConnectedPlan ? <label className="af-tp-row">
               <span>Send direct message</span>

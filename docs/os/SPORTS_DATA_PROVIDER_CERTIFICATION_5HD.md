@@ -45,7 +45,7 @@ Credentials structurally present (multiple `ROLLING_INSIGHTS_*`; OAuth + RSC-tok
 ## Data-plane classification (Stop-Gate 3)
 - **Certified gateway plane (`sports_data` snapshots):** ESPN, Sleeper only (BaseProviderAdapter + runtime sync).
 - **Legacy Prisma tables only** (`SportsPlayer`/`SportsTeam`/`SportsGame`/`SportsInjury`/`PlayerSeasonStats`/`DepthChart`/`SportsDataCache`, `source='<provider>'`): Rolling Insights, API-Sports, API-Football, ClearSports, CFBD, TheSportsDB.
-- **In-memory + identity crosswalk:** FantasyCalc (values cached in-memory; `providers/fantasycalc.ts` is identity-only).
+- **In-memory + identity crosswalk:** FantasyCalc (values only, one shared copy refreshed at most every three hours; the identity-only `providers/fantasycalc.ts` was removed 2026-12-31 because its `/players` call needs permission).
 - **No provider client is imported by `lib/decision-os/*`** (verified) — Decision OS consumes canonical/runtime layers only.
 
 ## Remaining (documented, not run)

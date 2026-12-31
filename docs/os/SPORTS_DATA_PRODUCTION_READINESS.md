@@ -2,7 +2,7 @@
 
 ## Runtime certification
 - **Runtime ports:** all product consumption flows through gateway runtime modules (`store`, `scheduleRuntime`, `statisticsRuntime`, `certifiedReads`, etc.) — never a provider client. ✅
-- **Provider isolation:** provider access lives only in gateway adapters/fetchers (`providers/espn.ts`, `providers/sleeper.ts`, `providers/fantasycalc.ts`) and `lib/espn-data.ts` (legacy adapter). Every wired product route and integration service is import-guard tested to contain no `sleeper-client`/`espn-client`/provider URL/bare `fetch(`. ✅
+- **Provider isolation:** provider access lives only in gateway adapters/fetchers (`providers/espn.ts`, `providers/sleeper.ts`) and `lib/espn-data.ts` (legacy adapter). Every wired product route and integration service is import-guard tested to contain no `sleeper-client`/`espn-client`/provider URL/bare `fetch(`. ✅
 - **Feature gates:** 9 gates (`lineup/waiver/trade/draft/matchup/scoring/intelligence/coach/observability`), all **disabled by default**, server-only, not customer-overridable (no query/body/header bypass). Each subsystem is independently reversible. ✅
 - **Import guards:** enforced by tests across lineup/waiver/trade/draft/matchup/scoring/intelligence/statistics/identity/observability. ✅
 

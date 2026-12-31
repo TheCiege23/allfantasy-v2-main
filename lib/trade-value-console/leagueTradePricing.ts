@@ -11,6 +11,7 @@ import { pickShareByOverall, REFERENCE_TEAMS } from '@/lib/pick-curve'
 import { chartRounds, chartRoundValue, chartSlotValue, leaguePickValue, leagueSlotValue, type PickTier } from '@/lib/trade-value/pickChart'
 import { leagueValueForPlayer, valuePositionsAgree } from '@/lib/league-values/playerValueIdentity'
 import { getFantasyCalcChartDbFirst, readFantasyCalcValuesFromDb } from '@/lib/fantasycalc-db'
+import { FANTASYCALC_CHART_MAX_AGE_MS } from '@/lib/fantasycalc-refresh-rule'
 import { pricePlayer, pricePick, compositeScore, type ValuationContext, type PricedAsset } from '@/lib/hybrid-valuation'
 import type { SupportedSport } from '@/lib/sport-scope'
 import { collapseSamePersonRows } from '@/lib/data/samePersonRows'
@@ -1225,15 +1226,12 @@ export async function resolveLeagueTradeChart(args: {
     : pprForNflFromLeagueContext(leagueNormCtx, leagueRow)
   const asOf = new Date().toISOString().slice(0, 10)
   /*
-   * ⚠ TOLERANCE TIGHTENED FROM THE 6 h DEFAULT TO 2 h, WHICH MAKES VALUES FRESHER, NOT FASTER.
-   * `/api/cron/fantasycalc-warm` refreshes every demanded profile hourly, so a served value is
-   * normally under an hour old; 2 h absorbs one missed run. Beyond that this falls through to a
-   * live fetch — slower for that one caller, but still correct and still fresh, which is the
-   * degrade Guap asked for when choosing freshness over the ~2 s this phase used to cost.
+   * AS FRESH AS FANTASYCALC ALLOWS. Their terms permit one refresh per profile every three hours, so
+   * `/api/cron/fantasycalc-warm` refreshes each demanded profile once it is three hours old and a
+   * served value is normally under four. If that job stops, this falls through to a live fetch —
+   * slower for that one caller, still correct. It was two hours until 2026-12-30.
    *
-   * 🛑 DO NOT WIDEN THIS TO BUY LATENCY. That was the alternative fix and it was rejected on
-   * purpose: it removes the same seconds by serving staler valuations. If the warm cron is ever
-   * retired, this number has to come back DOWN to 6 h or lower, not up.
+   * 🛑 DO NOT WIDEN THIS TO BUY LATENCY. Guap chose freshness over speed; the limit is the vendor's.
    */
   /*
    * 🛑 FANTASYCALC IS AN NFL CHART, AND ONLY THE NFL PATH READS IT (`effectiveSport === 'NFL'` in
@@ -1251,7 +1249,7 @@ export async function resolveLeagueTradeChart(args: {
     ? { players: [] as FantasyCalcPlayer[], syncedAt: null }
     : largeLeagueRookiePicks
       ? await readStoredLeagueTradeChart(marketProfile)
-      : await getFantasyCalcChartDbFirst(marketProfile, { maxStaleMs: 1000 * 60 * 60 * 2 })
+      : await getFantasyCalcChartDbFirst(marketProfile, { maxStaleMs: FANTASYCALC_CHART_MAX_AGE_MS })
   args.mark?.('fantasycalc')
 
   /*
@@ -1284,7 +1282,7 @@ export async function resolveLeagueTradeChart(args: {
   }).value : null
   let companionRequest: Promise<FantasyCalcPlayer[]> | undefined
   const yahooRedraftCompanion = yahooNfl && !chartIsDynasty
-    ? () => companionRequest ??= getFantasyCalcChartDbFirst({ ...marketProfile, isDynasty: true }, { maxStaleMs: 1000 * 60 * 60 * 2 })
+    ? () => companionRequest ??= getFantasyCalcChartDbFirst({ ...marketProfile, isDynasty: true }, { maxStaleMs: FANTASYCALC_CHART_MAX_AGE_MS })
       .then(({ players }) => players).catch(() => [])
     : undefined
 

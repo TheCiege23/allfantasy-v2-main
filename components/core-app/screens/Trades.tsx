@@ -1,5 +1,7 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import '@/components/core-app/af-trades.css'
 import '@/components/core-app/trades/af-trades-league-guide.css'
 import { PickTermsCard } from '@/components/core-app/PickTermsCard'
@@ -659,6 +661,7 @@ export function Trades({ data, hidePending = false }: TradesProps) {
           <Unavailable reason={data.grades.reason} />
         )}
       </section> : null}
+      {mayShowFantasyCalc(data.league.sport) ? <FantasyCalcCredit /> : null}
     </div>
     </PlayerCardLeagueScope>
   )

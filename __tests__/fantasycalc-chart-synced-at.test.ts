@@ -13,6 +13,7 @@ vi.mock('@/lib/prisma', () => ({ prisma: { sportsDataCache: { findUnique, upsert
 vi.mock('@/lib/fantasycalc-fetch', () => ({ fetchFantasyCalcValues }))
 
 import { getFantasyCalcChartDbFirst, getFantasyCalcValuesDbFirst } from '@/lib/fantasycalc-db'
+import { FANTASYCALC_CHART_MAX_AGE_MS } from '@/lib/fantasycalc-refresh-rule'
 
 const SETTINGS = { isDynasty: true, numQbs: 1, numTeams: 12, ppr: 1 } as const
 const players = [{ player: { name: 'Some Receiver', position: 'WR', sleeperId: '1' }, value: 3000 }]
@@ -57,13 +58,26 @@ describe('maxStaleMs is an AGE LIMIT (2026-09-28)', () => {
   const fresher = [{ player: { name: 'Some Receiver', position: 'WR', sleeperId: '1' }, value: 3300 }]
 
   it('🛑 a row OLDER than the limit is refetched even though it has not expired — the bug', async () => {
-    // Synced 3 h ago, expires in 3 h. The old test served it; the trade chart asks for 2 h.
-    findUnique.mockResolvedValue(row(new Date(Date.now() - 3 * HOUR).toISOString(), 3 * HOUR))
+    // Synced 5 h ago, expires in 1 h. The old test served it; the trade chart asks for 4.5 h.
+    findUnique.mockResolvedValue(row(new Date(Date.now() - 5 * HOUR).toISOString(), 1 * HOUR))
     fetchFantasyCalcValues.mockResolvedValue(fresher)
-    const out = await getFantasyCalcChartDbFirst(SETTINGS, { maxStaleMs: 2 * HOUR })
+    const out = await getFantasyCalcChartDbFirst(SETTINGS, { maxStaleMs: FANTASYCALC_CHART_MAX_AGE_MS })
     expect(fetchFantasyCalcValues).toHaveBeenCalledTimes(1)
     expect(out.players).toBe(fresher)
     expect(Date.now() - Date.parse(out.syncedAt!)).toBeLessThan(60_000)
+  })
+
+  it('🛑 NO caller can refresh a board FantasyCalc gave us under three hours ago', async () => {
+    findUnique.mockResolvedValue(row(new Date(Date.now() - 3 * HOUR + 60_000).toISOString(), 3 * HOUR))
+    fetchFantasyCalcValues.mockResolvedValue(fresher)
+    for (const maxStaleMs of [0, 1, 10 * 60_000, 2 * HOUR]) {
+      expect((await getFantasyCalcChartDbFirst(SETTINGS, { maxStaleMs })).players).toEqual(players)
+    }
+    expect(fetchFantasyCalcValues).not.toHaveBeenCalled()
+    // One minute past three hours the same request may ask again.
+    findUnique.mockResolvedValue(row(new Date(Date.now() - 3 * HOUR - 60_000).toISOString(), 3 * HOUR))
+    await getFantasyCalcChartDbFirst(SETTINGS, { maxStaleMs: 0 })
+    expect(fetchFantasyCalcValues).toHaveBeenCalledTimes(1)
   })
 
   it('a row inside the limit is served without a vendor call', async () => {
@@ -73,10 +87,11 @@ describe('maxStaleMs is an AGE LIMIT (2026-09-28)', () => {
   })
 
   it('an outage serves the recent chart WITH its true sync time, rather than failing the request', async () => {
-    const synced = new Date(Date.now() - 3 * HOUR).toISOString()
-    findUnique.mockResolvedValue(row(synced, 3 * HOUR))
+    const synced = new Date(Date.now() - 5 * HOUR).toISOString()
+    findUnique.mockResolvedValue(row(synced, 1 * HOUR))
     fetchFantasyCalcValues.mockRejectedValue(new Error('vendor down'))
-    expect(await getFantasyCalcChartDbFirst(SETTINGS, { maxStaleMs: 2 * HOUR })).toEqual({ players, syncedAt: synced })
+    expect(await getFantasyCalcChartDbFirst(SETTINGS, { maxStaleMs: FANTASYCALC_CHART_MAX_AGE_MS })).toEqual({ players, syncedAt: synced })
+    expect(fetchFantasyCalcValues).toHaveBeenCalledTimes(1)
     expect(upsert).not.toHaveBeenCalled()
   })
 

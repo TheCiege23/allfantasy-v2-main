@@ -1,3 +1,4 @@
+import { FANTASYCALC_NAME, FANTASYCALC_SITE, fantasyCalcCreditMessages } from '@/lib/fantasycalc-credit'
 import { NextRequest, NextResponse } from 'next/server'
 import { secretsMatch } from '@/lib/security/secretCompare'
 import { getServerSession } from 'next-auth'
@@ -215,7 +216,8 @@ function briefingHtml(center: CommandCenterPayload): string {
           ? `<br>Movers (30d): ${movers
               .map((m) => `${escapeHtml(m.name)} ${m.trend30Day > 0 ? '+' : ''}${m.trend30Day.toLocaleString()}`)
               .join(', ')}`
-          : ''),
+          : '') +
+        `<br>${fantasyCalcCreditMessages.en.source} <a href="${FANTASYCALC_SITE}">${FANTASYCALC_NAME}</a>`,
     )
   }
   const injured = center.exposure.rows.filter((r) => r.injury)

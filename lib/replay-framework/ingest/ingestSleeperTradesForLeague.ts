@@ -16,7 +16,7 @@ import {
   getLeagueRosters,
   getLeagueUsers,
 } from '@/lib/sleeper-client'
-import { fetchFantasyCalcValues } from '@/lib/fantasycalc-fetch'
+import { getFantasyCalcValuesDbFirst } from '@/lib/fantasycalc-db'
 import { normalizeSleeperTrade } from '../normalize/sleeperTradeNormalizer'
 import { runTradeBacktest } from '../backtest/tradeBacktestExecutor'
 import { upsertBacktestResult, upsertReplayImport } from '../writer'
@@ -48,7 +48,7 @@ export async function ingestSleeperTradesForLeague(
 
   const isDynasty = league.settings?.type === 2 || league.settings?.type === 1
   const numQb = (league.roster_positions ?? []).filter((p) => p === 'QB' || p === 'SUPER_FLEX').length
-  const fcPlayers = await fetchFantasyCalcValues({
+  const fcPlayers = await getFantasyCalcValuesDbFirst({
     isDynasty,
     numQbs: numQb >= 2 ? 2 : 1,
     numTeams: league.total_rosters || 12,

@@ -13,12 +13,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
+  findUnique: vi.fn(),
   upsert: vi.fn(),
   fetchFantasyCalcValues: vi.fn(),
 }))
 
 vi.mock('@/lib/prisma', () => ({
-  prisma: { sportsDataCache: { findMany: mocks.findMany, upsert: mocks.upsert } },
+  prisma: { sportsDataCache: { findMany: mocks.findMany, findUnique: mocks.findUnique, upsert: mocks.upsert } },
 }))
 
 vi.mock('@/lib/fantasycalc-fetch', () => ({
@@ -42,6 +43,7 @@ describe('fantasycalc cache warmer', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.upsert.mockResolvedValue({})
+    mocks.findUnique.mockResolvedValue({ createdAt: new Date(OLD) })
     mocks.fetchFantasyCalcValues.mockResolvedValue([{ name: 'a' }, { name: 'b' }])
   })
 
@@ -99,6 +101,30 @@ describe('fantasycalc cache warmer', () => {
     expect(result.skippedFresh).toBe(1)
     expect(result.refreshed).toBe(1)
     expect(mocks.fetchFantasyCalcValues).toHaveBeenCalledTimes(1)
+  })
+
+  it('🛑 leaves a profile alone until FantasyCalc’s three hours have passed, then refreshes it', async () => {
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString()
+    mocks.findMany.mockResolvedValue([row(10, 1, hoursAgo(1)), row(12, 1, hoursAgo(2.9)), row(14, 1, hoursAgo(3.1))])
+    const { warmFantasyCalcCache } = await import('@/lib/fantasycalc-db')
+
+    const result = await warmFantasyCalcCache()
+
+    expect(result).toMatchObject({ skippedFresh: 2, attempted: 1, refreshed: 1 })
+    expect(mocks.fetchFantasyCalcValues).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ numTeams: 14 }))
+  })
+
+  it('🛑 skips a profile that someone else refreshed after the list was read', async () => {
+    mocks.findMany.mockResolvedValue([row(10, 1), row(12, 1)])
+    mocks.findUnique
+      .mockResolvedValueOnce({ createdAt: new Date() }) // a person opened this league a moment ago
+      .mockResolvedValue({ createdAt: new Date(OLD) })
+    const { warmFantasyCalcCache } = await import('@/lib/fantasycalc-db')
+
+    const result = await warmFantasyCalcCache()
+
+    expect(result).toMatchObject({ skippedFresh: 1, attempted: 1, refreshed: 1 })
+    expect(mocks.fetchFantasyCalcValues).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ numTeams: 12 }))
   })
 
   it('CONTINUES after a vendor failure instead of abandoning the remaining profiles', async () => {

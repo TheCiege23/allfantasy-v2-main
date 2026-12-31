@@ -14,9 +14,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
  * date and the failure reporting, not the persistence.
  */
 const createMany = vi.fn()
+const chart = vi.fn()
 vi.mock('@/lib/prisma', () => ({
   prisma: { playerValueSnapshot: { createMany: (...a: unknown[]) => createMany(...a) } },
 }))
+vi.mock('@/lib/fantasycalc-db', () => ({ getFantasyCalcChartDbFirst: (...a: unknown[]) => chart(...a) }))
 
 import { ingestPlayerValues } from '@/lib/player-values/ingestPlayerValues'
 
@@ -24,7 +26,8 @@ const originalFetch = globalThis.fetch
 
 beforeEach(() => {
   createMany.mockReset()
-  globalThis.fetch = vi.fn().mockRejectedValue(new Error('network down')) as never
+  chart.mockReset().mockRejectedValue(new Error('network down'))
+  globalThis.fetch = vi.fn().mockRejectedValue(new Error('this job must not call the vendor itself')) as never
 })
 afterEach(() => {
   globalThis.fetch = originalFetch
@@ -62,11 +65,11 @@ describe('player value capture: a failure is reported, never swallowed', () => {
     expect(createMany).not.toHaveBeenCalled()
   })
 
-  it('a non-ok response is skipped with its status, not thrown', async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({ ok: false, status: 429 }) as never
+  it('a refused refresh is skipped with its status, not thrown', async () => {
+    chart.mockRejectedValue(new Error('FantasyCalc API error: 429'))
     const r = await ingestPlayerValues(new Date('2026-08-19T10:00:00.000Z'))
     expect(r.partial).toBe(true)
-    for (const c of r.combos) expect(c.skipped).toBe('HTTP 429')
+    for (const c of r.combos) expect(c.skipped).toContain('429')
     expect(createMany).not.toHaveBeenCalled()
   })
 
@@ -79,5 +82,30 @@ describe('player value capture: a failure is reported, never swallowed', () => {
       'REDRAFT/ONE_QB',
       'REDRAFT/SUPERFLEX',
     ])
+  })
+})
+
+describe('player value capture: reads the shared saved copy, never FantasyCalc itself', () => {
+  it('stores what the four shared boards hold, picks included, and makes no request of its own', async () => {
+    chart.mockResolvedValue({
+      syncedAt: '2026-08-19T09:00:00.000Z',
+      players: [
+        { player: { name: 'Some Back', position: 'RB', sleeperId: '11' }, value: 4100.4, overallRank: 9, positionRank: 3, trend30Day: 120, maybeTradeFrequency: 0.02, maybeMovingStandardDeviation: null },
+        { player: { name: '2027 1st', position: 'PICK', sleeperId: 'FP_2027_1' }, value: 2500, overallRank: 40, positionRank: 1, trend30Day: 0, maybeTradeFrequency: null, maybeMovingStandardDeviation: null },
+        { player: { name: 'No Id', position: 'WR', sleeperId: null }, value: 10, overallRank: 400, positionRank: 90, trend30Day: 0, maybeTradeFrequency: null, maybeMovingStandardDeviation: null },
+      ],
+    })
+    const r = await ingestPlayerValues(new Date('2026-08-19T10:00:00.000Z'))
+    expect(r).toMatchObject({ partial: false, stored: 8 })
+    expect(chart.mock.calls.map(([s]) => s)).toEqual([
+      { isDynasty: true, numQbs: 2, numTeams: 12, ppr: 1 },
+      { isDynasty: true, numQbs: 1, numTeams: 12, ppr: 1 },
+      { isDynasty: false, numQbs: 2, numTeams: 12, ppr: 1 },
+      { isDynasty: false, numQbs: 1, numTeams: 12, ppr: 1 },
+    ])
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+    const first = createMany.mock.calls[0]![0].data
+    expect(first.map((d: { sleeperId: string; value: number }) => [d.sleeperId, d.value])).toEqual([['11', 4100], ['FP_2027_1', 2500]])
+    expect(first[0]).toMatchObject({ source: 'FANTASYCALC', format: 'DYNASTY', qbFormat: 'SUPERFLEX', trend30d: 120, tradeFrequency: 0.02, marketStdDev: null })
   })
 })

@@ -1,5 +1,7 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import type { SuggestionGrade } from '@/lib/trade-intel/partnerRanking'
 
 /**
@@ -18,12 +20,14 @@ const WAR_ROOM_NO_GRADE_REASON = 'This trade could not be graded just now.'
  * around it: those three follow the theme through their own colour classes, so white text vanished on
  * their light panels too. Dynasty is always dark and passes nothing, so it renders as before.
  */
-export function WarRoomTradeGradeLine({ grade, testId, t = (s) => s, themed = false, inherit = false }: {
+export function WarRoomTradeGradeLine({ grade, testId, t = (s) => s, themed = false, inherit = false, sport }: {
   grade: SuggestionGrade | null | undefined
   testId: string
   t?: (english: string) => string
   themed?: boolean
   inherit?: boolean
+  /** The league's sport: only an NFL grade is made from FantasyCalc values, so only it is credited. */
+  sport?: string | null
 }) {
   const strong = themed ? 'font-semibold text-[var(--text)]' : inherit ? 'font-semibold' : 'font-semibold text-white/85'
   const label = themed ? 'font-normal text-[var(--text2)]' : inherit ? 'font-normal opacity-80' : 'font-normal text-white/55'
@@ -49,6 +53,7 @@ export function WarRoomTradeGradeLine({ grade, testId, t = (s) => s, themed = fa
       <p className={soft}>
         {t(`You get ${Math.round(grade.getValue).toLocaleString('en-US')} for ${Math.round(grade.giveValue).toLocaleString('en-US')} in league value`)}
       </p>
+      {sport && mayShowFantasyCalc(sport) ? <FantasyCalcCredit /> : null}
     </div>
   )
 }

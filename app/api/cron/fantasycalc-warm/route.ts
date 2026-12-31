@@ -20,21 +20,20 @@
  * removed the same 2 s for free, by serving older values. Guap's call: FantasyCalc values should be
  * as fresh as possible. So the cost is paid on a schedule instead of by a person, and this route is
  * what makes the values FRESHER than before rather than merely faster — a served value used to be
- * up to 6 h stale, and is now at most one warm interval old.
+ * up to 6 h stale, and is now normally under four hours old (the limit below).
  *
  * ⚠ NOT FOLDED INTO `/api/cron/adp-refresh`, THOUGH THAT ROUTE ALREADY TOUCHES FANTASYCALC. It runs
  * `0 10 * * *` — once a day. Warming there would cap freshness at 24 h, which is WORSE than the 6 h
  * tolerance it was meant to improve on. The host was chosen by reading the schedule, not by
  * proximity of subject matter.
  *
- * ⚠ HOURLY IS NOT ARBITRARY. `lib/fantasycalc-fetch.ts` sets `CACHE_TTL = 1 hour` for its own
- * in-process cache — the codebase's existing opinion about how fresh this data needs to be. This
- * matches it rather than inventing a second answer.
+ * 🛑 THE JOB RUNS HOURLY; EACH PROFILE IS REFRESHED AT MOST EVERY THREE HOURS. That is FantasyCalc's
+ * published limit (Terms of Use, effective 2026-10-10), kept in `lib/fantasycalc-refresh-rule.ts`. Every
+ * profile has its own clock, so an hourly run picks up the ones that have come due and skips the rest: a
+ * run that refreshes nothing is healthy. It was one refresh an hour until 2026-12-30.
  *
- * ⚠ THE VENDOR CALL IS UNAUTHENTICATED AND FREE. `api.fantasycalc.com` takes no key and no token,
- * and no quota is documented anywhere in this repo. ~22 GETs an hour is roughly one every three
- * minutes; that is why a demand-derived list is affordable where a per-request fetch was not.
- * If that ever changes, `limit` is the dial.
+ * ⚠ THE VENDOR CALL IS UNAUTHENTICATED, AND FREE ONLY BELOW 1,000 MONTHLY ACTIVE USERS under the same
+ * terms. `api.fantasycalc.com` takes no key and no token. `limit` is the dial on how many are warmed.
  *
  * ⚠ IT ALSO WRITES EACH PROFILE'S DAILY CAPTURE (2026-10-04). The first successful warm of a UTC day
  * stores that profile's board once (`captureFantasyCalcProfileDaily`), so a completed trade graded

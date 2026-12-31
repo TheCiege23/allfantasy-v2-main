@@ -1,5 +1,7 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import PlayerName from '@/components/core-app/player-card/PlayerName'
 import { FallbackImg } from '@/components/core-app/FallbackImg'
 import { DynastyMarkersScope, DynastyNameLine } from '@/components/core-app/screens/DynastyRosterMarkers'
@@ -355,6 +357,8 @@ export function WaiverLineupBoard({ leagueId, faab = null, rollingPriority = nul
         </WaiverFilteredList>
         </DynastyMarkersScope>
       )}
+      {/* The suggested bids are sized from market value. */}
+      {faab && mayShowFantasyCalc(sport) && bidQuotes && Object.keys(bidQuotes).length > 0 ? <FantasyCalcCredit /> : null}
 
       {board.state === 'ok' && board.unmatchedRostered ? (
         /* A pasted Yahoo league above the bar: the list stands, and says what it could not see. */

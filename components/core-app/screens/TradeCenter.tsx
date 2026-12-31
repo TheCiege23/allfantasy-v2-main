@@ -1,5 +1,7 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import { ComparisonArrival } from '../ComparisonArrival'
 import type { ComparisonIntent } from '@/lib/core-app/comparisonMove'
 import { resolveComparisonTrade } from '@/lib/core-app/comparisonMove'
@@ -658,6 +660,7 @@ function AllLeaguesTradeHub(props: {
               </article>
             ))}
           </div>
+          <FantasyCalcCredit />
         </section>
       ) : null}
 
@@ -2819,6 +2822,7 @@ export function TradeCenter(props: {
               <span>{copy(result.valueBasis.label)}</span>
             </p>
           ) : null}
+          {mayShowFantasyCalc(props.sport) ? <FantasyCalcCredit /> : null}
           {/*
             Which league type that chart is for, and whether anyone confirmed it. The league-type
             control sits in this page's header (CoreLeagueContextBar, `#league-type`).
@@ -3415,6 +3419,7 @@ export function TradeCenter(props: {
             sport={props.sport}
           />
         ) : null}
+        {props.league?.id && !props.embedded && mayShowFantasyCalc(props.sport) ? <FantasyCalcCredit /> : null}
       </div>
       {props.league?.id && !props.embedded && (
         <div className="af-tc-mstep-wrap">

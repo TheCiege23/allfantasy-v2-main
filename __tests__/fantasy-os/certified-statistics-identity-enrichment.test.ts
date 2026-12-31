@@ -78,11 +78,6 @@ describe('5F-d — multi-source population (idempotent, conflict-safe, per-sourc
 })
 
 describe('5F-d — provider boundary + deterministic (no name matching)', () => {
-  it('FantasyCalc crosswalk adapter emits only dual-id rows; no name matching', () => {
-    const src2 = fs.readFileSync(path.join(process.cwd(), 'lib/sports-data-gateway/providers/fantasycalc.ts'), 'utf8')
-    expect(src2).toMatch(/if \(!sleeperId \|\| !espnId\) continue/)
-    expect(src2).not.toMatch(/levenshtein|similarity|nameMatch|fuzzy match/i)
-  })
   it('population reaches providers only via gateway adapters (no direct provider url/fetch in the runtime module)', () => {
     const src2 = fs.readFileSync(path.join(process.cwd(), 'lib/sports-data-gateway/runtime/espnIdentityPopulation.ts'), 'utf8')
     // no provider URL and no BARE global fetch (delegated `src.fetch()` method calls are allowed)

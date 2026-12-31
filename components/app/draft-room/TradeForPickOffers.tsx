@@ -24,6 +24,7 @@ export function TradeForPickOffers({
   loading,
   emptyReason,
   chosenGiveRound,
+  sport,
   onUse,
 }: {
   target: TradeForPickTarget
@@ -33,6 +34,7 @@ export function TradeForPickOffers({
   emptyReason: string | null
   /** The give round now in the composer — the offer whose grade is shown. */
   chosenGiveRound: number | null
+  sport?: string | null
   onUse: (offer: DraftPickTradeSuggestion) => void
 }) {
   const chosen = offers.find((o) => o.giveRound === chosenGiveRound) ?? null
@@ -92,7 +94,7 @@ export function TradeForPickOffers({
       ) : null}
       {chosen ? (
         <div className="mt-4" data-testid="trade-for-pick-chosen-grade">
-          <DraftPickTradeGradeLine grade={chosen.tradeGrade ?? null} partnerName={target.ownerName} />
+          <DraftPickTradeGradeLine grade={chosen.tradeGrade ?? null} partnerName={target.ownerName} sport={sport} />
         </div>
       ) : null}
     </section>

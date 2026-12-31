@@ -1,5 +1,6 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import React, { useState, useEffect, useCallback } from 'react'
 import MiniPlayerImg from '@/components/MiniPlayerImg'
 import type { MarketAlert, MarketAlertResponse, MarketSignal } from '@/lib/types/market-alerts'
@@ -314,9 +315,10 @@ export default function MarketTimingAlerts() {
       )}
 
       {!loading && data && (
-        <p className="text-[11px] text-white/20 text-center pt-2">
-          Market data refreshed {formatTimeInTimezone(data.generatedAt)} · Powered by FantasyCalc + Chimmy
-        </p>
+        <div className="pt-2 text-center">
+          <p className="text-[12px] text-white/60">Market data refreshed {formatTimeInTimezone(data.generatedAt)}</p>
+          <FantasyCalcCredit style={{ marginTop: 2 }} />
+        </div>
       )}
     </div>
   )

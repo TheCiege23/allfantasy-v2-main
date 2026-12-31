@@ -1,5 +1,6 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import type { CommissionerSnapshotData } from '@/lib/core-app/commissioner/snapshotData'
@@ -267,6 +268,7 @@ export function CommissionerSnapshot({ leagueId, latestDay, decision, roto, nati
             <CommissionerPlot title="Estimated value each team received" kind="columns" unit="Estimated value" plotRef={tradePlot}
               points={decision.comparison.amounts.map(({ label, value }) => ({ label, axisLabel: label.replace(/ received$/, ''), value }))} />
             <p>Flag recorded {decision.comparison.measuredAt.slice(0, 10)}</p>
+            <FantasyCalcCredit />
           </div>
           <CommissionerChartExport title="Trade value by side" filename="commissioner-trade-value" layout="comparison" plotRef={tradePlot}
             rows={[[ 'Flag recorded', decision.comparison.measuredAt.slice(0, 10) ], ['Side', 'Estimated value'],

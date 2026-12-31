@@ -1,6 +1,7 @@
 import type { FantasyCalcSettings } from '@/lib/fantasycalc'
 import { fetchFantasyCalcValues } from '@/lib/fantasycalc-fetch'
-import { writeFantasyCalcValuesToDb } from '@/lib/fantasycalc-db'
+import { getFantasyCalcCacheAgeMs, writeFantasyCalcValuesToDb } from '@/lib/fantasycalc-db'
+import { FANTASYCALC_MIN_REFRESH_MS } from '@/lib/fantasycalc-refresh-rule'
 
 const DEFAULT_SETTINGS: FantasyCalcSettings[] = [
   { isDynasty: true, numQbs: 2, numTeams: 12, ppr: 1 },
@@ -45,6 +46,12 @@ async function main() {
   let totalPlayers = 0
   for (const settings of profiles) {
     const label = `${settings.isDynasty ? 'dynasty' : 'redraft'}-${settings.numQbs}qb-${settings.numTeams}t-ppr${settings.ppr}`
+    // FantasyCalc allows one refresh per profile every three hours, by hand or on a schedule.
+    const ageMs = await getFantasyCalcCacheAgeMs(settings)
+    if (ageMs != null && ageMs < FANTASYCALC_MIN_REFRESH_MS) {
+      console.log(`[FantasyCalc Sync] skipped ${label}: saved ${Math.round(ageMs / 60000)} min ago, and the limit is three hours`)
+      continue
+    }
     console.log(`[FantasyCalc Sync] fetching ${label}`)
 
     const players = await fetchFantasyCalcValues(settings)

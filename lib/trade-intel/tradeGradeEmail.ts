@@ -1,3 +1,4 @@
+import { FANTASYCALC_NAME, FANTASYCALC_SITE, fantasyCalcCreditMessages, tradeUsesFantasyCalc } from '@/lib/fantasycalc-credit'
 import { PROJECTED_EVEN_BAND, PROJECTED_STRONG_BAND, type GradeLetter } from '@/lib/trade-intel/gradeScale'
 import type {
   GradedTrade,
@@ -558,6 +559,8 @@ function emailFooter(params: {
   leagueId: string | null
   /** Signed global unsubscribe URL. Omitted when we cannot mint one. */
   unsubscribeUrl: string | null
+  /** True when the email shows values or a grade made from FantasyCalc's (`lib/fantasycalc-credit.ts`). */
+  fantasyCalc: boolean
 }): string {
   const muteHref = params.leagueId
     ? `${params.baseUrl}/settings?tab=notifications&league=${encodeURIComponent(params.leagueId)}`
@@ -567,6 +570,7 @@ function emailFooter(params: {
   return `
 <tr>
   <td style="padding-top:16px;border-top:1px solid ${BORDER};color:${FAINT};font-size:11px;line-height:1.7">
+    ${params.fantasyCalc ? `${fantasyCalcCreditMessages.en.source} ${link(FANTASYCALC_SITE, FANTASYCALC_NAME)}<br>` : ''}
     AllFantasy.ai<br>
     ${link(muteHref, `Mute ${params.leagueName}`)}
      ·
@@ -745,7 +749,10 @@ export function buildTradeGradeEmail(params: {
           return own ? `Your side graded ${own.letter}: ${LETTER_WORDS[own.letter].toLowerCase()}.` : null
         })(),
     rows,
-    footer: emailFooter({ baseUrl, leagueName, leagueId: params.leagueId ?? null, unsubscribeUrl: params.unsubscribeUrl ?? null }),
+    footer: emailFooter({
+      baseUrl, leagueName, leagueId: params.leagueId ?? null, unsubscribeUrl: params.unsubscribeUrl ?? null,
+      fantasyCalc: (Boolean(graded) || teamLetters.length > 0) && tradeUsesFantasyCalc(ordered.flatMap((v) => v.side.playersIn.map((p) => p.position))),
+    }),
   })
   return { subject, html }
 }
@@ -873,7 +880,10 @@ export function buildPendingTradeOfferEmail(params: {
     rows: verdict + (multi ? gradesListCard(multi.teams, multi.fairnessLabel) : '') + swap + dropRow + rosterFitCard(params.grade ?? null) + leagueTypeCard(leagueType, params.confirmUrl ?? null) +
       (params.receiptUrl ? cta(params.receiptUrl, 'See the original grade', 'The grade and values from this email, saved so you can compare later.') : '') +
       cta(params.reviewUrl, 'See our read on this offer', sleeperNote),
-    footer: emailFooter({ baseUrl: params.baseUrl, leagueName, leagueId: params.leagueId ?? null, unsubscribeUrl: params.unsubscribeUrl ?? null }),
+    footer: emailFooter({
+      baseUrl: params.baseUrl, leagueName, leagueId: params.leagueId ?? null, unsubscribeUrl: params.unsubscribeUrl ?? null,
+      fantasyCalc: (Boolean(g) || Boolean(multi)) && tradeUsesFantasyCalc([...params.youGet, ...params.youGive].map((a) => (a.isPick || a.faabAmount != null ? null : a.position))),
+    }),
   })
   return { subject, html }
 }

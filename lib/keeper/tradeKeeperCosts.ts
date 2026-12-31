@@ -3,6 +3,7 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { leagueVariantFor, pricesOnDynastyChart } from '@/lib/core-app/valueBook'
 import { getFantasyCalcChartDbFirst } from '@/lib/fantasycalc-db'
+import { FANTASYCALC_CHART_MAX_AGE_MS } from '@/lib/fantasycalc-refresh-rule'
 import { marketContextFor } from '@/lib/trade-intel/marketContext'
 import {
   draftedIdForName,
@@ -97,7 +98,7 @@ const defaultDeps: Deps = {
     const ppr = ctx.scoring.format === 'ppr' ? 1 : ctx.scoring.format === 'half_ppr' ? 0.5 : 0
     const { players } = await getFantasyCalcChartDbFirst(
       { isDynasty: pricesOnDynastyChart(ctx.variant), numQbs: ctx.variant.superflex ? 2 : 1, numTeams: teams, ppr },
-      { maxStaleMs: 1000 * 60 * 60 * 2 },
+      { maxStaleMs: FANTASYCALC_CHART_MAX_AGE_MS },
     )
     return players
       .filter((p) => String(p.player?.position ?? '').toUpperCase() !== 'PICK' && Number.isFinite(p.value))

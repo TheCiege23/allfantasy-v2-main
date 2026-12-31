@@ -1,5 +1,6 @@
 'use client'
 
+import { LinkedFantasyCalc } from '@/components/attribution/FantasyCalcCredit'
 import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -605,7 +606,7 @@ export function Dash3ATriageView({
          * exists to avoid.
          */
         <p className="af-triage-basis">
-          {m.valuesBasis(valueBasis.format.toLowerCase(), valueBasis.qbFormat === 'ONE_QB' ? '1QB' : 'superflex')}
+          <LinkedFantasyCalc text={m.valuesBasis(valueBasis.format.toLowerCase(), valueBasis.qbFormat === 'ONE_QB' ? '1QB' : 'superflex')} />
         </p>
       ) : null}
       {freshness}

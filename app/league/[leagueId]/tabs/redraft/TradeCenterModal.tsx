@@ -20,6 +20,8 @@ import {
 import { MAX_REDRAFT_TRADE_TEAMS, uninvolvedTradeParticipants } from '@/lib/redraft/tradeParticipants'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { SelectionCheck } from '@/components/ui/selection-check'
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import { intlLocaleOrBrowserDefault, pickEnEs } from '@/lib/i18n/bilingual'
 
 type Step = 'partner' | 'assets' | 'review'
@@ -157,6 +159,7 @@ export function TradeCenterModal({
   faabByRosterId,
   onSubmitted,
   initialReceiverRosterId = null,
+  sport,
 }: {
   open: boolean
   onClose: () => void
@@ -170,6 +173,8 @@ export function TradeCenterModal({
   onSubmitted?: () => void
   /** T7: when set (e.g. from "Build proposal"), preselect this partner and open at the assets step. */
   initialReceiverRosterId?: string | null
+  /** The league's sport: only NFL grades are made from FantasyCalc's values. */
+  sport?: string | null
 }) {
   const { t, tInterpolate, language } = useOptionalLanguage()
   const [step, setStep] = useState<Step>('partner')
@@ -831,6 +836,7 @@ export function TradeCenterModal({
                   </span>
                 ) : null}
               </div>
+              {serverGrade?.grade && mayShowFantasyCalc(sport) ? <FantasyCalcCredit style={{ margin: 0 }} /> : null}
               {serverGrade?.zombieEligibility && (
                 <div role="status" className="rounded border border-white/20 bg-black/30 p-2 text-xs text-white">
                   <strong>{serverGrade.zombieEligibility.status === 'blocked'

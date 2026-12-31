@@ -1,3 +1,4 @@
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import type {
@@ -547,6 +548,8 @@ export function TradesBoard({ data, allHref, totalLeagues, embedded = false, lan
         letter — a &ldquo;C&rdquo; from no data would read as &ldquo;an average trade&rdquo;.
       </p>
       )}
+
+      <FantasyCalcCredit />
 
       <FooterSummary
         hidden={Math.max(0, data.considered - data.windows.length)}

@@ -615,11 +615,10 @@ const ALLOWED_PATH_PATTERNS = [
    * `lib/fantasycalc.ts` could never be allowlisted: the fetch sat beside the
    * pure helpers (findPlayerByName, getPickValue, getValueTier, the trade
    * grading maths) that ~45 modules import legitimately. So the fetch moved out
-   * to this file instead of moving 45 importers — leaving exactly three runtime
-   * importers, all ingestion-shaped:
+   * to this file instead of moving 45 importers — leaving exactly two runtime
+   * importers (three until 2026-12-30, when the replay ingest moved to the DB-first layer):
    *   - lib/fantasycalc-db.ts        the DB-first layer every request path uses
    *   - scripts/sync-fantasycalc-valuations.ts
-   *   - lib/replay-framework/ingest/ingestSleeperTradesForLeague.ts
    *
    * That set is the exemption. 36 request-path call sites were migrated to
    * lib/fantasycalc-db.ts first; the allowlist came last, which is the order

@@ -382,7 +382,7 @@ describe('the house set stays primary when it can answer', () => {
     )
 
     const out = await buildAvailablePlayersContext(LEAGUE, USER)
-    expect(out).toContain('highest AllFantasy market value first')
+    expect(out).toContain('highest trade value first')
     expect(h.fantasyCalc).not.toHaveBeenCalled()
   })
 })
@@ -596,7 +596,7 @@ describe('a redraft league is not answered with dynasty values', () => {
     h.fantasyCalc.mockResolvedValue([])
 
     const out = await buildAvailablePlayersContext(LEAGUE, USER)
-    expect(out).toContain('highest AllFantasy market value first')
+    expect(out).toContain('highest trade value first')
     expect(out).toContain('Puka Nacua')
   })
 })
@@ -609,7 +609,7 @@ describe('a matching concept keeps the house values', () => {
     h.valueFindMany.mockResolvedValue(DYNASTY_HOUSE_VALUES)
 
     const out = await buildAvailablePlayersContext(LEAGUE, USER)
-    expect(out).toContain('highest AllFantasy market value first')
+    expect(out).toContain('highest trade value first')
     expect(h.fantasyCalc).not.toHaveBeenCalled()
   })
 
@@ -631,7 +631,7 @@ describe('a matching concept keeps the house values', () => {
 
     const out = await buildAvailablePlayersContext(LEAGUE, USER)
     expect(h.fantasyCalc).not.toHaveBeenCalled()
-    expect(out).toContain('highest AllFantasy market value first')
+    expect(out).toContain('highest trade value first')
   })
 })
 

@@ -22,18 +22,25 @@
 import type {
   FantasyCalcCache,
   FantasyCalcPlayer,
-  FantasyCalcPlayerIdentity,
   FantasyCalcSettings,
   PlayerValueLookup,
 } from './fantasycalc'
 import { buildPlayerValuesForNames } from './fantasycalc'
+import { FANTASYCALC_MIN_REFRESH_MS } from './fantasycalc-refresh-rule'
 import { boundMap } from './ttl-memo'
 
+/*
+ * 🛑 THE ONLY FANTASYCALC ADDRESS THIS APP MAY CALL. Their terms allow `GET /values/current` and need
+ * written permission for anything else. The players directory was here until 2026-12-30, with no caller
+ * left; the ids it gave also come with every board (`readCachedFantasyCalcIdentities`), so do not add
+ * it back.
+ */
 const FANTASYCALC_API_BASE = 'https://api.fantasycalc.com/values/current';
-const FANTASYCALC_PLAYERS_BASE = 'https://api.fantasycalc.com/players';
 
 const cache: Map<string, FantasyCalcCache> = new Map();
-const CACHE_TTL = 1000 * 60 * 60; // 1 hour
+const CACHE_TTL = FANTASYCALC_MIN_REFRESH_MS;
+/** One request per profile at a time: several people opening a cold league share the same answer. */
+const inFlight: Map<string, Promise<FantasyCalcPlayer[]>> = new Map();
 // Each entry is a whole FantasyCalc board, keyed by league settings (size, QBs, PPR), so the key
 // space is every league shape ever charted. Bounded; see `boundMap`.
 const CACHE_MAX_ENTRIES = 20;
@@ -52,6 +59,14 @@ export async function fetchFantasyCalcValues(
     return cached.data;
   }
 
+  const running = inFlight.get(cacheKey);
+  if (running) return running;
+  const request = requestValues(settings, cacheKey).finally(() => inFlight.delete(cacheKey));
+  inFlight.set(cacheKey, request);
+  return request;
+}
+
+async function requestValues(settings: FantasyCalcSettings, cacheKey: string): Promise<FantasyCalcPlayer[]> {
   const url = `${FANTASYCALC_API_BASE}?isDynasty=${settings.isDynasty}&numQbs=${settings.numQbs}&numTeams=${settings.numTeams}&ppr=${settings.ppr}`;
 
   const response = await fetch(url, {
@@ -72,29 +87,6 @@ export async function fetchFantasyCalcValues(
     fetchedAt: Date.now(),
     settings,
   });
-
-  return data;
-}
-
-let playersDirectoryCache: { data: FantasyCalcPlayerIdentity[]; fetchedAt: number } | null = null;
-const PLAYERS_CACHE_TTL = 1000 * 60 * 60 * 12; // 12 hours
-
-export async function fetchFantasyCalcPlayerDirectory(): Promise<FantasyCalcPlayerIdentity[]> {
-  if (playersDirectoryCache && Date.now() - playersDirectoryCache.fetchedAt < PLAYERS_CACHE_TTL) {
-    return playersDirectoryCache.data;
-  }
-
-  const response = await fetch(FANTASYCALC_PLAYERS_BASE, {
-    headers: { 'Accept': 'application/json' },
-  });
-
-  if (!response.ok) {
-    throw new Error(`FantasyCalc Players API error: ${response.status}`);
-  }
-
-  const data: FantasyCalcPlayerIdentity[] = await response.json();
-
-  playersDirectoryCache = { data, fetchedAt: Date.now() };
 
   return data;
 }

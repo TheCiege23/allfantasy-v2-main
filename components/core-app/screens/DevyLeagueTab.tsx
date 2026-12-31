@@ -16,6 +16,7 @@
  * @import in a route-bundled CSS file is dropped once another af-*.css is
  * concatenated ahead of it.
  */
+import { LinkedFantasyCalc } from '@/components/attribution/FantasyCalcCredit'
 import '../af-core.css'
 import '../af-devy.css'
 import type { DevyNewsItem, DevyTrend, DevyViewState } from './DevyCore'
@@ -483,7 +484,7 @@ export default function DevyLeagueTab({
               FantasyCalc dynasty board — i.e. exactly a market-denominated price. The loader supplies
               the basis the grade itself states, so the two cannot drift.
             */}
-            {tradeValueNote && tradeValues.length > 0 ? <p className="af-devy-note">{tradeValueNote}</p> : null}
+            {tradeValueNote && tradeValues.length > 0 ? <p className="af-devy-note"><LinkedFantasyCalc text={tradeValueNote} /></p> : null}
           </section>
         </>
       ) : null}

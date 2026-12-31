@@ -5371,7 +5371,7 @@ export const translationsEsParity: Record<string, string> = {
   "tradeCenter.marketValue.loadFailed": "No se pudieron cargar los valores de mercado",
   "tradeCenter.marketValue.toggle": "Valor de mercado de AllFantasy",
   "tradeCenter.marketValue.loading": "Cargando…",
-  "tradeCenter.marketValue.disclaimer": "El valor de mercado de AllFantasy es independiente de los valores del proveedor, el ADP, las proyecciones y las instantáneas históricas.",
+  "tradeCenter.marketValue.disclaimer": "El primer número es el precio de mercado publicado. El segundo es adonde lo han llevado los intercambios completados en AllFantasy.",
   "tradeCenter.marketValue.insufficient": "Todavía no hay suficiente historial verificado del mercado de AllFantasy para publicar un valor de mercado oficial.",
   "tradeCenter.reverseDialog.title": "Revertir intercambio",
   "tradeCenter.reverseDialog.checking": "Comprobando si todavía se puede revertir este intercambio…",

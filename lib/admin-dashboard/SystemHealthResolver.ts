@@ -8,6 +8,8 @@ import type { SystemHealthStatus } from "./types"
 import { getSportsAlertLatency } from "./SportsAlertLatencyResolver"
 import { getTheAudioDbApiKeyOrFallback, getTheSportsDbApiKeyOrFallback } from '@/lib/env/sports-media-keys'
 import { ESPN_SITE_API_BASE } from '@/lib/providers/espnUrls'
+import { getFantasyCalcCacheHealth } from '@/lib/fantasycalc-db'
+import { FANTASYCALC_CHART_MAX_AGE_MS } from '@/lib/fantasycalc-refresh-rule'
 import { probeAiProviders, type AiProviderProbeResult } from './aiProviderEntitlementProbe'
 
 const API_KEYS = ["sleeper", "yahoo", "mfl", "fantrax", "fantasycalc", "thesportsdb", "theaudiodb", "espn"] as const
@@ -16,7 +18,6 @@ const ENDPOINTS: Record<string, string> = {
   yahoo: "https://fantasysports.yahooapis.com", // db-first-exception: live provider health probe
   mfl: "https://api.myfantasyleague.com/2024/export", // db-first-exception: live provider health probe
   fantrax: "https://www.fantrax.com", // db-first-exception: live provider health probe
-  fantasycalc: "https://api.fantasycalc.com/values/current?isDynasty=true&numQbs=1&numTeams=12&ppr=1", // db-first-exception: live provider health probe
   thesportsdb: `https://www.thesportsdb.com/api/v1/json/${getTheSportsDbApiKeyOrFallback('123')}/all_leagues.php`, // db-first-exception: live provider health probe
   theaudiodb: `https://www.theaudiodb.com/api/v1/json/${getTheAudioDbApiKeyOrFallback('2')}/album.php?i=112024`, // db-first-exception: live provider health probe
   espn: `${ESPN_SITE_API_BASE}/football/nfl/scoreboard`, // db-first-exception: live provider health probe
@@ -59,7 +60,23 @@ export function aiProbeToApiStatus(result: AiProviderProbeResult): string {
   }
 }
 
+/**
+ * FantasyCalc is not probed live: opening this page would be one more refresh of a board they allow once
+ * every three hours. When its values last arrived answers the same question.
+ */
+async function checkFantasyCalc(): Promise<{ status: string }> {
+  try {
+    const { latestSyncedAt } = await getFantasyCalcCacheHealth()
+    const ageMs = latestSyncedAt ? Date.now() - Date.parse(latestSyncedAt) : NaN
+    if (!Number.isFinite(ageMs)) return { status: "unknown" }
+    return { status: ageMs <= FANTASYCALC_CHART_MAX_AGE_MS ? "active" : "stale" }
+  } catch {
+    return { status: "unknown" }
+  }
+}
+
 async function checkApi(key: string): Promise<{ status: string; latency?: number }> {
+  if (key === "fantasycalc") return checkFantasyCalc()
   const url = ENDPOINTS[key]
   if (!url) return { status: "unknown" }
   try {
