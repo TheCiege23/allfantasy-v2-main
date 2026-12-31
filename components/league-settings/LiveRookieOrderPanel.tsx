@@ -14,7 +14,9 @@
  * are shown as sent; the labels, options and badges around them are translated here.
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import { RookiePickReview } from './RookiePickReview'
+import type { PickReview } from '@/lib/rookie-order/pickReview'
+import { useCallback, useEffect, useState, useRef } from 'react'
 import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { ChevronDown, Lock, Hourglass, Sparkles } from 'lucide-react'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -35,6 +37,7 @@ type Slot = {
 }
 
 type LiveView = {
+  review?: PickReview
   draftSeason: number
   basedOnSeason: number
   source?: 'native' | 'imported'
@@ -96,12 +99,16 @@ export function LiveRookieOrderPanel({ leagueId }: { leagueId: string }) {
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
 
+  const request = useRef(0)
   const load = useCallback(async (preview?: Config) => {
+    const attempt = ++request.current
     const qs = preview ? `?${new URLSearchParams(preview).toString()}` : ''
     try {
       const res = await fetch(`${base}${qs}`, { cache: 'no-store' })
+      if (attempt !== request.current) return
       if (!res.ok) { setUnavailable(true); return }
       const data = (await res.json()) as LiveView
+      if (attempt !== request.current) return
       setUnavailable(false)
       setView(data)
       if (!preview) {
@@ -110,7 +117,7 @@ export function LiveRookieOrderPanel({ leagueId }: { leagueId: string }) {
         setNotices(data.settings.roundNotices ?? DEFAULT_NOTICES)
       }
     } catch {
-      setUnavailable(true)
+      if (attempt === request.current) setUnavailable(true)
     }
   }, [base])
 
@@ -259,15 +266,16 @@ export function LiveRookieOrderPanel({ leagueId }: { leagueId: string }) {
             </span>
           )}
         </div>
+        {view.review && <RookiePickReview review={view.review} />}
         <ol className="rounded-xl border border-white/10 bg-white/[0.02] p-1.5">
           {nonPlayoff.length > 0 && (
             <li className="px-2 py-1 text-[11px] font-bold uppercase tracking-widest text-white/30" aria-hidden>{t('lsEd.dr.nonPlayoff')}</li>
           )}
-          {nonPlayoff.map((s) => <SlotRow key={s.teamId} slot={s} t={t} />)}
+          {nonPlayoff.map((s) => <SlotRow key={s.teamId} slot={s} t={t} previous={view.review?.baseline?.indexOf(s.teamId)} />)}
           {playoff.length > 0 && (
             <li className="mt-1 px-2 py-1 text-[11px] font-bold uppercase tracking-widest text-amber-400/60" aria-hidden>{t('lsEd.dr.playoffTeams')}</li>
           )}
-          {playoff.map((s) => <SlotRow key={s.teamId} slot={s} t={t} />)}
+          {playoff.map((s) => <SlotRow key={s.teamId} slot={s} t={t} previous={view.review?.baseline?.indexOf(s.teamId)} />)}
         </ol>
         {[
           ...result.warnings,
@@ -313,7 +321,7 @@ function NoticeSwitch({ id, label, desc, checked, onChange }: {
   )
 }
 
-function SlotRow({ slot, t }: { slot: Slot; t: (k: string) => string }) {
+function SlotRow({ slot, t, previous }: { slot: Slot; previous?: number; t: (k: string) => string }) {
   const locked = slot.status === 'locked'
   const finish =
     slot.finish === 'Champion' ? t('lsEd.dr.champion')
@@ -331,6 +339,7 @@ function SlotRow({ slot, t }: { slot: Slot; t: (k: string) => string }) {
             }`}>{finish}</span>
           )}
         </div>
+        {previous!=null && previous>=0 && <p className="text-xs text-cyan-300">{previous+1===slot.slot ? 'Unchanged' : pickLabel(1,previous+1)+' → '+pickLabel(1,slot.slot)}</p>}
         <p className="mt-0.5 text-[11px] leading-snug text-white/40">{slot.reason}</p>
       </div>
       <span

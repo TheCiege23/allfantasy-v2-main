@@ -13,6 +13,7 @@ const db = vi.hoisted(() => ({
   redraftRosterPlayer: { findMany: vi.fn() },
   afRosterLineupAssignment: { findMany: vi.fn() },
   playerWeeklyScore: { findMany: vi.fn() },
+  devyPlayerState: { findMany: vi.fn(async () => []) },
   devyLeague: { findUnique: vi.fn(async () => null) },
 }))
 vi.mock('@/lib/prisma', () => ({ prisma: db }))
@@ -26,6 +27,7 @@ vi.mock('@/lib/redraft/scoringEngine', () => ({
   buildLeagueStatScorer: () => (stats: Record<string, number>) => stats.pts ?? 0,
 }))
 
+import { optimalGames, thresholdGames } from '@/lib/rookie-order/optimalGames'
 import { nativeMaxPfNote, nativeSeasonMaxPf, rosterForWeek } from '@/lib/rookie-order/nativeMaxPf'
 import { loadNativeMaxPf } from '@/lib/rookie-order/loadNativeMaxPf'
 
@@ -119,11 +121,37 @@ describe('the read', () => {
     expect(db.afRosterLineupAssignment.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ section: { in: ['starters', 'bench'] } }) }))
   })
 
-  it('best ball: Max PF is points for; daily lineups and devy are not computed', async () => {
+  it('counts only pro scores in Devy and preserves best ball scoring', async () => {
     expect(await loadNativeMaxPf({ ...args, league: { ...league, bestBallMode: true } })).toEqual({ kind: 'best_ball' })
-    expect(await loadNativeMaxPf({ ...args, league: { ...league, sport: 'NBA', settings: { sportConfig: { lineupLockType: 'daily', dailyLineupsEnabled: true } } } })).toEqual({ kind: 'unsupported', reason: 'daily_lineups' })
     db.devyLeague.findUnique.mockResolvedValueOnce({ id: 'd' } as never)
-    expect(await loadNativeMaxPf(args)).toEqual({ kind: 'unsupported', reason: 'devy_engine' })
+    db.playerWeeklyScore.findMany.mockResolvedValueOnce([
+      {playerId:'rbStar',sport:'NFL',week:1,fantasyPts:34},
+      {playerId:'rbScrub',sport:'NFL',week:1,fantasyPts:5},
+      {playerId:'rbB',sport:'NFL',week:1,fantasyPts:50},
+    ])
+    const result = await loadNativeMaxPf(args)
+    expect(result.kind === 'computed' && result.result.maxPfByTeam.get('rA')).toBe(34)
+    expect(result.kind === 'computed' && result.result.maxPfByTeam.get('rB')).toBe(0)
+  })
+
+  it('reassigns daily starts across positions and weekly game budgets', () => {
+    const lines = [['a','mon',50],['a','tue',49],['b','mon',48],['c','wed',7]].map(([id,day,pts])=>({
+      day:String(day),playerId:String(id),week:1,positions:['PG'],points:Number(pts)
+    }))
+    const slots = [{slot:'G',count:1,eligible:['PG','SG']}]
+    expect(optimalGames(lines,slots,1)).toBe(104)
+    expect(optimalGames(lines,slots,2)).toBe(106)
+    expect(optimalGames(lines,slots,2,{G:2})).toBe(99)
+    expect(optimalGames(lines,[...slots,{slot:'UTIL',count:1,eligible:['*']}],2)).toBe(154)
+  })
+
+  it('handles goalie minimums and the full day crossing a pitching limit',()=>{
+    const rows=[9,-2,15].map((points,i)=>({playerId:String(i),positions:['G'],day:String(i),points,count:1,starts:1,week:1}))
+    const slots=[{slot:'G',eligible:['G'],count:1}]
+    expect(thresholdGames(rows,slots,{goalieMinStarts:3})).toBe(22)
+    expect(thresholdGames(rows,slots,{goalieMinStarts:4})).toBe(0)
+    expect(thresholdGames(rows,slots,{pitcherStartsMax:1})).toBe(15)
+    expect(thresholdGames(rows.map(r=>({...r,count:5})),slots,{inningsMax:2})).toBe(24)
   })
 
   it('no finished week: not computed', async () => {

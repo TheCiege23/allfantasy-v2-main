@@ -207,8 +207,6 @@ describe('standalone carryover of traded future picks', () => {
   const sourceRows: PickRow[] = [
     { leagueId: 'source', pickSeason: 2027, round: 1, originalRosterId: 'seat-1', currentOwnerId: 'seat-2', status: 'active', traded: true, tradedAt: null },
     { leagueId: 'source', pickSeason: 2028, round: 2, originalRosterId: 'seat-2', currentOwnerId: 'seat-1', status: 'active', traded: true, tradedAt: null },
-    // Unmappable: a team that is not in the carried league.
-    { leagueId: 'source', pickSeason: 2027, round: 3, originalRosterId: 'seat-9', currentOwnerId: 'seat-1', status: 'active', traded: true, tradedAt: null },
     // Holder is the original team: not a trade.
     { leagueId: 'source', pickSeason: 2027, round: 2, originalRosterId: 'seat-1', currentOwnerId: 'seat-1', status: 'active', traded: true, tradedAt: null },
     // The carried season's own draft is the imported roster snapshot: no native draft will consume it.
@@ -252,11 +250,18 @@ describe('standalone carryover of traded future picks', () => {
       { leagueId: 'native', pickSeason: 2028, round: 2, originalRosterId: 'native-roster-2', currentOwnerId: 'native-roster-1', traded: true, status: 'active', sourceTradeId: null, tradedAt: null },
     ])
     expect(tx.league.update).toHaveBeenCalledWith(expect.objectContaining({ data: { settings: expect.objectContaining({
-      importCarryover: expect.objectContaining({ futurePickCount: 2, futurePicksSkipped: 3 }),
+      importCarryover: expect.objectContaining({ futurePickCount: 2, futurePicksSkipped: 2 }),
     }) } }))
   })
 
-  it('skips unmappable, untraded and already-drafted-season rows rather than inventing picks', async () => {
+  it('blocks carryover when a traded future pick would disappear with a missing team', async () => {
+    const { tx, store } = withPicks({ platform: 'manual', leagueType: 'dynasty', isDynasty: true })
+    store.push({ ...sourceRows[0], round: 3, originalRosterId: 'seat-9' })
+    await expect(carry(tx)).rejects.toThrow('Match every team')
+    expect(tx.futureDraftPick.createMany).not.toHaveBeenCalled()
+  })
+
+  it('skips untraded and already-drafted-season rows', async () => {
     const { tx } = withPicks({ platform: 'manual', leagueType: 'dynasty', isDynasty: true })
     await carry(tx)
     const data = tx.futureDraftPick.createMany.mock.calls[0][0].data as PickRow[]

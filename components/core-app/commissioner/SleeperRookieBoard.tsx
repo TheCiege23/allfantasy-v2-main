@@ -1,5 +1,6 @@
 'use client'
 
+import { RookiePickReview } from '@/components/league-settings/RookiePickReview'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { boardHighlights, direction, fetchSleeperBoard, reviewMetrics, reviewSummary, signed, type SleeperBoard, type TeamRow } from '@/lib/rookie-order/sleeperBoard'
@@ -84,6 +85,7 @@ function Board({board}:{board:SleeperBoard}) {
         <svg aria-hidden viewBox="0 0 32 32">{icons[i]}</svg>
       </div>)}</div>
     <div className="hint">{board.rule} Select a team for its report.{!board.ownershipKnown && ' Pick ownership unavailable.'}</div>
+    {board.review && <RookiePickReview key={board.season} review={board.review}/>}
     <div className="line cols"><span>Pick</span><span>Original team / Pick owner</span><span>{season-1} Max PF</span><span>{season} Max PF</span><span>Change</span><span>Draft move</span></div>
     {[false,true].map(play=>{
       const group=rows.filter(r=>r.playoff===play)

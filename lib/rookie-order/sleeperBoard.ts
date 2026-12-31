@@ -1,3 +1,4 @@
+import type { PickReview } from './pickReview'
 import { computeRookieOrder, DEFAULT_ROOKIE_ORDER_CONFIG, type RookieOrderConfig } from './rookieOrderEngine'
 import { playoffGamesFromSleeperBracket } from './playoffGameAdapters'
 import type { SleeperBracketGame } from '@/lib/league-import/sleeper/bracketPlacements'
@@ -19,7 +20,7 @@ type User = {
 type League = {
   avatar?: string; league_id?: string; previous_league_id?: string; draft_id?: string
   season: string; name: string; total_rosters: number
-  settings: { playoff_teams: number; type: number }
+  settings: { playoff_teams: number; type: number; draft_rounds?: number }
 }
 
 type History = {
@@ -47,10 +48,7 @@ function seasonStats(rosters: Roster[], id: number) {
 
 type Trade = { season: string | number; round: number; roster_id: number; owner_id: number }
 
-export function sleeperBoard({ league, rosters, users, games, history, trades, config = DEFAULT_ROOKIE_ORDER_CONFIG }: {
-  config?: RookieOrderConfig
-  trades?: Trade[] | null; history?: History; league: League; rosters: Roster[]; users: User[]; games: SleeperBracketGame[] | null
-}) {
+export function sleeperSeason(league: League, rosters: Roster[], users: User[], games: SleeperBracketGame[] | null) {
   const count = league.settings.playoff_teams
   const ids = new Set(rosters.map(r => r.roster_id))
   if (ids.size !== league.total_rosters || ids.size !== rosters.length || !Number.isInteger(count) || count < 0)
@@ -85,6 +83,15 @@ export function sleeperBoard({ league, rosters, users, games, history, trades, c
     .forEach((t,i) => { t.playoffSeed = i + 1 })
 
   const playoffGames = playoffGamesFromSleeperBracket(games ?? [], String)
+  return { teams, playoffGames, count, ids }
+}
+
+export function sleeperBoard({ league, rosters, users, games, history, trades, draft, config = DEFAULT_ROOKIE_ORDER_CONFIG }: {
+  draft?: { rounds?: number | null; format?: string | null; viewer?: string }
+  config?: RookieOrderConfig
+  trades?: Trade[] | null; history?: History; league: League; rosters: Roster[]; users: User[]; games: SleeperBracketGame[] | null
+}) {
+  const { teams, playoffGames, count, ids } = sleeperSeason(league, rosters, users, games)
   const result = computeRookieOrder({ teams, playoffGames, regularSeasonComplete: true, config })
   const nonPlayoffLabel = { reverse_record: 'Worst record first', reverse_max_pf: 'Lowest Max PF first', reverse_points_for: 'Lowest points scored first' }[config.nonPlayoff]
   const playoffLabel = {
@@ -144,13 +151,23 @@ export function sleeperBoard({ league, rosters, users, games, history, trades, c
   const orderNotice = championshipPending
     ? `The championship will decide the last two picks. The runner-up gets ${pending[0].pick} and the champion gets ${pending[1].pick}.`
     : pending.length ? 'Playoffs are still underway. Projected picks can change as results come in.' : ''
+  const review: PickReview = {
+    teams: rows.map(r=>({id:String(r.id), name:r.name, pending:r.pending})),
+    viewer: draft?.viewer,
+    rounds: Math.min(50,Math.max(1, draft?.rounds || league.settings.draft_rounds || 4)),
+    format: draft?.format === 'snake' || draft?.format === 'auction' ? draft.format : 'linear',
+    finalists: championshipPending ? pending.map(r=>String(r.id)) : [],
+    trades: trades?.filter(t=>Number(t.season)===season+1).map(t=>({
+      original:String(t.roster_id), owner:String(t.owner_id), round:t.round,
+    })) ?? null,
+  }
   const chat = [title, orderNotice, ownershipKnown ? '' : 'Pick ownership unavailable.', 'Original slots • ' + rule,
     ...rows.map(r => [r.pick + (r.pending ? '* ' : ' ') + r.name + (r.tradedTo ? ' → ' + r.tradedTo : ''), r.max + ' Max PF',
       r.detail === 'Non-playoff' ? '' : r.detail].filter(Boolean).join(' | ')),
     rows.some(r => r.pending) ? '* Projected' : '',
   ].filter(Boolean).join('\n')
   return {
-    title, rows, chat, championshipPending, orderNotice, season, rule, nonPlayoffLabel, playoffLabel, leagueName: league.name.trim(), ownershipKnown,
+    title, rows, review, chat, championshipPending, orderNotice, season, rule, nonPlayoffLabel, playoffLabel, leagueName: league.name.trim(), ownershipKnown,
     logo: league.avatar ? 'https://sleepercdn.com/avatars/' + encodeURIComponent(league.avatar) : null,
   }
 }
