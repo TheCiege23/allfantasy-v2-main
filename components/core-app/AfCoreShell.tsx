@@ -627,7 +627,7 @@ type AfCoreShellProps = {
     /** Which league chats, DMs, huddles and Chimmy checks `unread` is made of. */
     unreadPlaces?: UnreadPlace[]
   } | null
-  /** Unread count for the Notifications nav badge. Omitted when zero. */
+  /** Unread count for the Notifications nav badge. Omitted when zero; 100 means "100 or more". */
   notificationCount?: number
   /**
    * The signed-in account, for the rail's profile chip. `imageUrl` must be a
@@ -3176,7 +3176,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               className="af-lf-inbox-btn"
               aria-label={
                 props.notificationCount && props.notificationCount > 0
-                  ? `Inbox, ${props.notificationCount} unread`
+                  ? `Inbox, ${navCountText(props.notificationCount)} unread`
                   : 'Inbox'
               }
               data-active={active === 'notifications'}
@@ -3277,7 +3277,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                 data-active={active === 'notifications'}
                 aria-label={
                   props.notificationCount && props.notificationCount > 0
-                    ? `${copy('Notifications')}, ${props.notificationCount}`
+                    ? `${copy('Notifications')}, ${navCountText(props.notificationCount)}`
                     : copy('Notifications')
                 }
               >
