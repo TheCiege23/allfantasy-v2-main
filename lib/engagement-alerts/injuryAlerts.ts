@@ -7,8 +7,8 @@ import { dispatchNotification } from '@/lib/notifications/NotificationDispatcher
 import { importedRosterPlayerId, resolvePlayerNewsIdentity, resolvePlayerNewsRecipients, FINISHED_SEASON_STATUSES, type ResolvedPlayerIdentity } from '@/lib/notifications/playerNewsRecipients'
 import { getNormalizedLineupSections } from '@/lib/roster/LineupTemplateValidation'
 import { alreadyToldPlayerNews, claimPlayerNews, planPlayerNews, markPlayerNewsTold, releasePlayerNews, takesAlertBeforeSending, type PlayerNewsSubject } from '@/lib/notifications/playerNewsGate'
-import { hostedRosterSpotWhere, isHostedAlertSport } from '@/lib/notifications/hostedRosterAlerts'
-import { loadClaimedImportedRosters } from '@/lib/notifications/importedRosterAccounts'
+import { hostedRosterSpotWhere } from '@/lib/notifications/hostedRosterAlerts'
+import { claimedImportedRostersOnce } from '@/lib/notifications/importedRosterAccounts'
 import { statusBucket, isMeaningfulStatusChange } from '@/lib/notifications/playerNewsStatus'
 import { resolveLineupImpacts } from '@/lib/notifications/lineupImpact'
 import { lineupImpactCopy, type LineupImpactKind } from '@/lib/notifications/lineupImpactCopy'
@@ -21,7 +21,7 @@ export function importedPlayerIsStarting(data: unknown, playerId: string): boole
   return Array.isArray(list) && list.some(p => String(typeof p === 'object' && p ? p.id ?? p.playerId ?? p.player_id : p) === playerId)
 }
 
-async function startingLeagues(identity: ResolvedPlayerIdentity, userId: string, leagueIds: string[]): Promise<string[]> {
+async function startingLeagues(identity: ResolvedPlayerIdentity, userId: string, leagueIds: string[], claimed: ReadonlyMap<string, string> | null): Promise<string[]> {
   const ids = [identity.sleeperId, identity.cfbdId, identity.fantraxId].filter((id): id is string => !!id)
   // The same match that found the manager, or a hosted starter would be told as if he were on the bench.
   const hostedSpot = hostedRosterSpotWhere(identity)
@@ -31,7 +31,7 @@ async function startingLeagues(identity: ResolvedPlayerIdentity, userId: string,
       NOT: { slotType: { in: ['bench', 'BENCH', 'Bench', 'ir', 'IR', 'taxi', 'TAXI', 'devy', 'DEVY', 'pro_bench', 'pro_ir', 'college', 'free_agent'] } },
       roster: { ownerId: userId, leagueId: { in: leagueIds }, season: { status: { notIn: [...FINISHED_SEASON_STATUSES] } } } },
       select: { roster: { select: { leagueId: true } } } }),
-    prisma.roster.findMany({ where: { leagueId: { in: leagueIds } }, select: { leagueId: true, platformUserId: true, managerUserId: true, playerData: true,
+    prisma.roster.findMany({ where: { leagueId: { in: leagueIds } }, select: { leagueId: true, platformUserId: true, managerUserId: true, redraftRosterId: true, playerData: true,
       redraftRoster: { select: { ownerId: true } }, league: { select: { platform: true, teams: { select: { platformUserId: true, claimedByUserId: true } } } } } }),
     prisma.userProfile.findUnique({ where: { userId }, select: { sleeperUserId: true } }),
   ])
@@ -39,6 +39,8 @@ async function startingLeagues(identity: ResolvedPlayerIdentity, userId: string,
   for (const roster of imported) {
     const owns = isRosterManagedBy(roster, userId) || roster.redraftRoster?.ownerId === userId ||
       !!profile?.sleeperUserId && roster.platformUserId === profile.sleeperUserId ||
+      // The same match that found him, or a starter on a team he claimed by its team number is told as a bench player.
+      !!roster.redraftRosterId && claimed?.get(roster.redraftRosterId) === userId ||
       roster.league.teams.some(t => t.platformUserId === roster.platformUserId && t.claimedByUserId === userId)
     if (!owns) continue
     const id = importedRosterPlayerId(roster.league.platform.toLowerCase(), identity)
@@ -83,6 +85,7 @@ export async function notifySyncedInjuries(sport: string, now = new Date()): Pro
   let delivered = 0
   let errors = 0
   const startedAt = Date.now()
+  const claimedImportedRosters = claimedImportedRostersOnce()
   let managers = 0
   let alreadyTold = 0
   // Out of time: the change being worked on stays unrecorded, so the next run comes back to it and skips whoever was told.
@@ -130,7 +133,9 @@ export async function notifySyncedInjuries(sport: string, now = new Date()): Pro
       const key = createHash('sha256').update(`${sport}:${identity.identityId}:${status}:${date}`).digest('hex')
       if (seen.has(key)) continue
       seen.add(key)
-      const audience = await resolvePlayerNewsRecipients(identity)
+      // Unreadable: everyone else is still told, and the change stays open for the next run (`degraded`).
+      const claimed = await claimedImportedRosters().catch(() => null)
+      const audience = await resolvePlayerNewsRecipients(identity, claimed)
       if (audience.degraded) errors++
       const team = identity.currentTeam?.trim() || row.team?.trim()
       if (!team) continue
@@ -146,7 +151,7 @@ export async function notifySyncedInjuries(sport: string, now = new Date()): Pro
       for (const [userId, leagueIds] of audience.byUser) {
         if (told.has(userId)) continue
         if (outOfTime()) break
-        const starters = await startingLeagues(identity, userId, leagueIds)
+        const starters = await startingLeagues(identity, userId, leagueIds, claimed)
         const starter = starters.length > 0
         /*
          * Owner's rule (2026-10-25): push and email ONLY when the change affects a starting lineup — a
@@ -179,11 +184,9 @@ export async function notifySyncedInjuries(sport: string, now = new Date()): Pro
   }
   const sendingAt = Date.now()
   // The 15-minute news check runs beside this one and reaches the same managers: take each alert before sending it.
-  const importedManagers = batches.size && !isHostedAlertSport(sport)
-    ? new Set((await loadClaimedImportedRosters().catch(() => new Map<string, string>())).values())
-    : new Set<string>()
+  const teamManagers = new Set([...batches.values()].map(b => b.userId))
   for (const batch of batches.values()) {
-    const claims = takesAlertBeforeSending(sport, batch.userId, importedManagers)
+    const claims = takesAlertBeforeSending(sport, batch.userId, teamManagers)
     let sent = false
     const giveBack = async () => { if (claims && !sent) for (const change of batch.changes) await releasePlayerNews(batch.userId, change.subject, now) }
     try {

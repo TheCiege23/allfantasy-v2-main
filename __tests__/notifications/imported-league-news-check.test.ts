@@ -34,7 +34,8 @@ vi.mock('@/lib/prisma', () => ({
         h.spotQueries.push({ where: args.where, take: args.take })
         if (h.spotsFail-- > 0) throw new Error('database busy')
         const rows = (h.spots as Spot[]).filter((s) =>
-          args.where.OR.some((c: any) => s.playerName.includes(c.playerName.contains)) && (!args.where.rosterId || args.where.rosterId.in.includes(s.rosterId)))
+          args.where.OR.some((c: any) => s.playerName.includes(c.playerName.contains)) && (!args.where.rosterId || args.where.rosterId.in.includes(s.rosterId)) &&
+          (!args.where.roster || args.where.roster.season.league.platform.in.includes(s.roster.season.league.platform.toLowerCase())))
         return args.take ? rows.slice(0, args.take) : rows
       },
     },
@@ -173,10 +174,17 @@ describe('leagues hosted here', () => {
     team('sleeper', '864321'); claim('864321', 'ann')
     expect(await hostedAlerts()).toEqual(before)
   })
-  it('are looked up with the query they always had', async () => {
+  it('🛑 a hosted manager is found behind any number of imported teams', async () => {
+    for (let i = 0; i < 600; i++) team('sleeper', `stranger-${i}`)
     team('manual', 'hosted-1'); story()
     await check()
-    expect(h.spotQueries).toEqual([{ where: { OR: [{ playerName: { contains: NAME, mode: 'insensitive' } }], droppedAt: null }, take: 500 }])
+    expect(people()).toEqual(['hosted-1'])
+  })
+  it('are asked for in the query itself, with no limit', async () => {
+    team('manual', 'hosted-1'); story()
+    await check()
+    expect(h.spotQueries).toEqual([{ where: { OR: [{ playerName: { contains: NAME, mode: 'insensitive' } }], droppedAt: null,
+      roster: { season: { league: { platform: { in: [...NATIVE_PLATFORMS], mode: 'insensitive' } } } } }, take: undefined }])
   })
 })
 

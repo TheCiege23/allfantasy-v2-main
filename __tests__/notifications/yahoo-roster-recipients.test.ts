@@ -27,7 +27,8 @@ const player = (sport: string, over: Partial<ResolvedPlayerIdentity> = {}): Reso
   identityId: 'i1', sport, canonicalName: 'A Player', currentTeam: null, sleeperId: null, rollingInsightsId: null,
   cfbdId: null, fantraxId: null, espnId: null, mflId: null, fleaflickerId: null, ...over,
 } as ResolvedPlayerIdentity)
-const roster = (sport: string, players: string[]) => ({ platform: 'yahoo', sport, leagueId: 'L1', platformUserId: '466.l.1.t.1', playerData: { players }, redraftOwnerId: 'manager' })
+const roster = (sport: string, players: string[]) => ({ platform: 'yahoo', sport, leagueId: 'L1', platformUserId: '466.l.1.t.1', playerData: { players }, seasonRosterId: 'season-roster' })
+const claimed = new Map([['season-roster', 'manager']])
 
 beforeEach(() => {
   h.rosters = []
@@ -54,18 +55,19 @@ describe('who hears about a player', () => {
     ['NHL', { rollingInsightsId: '812' }, 'rolling_insights:812'],
   ])('%s: the Yahoo manager who rosters him', async (sport, ids, stored) => {
     h.rosters = [roster(sport, ['466.p.1', stored])]
-    const out = await resolvePlayerNewsRecipients(player(sport, ids))
+    const out = await resolvePlayerNewsRecipients(player(sport, ids), claimed)
     expect([...out.byUser]).toEqual([['manager', ['L1']]])
     expect(out.unsearchedPlatforms).not.toContain('yahoo')
+    expect((await resolvePlayerNewsRecipients(player(sport, ids), new Map())).byUser.size).toBe(0)
   })
 
   it('not the manager who rosters somebody else under the same digits', async () => {
     h.rosters = [roster('NBA', ['812', '466.p.812', 'sleeper:812'])]
-    expect((await resolvePlayerNewsRecipients(player('NBA', { rollingInsightsId: '812' }))).byUser.size).toBe(0)
+    expect((await resolvePlayerNewsRecipients(player('NBA', { rollingInsightsId: '812' }), claimed)).byUser.size).toBe(0)
   })
 
   it('says Yahoo was not searched when our record of him has no id its rosters could hold', async () => {
-    const out = await resolvePlayerNewsRecipients(player('NBA', { espnId: '22' }))
+    const out = await resolvePlayerNewsRecipients(player('NBA', { espnId: '22' }), claimed)
     expect(out.unsearchedPlatforms).toContain('yahoo')
     expect(h.asked.map(([platform]) => platform)).toEqual(['espn'])
   })

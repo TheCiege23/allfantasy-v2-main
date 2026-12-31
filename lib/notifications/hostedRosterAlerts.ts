@@ -27,6 +27,17 @@ export function isHostedAlertSport(sport: string | null | undefined): boolean {
   return HOSTED_ALERT_SPORTS.has(String(sport ?? '').trim().toUpperCase())
 }
 
+/**
+ * A league hosted here, as a `where`. The same list as `isNativePlatform`.
+ *
+ * 🛑 ASK FOR IT IN THE QUERY, NEVER AFTERWARDS. `redraft_roster_players` holds every imported league too: a star
+ * has over 1,100 rows there and at most 5 are hosted. A search that took the first 500 and then kept the hosted
+ * ones could miss the hosted managers of 75 players by name and 214 by id (production, 2026-12-31).
+ */
+export const HOSTED_LEAGUE = {
+  platform: { in: [...NATIVE_PLATFORMS], mode: 'insensitive' },
+} satisfies Prisma.LeagueWhereInput
+
 /** The hosted-league half of "does this roster spot hold him", or null when this sport does not use it. */
 export function hostedRosterSpotWhere(identity: {
   sport: string
@@ -36,6 +47,6 @@ export function hostedRosterSpotWhere(identity: {
   if (!playerId || !isHostedAlertSport(identity.sport)) return null
   return {
     playerId,
-    roster: { season: { league: { platform: { in: [...NATIVE_PLATFORMS], mode: 'insensitive' } } } },
+    roster: { season: { league: HOSTED_LEAGUE } },
   }
 }
