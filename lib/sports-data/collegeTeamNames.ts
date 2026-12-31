@@ -130,6 +130,27 @@ export function collegeLogoNameCandidates(team: string | null | undefined): stri
   return [...new Set(names.filter((n): n is string => Boolean(n)))]
 }
 
+/** Two schools each: the short form would name the wrong one, so these keep their whole name. */
+const KEEP_WHOLE_NAME = new Set(['Boston University', 'Boston College', 'Miami University'])
+
+/**
+ * A school as a fan says it, for a line with no room for "University of North Carolina at Greensboro": the
+ * everyday name we already hold for its logo, else the formal name with the formal part taken off.
+ * DISPLAY ONLY. Compare teams on `looseTeamKey` and friends, never on this.
+ */
+export function collegeEverydayName(team: string | null | undefined): string {
+  const raw = String(team ?? '').trim()
+  if (!raw || KEEP_WHOLE_NAME.has(raw)) return raw
+  const known = collegeLogoNameCandidates(raw).find((name) => name !== raw)
+  if (known) return known
+  return raw
+    .replace(/^University of California, /, 'UC ')
+    .replace(/^University of North Carolina at /, 'UNC ')
+    .replace(/^University of Texas at /, 'UT ')
+    .replace(/^University of (the )?/, '')
+    .replace(/ University$/, '')
+}
+
 export function looseTeamKey(value: string | null | undefined): string {
   return exactKey(value)
     .replace(/&/g, ' and ')

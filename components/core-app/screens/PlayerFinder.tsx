@@ -110,6 +110,8 @@ import { buildLeagueStrip } from '@/lib/core-app/leagueStrip'
 import { leagueCall } from '@/lib/core-app/leagueCall'
 import { PlayerSeasonCard } from '@/components/core-app/player-finder/PlayerSeasonCard'
 import { PlayerNextGames } from '@/components/core-app/player-finder/PlayerNextGames'
+import { PlayerNextDates } from '@/components/core-app/player-finder/PlayerNextDates'
+import { PlayerSeasonLine, seasonLineText, seasonName } from '@/components/core-app/player-finder/PlayerSeasonLine'
 import { PlayerNews } from '@/components/core-app/player-finder/PlayerNews'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 
@@ -500,8 +502,14 @@ function matchRef(match: PlayerMatch) {
 }
 
 const finderMoreDetailMessages = defineMessages({
-  en: { note: 'Market value · this season · season stats' },
-  es: { note: 'Valor de mercado · esta temporada · estadísticas por temporada' },
+  en: {
+    note: 'Market value · this season · season stats',
+    noteDated: (value: boolean): string => (value ? 'Market value · season stats' : 'Season stats'),
+  },
+  es: {
+    note: 'Valor de mercado · esta temporada · estadísticas por temporada',
+    noteDated: (value: boolean): string => (value ? 'Valor de mercado · estadísticas por temporada' : 'Estadísticas por temporada'),
+  },
 })
 
 export function PlayerFinder({
@@ -634,9 +642,11 @@ export function PlayerFinder({
   const moveByLeague = new Map<string, PlayerMove>()
   for (const m of moves) if (m.tone !== 'good' && !moveByLeague.has(m.leagueId)) moveByLeague.set(m.leagueId, m)
   const readyBase = detail ? readiness(injuryStatus, detail.injury.available) : null
+  // Basketball, hockey and baseball: the loader sends his games by date (finderNextGames.ts), and football's week, lock and inactive list do not apply.
+  const byDate = Boolean(detail?.nextGames)
   // Out inside the last two hours before his kickoff is the inactive list; the chip says so (pregameInactive.ts).
   const inactive =
-    detail?.injury.available && detail.game?.available ? pregameInactive(detail.injury.data.status, asIso(detail.injury.data.reportedAt), detail.game.data.kickoff) : null
+    detail?.injury.available && detail.game?.available && !byDate ? pregameInactive(detail.injury.data.status, asIso(detail.injury.data.reportedAt), detail.game.data.kickoff) : null
   const ready = inactive && readyBase ? { tone: 'bad' as const, label: 'Inactive' } : readyBase
   const last = detail ? (detail.player.name.trim().split(/\s+/).slice(-1)[0] ?? detail.player.name) : ''
 
@@ -720,7 +730,8 @@ export function PlayerFinder({
    * starting lineup. Starting is the impact row's word when it has one, else
    * the slot's.
    */
-  const gameKickoff = detail?.game?.available ? detail.game.data.kickoff : null
+  // Football only: whether a basketball or hockey league locks him at his game or for the week is not on file here.
+  const gameKickoff = detail?.game?.available && !byDate ? detail.game.data.kickoff : null
   const gameDayStatus = ready && (ready.tone === 'bad' || ready.tone === 'warn') ? ready : null
   // Not playing this week: a bye by the slate's shape, or absent from the schedule (byeStatus.ts keeps the two apart).
   const byeState = detail ? byeStatus(detail.player.team, detail.kickoffs ?? {}, detail.scheduleWeek?.week ?? null, detail.kickoffsUnresolved ?? 0) : 'unknown'
@@ -1228,6 +1239,7 @@ export function PlayerFinder({
                 detail={detail.injury.available && detail.injury.data.description && detail.injury.data.description.length <= 28 ? detail.injury.data.description : null}
                 reportedAt={injuryReportedAt}
                 game={detail.game?.available ? detail.game.data : null}
+                byDate={byDate}
                 bye={detail.game?.available ? null : byeMark}
                 inactive={inactive}
                 nowIso={nowIso}
@@ -1543,21 +1555,40 @@ export function PlayerFinder({
                         value: detail.afBaseline.available ? detail.afBaseline.data.pointsPerGame.toFixed(1) : null,
                         tone: 'good',
                         tip: { title: t.afBaselineLabel, body: t.afBaselineBody },
-                        help: detail.afBaseline.available ? t.perGameSeason(detail.afBaseline.data.season) : undefined,
+                        help: detail.afBaseline.available
+                          ? t.perGameSeason(byDate ? seasonName(detail.player.sport, String(detail.afBaseline.data.season)) : detail.afBaseline.data.season)
+                          : undefined,
                         why,
                       }),
                     ]
                   : []),
-                leagueRank
-                  ? pfTile({
+                /* The games his club really has left, never football's 17 (playerDepth.ts `loadRestOfSeason`). */
+                ...(depth?.restOfSeason
+                  ? [
+                      pfTile({
+                        label: t.restOfSeason,
+                        state: depth.restOfSeason,
+                        value: depth.restOfSeason.available ? depth.restOfSeason.data.points.toLocaleString('en-US') : null,
+                        tone: 'good',
+                        tip: { title: t.restOfSeason, body: t.restOfSeasonBody },
+                        help: depth.restOfSeason.available ? t.restOfSeasonHelp(depth.restOfSeason.data.games) : undefined,
+                        why,
+                      }),
+                    ]
+                  : []),
+                ...(leagueRank
+                  ? [pfTile({
                       label: t.posRank,
                       state: leagueRank,
                       value: leagueRank.available ? `${leagueRank.data.position}${leagueRank.data.rank}` : null,
                       tone: 'warn',
                       help: leagueRank.available ? t.ofPricedHere(leagueRank.data.outOf, leagueRank.data.position) : undefined,
                       why,
-                    })
-                  : pfTile({
+                    })]
+                  : detail.player.sport !== 'NFL' && !detail.positionRank.available
+                    // The rank comes from football's weekly projections. For another sport the tile could only ever be empty.
+                    ? []
+                    : [pfTile({
                       label: t.posRank,
                       state: detail.positionRank,
                       value: detail.positionRank.available
@@ -1570,7 +1601,7 @@ export function PlayerFinder({
                         ? t.ofProjected(detail.positionRank.data.outOf, detail.positionRank.data.position)
                         : undefined,
                       why,
-                    }),
+                    })]),
                 /*
                   Only rendered when there IS a value. A defender with no cached board entry gets
                   no tile rather than an empty one — an unmeasured player and a worthless player
@@ -1596,14 +1627,17 @@ export function PlayerFinder({
                       }),
                     ]
                   : []),
-                pfTile({
-                  label: t.snapShare,
-                  state: detail.snapShare,
-                  value: detail.snapShare.available ? `${Math.round(detail.snapShare.data.share * 100)}%` : null,
-                  tip: { title: t.snapShare, body: t.snapShareBody },
-                  help: detail.snapShare.available ? t.snapsHelp(detail.snapShare.data.basis, detail.snapShare.data.games) : undefined,
-                  why,
-                }),
+                /* Snaps are a football count: no tile for a sport that has none. */
+                ...(byDate
+                  ? []
+                  : [pfTile({
+                      label: t.snapShare,
+                      state: detail.snapShare,
+                      value: detail.snapShare.available ? `${Math.round(detail.snapShare.data.share * 100)}%` : null,
+                      tip: { title: t.snapShare, body: t.snapShareBody },
+                      help: detail.snapShare.available ? t.snapsHelp(detail.snapShare.data.basis, detail.snapShare.data.games) : undefined,
+                      why,
+                    })]),
                 pfTile({
                   label: t.age,
                   value: detail.bio.age != null ? String(detail.bio.age) : null,
@@ -1636,7 +1670,18 @@ export function PlayerFinder({
             </section>
 
             {/* ── Next game + news (Phase 1): every width — the late news IS the game-day story ── */}
-            {depth ? <PlayerNextGames next={depth.nextGame} upcoming={depth.upcoming} matchups={matchupOutlook} /> : null}
+            {detail.nextGames ? (
+              <>
+                <PlayerNextDates state={detail.nextGames} />
+                <PlayerSeasonLine
+                  sport={detail.player.sport}
+                  position={detail.player.position}
+                  stats={detail.seasonStats}
+                  baseline={detail.afBaseline}
+                  restOfSeason={depth?.restOfSeason}
+                />
+              </>
+            ) : depth ? <PlayerNextGames next={depth.nextGame} upcoming={depth.upcoming} matchups={matchupOutlook} /> : null}
             {depth ? (
               <PhoneFold title={ac.foldNews}>
                 <PlayerNews state={depth.news} nowIso={nowIso} />
@@ -1693,9 +1738,9 @@ export function PlayerFinder({
             */}
             {/* With no value chart and no season card, only the desktop-only stats are inside: skip the fold on a phone. */}
             <MoreDetail
-              note={moreDetailCopy.note}
+              note={byDate ? moreDetailCopy.noteDated(Boolean(valueTrend && valueTrend.books.length > 0)) : moreDetailCopy.note}
               testId="finder-more"
-              className={(valueTrend && valueTrend.books.length > 0) || depth ? undefined : 'af-pf-d-only'}
+              className={(valueTrend && valueTrend.books.length > 0) || (depth && !byDate) ? undefined : 'af-pf-d-only'}
             >
               {/* ── Market value, last 30 days ──: facts free; the buy-low / sell-high call is AF Pro. */}
               {valueTrend && valueTrend.books.length > 0 ? (
@@ -1705,7 +1750,7 @@ export function PlayerFinder({
               ) : null}
 
               {/* ── This season: projected against scored, week by week (Phase 1) ── */}
-              {depth ? (
+              {depth && !byDate ? (
                 <PhoneFold title={ac.foldSeason}>
                   <PlayerSeasonCard state={depth.season} name={detail.player.name} />
                 </PhoneFold>
@@ -1718,12 +1763,13 @@ export function PlayerFinder({
                   <ul className="af-pf-seasons">
                     {detail.seasonStats.data.map((s) => (
                       <li key={s.season} className="af-pf-season">
-                        <span className="af-num af-pf-season-year">{s.season}</span>
+                        <span className="af-num af-pf-season-year">{byDate ? seasonName(detail.player.sport, s.season) : s.season}</span>
                         <span className="af-pf-season-stats">
-                          {Object.entries(s.stats)
-                            .slice(0, 6)
-                            .map(([k, v]) => `${k} ${v}`)
-                            .join(' · ')}
+                          {(byDate ? seasonLineText(detail.player.sport, detail.player.position, s, language) : null) ??
+                            Object.entries(s.stats)
+                              .slice(0, 6)
+                              .map(([k, v]) => `${k} ${v}`)
+                              .join(' · ')}
                         </span>
                       </li>
                     ))}

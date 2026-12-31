@@ -81,7 +81,12 @@ export type FinderCopy = {
   afStandardBody: string
   afBaselineLabel: string
   afBaselineBody: string
-  perGameSeason: (season: number) => string
+  perGameSeason: (season: number | string) => string
+  perGame: string
+  /** Basketball, hockey and baseball: projected points a game times the games his club has left. */
+  restOfSeason: string
+  restOfSeasonBody: string
+  restOfSeasonHelp: (games: number) => string
   thisLeagueScoring: string
   standardScoring: string
   posRank: string
@@ -172,6 +177,12 @@ const REASON_ES: Record<string, string> = {
     'no tenemos un id de plataforma para este jugador, así que no podemos saber cuáles de tus ligas lo tienen',
   'no injury designation on file — which is not the same as healthy': 'no hay designación de lesión registrada, que no es lo mismo que sano',
   'no season statistics ingested for this player': 'no hay estadísticas de temporada cargadas para este jugador',
+  'no season baseline is stored for this player': 'no hay una proyección de temporada guardada para este jugador',
+  'no verified projection identity for this player': 'no podemos vincular con certeza a este jugador con sus proyecciones',
+  // lib/core-app/finderNextGames.ts and playerDepth.ts: the sports that play by date
+  'no team on file for him, so there is no game to find': 'no tenemos un equipo registrado para este jugador, así que no hay partido que buscar',
+  'no upcoming game is on file for his club': 'no hay ningún próximo partido registrado para su equipo',
+  'his club’s full schedule is not on file yet': 'todavía no tenemos el calendario completo de su equipo',
   'this week’s projection feed does not carry this player': 'el proveedor de proyecciones de esta semana no incluye a este jugador',
   'we hold no Sleeper id for this player, and the projection feed is keyed by one':
     'no tenemos el id de Sleeper de este jugador, y las proyecciones se identifican por ese id',

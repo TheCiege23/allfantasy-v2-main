@@ -4,6 +4,7 @@ import { RI_SCHEDULE_SLATE_SPORTS } from '@/lib/redraft/weekGames'
 import { pickFreshestSourceRows } from '@/lib/scores/liveSourceSelection'
 import { dailySportWeekForInstant, resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
 import { easternCalendarDay } from '@/lib/sports-data/easternGameDay'
+import { collegeEverydayName } from '@/lib/sports-data/collegeTeamNames'
 import type { PlayerCardDailySchedule } from './playerCard'
 
 /**
@@ -50,7 +51,17 @@ export function dailyTeamCode(sport: string, team: string | null | undefined): s
 }
 
 /** A game that will not be played as scheduled is not one of his next games. */
-const NOT_PLAYED = /postpon|cancel|suspend|replaced|abandon/i
+export const NOT_PLAYED = /postpon|cancel|suspend|replaced|abandon/i
+
+/**
+ * The opponent as the cards print it: the team code where we recognise the club, a college's everyday name
+ * ("Georgia Tech", not "Georgia Institute of Technology"), else the feed's own name.
+ */
+export function opponentLabel(sport: string, team: string | null | undefined): string {
+  const opponent = String(team ?? '').trim()
+  if (sport === 'NCAAB') return collegeEverydayName(opponent) || '—'
+  return (isDailyGamesCardSport(sport) ? proTeamCode(sport as ProFantraxSport, opponent) : undefined) ?? (opponent || '—')
+}
 
 export type DailyGameRow = {
   homeTeam: string | null
@@ -94,14 +105,11 @@ export function selectDailyNextGames(
     .sort((a, b) => a.row.startTime!.getTime() - b.row.startTime!.getTime())
 
   const upcoming = mine.filter((g) => g.row.startTime!.getTime() >= now)
-  const games = upcoming.slice(0, args.count ?? DAILY_NEXT_GAMES).map((g) => {
-    const opponent = String(g.opponent ?? '').trim()
-    return {
-      startTime: g.row.startTime!.toISOString(),
-      opponent: (isDailyGamesCardSport(sport) ? proTeamCode(sport as ProFantraxSport, opponent) : undefined) ?? (opponent || '—'),
-      home: g.home,
-    }
-  })
+  const games = upcoming.slice(0, args.count ?? DAILY_NEXT_GAMES).map((g) => ({
+    startTime: g.row.startTime!.toISOString(),
+    opponent: opponentLabel(sport, g.opponent),
+    home: g.home,
+  }))
 
   return { games, gamesThisWeek: games.length > 0 ? weekCount(sport, slate, mine, upcoming, args.now) : null }
 }

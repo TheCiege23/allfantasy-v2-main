@@ -55,6 +55,12 @@ export const playerFinderMessages = defineMessages({
       `Matchup ranks: PPR points each defense has allowed to ${position}s per game this season, among ${of} defenses — Soft #1 allows the most, Tough #1 the least.`,
     nextMuEarly: (minGames: number) => ` An early read — some defenses have played only ${minGames} ${minGames === 1 ? 'game' : 'games'}.`,
 
+    // PlayerNextDates and PlayerSeasonLine: basketball, hockey and baseball
+    nextPlayingNow: 'Playing now',
+    nextStarted: (clock: string) => `started ${clock}`,
+    nextUpcomingGames: 'Games after that',
+    seasonOf: (season: string) => `${season} season`,
+
     // GameDayBanner
     bannerByeLede: 'On bye this week',
     bannerNoGameLede: 'No game on the schedule for him this week',
@@ -73,6 +79,11 @@ export const playerFinderMessages = defineMessages({
     bannerNone: 'Not on any roster we read.',
     bannerGameDay: 'Game day',
     bannerPreseason: ' · preseason',
+    // The same banner for the sports that play by date. No word about a lock: some of those leagues lock a player at his game, some lock the week.
+    bannerDatedStarting: (n: number, last: string) => `Starting in ${n} of your leagues — check ${last} before his game starts.`,
+    bannerDatedBench: (benched: number) => `On your bench in ${leaguesEn(benched)} — nothing to move before his game.`,
+    bannerDatedStarted: (last: string, n: number) => `His game has started — ${last} is in your lineup in ${leaguesEn(n)}.`,
+    bannerDatedStartedNone: 'His game has started.',
     /** `screenText` is the screen through coreUiCopy; English prints the screen as the link names it. */
     bannerOpenExternal: (link: { screen: string; platformLabel: string; label: string }, _screenText: string) =>
       link.screen === 'Lineup' ? `Open lineup in ${link.platformLabel}` : `${link.label} · ${link.screen}`,
@@ -175,6 +186,12 @@ export const playerFinderMessages = defineMessages({
       `Rango del enfrentamiento: puntos PPR por partido que cada defensa ha permitido a los ${position} esta temporada, entre ${of} defensas. Fácil #1 permite más, Difícil #1 permite menos.`,
     nextMuEarly: (minGames) => ` Una lectura temprana: algunas defensas solo han jugado ${minGames} ${minGames === 1 ? 'partido' : 'partidos'}.`,
 
+    // PlayerNextDates and PlayerSeasonLine
+    nextPlayingNow: 'Jugando ahora',
+    nextStarted: (clock) => `empezó ${clock}`,
+    nextUpcomingGames: 'Los partidos siguientes',
+    seasonOf: (season) => `Temporada ${season}`,
+
     // GameDayBanner
     bannerByeLede: 'Descansa esta semana',
     bannerNoGameLede: 'No tiene partido en el calendario esta semana',
@@ -192,6 +209,10 @@ export const playerFinderMessages = defineMessages({
     bannerNone: 'No está en ningún equipo que leamos.',
     bannerGameDay: 'Día de partido',
     bannerPreseason: ' · pretemporada',
+    bannerDatedStarting: (n, last) => `Titular en ${n} de tus ligas: revisa a ${last} antes de que empiece su partido.`,
+    bannerDatedBench: (benched) => `En tu banca en ${leaguesEs(benched)}: no hay nada que mover antes de su partido.`,
+    bannerDatedStarted: (last, n) => `Su partido ya empezó: ${last} está en tu alineación en ${leaguesEs(n)}.`,
+    bannerDatedStartedNone: 'Su partido ya empezó.',
     bannerOpenExternal: (link, screenText) =>
       link.screen === 'Lineup' ? `Abrir la alineación en ${link.platformLabel}` : `Abrir en ${link.platformLabel} · ${screenText}`,
     bannerOpen: 'Abrir',
