@@ -21114,7 +21114,8 @@ model PartnerProgramSettings {
   /// App Store / Google Play cut used as the fee on store purchases.
   storeFeePercent             Int      @default(15)
   commissionCapMonths         Int?
-  cashThresholdPaidSubs       Int      @default(10)
+  /// 1 = cash from the first paid subscriber, and their first payment counts.
+  cashThresholdPaidSubs       Int      @default(1)
   freeSupremePaidSubs         Int      @default(10)
   freeCommissionerActiveUsers Int      @default(15)
   freeSupremeActiveUsers      Int      @default(50)
@@ -21123,7 +21124,7 @@ model PartnerProgramSettings {
   activeMinDays               Int      @default(4)
   activeWindowDays            Int      @default(28)
   paymentClearDays            Int      @default(30)
-  minPayoutCents              Int      @default(2500)
+  minPayoutCents              Int      @default(1000)
   /// Statements up to this amount are sent without admin approval when nothing about them is flagged. 0 = off.
   autoSendMaxCents            Int      @default(0)
   maxCodeChangesPerYear       Int      @default(2)
@@ -21145,7 +21146,7 @@ model PartnerCode {
   /// active | paused | revoked
   status                String     @default("active")
   isDemo                Boolean    @default(false)
-  /// First moment the paid meter reached the cash bar. Payments after it earn.
+  /// First moment the paid meter reached the cash bar. Payments after it earn. With a bar of 1, the first payment.
   cashUnlockedAt        DateTime?
   /// none | commissioner | supreme: the free plan currently granted.
   freePlan              String     @default("none")

@@ -6,8 +6,10 @@ import type { PartnerDashboard } from '@/lib/partner-codes/dashboard'
 
 /**
  * Harness for the Commissioner Partner Codes screens with fixed sample data — no database.
- *   /e2e/partner-codes?view=after    a code past the cash bar
- *   /e2e/partner-codes?view=before   a code still climbing
+ *   /e2e/partner-codes?view=after    a code with 34 paid subscribers
+ *   /e2e/partner-codes?view=before   a new code: nobody has paid yet
+ *   /e2e/partner-codes?view=first    the week the first person pays: earning, not cleared yet
+ *   /e2e/partner-codes?view=bar10    a program whose cash bar is 10, still climbing (the old wording)
  *   /e2e/partner-codes?view=claim    no code yet
  *   /e2e/partner-codes?view=calc     the public earnings calculator
  *   /e2e/partner-codes?view=logo-pending | logo-rejected   the uploaded-logo states
@@ -48,9 +50,27 @@ const after: PartnerDashboard = {
 const before: PartnerDashboard = {
   settings,
   code: {
-    ...after.code!, paidSubs: 6, activeUsers: 21, pendingPaid: 3, freePlan: 'commissioner', cashOn: false, cashUnlockedAt: null, signups: 27,
-    mix: [{ plan: 'AF Pro', month: 5, year: 0 }, { plan: 'AF Supreme', month: 1, year: 0 }],
+    ...after.code!, shareLogo: 'initials', logoStatus: 'none', logoUrl: null,
+    paidSubs: 0, activeUsers: 9, pendingPaid: 0, freePlan: 'none', cashOn: false, cashUnlockedAt: null, signups: 11, mix: [],
     earnings: { thisMonthCents: 0, lifetimeCents: 0, paidOutCents: 0, pendingCents: 0 }, payouts: [], taxFormStatus: 'missing', payoutSetup: 'none',
+  },
+}
+
+// One person on AF Supreme, 10% off: $17.99 paid, $0.82 store and card fees, 10% of the rest.
+const first: PartnerDashboard = {
+  settings,
+  code: {
+    ...before.code!, pendingPaid: 1, cashOn: true, cashUnlockedAt: '2027-01-05T00:00:00Z', signups: 12,
+    mix: [{ plan: 'AF Supreme', month: 1, year: 0 }],
+    earnings: { thisMonthCents: 171, lifetimeCents: 171, paidOutCents: 0, pendingCents: 171 },
+  },
+}
+
+const bar10: PartnerDashboard = {
+  settings: { ...settings, cashThresholdPaidSubs: 10 },
+  code: {
+    ...before.code!, paidSubs: 6, activeUsers: 21, pendingPaid: 3, freePlan: 'commissioner', signups: 27,
+    mix: [{ plan: 'AF Pro', month: 5, year: 0 }, { plan: 'AF Supreme', month: 1, year: 0 }],
   },
 }
 
@@ -63,6 +83,6 @@ export default async function PartnerCodesHarness(props: { searchParams?: Promis
   }
   const pending: PartnerDashboard = { settings, code: { ...after.code!, logoStatus: 'pending', shareLogo: 'upload' } }
   const rejected: PartnerDashboard = { settings, code: { ...after.code!, logoStatus: 'rejected', shareLogo: 'initials', logoReviewNote: 'It looks like a team, league or brand logo. Use an image you own.' } }
-  const data = view === 'claim' ? { settings, code: null } : view === 'before' ? before : view === 'logo-pending' ? pending : view === 'logo-rejected' ? rejected : after
+  const data = view === 'claim' ? { settings, code: null } : view === 'before' ? before : view === 'first' ? first : view === 'bar10' ? bar10 : view === 'logo-pending' ? pending : view === 'logo-rejected' ? rejected : after
   return <PartnerCodeDashboard initial={data} demo imageBase="/e2e/partner-codes/image" />
 }

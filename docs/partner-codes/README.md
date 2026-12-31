@@ -1,9 +1,9 @@
 # Commissioner Partner Codes
 
 Commissioners claim their own code (e.g. `TheCiege`) and share it. A friend who
-joins with it gets **10% off their first 3 months**. The commissioner unlocks
-free plans as their community grows, and earns **10% of what their paid
-subscribers pay**, every month.
+joins with it gets **10% off their first 3 months**. The commissioner earns
+**10% of what their paid subscribers pay**, every month, starting with the first
+one, and unlocks free plans as their community grows.
 
 Everything is behind `PARTNER_CODES_ENABLED`. Nothing is visible and no webhook
 side effect runs until it is `1`.
@@ -14,13 +14,13 @@ side effect runs until it is `1`.
 |---|---|---|
 | Friend discount | 10% for 3 months | Monthly: 10% off the first 3 bills. Yearly: 10% × 3/12 off the first year, once ($4.00 on AF Supreme yearly). |
 | Commission | 10%, flat | Of what the subscriber paid, after processor / store fees and refunds (`net`). Never rises with volume. |
-| Cash starts at | 10 paid subscribers | Only payments made after that moment earn. No back pay. |
+| Cash starts at | 1 paid subscriber | At 1, their first payment counts (`cashFromFirstPayment`). Set it higher and only payments made after the bar is reached earn, with no back pay. |
 | AF Commissioner free | 15 active users, held 30 days | |
 | AF Supreme free | 50 active users held 30 days, **or** 10 paid subscribers | |
 | Grace | 30 days | A free plan stays on 30 days after dropping below its bar. |
 | Active user | 4+ days in the last 28 | Free or paid. A paid subscriber always counts as active. |
 | Payment clears | 30 days | A subscriber counts on the paid meter, and a payment is paid out, once it is 30 days old with no refund. |
-| Minimum payout | $25 | Smaller balances roll over. |
+| Minimum payout | $10 | Smaller balances roll over. |
 | Per-subscriber cap | none | Optional: stop after N months per subscriber. |
 | Code changes | 2 a year | Old codes keep working. |
 
@@ -35,6 +35,13 @@ side effect runs until it is `1`.
   balance carries forward (`planReversal`, `buildPayout`).
 - **Duplicate webhooks** can't pay twice: ledger rows are unique on
   `(source, sourceRef, installment)`.
+
+- **Your own card**: a sign-up paid with a card saved on the code owner's own Stripe customer is flagged
+  (`owner_card`) and earns nothing until an admin clears it. Checked once, on the first card we see.
+
+The numbers also appear in the Partner Terms (`components/legal/documents/PartnerProgramTermsBody.tsx`).
+`__tests__/partner-codes/terms-match.test.tsx` fails when the terms and the defaults disagree. If an admin
+changes a live number, change the terms in the same week.
 
 All of this is pure code in `lib/partner-codes/{settings,money,meters,code,fraud}.ts`,
 and `__tests__/partner-codes/rules.test.ts` is the rulebook.

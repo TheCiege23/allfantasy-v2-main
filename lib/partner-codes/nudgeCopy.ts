@@ -1,4 +1,5 @@
 import type { PartnerSettings } from './settings'
+import { cashFromFirstPayment } from './meters'
 
 /** What the home card and the account menu say about Partner Codes. */
 export type PartnerNudge =
@@ -48,7 +49,9 @@ export function buildPartnerNudge(args: {
       claimed: false,
       code: null,
       title: 'Earn with your league',
-      body: `Get a Partner Code. Friends save ${s.discountPercent}% for ${s.discountMonths} months, and you unlock free plans, then ${s.commissionPercent}% cash.`,
+      body: cashFromFirstPayment(s)
+        ? `Get a Partner Code. Friends save ${s.discountPercent}% for ${s.discountMonths} months, and you earn ${s.commissionPercent}% cash from your first paid subscriber.`
+        : `Get a Partner Code. Friends save ${s.discountPercent}% for ${s.discountMonths} months, and you unlock free plans, then ${s.commissionPercent}% cash.`,
       action: 'Make my code',
       menuHint: 'earn',
     }
@@ -60,7 +63,10 @@ export function buildPartnerNudge(args: {
       claimed: true,
       code: code.code,
       title: `Your code ${code.code} is earning`,
-      body: `${s.commissionPercent}% cash from ${plural(code.paidSubsCount, 'paid subscriber', 'paid subscribers')}.`,
+      // The count waits 30 days for a payment to clear, so right after the first one it is still 0.
+      body: code.paidSubsCount > 0
+        ? `${s.commissionPercent}% cash from ${plural(code.paidSubsCount, 'paid subscriber', 'paid subscribers')}.`
+        : `${s.commissionPercent}% cash every month your subscribers pay.`,
       action: 'See earnings',
       menuHint: code.code,
     }
@@ -72,7 +78,9 @@ export function buildPartnerNudge(args: {
     show: true,
     claimed: true,
     code: code.code,
-    title: `${plural(toCash, 'more paid subscriber', 'more paid subscribers')} to start earning ${s.commissionPercent}% cash`,
+    title: cashFromFirstPayment(s)
+      ? `Earn ${s.commissionPercent}% cash from your first paid subscriber`
+      : `${plural(toCash, 'more paid subscriber', 'more paid subscribers')} to start earning ${s.commissionPercent}% cash`,
     body: free ? `You have ${free} free. Keep sharing ${code.code}.` : `Share ${code.code} in your league chat.`,
     action: 'Open my code',
     menuHint: code.code,

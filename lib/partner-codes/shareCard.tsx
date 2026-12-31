@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { ImageResponse } from 'next/og'
 import { shareFontOptions } from '@/lib/fonts/shareFontOptions'
-import { SHARE_FORMATS, SHARE_LOOKS, type ShareFormatKey, type ShareLookKey } from './shareLooks'
+import { SHARE_DISCLOSURE, SHARE_FORMATS, SHARE_LOOKS, type ShareFormatKey, type ShareLookKey } from './shareLooks'
 
 type Badges = { apple: string; google: string }
 let badgesPromise: Promise<Badges | null> | null = null
@@ -58,13 +58,16 @@ export async function renderShareCard(args: {
   const initials = args.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || 'AF'
   const [options, badges] = await Promise.all([shareFontOptions(), loadBadges()])
   const badgeH = px(wide ? 70 : 78)
+  // The square has the same lines as the story in little more than half the height, so it gives up margin.
+  // Without this the logo is what shrinks, and a round one turns into a pill.
+  const square = !wide && format.height <= format.width
 
   const logo =
     args.logo === 'upload' && args.logoUrl ? (
       // eslint-disable-next-line @next/next/no-img-element
-      <img src={args.logoUrl} width={px(150)} height={px(150)} style={{ borderRadius: px(28), objectFit: 'cover' }} />
+      <img src={args.logoUrl} width={px(150)} height={px(150)} style={{ borderRadius: px(28), objectFit: 'cover', flexShrink: 0 }} />
     ) : (
-      <div style={{ width: px(150), height: px(150), borderRadius: 999, background: look.pillBg, color: look.pillText, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: px(54), fontWeight: 900 }}>
+      <div style={{ width: px(150), height: px(150), flexShrink: 0, borderRadius: 999, background: look.pillBg, color: look.pillText, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: px(54), fontWeight: 900 }}>
         {args.logo === 'af' ? 'AF' : initials}
       </div>
     )
@@ -79,8 +82,8 @@ export async function renderShareCard(args: {
           flexDirection: wide ? 'row' : 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          gap: px(56),
-          padding: px(wide ? 40 : 80),
+          gap: px(square ? 32 : 56),
+          padding: px(wide ? 40 : square ? 52 : 80),
           backgroundColor: look.bg,
           // Only Gridiron has a pattern. Satori refuses `backgroundImage: 'none'`, so omit the key instead.
           ...(look.stripes
@@ -94,11 +97,13 @@ export async function renderShareCard(args: {
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: wide ? 'flex-start' : 'center', textAlign: wide ? 'left' : 'center', gap: px(wide ? 14 : 22) }}>
           <div style={{ fontSize: px(40), fontWeight: 600, color: look.sub }}>{`${args.name} invites you to`}</div>
           <div style={{ fontFamily: 'Anton', fontSize: px(wide ? 96 : 120), fontWeight: 400, lineHeight: 1 }}>AllFantasy</div>
-          <div style={{ fontSize: px(36), fontWeight: 700, color: look.sub, marginTop: px(wide ? 8 : 24) }}>Use code</div>
+          <div style={{ fontSize: px(36), fontWeight: 700, color: look.sub, marginTop: px(wide ? 8 : square ? 12 : 24) }}>Use code</div>
           <div style={{ display: 'flex', padding: `${px(20)}px ${px(44)}px`, borderRadius: px(28), background: look.pillBg, color: look.pillText, fontSize: px(84), fontWeight: 900 }}>{args.code}</div>
           {/* The discount is web-only (owner's call 2026-11-23), so the line says so now that the app is on the card too. */}
           <div style={{ fontSize: px(40), fontWeight: 800, color: look.accent }}>{`${args.discountPercent}% off your first ${args.discountMonths} months on the web`}</div>
           <div style={{ fontSize: px(30), color: look.sub, marginTop: px(wide ? 4 : 16) }}>{`allfantasy.ai/with/${args.code}`}</div>
+          {/* The text we copy says this too. A picture gets passed on without its text, so it says it itself. */}
+          <div style={{ fontSize: px(26), fontWeight: 600, color: look.sub }}>{SHARE_DISCLOSURE}</div>
           {badges ? (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: wide ? 'flex-start' : 'center', gap: px(14), marginTop: px(wide ? 10 : 28) }}>
               {/* A friend who installs the app counts only if they type the code at sign-up (/api/auth/register). */}
