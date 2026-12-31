@@ -120,6 +120,12 @@ describe('loadValueTrend', () => {
   const load = (over: Partial<Parameters<typeof loadValueTrend>[0]> = {}) =>
     loadValueTrend({ sleeperId: '8138', leagueIds: ['L1', 'L2', 'L3'], yourLeagueIds: ['L1'], includeNudge: true, now: NOW, ...over })
 
+  it('draws no line for an NBA player: the chart is NFL and Sleeper reuses its numbers across sports', async () => {
+    expect(await load({ sport: 'NBA' })).toBeNull()
+    expect(await load({ sport: 'NBA', leagueIds: [], yourLeagueIds: [] })).toBeNull()
+    expect((await load({ sport: 'NFL' }))!.books.length).toBeGreaterThan(0)
+  })
+
   it('one row per book your leagues use, counted, yours first', async () => {
     const v = await load()
     expect(v!.books.map((b) => [b.label, b.leagues, b.yours])).toEqual([

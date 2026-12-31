@@ -65,7 +65,7 @@ vi.mock('@/lib/engine/trade', () => ({ runTradeAnalysis: mockRunTradeAnalysis })
 import { bidReasonText } from '@/lib/core-app/finderTradeValueCopy'
 /** The bid sentence's own English words — none may survive into the Spanish. */
 const BID_EN = /\b(trades|league|waivers|owner|roster|upgrade|value|week|weeks|budget|remaining|lineup|improve|schedule|pace|dollars|share)\b/
-import { getPlayerTradeVisual, marketContextFor, recommendedPackage } from '@/lib/core-app/playerTradeVisual'
+import { NFL_PACKAGES_ONLY, getPlayerTradeVisual, marketContextFor, recommendedPackage } from '@/lib/core-app/playerTradeVisual'
 import type { FairnessBand } from '@/lib/trade-discovery/redraftTradeDiscovery'
 
 const KINCAID = '10236'
@@ -336,6 +336,19 @@ describe('getPlayerTradeVisual', () => {
     const state = await getPlayerTradeVisual('L-gang', KINCAID, 'me')
     expect(state).toMatchObject({ available: false, reason: expect.stringMatching(/can't tell who holds him/) })
     expect(mockCreateGrader).not.toHaveBeenCalled()
+  })
+
+  it('an NBA league gets no football package, and the NFL chart is never read', async () => {
+    // Sleeper numbers its NBA and NFL players separately, so these same ids would price football players.
+    mockLeagueFindUnique.mockResolvedValue({ ...LEAGUE, platform: 'sleeper', sport: 'NBA' })
+    expect(await getPlayerTradeVisual('L-gang', KINCAID, 'me')).toEqual({ available: false, reason: NFL_PACKAGES_ONLY })
+    expect(mockGetMarketValues).not.toHaveBeenCalled()
+  })
+
+  it('[control] the same league marked NFL gets a package', async () => {
+    mockLeagueFindUnique.mockResolvedValue({ ...LEAGUE, platform: 'sleeper', sport: 'NFL' })
+    const out = await getPlayerTradeVisual('L-gang', KINCAID, 'me')
+    expect(out.available && out.data.packages.length > 0).toBe(true)
   })
 
   it('refuses rather than prices when no market values exist for the format', async () => {
