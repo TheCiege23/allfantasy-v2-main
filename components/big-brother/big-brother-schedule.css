@@ -12,7 +12,8 @@
 .bb-schedule__timeline li[data-state=current]{border-color:var(--af-accent,#22d3ee);background:rgba(34,211,238,.04)}
 .bb-schedule__timeline li>div{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.bb-schedule__timeline span{font-size:11px;color:var(--af-muted,#94a3b8)}
 .bb-schedule__timeline time,.bb-schedule__timeline li>p{display:block;margin:8px 0 0;font-size:13px;color:var(--af-muted,#94a3b8)}
-@media(max-width:480px){.bb-schedule__header{align-items:flex-start}.bb-schedule__header>div{min-width:0;flex:1 1 200px}.bb-schedule h2{font-size:21px}}
+@media(max-width:480px){.bb-schedule__header{align-items:flex-start}.bb-schedule__header>div{min-width:0;flex:1 1 200px}.bb-schedule h2{font-size:21px}.bb-schedule__summary label,.bb-schedule__summary select{min-width:0;max-width:100%}}
+@media(max-width:330px){.bb-schedule__summary label{flex-direction:column;align-items:stretch;width:100%}}
 .bb-schedule__double{margin:0 0 16px;padding:12px 16px;border-radius:12px;border:1px solid var(--af-border,rgba(255,255,255,.12));font-size:14px;font-weight:600}
 .bb-schedule__ahead{margin-top:20px}.bb-schedule__ahead ol{list-style:none;margin:10px 0 0;padding:0;border:1px solid var(--af-border,rgba(255,255,255,.12));border-radius:14px;background:var(--af-surface,#11182c)}
 .bb-schedule__ahead li{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px;font-size:14px}.bb-schedule__ahead li+li{border-top:1px solid var(--af-border,rgba(255,255,255,.12))}

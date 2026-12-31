@@ -273,14 +273,16 @@ export function BigBrotherHome({ leagueId, isCommissioner, initialView = 'house'
             // Closed until asked for (2026-11-24, the simplify pass): it is the same every round.
             <details className="rounded-xl border border-[var(--accent-line)] bg-[var(--surface2)] p-4" data-testid="bb-how-winners">
               <summary className="flex min-h-[44px] cursor-pointer items-center">
-                <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">How winners are decided</h3>
+                <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">{es ? 'Cómo se decide quién gana' : 'How winners are decided'}</h3>
                 <span className="ml-auto text-[13px] text-[var(--muted)]" aria-hidden>▾</span>
               </summary>
               <p className="mt-2 text-sm text-[var(--text)]">
-                Mode:{' '}
+                {es ? 'Modo:' : 'Mode:'}{' '}
                 <span className="font-medium text-[var(--accent)]">
                   {summary.home?.stage && summary.home.stage !== 'by_hand'
-                    ? summary.config.challengeMode === 'ai_theme' ? 'Random draw, once the games are final' : 'Fantasy scoring'
+                    ? summary.config.challengeMode === 'ai_theme'
+                      ? es ? 'Sorteo, cuando terminan los partidos' : 'Random draw, once the games are final'
+                      : es ? 'Puntos de fantasy' : 'Fantasy scoring'
                     : summary.config.challengeMode === 'hybrid'
                     ? 'Hybrid (fantasy scoring + themed challenges)'
                     : summary.config.challengeMode === 'deterministic_score'
@@ -291,7 +293,9 @@ export function BigBrotherHome({ leagueId, isCommissioner, initialView = 'house'
                 </span>
               </p>
               <p className="mt-2 text-[12px] leading-relaxed text-[var(--muted)]">
-                HOH and Veto winners come from your lineups and the league’s rules. Chimmy only tells the story — it never picks a winner.
+                {es
+                  ? 'El jefe de la casa y el Veto salen de tus alineaciones y de las reglas de la liga. Chimmy solo cuenta la historia, nunca elige al ganador.'
+                  : 'HOH and Veto winners come from your lineups and the league’s rules. Chimmy only tells the story — it never picks a winner.'}
               </p>
             </details>
           ) : null}

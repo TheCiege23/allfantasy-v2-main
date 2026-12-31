@@ -104,6 +104,12 @@
   .door { top: 56px; width: 52px; margin-left: -26px; }
   .evictedWord { font-size: 20px; }
 }
+/* The smallest foldable covers (280px): the longest tags (NOMINEE, EVICTED) ran past half-width tiles. */
+@media (max-width: 330px) {
+  .hgGrid { grid-template-columns: minmax(0, 1fr); }
+  .phoneHead > img.key { width: 40px; }
+  .phoneTitle { font-size: 22px; overflow-wrap: anywhere; }
+}
 
 /* Room for the rail beside the grid: back to the shared single column. */
 @container (min-width: 1048px) {

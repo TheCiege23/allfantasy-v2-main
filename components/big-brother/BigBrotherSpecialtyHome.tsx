@@ -530,7 +530,7 @@ export function BigBrotherSpecialtyHome({
         )}
       </div>
 
-      {home?.lastEviction ? <BigBrotherEvictionMoment eviction={home.lastEviction} nameOf={nameOf} avatarOf={(id) => avatarOf.get(id) ?? null} /> : null}
+      {home?.lastEviction ? <BigBrotherEvictionMoment es={es} eviction={home.lastEviction} nameOf={nameOf} avatarOf={(id) => avatarOf.get(id) ?? null} /> : null}
     </SpecialtyShell>
   )
 }
@@ -643,11 +643,14 @@ export function BigBrotherEvictionMoment({
   eviction,
   nameOf,
   avatarOf,
+  es = false,
 }: {
   eviction: NonNullable<BigBrotherHomeExtras['lastEviction']>
   nameOf: (id: string) => string
   avatarOf: (id: string) => string | null
+  es?: boolean
 }) {
+  const t = (en: string, esText: string) => (es ? esText : en)
   const reduced = usePrefersReducedMotion()
   const ids = eviction.nomineeRosterIds
   const finals = useMemo(() => ids.map((id) => eviction.votesByNominee?.[id] ?? 0), [ids, eviction.votesByNominee])
@@ -655,7 +658,7 @@ export function BigBrotherEvictionMoment({
   const [tick, setTick] = useState(-1)
   const timers = useRef<number[]>([])
   const clear = () => {
-    timers.current.forEach((t) => window.clearTimeout(t))
+    timers.current.forEach((timer) => window.clearTimeout(timer))
     timers.current = []
   }
   useEffect(() => clear, [])
@@ -676,8 +679,10 @@ export function BigBrotherEvictionMoment({
   const counts = eviction.votesByNominee
   const line = !done
     ? sealed
-      ? 'Votes are sealed. Nobody knows the result yet.'
-      : 'Counting votes…'
+      ? t('Votes are sealed. Nobody knows the result yet.', 'Los votos están sellados. Nadie sabe el resultado todavía.')
+      : t('Counting votes…', 'Contando votos…')
+    : es
+      ? `${evictedName} sale de la casa${counts && stayers.length ? `, ${counts[eviction.evictedRosterId] ?? 0} votos a ${stayers.map((s) => counts[s] ?? 0).join(' a ')}` : ''}.${stayers.length ? ` ${stayers.map(nameOf).join(' y ')} ${stayers.length > 1 ? 'siguen' : 'sigue'} en la casa.` : ''}`
     : counts && stayers.length
       ? `${evictedName} is evicted, ${counts[eviction.evictedRosterId] ?? 0} votes to ${stayers.map((s) => counts[s] ?? 0).join(' to ')}. ${stayers.map(nameOf).join(' and ')} ${stayers.length > 1 ? 'stay' : 'stays'} in the house.`
       : `${evictedName} is evicted.${stayers.length ? ` ${stayers.map(nameOf).join(' and ')} ${stayers.length > 1 ? 'stay' : 'stays'} in the house.` : ''}`
@@ -695,17 +700,17 @@ export function BigBrotherEvictionMoment({
     >
       <div className={sp.momentHead}>
         <h2 id="bb-eviction-title" className={sp.h1} style={{ fontSize: 22 }}>
-          Eviction night · round {eviction.week}
+          {t('Eviction night · round', 'Noche de expulsión · ronda')} {eviction.week}
         </h2>
         {sealed ? (
           <button type="button" className={`${sp.btn} ${sp.btnP}`} onClick={reveal} data-testid="bb-reveal-vote">
-            Reveal the vote
+            {t('Reveal the vote', 'Revelar los votos')}
           </button>
         ) : (
-          <SpecialtyReplayButton onReplay={() => { clear(); setTick(-1) }} />
+          <SpecialtyReplayButton label={t('Replay', 'Repetir')} onReplay={() => { clear(); setTick(-1) }} />
         )}
       </div>
-      <span className={sp.lbl}>{sealed ? 'Votes are sealed' : done ? 'Final count' : 'Counting votes…'}</span>
+      <span className={sp.lbl}>{sealed ? t('Votes are sealed', 'Votos sellados') : done ? t('Final count', 'Recuento final') : t('Counting votes…', 'Contando votos…')}</span>
       <div className={bb.evictStage}>
         {ids.map((id, i) => {
           const out = done && id === eviction.evictedRosterId
@@ -715,14 +720,14 @@ export function BigBrotherEvictionMoment({
               <span className={`${bb.spotName} ${out ? bb.fade : ''}`} style={{ fontSize: 20 }}>{nameOf(id)}</span>
               {eviction.nominatedByRosterId ? (
                 <span className={`${sp.t3} ${out ? bb.fade : ''}`} style={{ fontSize: 13 }}>
-                  Nominated by {nameOf(eviction.nominatedByRosterId)}
+                  {t('Nominated by', 'Nominado por')} {nameOf(eviction.nominatedByRosterId)}
                 </span>
               ) : null}
               {out ? (
                 <>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img className={bb.door} src={asset('icon-evict.svg')} alt="" aria-hidden />
-                  <span className={bb.evictedWord}>EVICTED</span>
+                  <span className={bb.evictedWord}>{t('EVICTED', 'EXPULSADO')}</span>
                 </>
               ) : null}
               {counts ? (
@@ -730,7 +735,7 @@ export function BigBrotherEvictionMoment({
                   <span className={`${bb.evictCount} ${out ? bb.fade : ''}`} aria-live="polite">
                     {shown ? shown[i] : '?'}
                   </span>
-                  <span className={sp.lbl}>Votes to evict</span>
+                  <span className={sp.lbl}>{t('Votes to evict', 'Votos para expulsar')}</span>
                 </>
               ) : null}
             </div>
@@ -740,24 +745,28 @@ export function BigBrotherEvictionMoment({
       <p className={bb.result} style={{ color: done ? '#ffd0ec' : '#a3a9c2' }} aria-live="polite">
         {line}
       </p>
-      {!counts ? <p className={sp.empty} style={{ textAlign: 'center' }}>This league keeps vote totals private. Only the result is shown.</p> : null}
+      {!counts ? <p className={sp.empty} style={{ textAlign: 'center' }}>{t('This league keeps vote totals private. Only the result is shown.', 'Esta liga no publica el recuento. Solo se muestra el resultado.')}</p> : null}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
         {/* The privacy promise is the same every week, so it folds (2026-11-24, the simplify pass); "After the
             eviction" stays open because once the vote is read it says what happened to this manager. */}
         <details className={`${sp.card2} ${sp.fold}`} style={{ flex: '1 1 260px', padding: 16 }} data-testid="bb-privacy">
           <summary className={sp.foldSummary} style={{ margin: 0 }}>
-            <span className={sp.lbl}>What’s shown, what stays private</span>
+            <span className={sp.lbl}>{t('What’s shown, what stays private', 'Qué se muestra y qué es privado')}</span>
           </summary>
           <ul className={sp.rules} style={{ marginTop: 10 }}>
-            <li className={sp.rule}><b>✓</b><span>Who was evicted{counts ? ' and the vote count' : ''}.</span></li>
-            <li className={sp.rule}><b>✓</b><span>Who voted is never shown until the season ends.</span></li>
-            <li className={sp.rule}><b>✓</b><span>AF never reveals sealed ballots in chat or recaps.</span></li>
+            <li className={sp.rule}><b>✓</b><span>{es ? `Quién salió${counts ? ' y el recuento' : ''}.` : `Who was evicted${counts ? ' and the vote count' : ''}.`}</span></li>
+            <li className={sp.rule}><b>✓</b><span>{t('Who voted is never shown until the season ends.', 'Quién votó a quién no se muestra hasta el final de la temporada.')}</span></li>
+            <li className={sp.rule}><b>✓</b><span>{t('AF never reveals sealed ballots in chat or recaps.', 'AF nunca revela votos sellados en el chat ni en los resúmenes.')}</span></li>
           </ul>
         </details>
         <div className={sp.card2} style={{ flex: '1 1 260px', padding: 16, display: 'flex', flexDirection: 'column', gap: 8, borderColor: 'rgba(139,92,246,.35)' }}>
-          <span className={sp.lbl} style={{ color: '#c4b5fd' }}>After the eviction</span>
+          <span className={sp.lbl} style={{ color: '#c4b5fd' }}>{t('After the eviction', 'Después de la expulsión')}</span>
           <span className={sp.t2} style={{ fontSize: 13 }}>
-            {done
+            {es
+              ? done
+                ? `${evictedName} ${eviction.juryEnrolled ? 'pasa al jurado' : 'deja la casa'}. Su equipo deja de puntuar y ${eviction.releasedPlayerCount != null ? `sus ${eviction.releasedPlayerCount} jugadores van` : 'sus jugadores van'} a waivers.`
+                : 'Los jugadores del equipo expulsado van a waivers. Sus intercambios pendientes se cancelan.'
+              : done
               ? `${evictedName}${eviction.juryEnrolled ? ' joins the jury.' : ' leaves the house.'} Their team stops scoring and ${
                   eviction.releasedPlayerCount != null ? `all ${eviction.releasedPlayerCount} players go` : 'their players go'
                 } to waivers.`

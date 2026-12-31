@@ -87,9 +87,9 @@ export function BigBrotherJuryCenter({ leagueId, summary }: BigBrotherJuryCenter
         ) : (
           <ul className="mt-2 space-y-1 text-sm">
             {jury.map((j) => (
-              <li key={j.rosterId} className="flex items-center justify-between rounded-lg border border-[var(--accent-line)] bg-[var(--accent-soft)] px-3 py-1.5">
+              <li key={j.rosterId} className="flex items-center justify-between gap-3 rounded-lg border border-[var(--accent-line)] bg-[var(--accent-soft)] px-3 py-1.5">
                 <span className="text-[var(--accent)]">{nameOf(j.rosterId)}</span>
-                <span className="text-xs text-[var(--muted)]">{t('evicted round', 'expulsado en la ronda')} {j.evictedWeek}</span>
+                <span className="shrink-0 text-xs text-[var(--muted)]">{t('evicted round', 'expulsado en la ronda')} {j.evictedWeek}</span>
               </li>
             ))}
           </ul>
