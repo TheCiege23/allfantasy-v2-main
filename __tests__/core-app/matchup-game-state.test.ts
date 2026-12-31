@@ -76,6 +76,38 @@ describe('weekFinished — is every regular-season game of a week final?', () =>
     expect(weekFinished([g('NYG', 'NYJ', '2026-08-22T00:00:00Z', 'final', 'pre')])).toBe(false)
   })
 
+  describe('a moved game leaves its old kickoff behind', () => {
+    // Measured 2026-12-30, NFL week 16: four games moved. Their old slots stayed `scheduled` in one source
+    // and `cancelled` in another, so a week with all sixteen games final never read as finished.
+    const moved = g('IND', 'CIN', '2026-12-26T21:30:00Z', 'final', 'regular', at('2026-12-31T04:47:08Z'))
+    const oldScheduled = g('IND', 'CIN', '2026-12-27T00:00:00Z', 'scheduled', 'regular', at('2026-12-08T07:01:50Z'))
+    const oldCancelled = g('IND', 'CIN', '2026-12-28T01:00:00Z', 'cancelled', 'regular', at('2026-12-31T04:47:08Z'))
+
+    it('true when the same two clubs have a final that week, in any row order', () => {
+      expect(weekFinished([oldScheduled, moved, oldCancelled])).toBe(true)
+      expect(weekFinished([moved, oldCancelled, oldScheduled])).toBe(true)
+    })
+
+    it('matches the clubs by name or code, and either way round', () => {
+      const old = g('Cincinnati Bengals', 'Indianapolis Colts', '2026-12-27T00:00:00Z', 'postponed', 'regular')
+      expect(weekFinished([old, moved])).toBe(true)
+    })
+
+    it('false while the moved game itself is still to be played', () => {
+      const toCome = { ...moved, status: 'scheduled' }
+      expect(weekFinished([toCome, oldScheduled, oldCancelled])).toBe(false)
+    })
+
+    it('false when another game is unplayed — a final only answers for its own two clubs', () => {
+      expect(weekFinished([moved, oldScheduled, g('DET', 'NYG', '2026-12-29T01:15:00Z', 'scheduled', 'regular')])).toBe(false)
+    })
+
+    it('false when a game was called off and never played, and when the other row is LIVE', () => {
+      expect(weekFinished([moved, g('DET', 'NYG', '2026-12-29T01:15:00Z', 'cancelled', 'regular')])).toBe(false)
+      expect(weekFinished([moved, { ...oldScheduled, status: 'in_progress' }])).toBe(false)
+    })
+  })
+
   it('false with no regular-season fixture at all — unknown is not finished', () => {
     expect(weekFinished([])).toBe(false)
   })
