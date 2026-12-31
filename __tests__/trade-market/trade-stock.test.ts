@@ -5,7 +5,8 @@ const { findUnique } = vi.hoisted(() => ({ findUnique: vi.fn() }))
 vi.mock('@/lib/prisma', () => ({ prisma: { sportsDataCache: { findUnique } } }))
 
 import { applyPlayerCardDepth } from '@/lib/core-app/playerCardDepth'
-import { tradeStockButton, tradeStockWords } from '@/lib/core-app/tradeStockCopy'
+import { missingMessages } from '@/lib/i18n/messages'
+import { tradeStockMessages, tradeStockButton, tradeStockWords } from '@/lib/core-app/tradeStockCopy'
 import {
   buildTradeStock,
   MOVE_MIN_TRADES,
@@ -244,5 +245,6 @@ describe('the words', () => {
     expect(tradeStockButton(false, 'en')).toBe("See your leagues' trades")
     expect(tradeStockButton(true, 'en')).toBe("See this league's trades")
     expect(tradeStockButton(true, 'es')).toBe('Ver los de esta liga')
+    expect(missingMessages(tradeStockMessages, 'es')).toEqual([])
   })
 })
