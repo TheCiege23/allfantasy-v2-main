@@ -37,6 +37,7 @@ const processIsolated = [
   '__tests__/idp/idp-cap-visual-audit.test.tsx',
   '__tests__/ios-app-coming-soon-hidden.test.tsx',
   '__tests__/league/native-switch-button.test.tsx',
+  '__tests__/league/native-switch-who-can.test.tsx',
   '__tests__/live-review-wording.test.tsx',
   '__tests__/my-team-mobile-tablet-pass.test.tsx',
   '__tests__/observability/sentry-sdk-integration.test.ts',

@@ -280,18 +280,31 @@ describe.skipIf(!enabled)('a pasted Yahoo league and Yahoo itself, on a real dat
       edges.network.push(String(input))
       throw new Error('no network in this test')
     }))
-    await prisma.$executeRawUnsafe(
-      'TRUNCATE leagues, league_teams, rosters, redraft_seasons, redraft_rosters, redraft_roster_players, "LeagueManagerClaim", franchise_league_members, "SportsDataCache", "PlayerIdentityMap", import_runs, league_auths, league_sync_state, automation_locks, "LeagueTradeHistory" CASCADE',
-    )
-    await prisma.tenant.upsert({ where: { id: 'allfantasy' }, update: {}, create: { id: 'allfantasy', name: 'AllFantasy', slug: 'allfantasy' } as never })
-    for (const id of ['ana', 'ben', 'eve', 'zed']) {
-      await prisma.appUser.upsert({ where: { id }, update: {}, create: { id, email: `${id}@example.test`, username: id, passwordHash: 'x' } as never })
-    }
-    await prisma.playerIdentityMap.createMany({
-      data: PLAYERS.map((p) => ({
-        sport: 'NFL', canonicalName: p.name, normalizedName: p.name.toLowerCase(), position: p.position, currentTeam: p.team, sleeperId: String(5000 + p.n),
-      })) as never,
-    })
+    // TRUNCATE CASCADE rewrites hundreds of related tables and indexes on every case.
+    // Delete the fixture rows instead. Deleting the leagues cascades to teams, rosters,
+    // seasons and roster players. Clear claims first and reset the independent stores
+    // in the same transaction so a failed seed cannot leave a partially reset fixture.
+    await prisma.$transaction([
+      prisma.leagueManagerClaim.deleteMany(),
+      prisma.importRun.deleteMany(),
+      prisma.league.deleteMany(),
+      prisma.franchiseLeagueMember.deleteMany(),
+      prisma.sportsDataCache.deleteMany(),
+      prisma.playerIdentityMap.deleteMany(),
+      prisma.leagueAuth.deleteMany(),
+      prisma.leagueSyncState.deleteMany(),
+      prisma.automationLock.deleteMany(),
+      prisma.leagueTradeHistory.deleteMany(),
+      prisma.tenant.upsert({ where: { id: 'allfantasy' }, update: {}, create: { id: 'allfantasy', name: 'AllFantasy', slug: 'allfantasy' } as never }),
+      ...['ana', 'ben', 'eve', 'zed'].map((id) =>
+        prisma.appUser.upsert({ where: { id }, update: {}, create: { id, email: `${id}@example.test`, username: id, passwordHash: 'x' } as never }),
+      ),
+      prisma.playerIdentityMap.createMany({
+        data: PLAYERS.map((p) => ({
+          sport: 'NFL', canonicalName: p.name, normalizedName: p.name.toLowerCase(), position: p.position, currentTeam: p.team, sleeperId: String(5000 + p.n),
+        })) as never,
+      }),
+    ])
   }, 60_000)
   afterAll(async () => {
     vi.unstubAllGlobals()
