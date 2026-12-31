@@ -3564,7 +3564,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
         ? buildChimmyResponseForAssistantMode({ mode: selectedAssistantMode, fullResponse: loopGifLine.text })
         : loopGifLine.text
       const loopGif = isFunModeTone(tone) && loopGifLine.mood ? await resolveChimmyGif(loopGifLine.mood).catch(() => null) : null
-      const loopDelivery = judgeChimmyDelivery({ modelOutputs: [{ raw: loop.text }], answer: loopText, contextBlocked: invalidDraft || (toolContext as { portfolioBlocked?: boolean }).portfolioBlocked })
+      const loopDelivery = judgeChimmyDelivery({ modelOutputs: [{ raw: loop.text }], answer: loopText, contextBlocked: (toolContext as { portfolioBlocked?: boolean }).portfolioBlocked || invalidDraft })
       const settlement = await settleUndeliveredChimmyAnswer({
         delivery: loopDelivery, ledgerId: spendLedger?.id, included: Boolean(planIncluded && userId),
         refund: ({ spendLedgerId, idempotencyKey, reason }) => spendService.refundSpendByLedger({

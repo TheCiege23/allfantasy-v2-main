@@ -319,7 +319,7 @@ describe('tool loop system prompt', () => {
     expect(ROUTE).not.toContain('the calm, analytical fantasy sports assistant')
     expect(PROMPT_SRC).not.toContain('the calm, analytical fantasy sports assistant')
     expect(ROUTE).toMatch(/systemPrompt: CHIMMY_TOOL_LOOP_SYSTEM_PROMPT,[\s\S]{0,1200}?clockLine: userTemporalContext\.promptLine,[\s\S]{0,900}?styleLine: \[\s*\n\s*personalizationDirectives,/)
-    expect(ROUTE).toContain('groundingLine: [selectedLeagueRules, decisionOsGrounding && leagueSnapshot')
+    expect(ROUTE).toMatch(/groundingLine: \[coreSurfaceBlock, careerGroundingBlock .*selectedLeagueRules, decisionOsGrounding && leagueSnapshot/)
   })
 
   /*
