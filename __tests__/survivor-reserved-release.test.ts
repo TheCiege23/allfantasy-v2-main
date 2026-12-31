@@ -19,9 +19,19 @@ describe('the reserved Survivor release', () => {
     expect(isSurvivorReleaseConcept('guillotine')).toBe(false)
   })
 
-  it('fails closed in production until an account is explicitly listed', () => {
+  it('🛑 is open to everyone in production, with or without the setting', () => {
     vi.stubEnv('RAILWAY_ENVIRONMENT_NAME', 'production')
-    vi.stubEnv('SURVIVOR_RELEASE_ACCESS', '')
+    vi.stubEnv('SURVIVOR_RESERVED_USER_IDS', '')
+    for (const setting of ['', 'public']) {
+      vi.stubEnv('SURVIVOR_RELEASE_ACCESS', setting)
+      expect(canCreateSurvivorInRelease('anyone'), setting).toBe(true)
+      expect(canAccessReservedSurvivorLeague(pilotSettings, 'anyone'), setting).toBe(true)
+      expect(isReservedSurvivorLeague(pilotSettings), setting).toBe(false)
+    }
+  })
+
+  it('closes when told to, until an account is explicitly listed', () => {
+    vi.stubEnv('SURVIVOR_RELEASE_ACCESS', 'reserved')
     vi.stubEnv('SURVIVOR_RESERVED_USER_IDS', '')
     expect(canCreateSurvivorInRelease('pilot')).toBe(false)
     expect(canCreateSurvivorInRelease(null)).toBe(false)

@@ -51,8 +51,8 @@ describe('NFL plan calendar', () => {
     expect(planWeekForInstant('NFL', 2026, new Date('2026-08-13T23:00:00Z'))).toBeNull()
     expect(planWeekForInstant('NFL', 2026, new Date(`${planRegularSeasonLastDay('NFL', 2026)}T12:00:00Z`))).toBe(18)
     expect(planWeekWindow('NFL', 2026, 19)).toBeNull()
-    expect(planWeekForInstant('NFL', 2027, new Date('2027-09-15T00:00:00Z'))).toBeNull()
-    expect(planSeasonOpener('NFL', 2027)).toBeNull()
+    expect(planWeekForInstant('NFL', 2028, new Date('2028-09-15T00:00:00Z'))).toBeNull()
+    expect(planSeasonOpener('NFL', 2028)).toBeNull()
   })
 
   it('NBA and NHL still use the daily-sport calendar unchanged', () => {
@@ -69,6 +69,49 @@ describe('NFL plan calendar', () => {
     expect(planWeekWindow('SOCCER', 2026, 10)).toEqual(resolveDailySportWeekWindow('SOCCER', 2026, 10))
     expect(planWeekWindow('NCAAF', 2026, 13)).not.toBeNull()
     expect(planWeekWindow('NCAAF', 2026, 14)).toBeNull()
+  })
+})
+
+/**
+ * 2027 went on file on 2026-12-30, before its games were published. These are the published boundaries each week has
+ * to hold; the kickoff-by-kickoff check above joins them once the games load.
+ */
+describe('2027 football', () => {
+  const week = (sport: 'NFL' | 'NCAAF', at: string) => planWeekForInstant(sport, 2027, new Date(at))
+
+  it('NFL: the week after Labor Day is week 1 and January 9, 2028 is week 18', () => {
+    expect(survivorSeasonDatesOnFile('NFL', 2027)).toBe(true)
+    expect(week('NFL', '2027-09-06T17:00:00Z')).toBeNull() // Labor Day
+    expect(week('NFL', '2027-09-09T00:20:00Z')).toBe(1) // Wednesday night
+    expect(week('NFL', '2027-09-12T17:00:00Z')).toBe(1)
+    expect(week('NFL', '2027-09-14T00:15:00Z')).toBe(1) // Monday night
+    expect(week('NFL', '2027-11-25T17:30:00Z')).toBe(12) // Thanksgiving
+    expect(planRegularSeasonLastDay('NFL', 2027)).toBe('2028-01-09')
+    expect(week('NFL', '2028-01-10T01:20:00Z')).toBe(18)
+    expect(planWeekWindow('NFL', 2027, 18)).not.toBeNull()
+    expect(planWeekWindow('NFL', 2027, 19)).toBeNull()
+  })
+
+  /** The Saturdays numbered 1 to 14 on the SEC's 2027 composite schedule. */
+  it.each([
+    [1, '2027-08-28'], [2, '2027-09-04'], [3, '2027-09-11'], [4, '2027-09-18'], [5, '2027-09-25'], [6, '2027-10-02'], [7, '2027-10-09'],
+    [8, '2027-10-16'], [9, '2027-10-23'], [10, '2027-10-30'], [11, '2027-11-06'], [12, '2027-11-13'], [13, '2027-11-20'], [14, '2027-11-27'],
+  ])('college: week %i is Saturday %s', (n, saturday) => {
+    expect(week('NCAAF', saturday + 'T17:00:00Z')).toBe(n)
+    expect(week('NCAAF', new Date(Date.parse(saturday + 'T03:30:00Z') + 86_400_000).toISOString())).toBe(n) // the late game
+  })
+
+  it('college: 14 weeks from the first Thursday, while 2026 keeps its 13', () => {
+    expect(week('NCAAF', '2027-08-26T23:00:00Z')).toBe(1)
+    expect(planWeekWindow('NCAAF', 2027, 14)).not.toBeNull()
+    expect(planWeekWindow('NCAAF', 2027, 15)).toBeNull()
+    expect(planWeekWindow('NCAAF', 2026, 14)).toBeNull()
+  })
+
+  it.each([['NFL', 24, 18], ['NCAAF', 20, 14]] as const)('a %s Survivor season for %i managers created today runs to week %i and reads back', (sport, castSize, last) => {
+    const plan = buildSurvivorFullSeasonPlan({ sport, season: 2027, castSize, now: new Date('2026-12-30T17:00:00Z') })
+    expect([plan.startWeek, plan.endWeek]).toEqual([1, last])
+    expect(readSurvivorFullSeasonPlan({ survivor_full_season_plan: plan })).toEqual(plan)
   })
 })
 

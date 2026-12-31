@@ -44,7 +44,7 @@ Update this file as work lands — it replaces the founder-reported table in the
 | Trades | Chimmy uses engine numbers | (Phase 5 goal) | **Partly** | ~40 tools (`lib/chimmy/tools/chimmyTools.ts`), grade letters must come from the engine (`tradeGradeCheck.ts`). Free-text numbers are checked by a second model that **lets the answer through if the check fails** (`decisionAnswerCheck.ts`). |
 | Data | Unified data layer | Built | **Partly** | An adapter interface exists (`lib/sports-data-gateway/adapter.ts`) but only 4 providers implement it; real ingestion is per-provider (`lib/workers/providers/*`). Season-awareness lives inside each handler, not in the schedule. |
 | Data | Canonical player IDs | (Phase 1) | **Exists, incomplete** | `PlayerIdentityMap` (`prisma/schema.prisma:366`) + `PlayerProviderIdentity` (:18598). **No Yahoo column.** |
-| Formats | Guilly, Survivor, Zombie | In progress | **Selectable** | Survivor is gated in production unless `SURVIVOR_RELEASE_ACCESS=public` (`lib/survivor/reservedRelease.ts:11-18`). |
+| Formats | Guilly, Survivor, Zombie | In progress | **Selectable** | Survivor and Survivor Guilly are open to everyone; only `SURVIVOR_RELEASE_ACCESS=reserved` closes them (`lib/survivor/reservedRelease.ts`). |
 | Formats | Big Brother, Pirate | Unverified | **Selectable** | — |
 | Formats | King Buffalo Tournament | Unverified | **Selectable elsewhere** | Created at `/tournament-hub/new`, not in the wizard. |
 | Formats | King of the Hill | Built | **Selectable** | A Redraft or Keeper league with `leagueVariant = king_of_the_hill`, all seven sports. Engine in `lib/king-of-the-hill/`; public page `/formats/king-of-the-hill`. |

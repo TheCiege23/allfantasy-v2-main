@@ -28,7 +28,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const PRESET: Record<string, string> = { NBA: 'nba_points', NHL: 'nhl_points', MLB: 'mlb_points', NFL: 'half_ppr' }
+const PRESET: Record<string, string> = { NBA: 'nba_points', NHL: 'nhl_points', MLB: 'mlb_points', NFL: 'half_ppr', NCAAF: 'ncaaf_ppr' }
 const guilly = (sport: string, over: Partial<CreateLeagueV2State> = {}): CreateLeagueV2State =>
   ({ ...DEFAULT_V2_STATE, sport, leagueType: 'survivor_guillotine', leagueTypeTouched: true, teamCount: 22, name: 'SG', nameTouched: true,
     scoringPresetId: PRESET[sport], draftScheduleLater: true, ...over }) as CreateLeagueV2State
@@ -55,6 +55,15 @@ describe('who runs a Survivor Guilly season', () => {
     expect(saved.kind === 'ok' && Object.keys(saved.calendar ?? {}).length).toBeGreaterThan(5)
   })
 
+  it.each([['NFL', 17, '2028-01-04'], ['NCAAF', 14, '2027-11-30']] as const)('🛑 AllFantasy can run a 2027 %s season: %i weeks, over by %s', async (sport, weeks, over) => {
+    expect(survivorGuillySeasonForWizard(guilly(sport))).toMatchObject({ handsOff: true, unavailable: null })
+    const saved = resolveSGCreateConfig(await sent(guilly(sport)))
+    expect(saved).toMatchObject({ kind: 'ok', config: { championshipPeriod: weeks, eliminationPlan: { firstPeriod: 1 } } })
+    const calendar = saved.kind === 'ok' ? saved.calendar ?? {} : {}
+    expect(Object.keys(calendar)).toHaveLength(weeks)
+    expect(calendar[weeks].scoringEndsAt.slice(0, 10)).toBe(over)
+  })
+
   it('"I run it" sends exactly what the screen sent before', async () => {
     const body = await sent(guilly('NBA', { survivorGuillotineRunBy: 'commissioner', survivorGuillotineTribeCount: 3 }))
     expect(body.conceptSetup.survivorGuillotineTribeCount).toBe(3)
@@ -64,10 +73,12 @@ describe('who runs a Survivor Guilly season', () => {
   })
 
   it.each([
-    ['a season with no dates yet', guilly('NFL'), 'no_dates'],
-    ['a size with no equal tribes', guilly('NBA', { teamCount: 23 }), 'uneven_tribes'],
-    ['too few weeks for the size', guilly('NBA', { teamCount: 30 }), 'season_too_short'],
-  ] as const)('falls back to the commissioner for %s, and says why', async (_name, state, reason) => {
+    // December 2027: new NFL leagues join 2028.
+    ['a season with no dates yet', guilly('NFL'), 'no_dates', '2027-12-30T15:00:00Z'],
+    ['a size with no equal tribes', guilly('NBA', { teamCount: 23 }), 'uneven_tribes', '2026-12-30T15:00:00Z'],
+    ['too few weeks for the size', guilly('NBA', { teamCount: 30 }), 'season_too_short', '2026-12-30T15:00:00Z'],
+  ] as const)('falls back to the commissioner for %s, and says why', async (_name, state, reason, today) => {
+    vi.setSystemTime(new Date(today))
     expect(survivorGuillySeasonForWizard(state)).toMatchObject({ handsOff: false, unavailable: reason })
     const { getByTestId } = render(<LeagueBasicsStep state={state} onChange={vi.fn()} fieldErrors={{}} />)
     const blocked = getByTestId('g30-sg-run-allfantasy') as HTMLButtonElement
@@ -81,7 +92,7 @@ describe('who runs a Survivor Guilly season', () => {
 
   it('🛑 every size it offers for every sport is one the server accepts, whichever choice is made', async () => {
     const seen = { handsOff: 0, commissioner: 0 }
-    for (const sport of ['NFL', 'NBA', 'NHL', 'MLB'] as const) {
+    for (const sport of ['NFL', 'NCAAF', 'NBA', 'NHL', 'MLB'] as const) {
       for (const teamCount of sgCreateTeamCounts(sport)) {
         for (const survivorGuillotineTribeCount of [2, 3, 4]) {
           const season = survivorGuillySeasonForWizard(guilly(sport, { teamCount, survivorGuillotineTribeCount }))

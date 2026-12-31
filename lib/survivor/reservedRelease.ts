@@ -8,9 +8,13 @@ export function isSurvivorReleaseConcept(concept: string | null | undefined): bo
   return normalized?.formatId === 'survivor' || normalized?.aliasTags.includes('survivor_guillotine') === true
 }
 
+/**
+ * Survivor and Survivor Guilly are open to everyone (owner, 2026-12-30). Production used to be closed unless a
+ * setting said `public`, so losing that one setting would have hidden both formats and locked managers out of
+ * leagues in play. Now only `SURVIVOR_RELEASE_ACCESS=reserved` closes them.
+ */
 export function isSurvivorReleaseRestricted(): boolean {
   return process.env.SURVIVOR_RELEASE_ACCESS === 'reserved'
-    || (process.env.RAILWAY_ENVIRONMENT_NAME === 'production' && process.env.SURVIVOR_RELEASE_ACCESS !== 'public')
 }
 
 export function canCreateSurvivorInRelease(userId: string | undefined | null): boolean {
