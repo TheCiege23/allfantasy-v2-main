@@ -104,6 +104,9 @@ export function starterGameStates(
 
 const FINAL_STATUS = /^(final|finished|completed?|status_final|status_final_ot)$/
 
+/** A slot nobody played in: what a moved game leaves at its OLD kickoff. Never a live status. */
+const UNPLAYED_STATUS = /^(scheduled|pre|not_started|status_scheduled|cancell?ed|postponed|status_cancell?ed|status_postponed)$/
+
 /**
  * Where each starter's real-world game stands THIS fantasy week.
  *
@@ -165,6 +168,15 @@ export function weekGameStates(
  *
  * Several sources describe each game and can disagree while one lags, so each fixture is read
  * from its NEWEST row. No regular-season fixture at all means "not known to be finished" — false.
+ *
+ * ⚠ A MOVED GAME LEAVES ITS OLD KICKOFF BEHIND, and a fixture is keyed on its kickoff, so the old slot
+ * reads as a second game that never finishes. Measured 2026-12-30: week 16 had all sixteen games final
+ * and still read as unfinished, held open by six old rows of four moved games (`scheduled` in one
+ * source, `cancelled` in another). Two clubs meet at most once in a week, so an unplayed slot is
+ * answered by a final between the SAME two clubs. Anything else still holds the week open: a live row,
+ * an unknown status, or a called-off game with no final of its own.
+ *
+ * Pass ONE week's games, as every caller does: across weeks, a rematch would answer for its first game.
  */
 export function weekFinished(games: Game[]): boolean {
   const key = (g: Game) => {
@@ -187,5 +199,10 @@ export function weekFinished(games: Game[]): boolean {
     }
   }
   if (newest.size === 0) return false
-  return [...newest.values()].every((g) => FINAL_STATUS.test(String(g.status ?? '').toLowerCase()))
+  const statusOf = (g: Game) => String(g.status ?? '').toLowerCase()
+  const clubsWithFinal = new Set<string>()
+  for (const g of newest.values()) if (FINAL_STATUS.test(statusOf(g))) clubsWithFinal.add(key(g)!.clubs)
+  return [...newest.values()].every(
+    (g) => FINAL_STATUS.test(statusOf(g)) || (UNPLAYED_STATUS.test(statusOf(g)) && clubsWithFinal.has(key(g)!.clubs)),
+  )
 }
