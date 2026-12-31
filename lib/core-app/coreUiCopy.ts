@@ -1358,6 +1358,8 @@ const spanish: Record<string, string> = {
   'Keep him in — no backup': 'Mantenlo: no hay suplente',
   'Bench is right': 'La banca es lo correcto',
   'He is ruled out.': 'Está descartado.',
+  'He is doubtful.': 'Es muy dudoso.',
+  'He is doubtful, and no bench player here can come in for him now.': 'Es muy dudoso, y ningún jugador de la banca puede entrar por él ahora.',
   'He has no game this week.': 'No juega esta semana.',
   'He has no game this week, and no bench player here can come in for him now.': 'No juega esta semana, y ningún jugador de la banca puede entrar por él ahora.',
   'His game has started — nothing can move now.': 'Su partido ya empezó: ya no se puede mover nada.',
@@ -1694,6 +1696,11 @@ const spanishPatterns: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
     (m) => `Está descartado. ${m[1]} es tu mejor opción de la banca aquí (${m[2]} proyectados con la puntuación de esta liga).`,
   ],
   [/^He is ruled out\. (.+) is your best bench option here\.$/, (m) => `Está descartado. ${m[1]} es tu mejor opción de la banca aquí.`],
+  [
+    /^He is doubtful\. (.+) is your best bench option here \((-?[\d.]+) projected under this league's scoring\)\.$/,
+    (m) => `Es muy dudoso. ${m[1]} es tu mejor opción de la banca aquí (${m[2]} proyectados con la puntuación de esta liga).`,
+  ],
+  [/^He is doubtful\. (.+) is your best bench option here\.$/, (m) => `Es muy dudoso. ${m[1]} es tu mejor opción de la banca aquí.`],
   [
     /^He has no game this week\. (.+) is your best bench option here \((-?[\d.]+) projected under this league's scoring\)\.$/,
     (m) => `No juega esta semana. ${m[1]} es tu mejor opción de la banca aquí (${m[2]} proyectados con la puntuación de esta liga).`,

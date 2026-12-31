@@ -28,6 +28,10 @@ vi.mock('@/components/i18n/LanguageProviderClient', () => ({ useOptionalLanguage
 
 import PlayerFinder from '@/components/core-app/screens/PlayerFinder'
 import type { PlayerDetail } from '@/lib/core-app/playerFinder'
+import { leagueCardAdvice, lineupStanding, lineupTone } from '@/lib/core-app/leagueCardAdvice'
+import { readiness } from '@/lib/core-app/playerMoves'
+import { standingFor } from '@/lib/player-page/standing'
+import { buildYourLeagues } from '@/lib/player-page/yourLeagues'
 
 /** Wednesday 2026-12-30, 3:00pm ET: football week 17 has not started, basketball and hockey play tonight. */
 const NOW = '2026-12-30T20:00:00.000Z'
@@ -155,6 +159,59 @@ describe.each(SPORTS)('%s: the button says what the advice says', (sport) => {
     expect(only(detail(sport, [{ place: 'STARTER', bench: [{ name: 'Tank Bigsby', delta: -4 }] }], { status: 'Questionable' }))).toMatchObject({ button: LINEUP, filled: false, say: expect.stringContaining('have Tank Bigsby ready') })
   })
 
+  it('doubtful: he is not expected to play, so never "Start him" and never "Keep him in"', () => {
+    const bench = detail(sport, [{ place: 'BENCH', over: { name: 'Rachaad White', delta: 6.1 } }], { status: 'Doubtful' })
+    expect(only(bench)).toEqual({ button: LINEUP, filled: false, say: 'Leave him on your bench.' })
+    const starter = detail(sport, [{ place: 'STARTER', bench: [{ name: 'Tank Bigsby', delta: -4 }] }], { status: 'Doubtful' })
+    expect(only(starter)).toEqual({ button: 'Bench Example in Sleeper', filled: true, say: 'Take him out and start Tank Bigsby.' })
+    // Further down the page he is called what the report calls him, not "ruled out".
+    const call = show(starter).querySelector('.af-pf-call')!
+    expect(call.getAttribute('data-kind')).toBe('sit')
+    expect(call.textContent).toContain('He is doubtful. Tank Bigsby is your best bench option here')
+    expect(call.textContent).not.toContain('ruled out')
+    cleanup()
+    expect(only(detail(sport, [{ place: 'IR SLOT' }], { status: 'Doubtful' }))).toEqual({ button: LINEUP, filled: false, say: 'Leave him on IR.' })
+    expect(show(detail(sport, [{ place: 'IR SLOT' }], { status: 'Doubtful' })).textContent).not.toMatch(/off IR/)
+  })
+
+  it('probable or available: he plays, so no "if he plays"', () => {
+    for (const status of ['Probable', 'Available']) {
+      const card = only(detail(sport, [{ place: 'BENCH', over: { name: 'Rachaad White', delta: 6.1 } }], { status }))
+      expect(card, status).toMatchObject({ button: 'Start Example in Sleeper', filled: true })
+      expect(card.say, status).not.toMatch(/^If he plays/)
+    }
+  })
+
+  it('🛑 every injury word gets the answer /players/<name> gives', () => {
+    const now = new Date(nowFor(sport))
+    const leagues: League[] = [
+      { place: 'STARTER', bench: [{ name: 'Lower', delta: -3 }] },
+      { place: 'STARTER', bench: [{ name: 'Higher', delta: 3 }] },
+      { place: 'BENCH', over: { name: 'Weaker', delta: 3 } },
+      { place: 'BENCH' },
+      { place: 'IR SLOT' },
+      { place: 'TAXI' },
+    ]
+    for (const status of ['Active', 'Available', 'Probable', 'Questionable', 'Day-To-Day', 'GTD', 'Doubtful', 'Out', 'IR', '60-day IL', 'PUP', 'NFI', 'Suspension', 'Suspended', 'COV']) {
+      const page = standingFor({
+        sport, sourceAvailable: true, feedStale: false, ambiguous: false, now,
+        fact: { status, type: 'Knee', reportedAt: new Date(now.getTime() - 3_600_000), fetchedAt: now, ageHours: 1, stale: false },
+      })
+      expect(lineupStanding(status, true), status).toBe(page.kind)
+      for (const locked of [false, true]) {
+        const d = detail(sport, leagues, { status })
+        const theirs = buildYourLeagues({
+          detail: d, leagueCount: leagues.length, locked, nowIso: nowFor(sport),
+          facts: { sport, team: d.player.team, standing: page, schedule: { state: 'unknown', game: null, next: null, week: null } },
+        })
+        if (theirs.state !== 'ready') throw new Error(theirs.state)
+        const mine = leagueCardAdvice({ detail: d, standing: lineupStanding(status, true), gameState: null, locked, nowIso: nowFor(sport) })
+        expect(mine.size).toBe(leagues.length)
+        for (const row of theirs.rows) expect(mine.get(row.leagueId), `${status} ${row.leagueId}`).toEqual({ place: row.place, advice: row.advice, act: row.act, doubt: row.doubt, link: row.link })
+      }
+    }
+  })
+
   it('on IR: off it once he can play, left there while he is out', () => {
     expect(only(detail(sport, [{ place: 'IR SLOT' }]))).toMatchObject({ button: 'Move Example off IR in Sleeper', filled: true })
     expect(only(detail(sport, [{ place: 'IR SLOT' }], { status: 'Out' }))).toEqual({ button: LINEUP, filled: false, say: 'Leave him on IR.' })
@@ -193,7 +250,7 @@ describe.each(SPORTS)('%s: the button says what the advice says', (sport) => {
       { place: 'BENCH', over: { name: 'Stronger', delta: -3 } },
     ]
     let compared = 0
-    for (const status of [null, 'Questionable', 'Doubtful', 'Out', 'IR', 'Suspended']) {
+    for (const status of [null, 'Questionable', 'Doubtful', 'Out', 'IR', 'Suspended', 'Probable', 'Day-To-Day']) {
       for (const team of [CLUB[sport][0], null]) {
         for (const live of sport === 'NFL' ? [false] : [false, true]) {
           for (const league of places) {
@@ -212,7 +269,20 @@ describe.each(SPORTS)('%s: the button says what the advice says', (sport) => {
         }
       }
     }
-    expect(compared).toBe(sport === 'NFL' ? 84 : 168)
+    expect(compared).toBe(sport === 'NFL' ? 112 : 224)
+  })
+})
+
+describe('an injury word nobody has taught the app', () => {
+  it('is never read as healthier than the chip beside his name', () => {
+    const rank = { good: 0, warn: 1, bad: 2 }
+    for (const status of ['I.L.', 'Susp', 'Sidelined', 'Elbow', 'Lower Body', 'Week-To-Week', 'LTIR', 'Undisclosed', 'Illness', 'Unavailable', 'injury reserve']) {
+      const chip = readiness(status, true)!.tone
+      const said = lineupTone(lineupStanding(status, true))!
+      expect(rank[said], `${status}: chip ${chip}, advice ${said}`).toBeGreaterThanOrEqual(rank[chip])
+      expect(said, status).not.toBe('good')
+    }
+    expect(lineupStanding('Out', false)).toBe('unsure')
   })
 })
 

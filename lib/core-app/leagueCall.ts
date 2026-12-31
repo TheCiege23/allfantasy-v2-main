@@ -3,7 +3,9 @@ import { lineupFixLink, type PlatformLink } from './platformLinks'
 import type { LeagueImpact, ReplacementOption } from './playerImpact'
 import { playerLock, type Kickoffs } from './swapLegality'
 import type { MoveTone } from './playerMoves'
+import { isRuledOut } from './injuryStatus'
 import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
+import { statusKind } from '@/lib/player-page/standing'
 import { messagesFor } from '@/lib/i18n/messages'
 import { leagueCallsMessages } from './messages/leagueCalls'
 
@@ -69,9 +71,17 @@ export function inactiveListClock(team: string | null, kickoffs: Kickoffs): stri
   return Number.isFinite(t) ? kickoffClock(new Date(t - 90 * 60_000).toISOString()) : null
 }
 
+/**
+ * He will not play, so he is nobody's replacement. Read with the shared rules: a word list of its own here knew
+ * "Suspended" but not the feed's "Suspension", nor "60-day IL" or "PUP".
+ */
+function willNotPlay(status: string | null | undefined): boolean {
+  return isRuledOut(status) || ['out', 'ir', 'suspended', 'doubtful'].includes(statusKind(status))
+}
+
 /** The best bench player who can come in now: BENCH only (IR/taxi cannot start directly), not locked, not himself hurt. */
 function bestMovable(options: readonly ReplacementOption[], kickoffs: Kickoffs, nowIso: string): ReplacementOption | null {
-  const movable = options.filter((o) => o.from === 'BENCH' && !playerLock(o.team, kickoffs, nowIso).locked && !/\b(out|ir|doubtful|suspended)\b/i.test(o.injuryStatus ?? ''))
+  const movable = options.filter((o) => o.from === 'BENCH' && !playerLock(o.team, kickoffs, nowIso).locked && !willNotPlay(o.injuryStatus))
   if (movable.length === 0) return null
   return [...movable].sort((a, b) => (b.afPoints ?? -Infinity) - (a.afPoints ?? -Infinity))[0] ?? null
 }
@@ -88,12 +98,14 @@ export function leagueCall(args: {
    * none this week (`idle`: a bye, or no club). Left out, the call is what it was.
    */
   gameState?: 'live' | 'idle' | null
+  /** The report says "doubtful". He comes out like a man who is ruled out, but he is not called that. */
+  doubtful?: boolean
 }): LeagueCall {
   const { impact, player, kickoffs, nowIso } = args
   const idle = args.gameState === 'idle'
   const readinessTone = idle ? 'bad' : args.readinessTone
   /** Why he cannot be in a lineup. An injury is said first: it outlasts a bye. */
-  const gone = idle && args.readinessTone !== 'bad' ? 'He has no game this week' : 'He is ruled out'
+  const gone = idle && args.readinessTone !== 'bad' ? 'He has no game this week' : args.doubtful ? 'He is doubtful' : 'He is ruled out'
   const base = {
     leagueId: impact.leagueId,
     leagueName: impact.leagueName,

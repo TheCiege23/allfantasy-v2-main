@@ -59,6 +59,27 @@ const HURT: ReadonlySet<StandingKind> = new Set(['out', 'ir', 'suspended', 'doub
 /** The report says he will miss the game, or may. */
 export const isHurt = (standing: Standing): boolean => HURT.has(standing.kind)
 
+const wordOf = (status: string): string =>
+  status
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .trim()
+
+/**
+ * What the report's own word means for playing, whatever its age. The one reading of injury words for start and
+ * sit advice: `standingFor` uses it here, and the Player Finder uses it for its cards (leagueCardAdvice.ts). A
+ * word that names no problem is `clear`.
+ */
+export function statusKind(status: string | null | undefined): Extract<StandingKind, 'out' | 'ir' | 'suspended' | 'doubtful' | 'questionable' | 'probable' | 'clear'> {
+  const word = wordOf(status ?? '')
+  if (word === 'PROBABLE') return 'probable'
+  const badge = rosterBadgeStatus(status)
+  if (badge === 'healthy') return 'clear'
+  if (badge === 'ir') return 'ir'
+  if (badge === 'out') return /\bSUS|SSPD/.test(word) ? 'suspended' : 'out'
+  return /DOUBTFUL/.test(word) ? 'doubtful' : 'questionable'
+}
+
 const bare = (kind: StandingKind): Standing => ({ kind, wording: null, reason: { kind: 'none' }, reportedAt: null })
 
 export function standingFor(args: {
@@ -80,28 +101,21 @@ export function standingFor(args: {
   const notListed = bare(/inactive|reserve|unable to perform/i.test(args.rosterStatus ?? '') ? 'inactive' : 'clear')
   if (!fact?.status) return notListed
 
-  const word = fact.status
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, ' ')
-    .trim()
-  const badge = rosterBadgeStatus(fact.status)
-  const probable = word === 'PROBABLE'
-  if (badge === 'healthy' && !probable) return notListed
+  const word = wordOf(fact.status)
+  const kind = statusKind(fact.status)
+  if (kind === 'clear') return notListed
   // Past this age it is last season's news, whatever day we fetched it.
   if (fact.ageHours > INJURY_PRIOR_SEASON_AFTER_HOURS) return notListed
 
   if (fact.stale) {
     const stillListed = (now.getTime() - fact.fetchedAt.getTime()) / 3_600_000 <= STILL_LISTED_HOURS
     if (!stillListed) return bare('unsure')
-    const shortLived = badge === 'q' || probable || (badge === 'out' && args.sport === 'NFL')
+    const shortLived = kind === 'doubtful' || kind === 'questionable' || kind === 'probable' || ((kind === 'out' || kind === 'suspended') && args.sport === 'NFL')
     if (shortLived && fact.ageHours > SHORT_LIVED_HOURS) return bare('unsure')
   }
 
   const said = { reason: injuryReason(fact.type), reportedAt: fact.reportedAt.toISOString() }
-  if (probable) return { kind: 'probable', wording: null, ...said }
-  if (badge === 'ir') return { kind: 'ir', wording: null, ...said }
-  if (badge === 'out') return { kind: /\bSUS|SSPD/.test(word) ? 'suspended' : 'out', wording: null, ...said }
-  if (/DOUBTFUL/.test(word)) return { kind: 'doubtful', wording: null, ...said }
+  if (kind !== 'questionable') return { kind, wording: null, ...said }
   const wording = /DAY TO DAY|\bDTD\b/.test(word) ? 'dayToDay' : /\bGTD\b|GAME TIME/.test(word) ? 'gameTime' : 'questionable'
-  return { kind: 'questionable', wording, ...said }
+  return { kind, wording, ...said }
 }

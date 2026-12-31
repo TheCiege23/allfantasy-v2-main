@@ -85,7 +85,7 @@ import { PhoneSearchDock } from '@/components/core-app/player-finder/PhoneSearch
 import { MatchPositionFilter, matchPositions } from '@/components/core-app/player-finder/MatchPositionFilter'
 import { redraftCorePosTone } from '@/lib/core-app/redraftCoreMyTeam'
 import { buildLeagueCards } from '@/lib/core-app/leagueActions'
-import { leagueCardAdvice } from '@/lib/core-app/leagueCardAdvice'
+import { leagueCardAdvice, lineupStanding, lineupTone } from '@/lib/core-app/leagueCardAdvice'
 import { isTeamDefense } from '@/lib/player-page/positions'
 import { ExposureChip, FormSpark } from '@/components/core-app/player-finder/PlayerFunChips'
 import { CoinFlips, type FlipLink } from '@/components/core-app/player-finder/CoinFlips'
@@ -631,7 +631,10 @@ export function PlayerFinder({
    */
   const gameState: 'live' | 'idle' | null =
     detail?.nextGames?.available && detail.nextGames.data.live ? 'live' : detail && (!detail.player.team || byeState === 'bye' || byeState === 'no-game') ? 'idle' : null
-  const moves: PlayerMove[] = detail
+  // Can he play, for every start and sit answer below. The chip beside his name keeps its own words (`ready`).
+  const standing = lineupStanding(injuryStatus, detail?.injury.available === true)
+  const playTone = lineupTone(standing)
+  const composedMoves: PlayerMove[] = detail
     ? composePlayerMoves({
         playerName: detail.player.name,
         injuryStatus,
@@ -643,10 +646,12 @@ export function PlayerFinder({
         kickoffs: detail.kickoffs ?? {},
         nowIso,
         playerTeam: detail.player.team,
-        // Ruled out he keeps his old projection, and mid-game he cannot be moved: either way, not "swap him in".
-        notPlaying: gameState !== null || readiness(injuryStatus, detail.injury.available)?.tone === 'bad',
+        // Out, he keeps his old projection, and mid-game he cannot be moved: either way, not "swap him in".
+        notPlaying: gameState !== null || playTone === 'bad',
       })
     : []
+  // Off IR only when he can play now, which is what his league card says too.
+  const moves = composedMoves.filter((m) => m.parts?.kind !== 'ir' || (gameState === null && playTone !== 'bad'))
   const moveByLeague = new Map<string, PlayerMove>()
   for (const m of moves) if (m.tone !== 'good' && !moveByLeague.has(m.leagueId)) moveByLeague.set(m.leagueId, m)
   const readyBase = detail ? readiness(injuryStatus, detail.injury.available) : null
@@ -692,17 +697,16 @@ export function PlayerFinder({
    * league where he is free, each with its one-tap move. Cross-league view only — a held league
    * already has its ownership card and the sticky bar. On a phone they replace the table.
    */
-  const readinessTone = ready?.tone ?? null
   const leagueCards =
     detail && signedIn && !leagueMode && detail.leagues.available
       ? buildLeagueCards(shownRows.map((r) => r.slot), freeAgentBids?.rows ?? [], {
-          advice: leagueCardAdvice({ detail, readinessTone, gameState, locked: depthLocked, nowIso }),
-          ruledOut: readinessTone === 'bad',
+          advice: leagueCardAdvice({ detail, standing, gameState, locked: depthLocked, nowIso }),
+          ruledOut: ready?.tone === 'bad',
         })
       : []
   const cardProj: Record<string, string | null> = {}
   // No number for a man who is not playing: beside "take him out" it reads as though he might.
-  const outThisWeek = readinessTone === 'bad' || gameState === 'idle'
+  const outThisWeek = playTone === 'bad' || gameState === 'idle'
   for (const r of leagueRows) cardProj[r.slot.leagueId] = !outThisWeek && r.impact?.afPoints.available ? r.impact.afPoints.data.points.toFixed(1) : null
   const ac = leagueActionsCopy(language)
   /*
@@ -1843,10 +1847,11 @@ export function PlayerFinder({
                   leagueCall({
                     impact: i,
                     player: { sleeperId: detail.player.sleeperId!, name: detail.player.name, team: detail.player.team },
-                    readinessTone: ready?.tone ?? null,
+                    readinessTone: playTone,
                     kickoffs: detail.kickoffs ?? {},
                     nowIso,
                     gameState,
+                    doubtful: standing === 'doubtful',
                   }),
                 )}
             />
