@@ -7,8 +7,9 @@
  * absent = DEFAULT_PLAYER_NEWS_LEVEL). Pure and client-safe: the settings screen renders the
  * definitions from here and every player-news sender routes through `routePlayerNews`.
  *
- * `starters` and `roster` are retained for saved profiles, but both now mean on:
- * relevant player news reaches push and the in-app bell. `off` still silences it.
+ * `starters` and `roster` are retained for saved profiles, but both now mean on: news that can change a
+ * lineup, and news about players and teams they follow, reaches the phone. Other news about their own
+ * players is the in-app bell only (`BELL_ONLY`, lib/notifications/playerNewsGate.ts). `off` silences it all.
  */
 
 export type PlayerNewsLevel = 'starters' | 'roster' | 'off'

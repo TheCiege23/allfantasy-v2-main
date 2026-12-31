@@ -207,7 +207,7 @@ describe('what a hosted manager gets', () => {
     injured(sport)
     await notifySyncedInjuries(sport)
     expect(sentTo(`manual-${sport}`)).toMatchObject([{ category: 'lineup_alerts', title: `🚨 ${NAME} is OUT — your lineup options`, skipChannels: { sms: true } }])
-    expect(sentTo('bench')).toMatchObject([{ category: 'injury_alerts', skipChannels: { sms: true, email: true } }])
+    expect(sentTo('bench')).toMatchObject([{ category: 'injury_alerts', skipChannels: { sms: true, email: true, push: true } }])
     expect(sent()).toHaveLength(2)
   })
 })
@@ -369,7 +369,7 @@ describe('NBA leagues imported from Sleeper', () => {
     starOut()
     await notifySyncedInjuries('NBA')
     expect(sentTo('hoops')).toMatchObject([{ category: 'lineup_alerts', title: `🚨 ${STAR} is OUT — your lineup options`, skipChannels: { sms: true } }])
-    expect(sentTo('benched')).toMatchObject([{ category: 'injury_alerts', skipChannels: { sms: true, email: true } }])
+    expect(sentTo('benched')).toMatchObject([{ category: 'injury_alerts', skipChannels: { sms: true, email: true, push: true } }])
     expect(sent()).toHaveLength(2)
   })
   it('the lineup check is given his id in his own sport', async () => {

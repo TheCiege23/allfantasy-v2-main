@@ -83,3 +83,14 @@ rules and the wording are in `lib/notifications/lineupImpactCopy.ts`.
 - **Player news "Off"** still silences all of it.
 - **Followers and team followers** keep their own routing from section 1.
 
+**Restated by the owner on 2026-12-31.** On 2026-11-01 every push in the last row had been switched back on,
+so 350 to 700 of these a day were still sent as pushes. The last row is `BELL_ONLY` in
+`lib/notifications/playerNewsGate.ts`, and both senders use it. It also covers news that is not an injury:
+
+| Other news about a player on your team | Starter | Bench, IR, taxi |
+|---|---|---|
+| Suspended or released (he cannot play) | Push + bell | Bell only |
+| Trade, signing and everything else | Bell only | Bell only |
+
+News that is not an injury still goes into the once-a-day Roster news email.
+
