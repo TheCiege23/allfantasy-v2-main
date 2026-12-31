@@ -19,6 +19,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { rateLimit, getClientIp } from '@/lib/rate-limit'
+import { playsByDate } from '@/lib/af-projections/dateSports'
 import { listAfProjections } from '@/lib/af-projections/readAfProjections'
 import { loadLeaguePlayerMetrics } from '@/lib/af-projections/leaguePlayerMetrics'
 import { authorizeLeagueRead } from '@/lib/decision-os/leagueReadAuthorization'
@@ -109,6 +110,8 @@ export async function GET(req: NextRequest) {
         // REST OF SEASON, or null. Never coerce to 0 — see the reader.
         restOfSeason: r.rosProjection,
         restOfSeasonWeeks: r.rosWeeksRemaining,
+        // Football counts weeks. A sport played by date counts the games his club has left.
+        restOfSeasonUnit: playsByDate(sport) ? 'games' : 'weeks',
         confidence: r.confidenceLevel,
         reason: r.adjustmentReason,
         isOutdoorGame: r.isOutdoorGame,

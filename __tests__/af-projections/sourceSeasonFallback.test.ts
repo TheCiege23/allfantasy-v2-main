@@ -19,11 +19,11 @@ const state: {
   seasons: number[]
   linesBySeason: Record<number, unknown[]>
   /**
-   * Newest season with an UNPLAYED game, as `SportsGame` would report it. `null` is "no future
-   * game found", which is also what an offseason with next year's schedule not yet loaded looks
-   * like — the case where the clamp must stay out of the way.
+   * The last UNPLAYED game, as `SportsGame` holds it: its date, and the season number its feed gave
+   * it. `null` is "no future game found", which is also what an offseason with next year's schedule
+   * not yet loaded looks like — the case where the clamp must stay out of the way.
    */
-  scheduleBound: number | null
+  lastGame: { startTime: Date; season: number } | null
   /** Set to make the bound lookup throw, to prove the writer fails OPEN rather than stalling. */
   scheduleThrows: boolean
   /**
@@ -38,7 +38,7 @@ const state: {
   linesBySeason: {},
   idpOnlySeasons: [],
   statLineWheres: [],
-  scheduleBound: null,
+  lastGame: null,
   scheduleThrows: false,
 }
 
@@ -73,7 +73,7 @@ vi.mock('@/lib/prisma', () => ({
     sportsGame: {
       aggregate: vi.fn(async () => {
         if (state.scheduleThrows) throw new Error('schedule unavailable')
-        return { _max: { season: state.scheduleBound } }
+        return { _max: { season: state.lastGame?.season ?? null, startTime: state.lastGame?.startTime ?? null } }
       }),
     },
   },
@@ -101,7 +101,7 @@ import { assess } from '@/app/api/cron/compute-projections/route'
 beforeEach(() => {
   state.seasons = []
   state.linesBySeason = {}
-  state.scheduleBound = null
+  state.lastGame = null
   state.scheduleThrows = false
   state.idpOnlySeasons = []
   state.statLineWheres = []
@@ -267,18 +267,19 @@ describe('C — the carve-out can no longer mask a stall', () => {
  * played, plus NCAAF's first 2027 row on 09-05. `snapshotLookupKey` contains the season, so a
  * reader asking for 2026 finds none of them.
  *
- * The clamp is a BOUND, not a season authority, because neither available authority is usable:
- * `SportsGame.season` labels winter seasons by their END year where snapshots use the START year,
- * and stat-line recency is a sync artifact (finished seasons re-sync every 30 minutes). A bound
- * needs neither to agree — it only has to be an over-estimate.
+ * 🛑 AND THE FIRST CLAMP ONLY WORKED FOR BASEBALL. It read `SportsGame.season`, which numbers winter
+ * seasons by their END year where snapshots use the START year, so a coming NBA, NHL or NCAAB game
+ * agreed with the wrong answer. On 2026-10-18 and 2026-12-27 that filed 1,050 hockey and 7,983 college
+ * basketball rows under 2027. For the sports played by date it now reads the last game's DATE, and the
+ * calendar bounds it as well. Football and soccer still use the stored number.
  */
 describe('D — targetSeason is clamped to a season the sport actually plays', () => {
   it('pulls MLB back from 2027 to 2026 while 2026 still has unplayed games', async () => {
     state.seasons = [2026]
     state.linesBySeason[2026] = Array.from({ length: 5 }, (_, i) => playedLine(`p${i}`))
-    state.scheduleBound = 2026 // 143 unplayed MLB games in 2026, as prod had
+    state.lastGame = { startTime: new Date('2026-09-27T19:00:00Z'), season: 2026 } // 143 unplayed MLB games in 2026, as prod had
 
-    const r = await writeAfProjectionSnapshots({ sport: 'MLB' })
+    const r = await writeAfProjectionSnapshots({ sport: 'MLB', now: new Date('2026-09-07T12:00:00Z') })
 
     expect(r.targetSeason).toBe(2026)
     expect(r.targetSeasonClamp).toEqual({
@@ -288,16 +289,41 @@ describe('D — targetSeason is clamped to a season the sport actually plays', (
     })
   })
 
-  it('leaves the winter sports alone — their bound is HIGHER, so the clamp cannot fire', async () => {
-    // NBA/NHL/NCAAB: source 2025, fallback 2026, and SportsGame calls the 2026-27 season 2027.
+  it('leaves a winter sport alone in the summer, when the next season is the right one to name', async () => {
+    // Source 2025, fallback 2026, and SportsGame calls the 2026-27 season 2027.
     state.seasons = [2025]
     state.linesBySeason[2025] = Array.from({ length: 5 }, (_, i) => playedLine(`p${i}`))
-    state.scheduleBound = 2027
+    state.lastGame = { startTime: new Date('2027-04-11T17:00:00Z'), season: 2027 }
 
-    const r = await writeAfProjectionSnapshots({ sport: 'NBA' })
+    const r = await writeAfProjectionSnapshots({ sport: 'NBA', now: new Date('2026-08-20T12:00:00Z') })
 
     expect(r.targetSeason).toBe(2026)
     expect(r.targetSeasonClamp).toBeNull()
+  })
+
+  it.each([
+    ['NCAAB', '2026-12-27T07:50:00Z', '2027-03-07T17:00:00Z'],
+    ['NHL', '2026-10-18T07:50:00Z', '2027-04-15T23:00:00Z'],
+    ['NBA', '2026-12-30T07:50:00Z', '2027-04-11T17:00:00Z'],
+  ])('🛑 keeps %s on 2026 while 2026-27 is being played, whatever number the games carry', async (sport, now, last) => {
+    state.seasons = [2026]
+    state.linesBySeason[2026] = Array.from({ length: 5 }, (_, i) => playedLine(`p${i}`))
+    for (const season of [2026, 2027]) {
+      state.lastGame = { startTime: new Date(last), season }
+      const r = await writeAfProjectionSnapshots({ sport, now: new Date(now) })
+      expect(r.targetSeason).toBe(2026)
+      expect(r.targetSeasonClamp).toMatchObject({ from: 2027, to: 2026 })
+    }
+  })
+
+  it('still bounds a sport played by week on the season its games carry', async () => {
+    // Some soccer seasons are a calendar year, so a date alone cannot name one.
+    state.seasons = [2026]
+    state.linesBySeason[2026] = Array.from({ length: 5 }, (_, i) => playedLine(`p${i}`))
+    state.lastGame = { startTime: new Date('2027-01-19T01:00:00Z'), season: 2026 }
+    expect((await writeAfProjectionSnapshots({ sport: 'NCAAF', now: new Date('2026-10-01T12:00:00Z') })).targetSeason).toBe(2026)
+    state.lastGame = { startTime: new Date('2027-01-19T01:00:00Z'), season: 2027 }
+    expect((await writeAfProjectionSnapshots({ sport: 'NCAAF', now: new Date('2026-10-01T12:00:00Z') })).targetSeason).toBe(2027)
   })
 
   it('does not clamp when the schedule has no future game — an unloaded offseason must not drag the target back', async () => {
@@ -305,9 +331,9 @@ describe('D — targetSeason is clamped to a season the sport actually plays', (
     // and a plain max(season) would have pulled it back onto the completed 2026.
     state.seasons = [2026]
     state.linesBySeason[2026] = Array.from({ length: 5 }, (_, i) => playedLine(`p${i}`))
-    state.scheduleBound = null
+    state.lastGame = null
 
-    const r = await writeAfProjectionSnapshots({ sport: 'MLB' })
+    const r = await writeAfProjectionSnapshots({ sport: 'MLB', now: new Date('2027-01-10T12:00:00Z') })
 
     expect(r.targetSeason).toBe(2027)
     expect(r.targetSeasonClamp).toBeNull()
@@ -316,9 +342,9 @@ describe('D — targetSeason is clamped to a season the sport actually plays', (
   it('an explicit targetSeason from the caller always wins over the bound', async () => {
     state.seasons = [2026]
     state.linesBySeason[2026] = Array.from({ length: 5 }, (_, i) => playedLine(`p${i}`))
-    state.scheduleBound = 2026
+    state.lastGame = { startTime: new Date('2026-09-27T19:00:00Z'), season: 2026 }
 
-    const r = await writeAfProjectionSnapshots({ sport: 'MLB', targetSeason: 2030 })
+    const r = await writeAfProjectionSnapshots({ sport: 'MLB', targetSeason: 2030, now: new Date('2026-09-07T12:00:00Z') })
 
     expect(r.targetSeason).toBe(2030)
     expect(r.targetSeasonClamp).toBeNull()
@@ -329,13 +355,17 @@ describe('D — targetSeason is clamped to a season the sport actually plays', (
     state.linesBySeason[2026] = Array.from({ length: 5 }, (_, i) => playedLine(`p${i}`))
     state.scheduleThrows = true
 
-    const r = await writeAfProjectionSnapshots({ sport: 'MLB' })
+    const r = await writeAfProjectionSnapshots({ sport: 'MLB', now: new Date('2027-01-10T12:00:00Z') })
 
     // The pre-existing fallback ships; a bound lookup that cannot run must not stall the job.
     expect(r.targetSeason).toBe(2027)
     expect(r.targetSeasonClamp).toBeNull()
     expect(r.written).toBeGreaterThan(0)
     expect(r.errors.some((e) => e.includes('target-season bound lookup failed'))).toBe(true)
+
+    // And the calendar still holds during a season, with no schedule to ask.
+    const playing = await writeAfProjectionSnapshots({ sport: 'MLB', now: new Date('2026-09-07T12:00:00Z') })
+    expect(playing.targetSeason).toBe(2026)
   })
 })
 

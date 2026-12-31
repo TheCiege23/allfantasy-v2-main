@@ -228,6 +228,11 @@ async function runOneSport(
               basisSeasonCounts: result.basisSeasonCounts,
               priorSeasonBasis: result.priorSeasonBasis,
               seasonBlend: result.seasonBlend,
+              // Stat lines no player could have, the stored rows removed for them, and the rows written
+              // without a rest-of-season total. All three are how a feed fault shows up here first.
+              impossibleStatLines: result.impossibleStatLines,
+              impossibleRowsRemoved: result.impossibleRowsRemoved,
+              withoutRestOfSeason: result.withoutRestOfSeason,
               refusalRate: Number(v.refusalRate.toFixed(4)),
               refusalsByReason: result.refusalsByReason,
               noSourceSeasonYet: v.noSourceSeasonYet,
@@ -264,6 +269,9 @@ async function runOneSport(
         basisSeasonCounts: r.basisSeasonCounts,
         priorSeasonBasis: r.priorSeasonBasis,
         seasonBlend: r.seasonBlend,
+        impossibleStatLines: r.impossibleStatLines,
+        impossibleRowsRemoved: r.impossibleRowsRemoved,
+        withoutRestOfSeason: r.withoutRestOfSeason,
         scoringFormat: r.scoringFormat,
         idpPreset: r.idpPreset,
         statLinesRead: r.statLinesRead,

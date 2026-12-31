@@ -34,6 +34,10 @@ import { soccerSeasonLines } from './soccerSeasonLines'
 import { pickCollegeFootballSeasonLines } from './collegeBoxSeasonLines'
 import { pickNbaVerifiedSeasonLines, readVerifiedNbaInactiveSince, readVerifiedNbaTeam } from './nbaVerifiedSeasonLines'
 import { rosFromPerGame, weeksRemaining } from './restOfSeason'
+import { impossibleStatLine } from './impossibleStatLine'
+import { playsByDate } from './dateSports'
+import { loadClubGamesLeft, roleShares, type ClubGamesLeft } from './dateSportGamesLeft'
+import { latestSeasonOnCalendar, seasonOfGameDate } from './targetSeason'
 import { KICKER_CANONICAL_RULES } from './kickerScoring'
 import { IDP_PBP_SOURCE } from '@/lib/idp/realStatLines'
 import { AF_SNAPSHOT_SCORING_FORMAT, type ProjectionOutcome, type ScoringFormat, type WeeklyObservation } from './types'
@@ -100,6 +104,12 @@ export interface WriteSnapshotsResult {
    * `players` lines carry w = g / (g + blendGames) of this season. Null when no blend happened.
    */
   seasonBlend: { season: number; blendGames: number; players: number } | null
+  /** Stat lines set aside because no player could have them (./impossibleStatLine.ts), with a few examples. */
+  impossibleStatLines: { count: number; examples: string[] }
+  /** Stored season rows removed because their player's only stat line was one of those. */
+  impossibleRowsRemoved: number
+  /** Season rows written without a rest-of-season total: the club's games left could not be counted. */
+  withoutRestOfSeason: number
   errors: string[]
 }
 
@@ -159,6 +169,13 @@ const SEASON_LINE_SOURCE_FILTER = { not: IDP_PBP_SOURCE }
  * than a full season.
  */
 export const MIN_CURRENT_SEASON_GAMES = 3
+
+/**
+ * The most stored rows one run may remove for impossible stat lines. The fault this answers left 38 bad lines
+ * and 15 bad rows. Hundreds at once would mean the feed changed a unit and the limits no longer fit it, and
+ * then the stored rows are the good ones: they stay, and the run says so.
+ */
+export const MAX_IMPOSSIBLE_ROWS_REMOVED = 100
 
 function gamesPlayedOf(stats: unknown): number {
   return stats && typeof stats === 'object'
@@ -282,34 +299,31 @@ export async function writeAfProjectionSnapshotsForSeason(
    * contains the season, so such rows are not merely mislabelled — a reader asking for 2026 finds
    * none of them, and a corrected run writes NEW rows rather than updating them.
    *
-   * ⚠ THIS IS A BOUND, NOT A SEASON AUTHORITY, and that distinction is what makes it safe. Both
-   * obvious authorities were measured and both are wrong:
-   *   - `SportsGame.season` labels a winter season by its END year (2026-27 -> 2027) where stat
-   *     lines and snapshots use the START year, so reading it directly would relabel every
-   *     NBA/NHL/NCAAB row from 2026 to 2027.
-   *   - stat-line `updated_at` recency is a sync artifact — finished 2025 seasons re-sync every 30
-   *     minutes, so it reports "in progress" for all six sports and would target 2025 for three.
-   * A bound needs neither convention to agree; it only has to be an over-estimate. The end-year
-   * convention makes the winter sports' bound HIGHER, so the clamp cannot fire on them at all.
+   * ⚠ THIS IS A BOUND, NOT A SEASON AUTHORITY: it can only pull a season back, never push one forward.
    *
-   * ⚠ THE BOUND IS "HAS AN UNPLAYED GAME", NOT `max(season)`. A plain max would drag the target
-   * BACKWARDS onto a finished season in an offseason whose next schedule has not loaded yet — MLB
-   * in January, where `max(season)` is last year. Requiring a future game means an unloaded
-   * schedule yields no bound and the fallback stands untouched.
+   * 🛑 FOR A SPORT PLAYED BY DATE, A GAME'S SEASON IS READ OFF ITS DATE, NEVER OFF `SportsGame.season`. One
+   * feed numbers a winter season by the year it ENDS, so its 2027 agreed with the fallback's 2027 and the
+   * bound stopped nothing: 1,050 hockey and 7,983 college basketball players were filed a year ahead
+   * (./targetSeason.ts). Football and soccer keep the stored number: some soccer seasons are a calendar year.
    *
-   * Verified against all six sports before shipping: MLB 2027->2026 and NCAAF 2027->2026 clamp;
-   * NFL, NBA, NCAAB and NHL are untouched; and no sport's bound sits below its own sourceSeason.
+   * ⚠ THE BOUND IS "HAS AN UNPLAYED GAME", NOT "HAS A GAME". A plain maximum would drag the target BACKWARDS
+   * onto a finished season in an offseason whose next schedule has not loaded yet: MLB in January, where the
+   * newest game is last year's. Requiring a future game means an unloaded schedule yields no bound.
+   *
+   * The calendar is a second, separate bound for the sports played by date. It holds when the schedule has no
+   * coming game at all, such as between a college season's last game and its tournament being drawn.
    */
   let targetSeason = requestedTargetSeason
   let targetSeasonClamp: WriteSnapshotsResult['targetSeasonClamp'] = null
   if (opts.targetSeason == null) {
     try {
       const scheduled = await prisma.sportsGame.aggregate({
-        where: { sport, startTime: { gte: new Date() } },
-        _max: { season: true },
+        where: { sport, startTime: { gte: now } },
+        _max: { startTime: true, season: true },
       })
-      const bound = scheduled._max.season
-      if (typeof bound === 'number' && Number.isFinite(bound) && requestedTargetSeason > bound) {
+      const lastGame = scheduled._max.startTime
+      const bound = !playsByDate(sport) ? scheduled._max.season : lastGame ? seasonOfGameDate(sport, lastGame) : null
+      if (bound != null && requestedTargetSeason > bound) {
         targetSeason = bound
         targetSeasonClamp = {
           from: requestedTargetSeason,
@@ -328,6 +342,15 @@ export async function writeAfProjectionSnapshotsForSeason(
         `target-season bound lookup failed: ${err instanceof Error ? err.message : String(err)}`,
       )
     }
+    const calendarBound = latestSeasonOnCalendar(sport, now)
+    if (calendarBound != null && targetSeason > calendarBound) {
+      targetSeason = calendarBound
+      targetSeasonClamp = {
+        from: requestedTargetSeason,
+        to: calendarBound,
+        reason: `the ${sport} season on the calendar is ${calendarBound}, not ${requestedTargetSeason}`,
+      }
+    }
   }
 
   const scope = opts.playerIds ? { playerId: { in: opts.playerIds } } : {}
@@ -339,8 +362,19 @@ export async function writeAfProjectionSnapshotsForSeason(
         // per-preset points JSON and the rest of each row out of memory for a whole season.
         select: { playerId: true, stats: true, source: true, fetchedAt: true },
       })
-  const statLines: SeasonLine[] = sport === 'NCAAF' ? pickCollegeFootballSeasonLines(loadedStatLines)
-    : sport === 'NBA' ? pickNbaVerifiedSeasonLines(loadedStatLines) : loadedStatLines
+  /*
+   * Lines no player could have are set aside HERE, before a season is chosen or two are blended, so such a
+   * player is projected from his other season when that one is real, and from nothing otherwise.
+   */
+  const impossible = new Map<string, string>()
+  const possibleLines = (lines: SeasonLine[]): SeasonLine[] =>
+    lines.filter((line) => {
+      const why = impossibleStatLine(sport, line.stats)
+      if (why) impossible.set(line.playerId, why)
+      return !why
+    })
+  const statLines: SeasonLine[] = possibleLines(sport === 'NCAAF' ? pickCollegeFootballSeasonLines(loadedStatLines)
+    : sport === 'NBA' ? pickNbaVerifiedSeasonLines(loadedStatLines) : loadedStatLines)
 
   /*
    * ── THE PER-PLAYER BASIS, WHILE A SEASON IS BEING PLAYED ────────────────────────────────
@@ -365,8 +399,8 @@ export async function writeAfProjectionSnapshotsForSeason(
           where: { sport, season: String(priorSeason), source: SEASON_LINE_SOURCE_FILTER, ...(sport === 'NCAAF' ? { week: 0 } : {}), ...scope },
           select: { playerId: true, stats: true, source: true, fetchedAt: true },
         })
-  const priorLines: SeasonLine[] = sport === 'NCAAF' ? pickCollegeFootballSeasonLines(loadedPriorLines)
-    : sport === 'NBA' ? pickNbaVerifiedSeasonLines(loadedPriorLines) : loadedPriorLines
+  const priorLines: SeasonLine[] = possibleLines(sport === 'NCAAF' ? pickCollegeFootballSeasonLines(loadedPriorLines)
+    : sport === 'NBA' ? pickNbaVerifiedSeasonLines(loadedPriorLines) : loadedPriorLines)
   const priorByPlayer = new Map(priorLines.map((l) => [l.playerId, l]))
   const plan: Array<{ line: (typeof statLines)[number]; season: number }> = []
   const planned = new Set<string>()
@@ -404,7 +438,7 @@ export async function writeAfProjectionSnapshotsForSeason(
   // NFL players carry both, so weekly data is legitimately unavailable for the rest.
   const identity = await prisma.playerIdentityMap.findMany({
     where: { sport },
-    select: { id: true, sleeperId: true },
+    select: { id: true, sleeperId: true, currentTeam: true },
   })
   const sleeperByCanonical = new Map(
     identity.filter((r) => r.sleeperId).map((r) => [r.id, r.sleeperId as string]),
@@ -513,6 +547,21 @@ export async function writeAfProjectionSnapshotsForSeason(
    * consumer that DOES know the bye can re-project rather than inherit this approximation.
    */
   const rosWeeks = weeksRemaining({ currentWeek: targetWeek })
+  /*
+   * 🛑 FOOTBALL'S HORIZON ONLY. A sport played by date counts the games each player's own club has left
+   * (./dateSportGamesLeft.ts). When its schedule cannot be read the total is left out, never set to 17.
+   */
+  const byDate = playsByDate(sport)
+  let clubGamesLeft: ClubGamesLeft | null = null
+  if (byDate) {
+    try {
+      clubGamesLeft = await loadClubGamesLeft({ sport, season: targetSeason, now })
+    } catch (err) {
+      errors.push(`${sport} games left could not be read: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+  const shares = byDate ? roleShares(sport, plan.map(({ line, season }) => ({ ...line, season }))) : new Map<string, number | null>()
+  const currentTeamById = byDate ? new Map(identity.map((r) => [r.id, r.currentTeam])) : new Map<string, string | null>()
   let weekBoard: Record<
     string,
     { stats: Record<string, number>; position: string | null; opponent?: string | null }
@@ -620,8 +669,17 @@ export async function writeAfProjectionSnapshotsForSeason(
       ? { season: priorSeason as number, minCurrentSeasonGames: MIN_CURRENT_SEASON_GAMES, players: priorPlanned }
       : null,
     seasonBlend: blendedPlanned > 0 ? { season: priorSeason as number, blendGames: BLEND_GAMES, players: blendedPlanned } : null,
+    impossibleStatLines: {
+      count: impossible.size,
+      examples: [...impossible].slice(0, 5).map(([playerId, why]) => `${playerId}: ${why}`),
+    },
+    impossibleRowsRemoved: 0,
+    withoutRestOfSeason: 0,
     errors,
   }
+  const plannedIds = new Set(plan.map((p) => p.line.playerId))
+  for (const playerId of impossible.keys()) if (!plannedIds.has(playerId)) bumpRefusal(result, 'impossible_stat_line')
+  const projectedIds = new Set<string>()
 
   for (const { line, season: lineSeason } of plan) {
     const stats = line.stats as Record<string, unknown> | null
@@ -727,6 +785,19 @@ export async function writeAfProjectionSnapshotsForSeason(
     // loudly, rather than being silently dropped on write.
     const adjustmentFactorsJson = JSON.parse(JSON.stringify(adjustmentFactors)) as Prisma.InputJsonValue
 
+    let rosGames: number | null = rosWeeks
+    let rosProjection = rosFromPerGame(outcome.afProjection, rosWeeks)
+    if (byDate) {
+      const statTeam = aggregate?.team ?? null
+      const currentTeam = currentTeamById.get(line.playerId) ?? null
+      // Last season's line can name the club he has since left; this season's names the one he plays for.
+      const clubs = lineSeason < targetSeason ? [currentTeam, statTeam] : [statTeam, currentTeam]
+      rosGames = verifiedNbaInactiveSince ? null : clubGamesLeft?.([verifiedNbaTeam, ...clubs]) ?? null
+      const share = shares.has(line.playerId) ? shares.get(line.playerId) ?? null : 1
+      rosProjection = share == null ? null : rosFromPerGame(outcome.afProjection * share, rosGames)
+      if (rosProjection == null) result.withoutRestOfSeason++
+    }
+
     if (opts.dryRun) {
       result.written++
       if (writeWeekly) result.weeklyWritten++
@@ -748,8 +819,9 @@ export async function writeAfProjectionSnapshotsForSeason(
         afProjection: outcome.afProjection,
         // Null when the horizon is unknown — NEVER 0, which the value engine would read as
         // "this player will score nothing" rather than "not computed".
-        rosProjection: rosFromPerGame(outcome.afProjection, rosWeeks),
-        rosWeeksRemaining: rosWeeks,
+        rosProjection,
+        // Weeks for football; for a sport played by date, the games his club has left.
+        rosWeeksRemaining: rosGames,
         adjustmentFactors: adjustmentFactorsJson,
         adjustmentReason: outcome.adjustmentReason,
         confidenceLevel: outcome.confidence.level,
@@ -762,6 +834,7 @@ export async function writeAfProjectionSnapshotsForSeason(
         update: data,
       })
       result.written++
+      projectedIds.add(line.playerId)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       if (errors.length < 20) errors.push(`${playerName}: ${message.slice(0, 160)}`)
@@ -930,6 +1003,30 @@ export async function writeAfProjectionSnapshotsForSeason(
           const message = err instanceof Error ? err.message : String(err)
           if (errors.length < 20) errors.push(`${playerName} (weekly): ${message.slice(0, 160)}`)
         }
+      }
+    }
+  }
+
+  /*
+   * 🛑 AN UPSERT NEVER REMOVES, SO A REFUSED PLAYER WOULD KEEP HIS BAD ROW. Whoever had an impossible line and
+   * got no row from this run loses the season rows he already had. A run told which season to read leaves them
+   * alone: it did not look at his other season, so it cannot say there is nothing to project him from.
+   */
+  const unprojected = [...impossible.keys()].filter((playerId) => !projectedIds.has(playerId))
+  if (unprojected.length > 0 && !opts.dryRun && opts.sourceSeason == null) {
+    if (unprojected.length > MAX_IMPOSSIBLE_ROWS_REMOVED) {
+      errors.push(
+        `${unprojected.length} ${sport} players have impossible stat lines, over the ${MAX_IMPOSSIBLE_ROWS_REMOVED} ` +
+          `a run may clear, so their stored rows were kept. Check whether the feed changed a unit.`,
+      )
+    } else {
+      try {
+        const removed = await prisma.aFProjectionSnapshot.deleteMany({
+          where: { sport, week: null, season: { gte: targetSeason }, playerId: { in: unprojected } },
+        })
+        result.impossibleRowsRemoved = removed.count
+      } catch (err) {
+        errors.push(`impossible rows could not be removed: ${err instanceof Error ? err.message : String(err)}`)
       }
     }
   }

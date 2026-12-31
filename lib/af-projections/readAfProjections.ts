@@ -2,6 +2,7 @@ import 'server-only'
 
 import { prisma } from '@/lib/prisma'
 import { normalizePlayerName } from '@/lib/player-identity/playerIdentityResolution'
+import { CURRENT_PROJECTION_FIRST, currentProjectionSeason } from './currentProjectionSeason'
 
 /**
  * DB-first read layer for `AFProjectionSnapshot` — the LIST shape.
@@ -98,7 +99,8 @@ export interface ListAfProjectionsArgs {
 const MAX_LIMIT = 200
 
 /**
- * The newest season we hold rows for in this sport, or null when we hold none.
+ * The season this sport was projected for last, or null when we hold no rows. The rule and its reason are in
+ * ./currentProjectionSeason.ts: the highest season on file can be a leftover nothing refreshes.
  *
  * ⚠ READ, NEVER ASSUMED FROM THE CALENDAR. A September date does not mean September rows exist —
  * the compute cron silently wrote nothing for 13 days, which is what the projections audit found.
@@ -106,12 +108,7 @@ const MAX_LIMIT = 200
  * players projected" rather than "we are looking at the wrong year".
  */
 export async function newestProjectionSeason(sport: string): Promise<number | null> {
-  const row = await prisma.aFProjectionSnapshot.findFirst({
-    where: { sport },
-    orderBy: { season: 'desc' },
-    select: { season: true },
-  })
-  return row?.season ?? null
+  return currentProjectionSeason(prisma, sport)
 }
 
 /**
@@ -309,7 +306,7 @@ export interface AfBaselineProjection {
 }
 
 /**
- * Batch: Rolling Insights player id → that player's newest season-baseline (`week: null`) projection,
+ * Batch: Rolling Insights player id → that player's season-baseline (`week: null`) projection calculated last,
  * at or before `season`.
  *
  * `AFProjectionSnapshot.playerId` is a `PlayerIdentityMap.id`, so the join goes through
@@ -322,7 +319,7 @@ export interface AfBaselineProjection {
  * The NCAAF engine keys `AFProjectionSnapshot.playerId` on the CFBD athlete id itself (`5079574`), not
  * on a `PlayerIdentityMap` id, so the Rolling Insights join above finds none of them (measured
  * 2026-11-27: 0 of 17,160). Read by the CFBD id the pool row carries; 3,609 of CFBD's 7,158 pool rows
- * have one. Positive values only, newest season and computation first.
+ * have one. Positive values only, the row calculated last first.
  */
 export async function loadAfBaselineProjectionsByCfbdIds(args: {
   cfbdIds: string[]
@@ -333,7 +330,7 @@ export async function loadAfBaselineProjectionsByCfbdIds(args: {
   if (ids.length === 0) return out
   const rows = await prisma.aFProjectionSnapshot.findMany({
     where: { sport: 'NCAAF', week: null, playerId: { in: ids }, ...(args.season != null ? { season: { lte: args.season } } : {}) },
-    orderBy: [{ season: 'desc' }, { computedAt: 'desc' }],
+    orderBy: CURRENT_PROJECTION_FIRST,
     select: { playerId: true, afProjection: true, season: true, computedAt: true },
   })
   for (const row of rows) {
@@ -376,7 +373,7 @@ export async function loadAfBaselineProjectionsByRollingInsightsIds(args: {
       playerId: { in: [...riByIdentity.keys()] },
       ...(args.season != null ? { season: { lte: args.season } } : {}),
     },
-    orderBy: [{ season: 'desc' }, { computedAt: 'desc' }],
+    orderBy: CURRENT_PROJECTION_FIRST,
     select: { playerId: true, afProjection: true, season: true, computedAt: true },
   })
   for (const row of rows) {

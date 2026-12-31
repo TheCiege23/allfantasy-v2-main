@@ -32,8 +32,10 @@ describe('the warm is keyed on the football season', () => {
  * them: `loadMarketValues` answers `no_producer` for non-NFL sports without a read.
  */
 describe('non-NFL projections are warmed', () => {
-  it('the set comes from the snapshot table, excluding NFL, at each sport\'s newest season', () => {
-    expect(SRC).toMatch(/aFProjectionSnapshot\s*\.groupBy\(\{ by: \['sport'\], where: \{ sport: \{ not: 'NFL' \} \}, _max: \{ season: true \} \}\)/)
+  it('the set comes from the snapshot table, excluding NFL, at the season each sport was calculated for last', () => {
+    // Never `_max: { season }`: the highest season can be a leftover (lib/af-projections/currentProjectionSeason.ts).
+    expect(SRC).toMatch(/aFProjectionSnapshot\s*\.groupBy\(\{ by: \['sport', 'season'\], where: \{ sport: \{ not: 'NFL' \}, week: null \}, _max: \{ computedAt: true \} \}\)/)
+    expect(SRC).toMatch(/currentSeasonBySport\(rows\)/)
   })
 
   it('each is a projection unit, after the NFL one, and stops on the same budget', () => {

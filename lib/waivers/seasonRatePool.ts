@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client'
 
 import { rosterPlayerIds } from '@/lib/core-app/myRoster'
+import { currentProjectionSeason } from '@/lib/af-projections/currentProjectionSeason'
 import { declaredRollingInsightsId, declaredRollingInsightsIds, toDeclaredRollingInsightsId } from '@/lib/player-identity/declaredRollingInsightsId'
 import { nameAmong, nameKeys, rosterMetadataById } from '@/lib/player-match/rosteredNames'
 import { yahooProSport } from '@/lib/league-import/yahoo/yahooProSports'
@@ -221,14 +222,12 @@ function freshestPerPlayer(rows: readonly SnapshotRow[]): SeasonRateRow[] {
 }
 
 /**
- * The newest season holding season-baseline rows for this sport, or null when there are none.
- * Read from the data, never from the calendar: the compute job has stalled for days before.
+ * The season this sport was projected for last, or null when it has no season-baseline rows.
+ * Read from the data, never from the calendar: the compute job has stalled for days before. And never the
+ * highest season on file, which can be a leftover (lib/af-projections/currentProjectionSeason.ts).
  */
 export async function newestSeasonRateSeason(db: Db, sport: string): Promise<number | null> {
-  const row = await db.aFProjectionSnapshot
-    .findFirst({ where: { sport, week: null }, orderBy: { season: 'desc' }, select: { season: true } })
-    .catch(() => null)
-  return row?.season ?? null
+  return currentProjectionSeason(db, sport).catch(() => null)
 }
 
 /**

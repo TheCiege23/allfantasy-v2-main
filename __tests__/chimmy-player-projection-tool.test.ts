@@ -73,6 +73,23 @@ describe('🛑 the two units are never presented as interchangeable', () => {
     const out = await buildPlayerProjectionContext({ playerName: 'Test Back' })
     expect(out).toMatch(/over 1 remaining week\./)
   })
+
+  it('counts games, not weeks, for a sport played by date', async () => {
+    const hockey = { sport: 'NHL', position: 'C', season: 2026, week: null, weatherAdjustment: 0, weatherConsidered: false }
+    h.find.mockResolvedValue({ rows: [row({ ...hockey, afProjection: 17.56, rosProjection: 755.1, rosWeeksRemaining: 43 })], season: 2026 })
+    const skater = await buildPlayerProjectionContext({ playerName: 'Test Back', sport: 'NHL' })
+    expect(skater).toMatch(/755\.1 points REST OF SEASON, over the 43 games his club has left\./)
+    expect(skater).not.toMatch(/remaining week|a weekly number|does not play in all of them/i)
+
+    // A goalie's total is smaller than his rate times the club's games, and the model must not "correct" it.
+    h.find.mockResolvedValue({ rows: [row({ ...hockey, position: 'G', afProjection: 11.16, rosProjection: 289, rosWeeksRemaining: 44 })], season: 2026 })
+    expect(await buildPlayerProjectionContext({ playerName: 'Test Back', sport: 'NHL' })).toMatch(/already counts only his usual share/)
+
+    h.find.mockResolvedValue({ rows: [row({ ...hockey, rosProjection: null, rosWeeksRemaining: null })], season: 2026 })
+    const none = await buildPlayerProjectionContext({ playerName: 'Test Back', sport: 'NHL' })
+    expect(none).toMatch(/NOT COMPUTED/)
+    expect(none).not.toMatch(/bye/)
+  })
 })
 
 describe('🛑 a missing rest-of-season is said in words', () => {

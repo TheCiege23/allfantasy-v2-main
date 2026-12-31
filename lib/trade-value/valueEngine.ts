@@ -28,6 +28,24 @@ import { demandMultiplier, type LeagueShape } from './leagueShape'
 export const PROJ_TO_VALUE = 26
 export const ADP_PIVOT = 120
 export const ADP_SLOPE = 6
+/** The season `PROJ_TO_VALUE` was set for: football's 17 games. */
+export const VALUE_SCALE_SEASON_GAMES = 17
+
+/**
+ * Regular-season games in the sports played by date. College basketball has no fixed length; 31 is the usual one.
+ *
+ * 🛑 WITHOUT THIS THE SCALE STOPS TELLING THEIR PLAYERS APART. A rest-of-season total counts the games really
+ * left, which is 51 for Denver in December against football's 1 to 17, so at 26 a point nearly every regular
+ * in basketball would sit at the ceiling: 50 points a game priced 9,962 and 10 a game 9,641. Putting the total
+ * on a 17-game season first gives 9,666 and 2,749.
+ */
+const DATE_SPORT_SEASON_GAMES: Readonly<Record<string, number>> = { NBA: 82, NHL: 82, MLB: 162, NCAAB: 31 }
+
+/** Pass this as `projectionSeasonGames` with a rest-of-season total. Null for football, which needs no conversion. */
+export function seasonGamesForValue(sport: string | null | undefined): number | null {
+  return DATE_SPORT_SEASON_GAMES[String(sport ?? '').trim().toUpperCase()] ?? null
+}
+
 const ADP_PREMIUM_MIN = -600
 const ADP_PREMIUM_MAX = 1600
 const PICK_FUTURE_DISCOUNT = 0.15
@@ -297,6 +315,8 @@ export function normalizedPlayerValue(input: {
   scoring?: ScoringContext | null
   /** Reception format `projection` was scored in. See {@link pprConversionFactor}. */
   projectionScoringFormat?: ReceptionScoringFormat | null
+  /** Games in the season `projection` was counted over, from {@link seasonGamesForValue}. Omitted ⇒ football's 17. */
+  projectionSeasonGames?: number | null
   /** Dynasty: the market price is the primary basis. See {@link valueBasisFor}. */
   preferMarket?: boolean | null
 }): number {
@@ -342,6 +362,7 @@ export function explainPlayerValue(input: {
   idpValue?: number | null
   scoring?: ScoringContext | null
   projectionScoringFormat?: ReceptionScoringFormat | null
+  projectionSeasonGames?: number | null
   preferMarket?: boolean | null
 }): ValueDerivation {
   const basis = valueBasisFor(input)
@@ -398,7 +419,18 @@ export function explainPlayerValue(input: {
     value: base,
   })
 
-  const afterScale = base * PROJ_TO_VALUE
+  let scaled = base
+  const seasonGames = input.projectionSeasonGames
+  if (basis === 'projection' && seasonGames != null && seasonGames > 0 && seasonGames !== VALUE_SCALE_SEASON_GAMES) {
+    scaled = (base * VALUE_SCALE_SEASON_GAMES) / seasonGames
+    steps.push({
+      label: `× ${VALUE_SCALE_SEASON_GAMES} ÷ ${seasonGames} season length`,
+      detail: `The value scale was set for football's ${VALUE_SCALE_SEASON_GAMES}-game season. This sport plays ${seasonGames}, so its points are put on the same footing first.`,
+      value: scaled,
+    })
+  }
+
+  const afterScale = scaled * PROJ_TO_VALUE
   steps.push({
     label: `× ${PROJ_TO_VALUE}`,
     detail: `Points converted to the 0–${VALUE_CEILING} value scale.`,
