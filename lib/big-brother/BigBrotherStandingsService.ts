@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma'
 import { getBigBrotherConfig } from './BigBrotherLeagueConfig'
 import { buildBigBrotherStandings } from './standings'
+import { teamForRoster } from './houseNames'
 
 export async function getBigBrotherStandings(leagueId: string, userId: string) {
   const config = await getBigBrotherConfig(leagueId)
@@ -24,9 +25,7 @@ export async function getBigBrotherStandings(leagueId: string, userId: string) {
     && typeof metadata.winnerRosterId === 'string' ? metadata.winnerRosterId : null
   const namedRosters = rosters.map(r => {
     // Explicit link first; unique identity fallback only. Never match a team by name or row order.
-    const linked = teams.find(t => t.legacyRosterId === r.id) ?? teams.find(t => t.externalId === r.id)
-    const matches = teams.filter(t => t.platformUserId === r.platformUserId || t.claimedByUserId === r.platformUserId)
-    const team = linked ?? (matches.length === 1 ? matches[0] : undefined)
+    const team = teamForRoster(r, teams)
     return { id: r.id, teamName: team?.teamName?.trim() || team?.ownerName?.trim() || `Houseguest ${r.id.slice(0, 8)}` }
   })
   const ownedRoster = rosters.find(r => r.platformUserId === userId)

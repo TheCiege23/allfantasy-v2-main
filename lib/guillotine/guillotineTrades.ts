@@ -1,3 +1,4 @@
+import { isBigBrotherLeagueLike } from '@/lib/big-brother/isBigBrotherLeagueLike'
 import { prisma } from '@/lib/prisma'
 import {
   GUILLOTINE_SETTINGS_KEY,
@@ -107,8 +108,12 @@ export async function guillotineTradeRefusal(
     where: { id: leagueId },
     select: { guillotineMode: true, settings: true, platform: true, leagueType: true, leagueVariant: true },
   })
-  if (!league?.guillotineMode) return null
   const ids = [...new Set(redraftRosterIds.filter(Boolean))]
+  // Every season trade asks here, so an evicted Big Brother team is refused here too.
+  if (isBigBrotherLeagueLike(league) && ids.length && await prisma.redraftRoster.count({ where: { leagueId, id: { in: ids }, isEliminated: true } })) {
+    return 'A team in this trade was evicted from the house, so it can no longer trade.'
+  }
+  if (!league?.guillotineMode) return null
   if (ids.length) {
     const rosters = await prisma.roster.findMany({ where: { leagueId, redraftRosterId: { in: ids } }, select: { id: true } })
     const chopped = rosters.length

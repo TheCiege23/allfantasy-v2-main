@@ -37,7 +37,7 @@ const resolve = (general: Record<string, unknown>, over: Record<string, unknown>
   )
 
 describe('a league whose own engine runs its weeks gets no bracket', () => {
-  it.each(['zombie', 'Zombie', 'guillotine', 'survivor_guillotine', 'season_tournament'])('saved as redraft, plays %s: refused', async (variant) => {
+  it.each(['zombie', 'Zombie', 'guillotine', 'survivor_guillotine', 'season_tournament', 'big_brother'])('saved as redraft, plays %s: refused', async (variant) => {
     expect(await resolve({ format: 'redraft', variant })).toEqual({ ok: false, reason: 'not_nfl_redraft' })
   })
 
@@ -49,7 +49,7 @@ describe('a league whose own engine runs its weeks gets no bracket', () => {
     expect(out.ok).toBe(true)
   })
 
-  it.each([null, '', 'keeper', 'king_of_the_hill', 'pirate', 'survivor', 'big_brother', 'tournament_mode'])('[control] variant %s keeps its bracket, as before', async (variant) => {
+  it.each([null, '', 'keeper', 'king_of_the_hill', 'pirate', 'survivor', 'tournament_mode'])('[control] variant %s keeps its bracket, as before', async (variant) => {
     expect((await resolve({ format: 'redraft', variant })).ok).toBe(true)
   })
 

@@ -13,7 +13,7 @@
  * The commissioner sees everything. Everyone else gets the totals only on a published `eviction` / `finale_vote`
  * result in a league that shows exact totals; every other vote-count field is removed.
  */
-const VOTE_KEYS = ['voteCount', 'votesByTarget'] as const
+const VOTE_KEYS = ['voteCount', 'votesByTarget', 'votesByFinalist', 'ballots'] as const
 const PUBLISHED_RESULTS = new Set(['eviction', 'finale_vote'])
 
 type AuditRowForViewer<T> = { eventType: string; metadata: T }

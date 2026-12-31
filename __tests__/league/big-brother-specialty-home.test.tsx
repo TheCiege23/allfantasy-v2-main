@@ -169,7 +169,17 @@ describe('eviction night', () => {
 
   it('"How winners are decided" is a closed row on the house view', () => {
     const src = readFileSync(join(process.cwd(), 'components/big-brother/BigBrotherHome.tsx'), 'utf8')
-    expect(src).toMatch(/<details className="[^"]*" data-testid="bb-how-winners">\s*<summary className="[^"]*min-h-\[44px\][^"]*">\s*<h3[^>]*>How winners are decided<\/h3>/)
+    expect(src).toMatch(/<details className="[^"]*" data-testid="bb-how-winners">\s*<summary className="[^"]*min-h-\[44px\][^"]*">\s*<h3[^>]*>\{es \? '[^']+' : 'How winners are decided'\}<\/h3>/)
+  })
+
+  it('eviction night reads in Spanish from start to finish', () => {
+    render(<BigBrotherEvictionMoment es eviction={{ ...eviction, votesByNominee: null }} nameOf={nameOf} avatarOf={() => null} />)
+    expect(screen.getByText('Votos sellados')).toBeTruthy()
+    fireEvent.click(screen.getByTestId('bb-reveal-vote'))
+    const text = screen.getByTestId('bb-eviction-moment').textContent ?? ''
+    expect(text).toContain('sale de la casa.')
+    expect(text).toContain('EXPULSADO')
+    expect(text).not.toMatch(/evict|vote|waivers\. Pending|jury|season/i)
   })
 
   it('a league with private totals reveals the result only', () => {
@@ -235,7 +245,7 @@ describe('BigBrotherSpecialtyHome', () => {
     // 2026-11-23: the house view's title is "Big Brother", not the league name.
     expect(screen.getAllByRole('heading', { name: 'Big Brother' }).length).toBeGreaterThan(0)
     expect(screen.getByText('5 houseguests · 4 in the house')).toBeTruthy()
-    expect(screen.getByTestId('specialty-headline').textContent).toBe('Week 6 · Veto meeting')
+    expect(screen.getByTestId('specialty-headline').textContent).toBe('Round 6 · Veto meeting')
     expect(screen.getByTestId('bb-phase-tracker').querySelector('[aria-current="step"]')?.textContent).toContain('Veto meeting')
     expect(screen.getByTestId('bb-spot-hoh').textContent).toContain('Open Team 7')
     expect(screen.getByTestId('bb-spot-veto').textContent).toContain('Open Team 2')

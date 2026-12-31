@@ -158,11 +158,35 @@ describe('Big Brother', () => {
     expect(holder.action?.tab).toBe('bb_veto')
   })
 
-  it('before the first week, waits on the commissioner and gives them Big Brother command', () => {
-    const facts = bigBrotherFacts({ cycle: null, rosterDisplayNames: {} }, NOW)!
+  it('before the draft, waits on nobody: the house opens on its own', () => {
+    const facts = bigBrotherFacts({ cycle: null, rosterDisplayNames: {}, home: { stage: 'waiting_for_draft' } }, NOW)!
     expect(facts.phase).toBe('PRE_SEASON')
+    const boss = resolveWhatsNext(facts, { isCommissioner: true })!
+    expect(boss.status).toBe('wait')
+    expect(boss.message).toMatch(/starts on its own/)
+    expect(resolveWhatsNext(facts, { isCommissioner: false })!.waitingOn).toBeNull()
+  })
+
+  it('a house run by hand waits on the commissioner and gives them Big Brother command', () => {
+    const facts = bigBrotherFacts({ cycle: null, rosterDisplayNames: {}, home: { stage: 'by_hand' } }, NOW)!
     expect(resolveWhatsNext(facts, { isCommissioner: true })!.action?.tab).toBe('bb_command')
     expect(resolveWhatsNext(facts, { isCommissioner: false })!.waitingOn).toBe('The commissioner')
+  })
+
+  it('at the finale, asks a juror to vote even though the last round evicted somebody', () => {
+    const s = bbSummary('JURY_UPDATE', { cycle: { evictedRosterId: 'bo' }, jury: [{ rosterId: 'me' }], finalists: [{ rosterId: 'mike' }, { rosterId: 'ann' }], home: { stage: 'playing', finaleClosesAt: LATER } })
+    const juror = resolveWhatsNext(bigBrotherFacts(s, NOW)!, { isCommissioner: false })!
+    expect(juror.status).toBe('act')
+    expect(juror.action?.tab).toBe('bb_jury')
+    expect(juror.deadlineIso).toBe(LATER)
+  })
+
+  it('once the winner is published, says who won and asks for nothing', () => {
+    const s = bbSummary('JURY_UPDATE', { cycle: { evictedRosterId: 'bo' }, jury: [{ rosterId: 'me' }], finalists: [{ rosterId: 'mike' }, { rosterId: 'ann' }], home: { stage: 'playing', winnerRosterId: 'mike' } })
+    const view = resolveWhatsNext(bigBrotherFacts(s, NOW)!, { isCommissioner: false })!
+    expect(view.title).toBe('Mike won the house')
+    expect(view.status).not.toBe('act')
+    expect(view.action).toBeNull()
   })
 
   it('automatic phases never tell anyone it is their turn', () => {

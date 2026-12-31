@@ -27,20 +27,21 @@ const DAYS = [
 const LABELS: Record<string, Record<string, string>> = {
   // The wording the old league-creation wizard used for these choices (LeagueFormatOptionsPanel.tsx, deleted 2026-12-12).
   evictionTieBreakMode: { season_points: 'Season points (lowest evicted)', hoh_vote: 'HOH breaks the tie', random: 'Random (seeded)', commissioner: 'Commissioner decides' },
-  challengeMode: { deterministic_score: 'Fantasy score (highest weekly score wins)', hybrid: 'Hybrid (score + challenge factor)', ai_theme: 'Themed challenges' },
+  // "Themed challenges" was a random draw: nothing in the app plays a challenge. The choices now say what they do.
+  challengeMode: { deterministic_score: 'Highest weekly score', hybrid: 'Weekly score, or a random draw', ai_theme: 'Random draw' },
   publicVoteTotalsVisibility: { exact: 'Show exact vote counts', evicted_only: 'Show only who was evicted' },
   autoNominationFallback: { lowest_season_points: 'Lowest season points', random: 'Random', commissioner: 'Commissioner picks' },
   finaleFormat: { final_2: 'Final 2', final_3: 'Final 3' },
-  juryStartMode: { after_eliminations: 'After a number of evictions', when_remaining: 'When this many houseguests remain', fixed_week: 'From a fixed week' },
+  juryStartMode: { after_eliminations: 'After a number of evictions', when_remaining: 'When this many houseguests remain', fixed_week: 'From a fixed round' },
 }
 
 const JURY_NUMBER: Record<string, { field: string; label: string }> = {
   after_eliminations: { field: 'juryStartAfterEliminations', label: 'Evictions before the jury starts' },
   when_remaining: { field: 'juryStartWhenRemaining', label: 'Houseguests remaining' },
-  fixed_week: { field: 'juryStartWeek', label: 'Week the jury starts' },
+  fixed_week: { field: 'juryStartWeek', label: 'Round the jury starts' },
 }
 
-const inputCls = 'min-h-11 rounded-lg border border-white/20 bg-white/5 px-3 py-2 text-sm text-white'
+const inputCls = 'min-h-11 min-w-0 rounded-lg border border-white/20 bg-white/5 px-3 py-2 text-sm text-white'
 
 export function BigBrotherRulesEditor({ leagueId }: { leagueId: string }) {
   const [saved, setSaved] = useState<Config | null>(null)
@@ -113,7 +114,7 @@ export function BigBrotherRulesEditor({ leagueId }: { leagueId: string }) {
       value={String(draft[field] ?? '')}
       disabled={disabled}
       onChange={(e) => set(field, e.target.value)}
-      className={`${inputCls} disabled:opacity-50`}
+      className={`${inputCls} w-full disabled:opacity-50`}
     >
       {options.map((o) => (
         <option key={o} value={o}>{LABELS[field]?.[o] ?? o}</option>
@@ -126,6 +127,8 @@ export function BigBrotherRulesEditor({ leagueId }: { leagueId: string }) {
       {label}
     </label>
   )
+  // Read from the saved rules, so the list does not fold away while a row is being cleared.
+  const ownDeadlines = BB_DEADLINES.some((d) => saved[`${d.prefix}DayOfWeek`] != null || Boolean(saved[`${d.prefix}TimeUtc`]))
   const juryMode = String(draft.juryStartMode ?? 'after_eliminations')
   const juryNumber = JURY_NUMBER[juryMode] ?? JURY_NUMBER.after_eliminations
 
@@ -136,7 +139,15 @@ export function BigBrotherRulesEditor({ leagueId }: { leagueId: string }) {
         Changes apply from the next competition, vote or deadline. If you locked “Format rules” for the season, unlock it first.
       </p>
 
-      <h4 className="mt-4 text-xs font-semibold uppercase tracking-wide text-white/50">Weekly schedule (UTC)</h4>
+      <h4 className="mt-4 text-xs font-semibold uppercase tracking-wide text-white/50">Deadlines</h4>
+      <p className="mt-1 text-[13px] text-white/60">
+        {ownDeadlines
+          ? 'You set some deadlines yourself. The rest are automatic: 9 PM Eastern, at least 12 hours after each decision opens.'
+          : 'Automatic: each decision is due at 9 PM Eastern, at least 12 hours after it opens.'}{' '}
+        If nobody acts by then, your league’s own rules decide.
+      </p>
+      <details open={ownDeadlines} data-testid="bb-rules-own-deadlines">
+        <summary className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium text-white/80">Set your own deadlines (UTC)<span aria-hidden="true">▾</span></summary>
       <div className="mt-2 grid gap-2">
         {BB_DEADLINES.map((d) => {
           const dayField = `${d.prefix}DayOfWeek`
@@ -151,7 +162,7 @@ export function BigBrotherRulesEditor({ leagueId }: { leagueId: string }) {
                 onChange={(e) => set(dayField, e.target.value === '' ? null : Number(e.target.value))}
                 className={inputCls}
               >
-                <option value="">Not scheduled</option>
+                <option value="">Automatic</option>
                 {DAYS.map((day) => (
                   <option key={day.value} value={day.value}>{day.label}</option>
                 ))}
@@ -168,14 +179,15 @@ export function BigBrotherRulesEditor({ leagueId }: { leagueId: string }) {
           )
         })}
       </div>
+      </details>
 
       <h4 className="mt-4 text-xs font-semibold uppercase tracking-wide text-white/50">Competitions and votes</h4>
       <div className="mt-2 grid gap-3 sm:grid-cols-2">
-        <label className="grid gap-1 text-sm text-white/80">HOH and veto challenge{select('challengeMode', CHALLENGE_MODES)}</label>
-        <label className="grid gap-1 text-sm text-white/80">Eviction tie-break{select('evictionTieBreakMode', EVICTION_TIE_BREAK_MODES)}</label>
-        <label className="grid gap-1 text-sm text-white/80">If the HOH misses the nomination deadline{select('autoNominationFallback', AUTO_NOMINATION_FALLBACK_OPTIONS)}</label>
-        <label className="grid gap-1 text-sm text-white/80">Vote results{select('publicVoteTotalsVisibility', PUBLIC_VOTE_TOTALS_OPTIONS)}</label>
-        <label className="grid gap-1 text-sm text-white/80">
+        <label className="grid min-w-0 gap-1 text-sm text-white/80">HOH and veto challenge{select('challengeMode', CHALLENGE_MODES)}</label>
+        <label className="grid min-w-0 gap-1 text-sm text-white/80">Eviction tie-break{select('evictionTieBreakMode', EVICTION_TIE_BREAK_MODES)}</label>
+        <label className="grid min-w-0 gap-1 text-sm text-white/80">If the HOH misses the nomination deadline{select('autoNominationFallback', AUTO_NOMINATION_FALLBACK_OPTIONS)}</label>
+        <label className="grid min-w-0 gap-1 text-sm text-white/80">Vote results{select('publicVoteTotalsVisibility', PUBLIC_VOTE_TOTALS_OPTIONS)}</label>
+        <label className="grid min-w-0 gap-1 text-sm text-white/80">
           Veto competitors (HOH and both nominees always play)
           <input
             type="number"
@@ -188,7 +200,7 @@ export function BigBrotherRulesEditor({ leagueId }: { leagueId: string }) {
           />
         </label>
         <div className="grid gap-1">
-          {toggle('consecutiveHohAllowed', 'The HOH can win HOH again the next week')}
+          {toggle('consecutiveHohAllowed', 'The HOH can win HOH again the next round')}
           {toggle('hohVotesOnlyInTie', 'The HOH votes only to break a tie')}
         </div>
       </div>
@@ -200,9 +212,9 @@ export function BigBrotherRulesEditor({ leagueId }: { leagueId: string }) {
         </p>
       )}
       <div className="mt-2 grid gap-3 sm:grid-cols-2">
-        <label className="grid gap-1 text-sm text-white/80">Finale{select('finaleFormat', FINALE_FORMATS, !juryOpen)}</label>
-        <label className="grid gap-1 text-sm text-white/80">Jury starts{select('juryStartMode', JURY_START_MODES, !juryOpen)}</label>
-        <label className="grid gap-1 text-sm text-white/80">
+        <label className="grid min-w-0 gap-1 text-sm text-white/80">Finale{select('finaleFormat', FINALE_FORMATS, !juryOpen)}</label>
+        <label className="grid min-w-0 gap-1 text-sm text-white/80">Jury starts{select('juryStartMode', JURY_START_MODES, !juryOpen)}</label>
+        <label className="grid min-w-0 gap-1 text-sm text-white/80">
           {juryNumber.label}
           <input
             type="number"

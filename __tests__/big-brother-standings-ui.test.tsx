@@ -28,7 +28,7 @@ describe('Big Brother standings manager experience', () => {
     expect(screen.getByText('2026 \u00b7 Big Brother')).toBeTruthy()
     expect(within(region).getByText('1 scored week')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Jury center' }).getAttribute('href')).toBe('/league/l?tab=bb_jury')
-    expect(screen.getByRole('region', { name: 'Weekly Big Brother results' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Big Brother results by round' })).toBeTruthy()
   })
   it('routes canonical native concepts without a legacy variant to the real standings', async () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ...data(), leagueId: 'native' }) })
@@ -93,6 +93,6 @@ describe('Big Brother standings manager experience', () => {
     render(<BigBrotherStandings leagueId="l" />)
     await screen.findByText('No houseguests have been added to this league yet.')
     expect(screen.queryByRole('table')).toBeNull()
-    expect(screen.getByText(/commissioner starts the first cycle/)).toBeTruthy()
+    expect(screen.getByText(/Standings start with round 1/)).toBeTruthy()
   })
 })

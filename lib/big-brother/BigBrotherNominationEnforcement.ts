@@ -8,7 +8,7 @@ import { prisma } from '@/lib/prisma'
 import { getBigBrotherConfig } from './BigBrotherLeagueConfig'
 import { getEligibility } from './BigBrotherEligibilityEngine'
 import { setNominations } from './BigBrotherNominationEngine'
-import { setReplacementNominee } from './BigBrotherNominationEngine'
+import { getEligibleReplacementRosterIds, setReplacementNominee } from './BigBrotherNominationEngine'
 import { getBigBrotherSeasonPoints as getSeasonPointsFromRosterPerformance } from './BigBrotherScores'
 import { appendBigBrotherAudit } from './BigBrotherAuditLog'
 import { announceNominationCeremony } from './BigBrotherChatAnnouncements'
@@ -31,10 +31,18 @@ function hashSeed(str: string): number {
   return Math.abs(h) || 1
 }
 
+export interface AutoNominationOptions {
+  systemUserId?: string | null
+  /**
+   * The league leaves this to its commissioner, who has not acted either: season points decide, so the round goes on.
+   */
+  force?: boolean
+}
+
 /**
  * Run auto-nomination when HOH misses deadline. Picks 2 eligible rosters by config fallback.
  */
-export async function runAutoNomination(cycleId: string, options?: { systemUserId?: string | null }): Promise<{ ok: boolean; nominee1?: string; nominee2?: string; error?: string }> {
+export async function runAutoNomination(cycleId: string, options?: AutoNominationOptions): Promise<{ ok: boolean; nominee1?: string; nominee2?: string; error?: string }> {
   const cycle = await prisma.bigBrotherCycle.findUnique({
     where: { id: cycleId },
     select: { leagueId: true, configId: true, week: true, hohRosterId: true },
@@ -49,7 +57,9 @@ export async function runAutoNomination(cycleId: string, options?: { systemUserI
   const canBeNominated = eligibility.canBeNominated.filter((id) => id !== cycle.hohRosterId)
   if (canBeNominated.length < 2) return { ok: false, error: 'Not enough eligible players to auto-nominate' }
 
-  const fallback = config.autoNominationFallback as AutoNominationFallback
+  const onlyTwo = canBeNominated.length === 2
+  const configured = config.autoNominationFallback as AutoNominationFallback
+  const fallback: AutoNominationFallback = configured === 'commissioner' && (options?.force || onlyTwo) ? 'lowest_season_points' : configured
   let nominee1: string
   let nominee2: string
 
@@ -88,6 +98,7 @@ export async function runAutoNomination(cycleId: string, options?: { systemUserI
     week: cycle.week,
     nominee1RosterId: nominee1,
     nominee2RosterId: nominee2,
+    automatic: onlyTwo ? 'only_two' : 'deadline',
     systemUserId: options?.systemUserId,
   })
 
@@ -97,7 +108,7 @@ export async function runAutoNomination(cycleId: string, options?: { systemUserI
 /**
  * Run auto replacement nominee when HOH misses deadline after veto used.
  */
-export async function runAutoReplacementNominee(cycleId: string, options?: { systemUserId?: string | null }): Promise<{ ok: boolean; replacementRosterId?: string; error?: string }> {
+export async function runAutoReplacementNominee(cycleId: string, options?: AutoNominationOptions): Promise<{ ok: boolean; replacementRosterId?: string; error?: string }> {
   const cycle = await prisma.bigBrotherCycle.findUnique({
     where: { id: cycleId },
     select: {
@@ -117,20 +128,11 @@ export async function runAutoReplacementNominee(cycleId: string, options?: { sys
   const config = await getBigBrotherConfig(cycle.leagueId)
   if (!config) return { ok: false, error: 'Not a Big Brother league' }
 
-  const excluded = [cycle.hohRosterId, cycle.vetoWinnerRosterId, cycle.vetoSavedRosterId, cycle.nominee1RosterId, cycle.nominee2RosterId].filter(Boolean) as string[]
-  const evicted = await prisma.bigBrotherCycle.findMany({
-    where: { leagueId: cycle.leagueId, evictedRosterId: { not: null } },
-    select: { evictedRosterId: true },
-  })
-  const evictedIds = new Set(evicted.map((c) => c.evictedRosterId).filter(Boolean) as string[])
-  const rosters = await prisma.roster.findMany({
-    where: { leagueId: cycle.leagueId, id: { notIn: [...evictedIds] } },
-    select: { id: true },
-  })
-  const eligible = rosters.map((r) => r.id).filter((id) => !excluded.includes(id))
+  const eligible = await getEligibleReplacementRosterIds(cycleId)
   if (eligible.length === 0) return { ok: false, error: 'No eligible replacement' }
 
-  const fallback = config.autoNominationFallback as AutoNominationFallback
+  const configured = config.autoNominationFallback as AutoNominationFallback
+  const fallback: AutoNominationFallback = configured === 'commissioner' && options?.force ? 'lowest_season_points' : configured
   let replacement: string
 
   if (fallback === 'commissioner') {

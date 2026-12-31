@@ -140,7 +140,7 @@ export function bigBrotherPhaseLabel(summary: BigBrotherSummary | null): string 
   if (phase.includes('nom')) return 'Nominations'
   if (phase.includes('vote') || phase.includes('evict')) return 'Eviction'
   if (phase.includes('hoh')) return 'Head of Household'
-  return `Week ${summary.cycle.week}`
+  return `Round ${summary.cycle.week}`
 }
 
 export function bigBrotherStakes(summary: BigBrotherSummary | null): FormatStakes | null {
@@ -169,7 +169,7 @@ export function bigBrotherStakes(summary: BigBrotherSummary | null): FormatStake
   if (typeof summary.remainingCount === 'number') lines.push({ label: 'Houseguests left', value: String(summary.remainingCount) })
 
   let you: FormatStakes['you'] = null
-  if (summary.myStatus === 'HOH') you = { text: "You're Head of Household this week.", tone: 'good' }
+  if (summary.myStatus === 'HOH') you = { text: "You're Head of Household this round.", tone: 'good' }
   else if (summary.myStatus === 'NOMINATED') you = { text: "You're on the block. Win the veto or work the house.", tone: 'danger' }
   else if (summary.myStatus === 'VETO_PLAYER') you = { text: "You're playing in the veto.", tone: 'neutral' }
 

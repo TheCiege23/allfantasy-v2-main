@@ -394,7 +394,7 @@ export function SpecialtyLeagueHomeHero({
                 ) : (
                   <>
                     {bbPhaseLabel}
-                    {bb?.cycle ? <span className="text-white/55"> · Week {bb.cycle.week}</span> : null}
+                    {bb?.cycle ? <span className="text-white/55"> · Round {bb.cycle.week}</span> : null}
                   </>
                 )}
               </p>

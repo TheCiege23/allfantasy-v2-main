@@ -10,6 +10,7 @@
  * request path.
  */
 import { prisma } from '@/lib/prisma'
+import { isBigBrotherLeagueLike } from '@/lib/big-brother/isBigBrotherLeagueLike'
 import { isGuillotineLeague } from '@/lib/guillotine/GuillotineLeagueConfig'
 import { generateSchedule } from '@/lib/redraft/scheduleEngine'
 import { createScheduleRowsOnce } from '@/lib/redraft/scheduleWriteLock'
@@ -53,8 +54,8 @@ export async function backfillPreLeagueWeeks(params: {
    * for the missed weeks anyway, so a Survivor league drafted in NBA week 6 showed five weeks of fake
    * games and opponents on its Matchup tab and scoreboard. Same skip as the schedule.
    */
-  const format = await prisma.league.findUnique({ where: { id: season.leagueId }, select: { survivorMode: true } })
-  if (format?.survivorMode) return result
+  const format = await prisma.league.findUnique({ where: { id: season.leagueId }, select: { survivorMode: true, leagueType: true, leagueVariant: true } })
+  if (format?.survivorMode || isBigBrotherLeagueLike(format)) return result
   if (await isGuillotineLeague(season.leagueId).catch(() => false)) return result
 
   // Same deterministic roster order as the regular schedule (ensureScheduleForNewSeason).

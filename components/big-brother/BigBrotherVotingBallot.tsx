@@ -56,7 +56,7 @@ export function BigBrotherVotingBallot({ leagueId, summary, onVoted }: BigBrothe
   if (!ballot) {
     return (
       <div className="rounded-xl border border-[var(--line)] bg-white/[0.03] p-4 text-sm text-[var(--muted)]">
-        {es ? 'Esta semana aún no hay votación.' : 'No active ballot for this week.'}
+        {es ? 'Esta ronda aún no hay votación.' : 'No vote is open this round.'}
       </div>
     )
   }
@@ -75,14 +75,14 @@ export function BigBrotherVotingBallot({ leagueId, summary, onVoted }: BigBrothe
     const status = summary.myStatus
     const voteOpen = summary.cycle?.phase === 'VOTING_OPEN'
     const [title, body] = !voteOpen
-      ? (es ? ['Aún no puedes votar', 'La votación se abre después de la ceremonia de veto.'] : ['No vote yet this week', 'The eviction vote opens after the Veto meeting.'])
+      ? (es ? ['Aún no puedes votar', 'La votación se abre después de la ceremonia de veto.'] : ['No vote yet this round', 'The eviction vote opens after the Veto meeting.'])
       : status === 'NOMINATED'
         ? (es ? ['Estás entre los nominados', 'Los nominados no votan. La casa decide.'] : ['You’re on the block', 'Nominees don’t vote. The house decides.'])
         : status === 'HOH'
           ? (es ? ['Esta vez no votas', 'El jefe de la casa solo vota para desempatar.'] : ['You don’t vote this time', 'The Head of Household only votes to break a tie.'])
           : status === 'ELIMINATED' || status === 'JURY'
             ? (es ? ['Ya saliste de la casa', 'Los eliminados no votan en las expulsiones.'] : ['You’re out of the house', 'Evicted houseguests don’t vote on evictions.'])
-            : (es ? ['Esta semana no puedes votar', 'Solo votan los participantes que siguen en la casa y no están nominados.'] : ['You can’t vote this week', 'Only houseguests in the house who aren’t nominated vote.'])
+            : (es ? ['Esta ronda no puedes votar', 'Solo votan los participantes que siguen en la casa y no están nominados.'] : ['You can’t vote this round', 'Only houseguests in the house who aren’t nominated vote.'])
     return (
       <div className="rounded-xl border border-[var(--line)] bg-white/[0.03] p-4">
         <h3 className="text-sm font-medium text-[var(--text)]">{title}</h3>
@@ -117,7 +117,7 @@ export function BigBrotherVotingBallot({ leagueId, summary, onVoted }: BigBrothe
               onChange={() => setTargetId(id)}
               className="h-4 w-4"
             />
-            <span className="text-[var(--text)]">{names[id] ?? id}</span>
+            <span className="text-[var(--text)]">{names[id] ?? (es ? 'Un participante' : 'A houseguest')}</span>
           </label>
         ))}
       </div>

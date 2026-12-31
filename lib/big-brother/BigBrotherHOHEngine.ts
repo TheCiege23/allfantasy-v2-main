@@ -23,8 +23,10 @@ export async function getEligibleHOHRosterIds(
   })
   let ids = rosters.map((r) => r.id)
   if (!consecutiveHohAllowed && week > 1) {
-    const prev = await prisma.bigBrotherCycle.findUnique({
-      where: { configId_week: { configId, week: week - 1 } },
+    // A team that left for lack of weeks is a round of its own with no Head of Household, so look past it.
+    const prev = await prisma.bigBrotherCycle.findFirst({
+      where: { configId, week: { lt: week }, hohRosterId: { not: null } },
+      orderBy: { week: 'desc' },
       select: { hohRosterId: true },
     })
     if (prev?.hohRosterId) ids = ids.filter((id) => id !== prev.hohRosterId)

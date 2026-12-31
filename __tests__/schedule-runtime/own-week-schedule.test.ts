@@ -160,7 +160,7 @@ describe('everything that writes still refuses', () => {
  * commissioners were offered "Advance to week N" and "Regenerate schedule" over their own engine's matchups.
  */
 describe('a league saved as redraft whose variant sets its own weeks', () => {
-  const variants = ['zombie', 'Zombie', 'guillotine', 'survivor_guillotine', 'season_tournament']
+  const variants = ['zombie', 'Zombie', 'guillotine', 'survivor_guillotine', 'season_tournament', 'big_brother']
   const readAs = (variant: string | null, input: Record<string, unknown> = {}, format = 'redraft') =>
     resolveNflRedraftScheduleRuntime({ seasonId: 'season-1', ...input } as never, { loadRules: async () => rules(format, 'NFL', variant) })
 
@@ -193,7 +193,7 @@ describe('a league saved as redraft whose variant sets its own weeks', () => {
     ['redraft', 'legacy_summary'], ['keeper', 'pirate'], ['dynasty', 'DYNASTY_IDP'], ['dynasty', 'devy_dynasty'], ['best_ball', 'pirate'],
     ['c2c', 'c2c'], ['salary_cap', 'salary_cap'],
     // These still move their weeks with the standard roller: no engine of their own writes the season's week.
-    ['redraft', 'tournament_mode'], ['redraft', 'big_brother'], ['redraft', 'survivor'],
+    ['redraft', 'tournament_mode'], ['redraft', 'survivor'],
   ])('[control] %s + %s keeps the standard, editable schedule', async (format, variant) => {
     const out = await readAs(variant, {}, format)
     expect(out.ok).toBe(true)

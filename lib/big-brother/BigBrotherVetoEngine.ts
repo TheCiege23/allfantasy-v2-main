@@ -6,6 +6,7 @@
 import { prisma } from '@/lib/prisma'
 import { getBigBrotherConfig } from './BigBrotherLeagueConfig'
 import { getExcludedRosterIds } from './bigBrotherGuard'
+import { getEligibleReplacementRosterIds } from './BigBrotherNominationEngine'
 
 /** Seeded shuffle for deterministic veto draw. */
 function seededShuffle<T>(arr: T[], seed: number): T[] {
@@ -113,6 +114,9 @@ export async function applyBigBrotherVeto(
   if (!cycle) return { ok: false, error: 'Cycle not found' }
   if (savedRosterId !== cycle.nominee1RosterId && savedRosterId !== cycle.nominee2RosterId) {
     return { ok: false, error: 'Saved roster must be one of the two nominees' }
+  }
+  if ((await getEligibleReplacementRosterIds(cycleId)).length === 0) {
+    return { ok: false, error: 'There is nobody left to nominate instead, so the Veto cannot be used this round.' }
   }
 
   await prisma.bigBrotherCycle.update({

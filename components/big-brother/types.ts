@@ -71,10 +71,16 @@ export interface BigBrotherSummary {
   rosterDisplayNames: Record<string, string>
   /** All houseguests — memory wall grid (status from current week). */
   memoryWall?: BigBrotherMemoryWallEntry[]
+  /** The commissioner paused the game: no deadline runs. */
+  paused?: boolean
   /** True when the requesting user is the league commissioner. */
   isCommissioner?: boolean
   /** Roster IDs designated as Have-Nots for the current cycle (computed or commissioner override). */
   haveNotRosterIds?: string[]
+  /** During the Veto meeting: false when nobody is left to go up instead, so the Veto cannot be used. */
+  vetoCanBeUsed?: boolean
+  /** While a replacement is owed: the houseguests who can go up. */
+  replacementRosterIds?: string[]
   /** Veto challenge context for VETO_CHALLENGE_OPEN phase. */
   vetoChallenge?: {
     competitorRosterIds: string[]

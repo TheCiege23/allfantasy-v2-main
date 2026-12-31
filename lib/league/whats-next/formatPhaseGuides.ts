@@ -23,22 +23,28 @@ const BIG_BROTHER: FormatGuide = {
   format: 'big_brother',
   label: 'Big Brother',
   phases: {
+    // A league that drafts here opens its own house (lib/big-brother/startBigBrotherSeason.ts).
     PRE_SEASON: {
       title: "The house hasn't opened yet",
+      actor: 'automatic',
+      commissionerMessage: 'Round 1 starts on its own once the league has drafted. There is nothing to start by hand.',
+      memberMessage: 'Round 1 starts on its own once the league has drafted. The first Head of Household competition opens then.',
+    },
+    // One that keeps its teams somewhere else has no draft to wait for, so its commissioner opens it.
+    PRE_SEASON_BY_HAND: {
+      title: "The house hasn't opened yet",
       actor: 'commissioner',
-      actorMessage:
-        'Week 1 starts once the draft is done. Start it from Big Brother command and the first Head of Household competition opens.',
-      commissionerMessage:
-        'Week 1 starts once the draft is done. Start it from Big Brother command and the first Head of Household competition opens.',
-      memberMessage: 'Waiting on the commissioner to start Week 1. The first Head of Household competition opens then.',
+      actorMessage: 'Start round 1 from Big Brother command when your league is ready. The first Head of Household competition opens then.',
+      commissionerMessage: 'Start round 1 from Big Brother command when your league is ready. The first Head of Household competition opens then.',
+      memberMessage: 'Waiting on the commissioner to start round 1. The first Head of Household competition opens then.',
       waitingOn: 'The commissioner',
       action: { tab: 'bb_command', label: 'Open Big Brother command' },
     },
     HOH_OPEN: {
-      title: 'Week {week}: the Head of Household competition is on',
+      title: 'Round {week}: the Head of Household competition is on',
       actor: 'automatic',
       commissionerMessage:
-        'The HOH is decided automatically when the competition closes. You can force the week forward from Big Brother command if you need to.',
+        'The HOH is decided automatically when the competition closes. You can move the round forward from Big Brother command if you need to.',
       memberMessage: 'Nothing to do yet. The HOH is decided automatically when the competition closes.',
       commissionerAction: { tab: 'bb_command', label: 'Big Brother command' },
     },
@@ -123,20 +129,27 @@ const BIG_BROTHER: FormatGuide = {
     EVICTION_RESOLVED: {
       title: '{evicted} has been evicted',
       actor: 'automatic',
-      commissionerMessage: 'The week wraps up automatically, then the next Head of Household competition opens.',
+      commissionerMessage: 'The round wraps up automatically, then the next Head of Household competition opens.',
       memberMessage: 'Nothing to do. The next Head of Household competition opens soon.',
     },
     JURY_UPDATE: {
       title: '{evicted} has been evicted',
       actor: 'automatic',
-      commissionerMessage: 'The jury is being updated. The next week starts automatically.',
+      commissionerMessage: 'The jury is being updated. The next round starts automatically.',
       memberMessage: 'The jury is being updated. The next Head of Household competition opens soon.',
     },
     RESET_NEXT_WEEK: {
-      title: 'Week {week} is over',
+      title: 'Round {week} is over',
       actor: 'automatic',
-      commissionerMessage: 'The next week starts automatically.',
+      commissionerMessage: 'The next round starts automatically.',
       memberMessage: 'Nothing to do. The next Head of Household competition opens soon.',
+    },
+    CROWNED: {
+      title: '{winner} won the house',
+      actor: 'automatic',
+      commissionerMessage: 'The season is finished, and the winner is your league champion.',
+      memberMessage: 'The season is finished. The Big Brother winner is the league champion.',
+      involvedMessage: 'You won Big Brother. You are the league champion.',
     },
     FINALE: {
       title: 'Finale: {finalists}',

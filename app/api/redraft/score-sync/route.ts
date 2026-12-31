@@ -23,6 +23,8 @@ import { isRedraftWeekSealed } from '@/lib/redraft/weekSealed'
 import { checkStatCorrectionsForSeason } from '@/lib/stat-corrections/statCorrectionDetector'
 import { rotatingBatch, SCORE_SYNC_BATCH } from '@/lib/redraft/scoreSyncBatch'
 import { runNativeGuillotineWeek } from '@/lib/guillotine/nativeGuillotineWeek'
+import { runNativeBigBrotherWeek } from '@/lib/big-brother/nativeBigBrotherWeek'
+import { isBigBrotherLeagueLike } from '@/lib/big-brother/isBigBrotherLeagueLike'
 import { readChopAuctionRule } from '@/lib/guillotine/chopAuction'
 import { hasRedemptionSetting } from '@/lib/guillotine/redemption'
 import { applyDueRosterChanges } from '@/lib/guillotine/rosterScheduleApply'
@@ -285,6 +287,8 @@ async function runRedraftReconciliation() {
            * the retry budget.
            */
           { status: 'complete', updatedAt: { gte: new Date(Date.now() - GUILLOTINE_ARCHIVE_RETRY_MS) }, league: { lifecycleState: { in: [...GUILLOTINE_UNARCHIVED_LIFECYCLE_STATES] }, OR: [{ leagueVariant: 'guillotine' }, { guillotineConfig: { isNot: null } }] } },
+          // A finished Big Brother season is owed its champion and archive the same way (lib/big-brother/finishBigBrotherSeason.ts).
+          { status: 'complete', updatedAt: { gte: new Date(Date.now() - GUILLOTINE_ARCHIVE_RETRY_MS) }, league: { lifecycleState: { in: [...GUILLOTINE_UNARCHIVED_LIFECYCLE_STATES] }, OR: [{ leagueVariant: 'big_brother' }, { leagueType: 'big_brother' }] } },
         ],
       }],
     },
@@ -310,6 +314,8 @@ async function runRedraftReconciliation() {
   let rosterChangesApplied = 0
   let rosterChangesFailed = 0
   const guillotineOutcomes: Record<string, number> = {}
+  let bigBrotherFailed = 0
+  const bigBrotherOutcomes: Record<string, number> = {}
   let pirateClaimsCreated = 0
   let pirateSeedFailed = 0
   let pirateLocksCarried = 0
@@ -369,6 +375,16 @@ async function runRedraftReconciliation() {
         const outcome = await runNativeTournamentWeek(season.id, 1)
         tournamentOutcomes[outcome] = (tournamentOutcomes[outcome] ?? 0) + 1
       } catch { tournamentFailed += 1 }
+      continue
+    }
+    if (season.status === 'complete' && isBigBrotherLeagueLike(season.league)) {
+      try {
+        const house = await runNativeBigBrotherWeek({ seasonId: season.id, currentFantasyWeek: 0 })
+        bigBrotherOutcomes[house.outcome] = (bigBrotherOutcomes[house.outcome] ?? 0) + 1
+      } catch (e) {
+        bigBrotherFailed += 1
+        console.error('[score-sync big-brother archive]', season.leagueId, e instanceof Error ? e.message : 'unknown error')
+      }
       continue
     }
     // Only an unarchived guillotine season reaches here complete: crown and archive it, nothing else.
@@ -711,6 +727,30 @@ async function runRedraftReconciliation() {
       guillotineFailed += 1
       console.error('[score-sync guillotine]', season.leagueId, e instanceof Error ? e.message : 'unknown error')
     }
+    /*
+     * A Big Brother league's week (lib/big-brother/nativeBigBrotherWeek.ts): the game starts once the league has
+     * drafted, and every finished week is scored for the teams still in the house, which is what decides the next Head
+     * of Household and the Veto. The rounds themselves move on their own clock (/api/big-brother/cron/automation).
+     */
+    if (isBigBrotherLeagueLike(season.league)) {
+      try {
+        const house = await runNativeBigBrotherWeek(
+          { seasonId: season.id, currentFantasyWeek: resolved.fantasyWeek, currentWeekComplete: resolved.sportWeekComplete },
+          {
+            syncWeekStats: async ({ seasonId, week }) => {
+              const { rateLimitManager } = await import('@/lib/workers/rate-limit-manager')
+              const canCall = await rateLimitManager.canCall('sleeper', 'stats/nfl/week').catch(() => true)
+              const synced = await syncPlayerWeeklyScoresForRedraftSeason({ seasonId, week, actorId: 'system:score-sync-backfill' })
+              return { rateLimited: !canCall, providerRows: synced?.weekStatsFromProvider ?? 0 }
+            },
+          },
+        )
+        bigBrotherOutcomes[house.outcome] = (bigBrotherOutcomes[house.outcome] ?? 0) + 1
+      } catch (e) {
+        bigBrotherFailed += 1
+        console.error('[score-sync big-brother]', season.leagueId, e instanceof Error ? e.message : 'unknown error')
+      }
+    }
     if (season.league?.leagueType === 'pirate' || season.league?.leagueVariant === 'pirate') {
       try {
         const auto = await runPirateAutopilot(season.leagueId)
@@ -745,6 +785,8 @@ async function runRedraftReconciliation() {
     rosterChangesApplied,
     rosterChangesFailed,
     guillotineOutcomes,
+    bigBrotherFailed,
+    bigBrotherOutcomes,
     pirateClaimsCreated,
     pirateSeedFailed,
     pirateLocksCarried,
@@ -907,6 +949,7 @@ export async function GET(request: Request) {
         ...(r.redraft.failed > 0 ? [`redraft_reconcile: ${r.redraft.failed} failed`] : []),
         ...(r.redraft.finalizeFailed > 0 ? [`redraft_finalize: ${r.redraft.finalizeFailed} failed`] : []),
         ...(r.redraft.guillotineFailed > 0 ? [`guillotine: ${r.redraft.guillotineFailed} failed`] : []),
+        ...(r.redraft.bigBrotherFailed > 0 ? [`big_brother: ${r.redraft.bigBrotherFailed} failed`] : []),
         ...(r.redraft.pirateSeedFailed > 0 ? [`pirate_seed: ${r.redraft.pirateSeedFailed} failed`] : []),
         ...(r.pirateEvidence.failed > 0 ? [`pirate_evidence: ${r.pirateEvidence.failed} failed`] : []),
         ...(r.redraft.pirateSettlements.failed > 0 ? [`pirate_settlements: ${r.redraft.pirateSettlements.failed} failed`] : []),
@@ -925,6 +968,7 @@ export async function GET(request: Request) {
         r.redraft.failed > 0 ||
         r.redraft.finalizeFailed > 0 ||
         r.redraft.guillotineFailed > 0 ||
+        r.redraft.bigBrotherFailed > 0 ||
         r.redraft.pirateSeedFailed > 0 ||
         r.pirateEvidence.failed > 0 ||
         r.redraft.pirateSettlements.failed > 0 ||

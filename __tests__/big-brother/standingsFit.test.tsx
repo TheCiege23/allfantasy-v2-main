@@ -37,7 +37,7 @@ describe('standings table headers', () => {
   it('show short labels and keep the full names for screen readers', async () => {
     render(<BigBrotherStandings leagueId="l" />)
     const region = await screen.findByRole('region', { name: 'Big Brother season standings' })
-    for (const full of ['HOH wins', 'Veto wins', 'Nominations', 'Evicted week', 'Processed points']) {
+    for (const full of ['HOH wins', 'Veto wins', 'Nominations', 'Evicted round', 'Processed points']) {
       expect(within(region).getByRole('columnheader', { name: full })).toBeTruthy()
     }
     const visible = [...region.querySelectorAll('thead th')].map(th => (th.querySelector('[aria-hidden="true"]') ?? th).textContent)

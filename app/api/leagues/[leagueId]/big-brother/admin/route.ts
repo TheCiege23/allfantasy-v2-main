@@ -52,6 +52,7 @@ export async function POST(
     'extend_vote_window',
     'rerun_vote_tally',
     'resolve_eviction_tie',
+    'undo_eviction',
     'force_waiver_release',
     'resolve_veto_state',
     'replace_inactive_hoh',
@@ -75,7 +76,8 @@ export async function POST(
   const result = await runBigBrotherAdminAction({
     leagueId,
     action,
-    params: body.params,
+    // Who pressed it, for the log and the chat message; never taken from the request.
+    params: action === 'undo_eviction' ? { systemUserId: userId } : body.params,
   })
 
   if (!result.ok) {

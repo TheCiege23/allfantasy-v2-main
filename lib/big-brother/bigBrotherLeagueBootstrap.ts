@@ -1,16 +1,19 @@
 /**
- * Big Brother league bootstrap after creation: draft session shell, week 1 cycle (HOH_OPEN),
- * default premium engine spec. House chat uses the main league chat (Left panel).
+ * Big Brother league bootstrap after creation: draft session shell and default premium engine spec.
+ * House chat uses the main league chat (Left panel).
+ *
+ * 🛑 IT OPENED ROUND 1 TOO, before anyone had a player: the first Head of Household was drawn at random within the hour.
+ * The game starts by itself once the league has drafted (./startBigBrotherSeason.ts).
  */
 
 import { prisma } from '@/lib/prisma'
 import { getOrCreateDraftSession } from '@/lib/live-draft-engine/DraftSessionService'
-import { createFirstCycleIfNeeded } from '@/lib/big-brother/BigBrotherPhaseStateMachine'
 import { DEFAULT_BIG_BROTHER_PREMIUM_ENGINE_SPEC } from '@/lib/big-brother/big-brother-premium-engine-spec'
 
 export type BigBrotherBootstrapResult = {
   draftSessionReady: boolean
-  weekOneCycle: { ok: boolean; cycleId?: string; week?: number; error?: string }
+  /** Round 1 opens after the draft, never at creation. */
+  startsAfterDraft: true
   premiumSpecSeeded: boolean
 }
 
@@ -30,11 +33,9 @@ export async function runBigBrotherLeagueBootstrap(leagueId: string): Promise<Bi
     premiumSpecSeeded = true
   }
 
-  const weekOneCycle = await createFirstCycleIfNeeded(leagueId)
-
   return {
     draftSessionReady: true,
-    weekOneCycle,
+    startsAfterDraft: true,
     premiumSpecSeeded,
   }
 }

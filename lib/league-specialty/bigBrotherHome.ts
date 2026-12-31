@@ -13,7 +13,10 @@
  * set `publicVoteTotalsVisibility = 'exact'` (the same switch the chat announcement honours).
  */
 import { prisma } from '@/lib/prisma'
-import { BB_DEADLINES, resolveBigBrotherDeadlines, type DeadlineConfig } from '@/lib/big-brother/schedule'
+import { BB_DEADLINES, resolveBigBrotherDeadlines, type BigBrotherRoundTiming, type DeadlineConfig } from '@/lib/big-brother/schedule'
+import { readBigBrotherHouseState, type BigBrotherHouseStage } from '@/lib/big-brother/houseState'
+import { loadBigBrotherRoundTimingFor } from '@/lib/big-brother/roundTiming'
+import { isDoubleEvictionRound } from '@/lib/big-brother/seasonPlan'
 
 const STEP_BY_PHASE: Record<string, number> = {
   HOH_OPEN: 0,
@@ -49,8 +52,9 @@ export function nextBigBrotherDecision(
   config: DeadlineConfig,
   cycle: { createdAt: Date | string; voteDeadlineAt?: Date | string | null; voteOpenedAt?: Date | string | null; phase: string },
   now: Date = new Date(),
+  timing?: BigBrotherRoundTiming | null,
 ): BigBrotherNextDecision | null {
-  const dates = resolveBigBrotherDeadlines(config, cycle)
+  const dates = resolveBigBrotherDeadlines(config, cycle, timing)
   const own = [...BB_DEADLINES].reverse().find((e) => e.phase === cycle.phase && e.action)
   if (own) {
     const at = dates[own.key]
@@ -141,17 +145,26 @@ export interface BigBrotherHomeExtras {
   nextDecision: BigBrotherNextDecision | null
   lastEviction: BigBrotherPublicEviction | null
   feed: BigBrotherFeedEvent[]
+  /** Where the game stands: waiting for the draft, playing, or moved by hand. Absent on older payloads. */
+  stage?: BigBrotherHouseStage
+  /** The fantasy week whose games decide this round. */
+  fantasyWeek?: number | null
+  doubleEviction?: boolean
+  /** The week the jury votes in, when that vote closes, and who won. */
+  finaleWeek?: number | null
+  finaleClosesAt?: string | null
+  winnerRosterId?: string | null
 }
 
 export async function buildBigBrotherHomeExtras(args: {
   leagueId: string
   configId: string
   config: DeadlineConfig & { publicVoteTotalsVisibility?: string | null }
-  current: { createdAt: Date; voteDeadlineAt: Date | null; voteOpenedAt: Date | null; phase: string } | null
+  current: { id: string; week: number; createdAt: Date; voteDeadlineAt: Date | null; voteOpenedAt: Date | null; phase: string } | null
   now?: Date
 }): Promise<BigBrotherHomeExtras> {
   const { leagueId, configId, config, current } = args
-  const [league, cycles, evictionRow] = await Promise.all([
+  const [league, cycles, evictionRow, house] = await Promise.all([
     prisma.league.findUnique({ where: { id: leagueId }, select: { season: true, name: true } }).catch(() => null),
     prisma.bigBrotherCycle.findMany({
       where: { leagueId, configId },
@@ -173,12 +186,15 @@ export async function buildBigBrotherHomeExtras(args: {
       orderBy: { createdAt: 'desc' },
       select: { metadata: true },
     }),
+    readBigBrotherHouseState(leagueId, configId),
   ])
+  const timing = current && house.plan ? await loadBigBrotherRoundTimingFor(leagueId, current, house.plan) : null
 
   let lastEviction: BigBrotherPublicEviction | null = null
-  if (evictionRow) {
-    const week = (evictionRow.metadata as { week?: unknown } | null)?.week
-    const cyc = cycles.find((c) => c.week === week)
+  const evictionMeta = evictionRow?.metadata as { week?: unknown; evictedRosterId?: unknown } | null | undefined
+  const cyc = cycles.find((c) => c.week === evictionMeta?.week)
+  // The log keeps every eviction, so the round has to agree: one that was undone, or last season's, is not shown.
+  if (evictionRow && cyc && cyc.evictedRosterId === evictionMeta?.evictedRosterId) {
     const finals = cyc
       ? [cyc.nominee1RosterId, cyc.nominee2RosterId, cyc.replacementNomineeRosterId].filter(
           (id) => id && id !== cyc.vetoSavedRosterId,
@@ -194,8 +210,14 @@ export async function buildBigBrotherHomeExtras(args: {
     leagueName: typeof league?.name === 'string' && league.name.trim() ? league.name.trim() : null,
     season: typeof league?.season === 'number' ? league.season : null,
     phaseStep: bbPhaseStep(current?.phase),
-    nextDecision: current ? nextBigBrotherDecision(config, current, args.now) : null,
+    nextDecision: current ? nextBigBrotherDecision(config, current, args.now, timing) : null,
     lastEviction,
     feed: bigBrotherFeed(cycles),
+    stage: house.stage,
+    fantasyWeek: current && house.plan ? house.plan.rounds[current.week - 1] ?? null : null,
+    doubleEviction: current ? isDoubleEvictionRound(house.plan, current.week) : false,
+    finaleWeek: house.plan?.finaleWeek ?? null,
+    finaleClosesAt: house.finaleClosesAt?.toISOString() ?? null,
+    winnerRosterId: house.winnerRosterId,
   }
 }

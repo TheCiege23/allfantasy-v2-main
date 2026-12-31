@@ -91,7 +91,8 @@ export function bigBrotherFacts(payload: unknown, now = Date.now()): WhatsNextFa
   const myStatus = str(s.myStatus)
   const cycle = obj(s.cycle)
 
-  if (!cycle) return { format: 'big_brother', phase: 'PRE_SEASON' }
+  const home = obj(s.home)
+  if (!cycle) return { format: 'big_brother', phase: str(home?.stage) === 'by_hand' ? 'PRE_SEASON_BY_HAND' : 'PRE_SEASON' }
 
   const phase = str(cycle.phase) ?? 'HOH_OPEN'
   const week = num(cycle.week)
@@ -104,8 +105,8 @@ export function bigBrotherFacts(payload: unknown, now = Date.now()): WhatsNextFa
   const finalists = arr(s.finalists).map((f) => str(obj(f)?.rosterId)).filter((v): v is string => v != null)
   const juryIds = arr(s.jury).map((j) => str(obj(j)?.rosterId)).filter((v): v is string => v != null)
   const ballot = obj(s.ballot)
-  const home = obj(s.home)
   const next = obj(home?.nextDecision)
+  const winner = str(home?.winnerRosterId)
 
   const vars = {
     hoh: name(hohId),
@@ -115,7 +116,10 @@ export function bigBrotherFacts(payload: unknown, now = Date.now()): WhatsNextFa
     vetoSaved: name(vetoSaved),
     evicted: name(cycle.evictedRosterId),
     finalists: joinNames(finalists.map((id) => name(id) ?? 'A houseguest')),
+    winner: winner ? name(winner) ?? 'A houseguest' : null,
   }
+
+  if (winner) return { format: 'big_brother', phase: 'CROWNED', week, vars, viewerIsInvolved: winner === myRosterId }
 
   // A deadline the engine scheduled for THIS phase (home.nextDecision), else the vote deadline while voting.
   let deadlineIso = future(str(next?.at), now)
@@ -126,7 +130,11 @@ export function bigBrotherFacts(payload: unknown, now = Date.now()): WhatsNextFa
   }
 
   // Finale: the summary names finalists once the house is down to the final 2 or 3.
-  if (finalists.length > 0 && !cycle.evictedRosterId) {
+  // 🛑 THIS ALSO ASKED FOR A ROUND WITH NOBODY EVICTED, AND AT THE FINALE THE LAST ROUND ALWAYS HAS SOMEBODY EVICTED,
+  // so the jury was never told it had a vote to cast.
+  if (finalists.length > 0) {
+    deadlineIso = future(str(home?.finaleClosesAt), now)
+    deadlineLabel = deadlineIso ? 'Jury vote closes' : null
     return {
       format: 'big_brother',
       phase: 'FINALE',

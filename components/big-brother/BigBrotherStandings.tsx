@@ -6,6 +6,7 @@ import './big-brother-standings.css'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import type { BigBrotherStanding, BigBrotherStandings as StandingsData } from '@/lib/big-brother/standings'
+import { bigBrotherPhaseLabel } from './bigBrotherCopy'
 
 const LABELS: Record<BigBrotherStanding['status'], string> = {
   HOH: 'Head of Household', NOMINATED: 'On the block', VETO_WINNER: 'Veto winner', VETO_PLAYER: 'Veto player',
@@ -18,7 +19,7 @@ const LABELS: Record<BigBrotherStanding['status'], string> = {
  */
 const COLUMNS: Array<[short: string, full?: string]> = [
   ['Finish'], ['Team'], ['House status'], ['HOH', 'HOH wins'], ['Veto', 'Veto wins'],
-  ['Noms', 'Nominations'], ['Evicted', 'Evicted week'], ['Points', 'Processed points'],
+  ['Noms', 'Nominations'], ['Evicted', 'Evicted round'], ['Points', 'Processed points'],
 ]
 type Filter = 'all' | 'active' | 'jury' | 'evicted'
 type Sort = 'survival' | 'hoh' | 'veto' | 'points'
@@ -79,9 +80,9 @@ export function BigBrotherStandings({ leagueId }: { leagueId: string }) {
       <header className="af-overview-header border">
         <p className="text-sm text-white/60">{current.season} · Big Brother</p>
         <h2>House standings</h2>
-        <p className="mt-2 text-sm text-white/60">{current.state === 'setup' ? 'The house is getting ready. Standings update when the commissioner starts the first cycle.'
+        <p className="mt-2 text-sm text-white/60">{current.state === 'setup' ? 'The house is getting ready. Standings start with round 1, once the league has drafted.'
           : current.state === 'completed' ? 'The finale result has been published.' : current.state === 'finale' ? 'The finalists are set. The jury decides the winner.'
-          : `Week ${current.week} · ${current.phase?.replaceAll('_', ' ').toLowerCase()}`}</p>
+          : `Round ${current.week} · ${bigBrotherPhaseLabel(current.phase)}`}</p>
         <nav aria-label="Big Brother standings actions" className="mt-3 flex flex-wrap gap-2">
           <Link href={`${root}?tab=big_brother`}>Open house</Link>
           <Link href={`${root}?tab=bb_history`}>Game history</Link>
@@ -142,16 +143,16 @@ export function BigBrotherStandings({ leagueId }: { leagueId: string }) {
               <div><dt>HOH</dt><dd>{r.hohWins}</dd></div>
               <div><dt>Veto</dt><dd>{r.vetoWins}</dd></div>
               <div><dt>Noms</dt><dd>{r.timesNominated}</dd></div>
-              <div><dt>Evicted</dt><dd>{r.evictedWeek === null ? '—' : `Wk ${r.evictedWeek}`}</dd></div>
+              <div><dt>Evicted</dt><dd>{r.evictedWeek === null ? '—' : `Rd ${r.evictedWeek}`}</dd></div>
               <div><dt>Points</dt><dd>{r.processedPoints === null ? '—' : r.processedPoints.toFixed(2)}</dd></div>
             </dl>
           </li>)}
         </ol>}
       </div>
-      {current.history.length > 0 && <section className="af-overview-card border" aria-label="Weekly Big Brother results">
-        <h3>Weekly results</h3>
+      {current.history.length > 0 && <section className="af-overview-card border" aria-label="Big Brother results by round">
+        <h3>Results by round</h3>
         <ol className="af-bb-history">{current.history.map(c => <li key={c.week}>
-          <h4>Week {c.week}</h4><dl><div><dt>HOH</dt><dd>{name(c.hohRosterId)}</dd></div><div><dt>Veto</dt><dd>{name(c.vetoWinnerRosterId)}</dd></div><div><dt>Evicted</dt><dd>{name(c.evictedRosterId)}</dd></div></dl>
+          <h4>Round {c.week}</h4><dl><div><dt>HOH</dt><dd>{name(c.hohRosterId)}</dd></div><div><dt>Veto</dt><dd>{name(c.vetoWinnerRosterId)}</dd></div><div><dt>Evicted</dt><dd>{name(c.evictedRosterId)}</dd></div></dl>
         </li>)}</ol>
       </section>}
     </section>

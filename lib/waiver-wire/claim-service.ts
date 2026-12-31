@@ -5,6 +5,7 @@ import { recordAfLearningEvent } from "@/lib/ai-learning-system/recordEvent"
 import { normalizeToSupportedSport } from "@/lib/sport-scope"
 import type { WaiverClaimInput } from "./types"
 import { isRosterChopped } from "@/lib/guillotine/guillotineGuard"
+import { isEliminated as isEvictedFromHouse } from "@/lib/big-brother/bigBrotherGuard"
 import { isRosterCurrentlyEliminated } from "@/lib/survivor/SurvivorRosterState"
 import { validateDevyWaiverClaim } from "@/lib/devy/waiver/DevyWaiverRules"
 import { isWaiverFrozenForRoster } from "@/lib/survivor/SurvivorEffectEngine"
@@ -44,6 +45,10 @@ export async function checkClaimSubmission(
   const survivorEliminated = await isRosterCurrentlyEliminated(leagueId, rosterId).catch(() => false)
   if (survivorEliminated) {
     throw new Error("This Survivor manager has been eliminated and cannot submit waiver claims")
+  }
+  const evicted = await isEvictedFromHouse(leagueId, rosterId).catch(() => false)
+  if (evicted) {
+    throw new Error("This team was evicted from the house and cannot submit waiver claims")
   }
 
   const waiversFrozen = await isWaiverFrozenForRoster(leagueId, rosterId).catch(() => false)
@@ -248,6 +253,10 @@ export async function updateClaim(
   const survivorEliminated = await isRosterCurrentlyEliminated(leagueId, rosterId).catch(() => false)
   if (survivorEliminated) {
     throw new Error("This Survivor manager has been eliminated and cannot edit waiver claims")
+  }
+  const evicted = await isEvictedFromHouse(leagueId, rosterId).catch(() => false)
+  if (evicted) {
+    throw new Error("This team was evicted from the house and cannot edit waiver claims")
   }
   const waiversFrozen = await isWaiverFrozenForRoster(leagueId, rosterId).catch(() => false)
   if (waiversFrozen) {

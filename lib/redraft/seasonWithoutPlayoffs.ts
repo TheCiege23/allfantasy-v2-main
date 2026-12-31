@@ -9,6 +9,7 @@
  * most imported leagues do have playoffs. Ask the league.
  */
 import { isBestBallNoPlayoffLeague } from '@/lib/bestball/noPlayoffSeason'
+import { isBigBrotherLeagueLike } from '@/lib/big-brother/isBigBrotherLeagueLike'
 import { isNativeTournamentLeague } from '@/lib/bestball/tournamentCalendar'
 import { readSurvivorFullSeasonPlan } from '@/lib/survivor/survivorFullSeasonPlan'
 import { readConferenceSeasonPlan } from '@/lib/tournament/divisions/conferenceSeasonPlan'
@@ -26,6 +27,8 @@ export type SeasonPlayoffShapeLeague = {
 export function seasonHasNoPlayoffs(league: SeasonPlayoffShapeLeague): boolean {
   return (
     isZombieLeagueLike(league) ||
+    // The jury picks the winner one week before the end (lib/big-brother/seasonPlan.ts).
+    isBigBrotherLeagueLike(league) ||
     Boolean(readSurvivorFullSeasonPlan(league.settings)) ||
     Boolean(readConferenceSeasonPlan(league.settings)) ||
     isNativeTournamentLeague(league) ||

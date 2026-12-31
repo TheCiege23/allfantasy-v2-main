@@ -10,7 +10,7 @@ import { canAccessLeagueDraft, getCurrentUserRosterIdForLeague } from '@/lib/liv
 import { isBigBrotherLeague, getBigBrotherConfig } from '@/lib/big-brother/BigBrotherLeagueConfig'
 import { getCurrentCycleForLeague } from '@/lib/big-brother/BigBrotherPhaseStateMachine'
 import { getEligibility } from '@/lib/big-brother/BigBrotherEligibilityEngine'
-import { getFinalNomineeRosterIds } from '@/lib/big-brother/BigBrotherNominationEngine'
+import { getEligibleReplacementRosterIds, getFinalNomineeRosterIds } from '@/lib/big-brother/BigBrotherNominationEngine'
 import { getJuryMembers } from '@/lib/big-brother/BigBrotherJuryEngine'
 import { getRosterDisplayNamesForLeague } from '@/lib/big-brother/ai/getRosterDisplayNames'
 import { getBigBrotherSportCalendarContext } from '@/lib/big-brother/BigBrotherSportCalendar'
@@ -72,6 +72,7 @@ export async function GET(
   let jury: { rosterId: string; evictedWeek: number }[] = []
   let ballot: { canVote: boolean; voteDeadlineAt: string | null; closed: boolean; hasVoted: boolean } | null = null
   let haveNotRosterIds: string[] = []
+  let replacementRosterIds: string[] | undefined
   let vetoChallenge: { competitorRosterIds: string[]; challengeMode: string; themeHints: string[] } | null = null
 
   if (current) {
@@ -131,18 +132,14 @@ export async function GET(
       }
     }
 
-    // Have-Not roster IDs (check for commissioner override first)
+    // Who could go up instead of a saved nominee: it decides whether the Veto can be used, and what the HOH picks from.
+    if (cycle?.phase === 'VETO_DECISION_OPEN' || cycle?.phase === 'REPLACEMENT_NOMINATION_OPEN') {
+      replacementRosterIds = await getEligibleReplacementRosterIds(current.id)
+    }
+
+    // Have-Not roster IDs (the commissioner's own choice is honored inside).
     try {
-      const cycleForHaveNots = await prisma.bigBrotherCycle.findUnique({
-        where: { id: current.id },
-        select: { tieBreakSeasonPoints: true },
-      })
-      const raw = cycleForHaveNots?.tieBreakSeasonPoints as Record<string, unknown> | null
-      if (raw && Array.isArray(raw.haveNotOverride)) {
-        haveNotRosterIds = raw.haveNotOverride as string[]
-      } else {
-        haveNotRosterIds = await resolveHaveNotRosterIdsForCycle(leagueId, current.id)
-      }
+      haveNotRosterIds = await resolveHaveNotRosterIdsForCycle(leagueId, current.id)
     } catch {
       // non-fatal
     }
@@ -275,7 +272,9 @@ export async function GET(
     rosterDisplayNames,
     memoryWall,
     isCommissioner: league?.userId === userId,
+    paused: config.weekProgressionPaused,
     haveNotRosterIds,
+    ...(replacementRosterIds ? { replacementRosterIds, vetoCanBeUsed: replacementRosterIds.length > 0 } : {}),
     vetoChallenge,
     home,
   })

@@ -500,7 +500,7 @@ const ENTRIES: Entry[] = [
     id: 'big-brother', wizardType: 'big_brother', title: 'Big Brother', subtitle: 'Weekly nominations', poster: '/league-type-big-brother.png',
     pitch: 'A redraft league with a Big Brother house on top: Head of Household, nominations, the Veto, eviction votes and a jury.',
     rules: [
-      'Each week a Head of Household (HOH) is crowned and nominates two managers.',
+      'Each round, the top fantasy score becomes Head of Household (HOH) and nominates two managers.',
       'Six managers play for the Power of Veto, which can pull a nominee off the block.',
       'The house votes to evict; a tie sends home the nominee with fewer season points.',
       'Evicted teams stop scoring; from the 7th eviction on, evictees join the jury that picks the winner.',
@@ -537,9 +537,9 @@ const ENTRIES: Entry[] = [
       return {
         base,
         real: big,
-        standingsNote: 'Fantasy standings still decide the champion; evicted teams stop scoring from the week they leave the house.',
+        standingsNote: 'The Big Brother winner is the league champion. Evicted teams stop scoring once they leave the house.',
         panels: [
-          { kind: 'timeline', title: 'Evictions', subtitle: 'Only the final vote totals are public', entries: evicted.map((slot, i) => ({ when: `Week ${[7, 8, 9][i]}`, item: { slot, label: `Evicted ${['6–2', '5–3', '7–0'][i]}`, tone: 'danger' } })) },
+          { kind: 'timeline', title: 'Evictions', subtitle: 'Only the final vote totals are public', entries: evicted.map((slot, i) => ({ when: `Round ${[7, 8, 9][i]}`, item: { slot, label: `Evicted ${['6–2', '5–3', '7–0'][i]}`, tone: 'danger' } })) },
         ],
       }
     },
