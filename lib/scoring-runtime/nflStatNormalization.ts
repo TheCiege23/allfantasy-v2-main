@@ -1,3 +1,4 @@
+import { normalizePointRuleStats } from '@/lib/nfl-scoring/nflPointRules'
 import { NFL_EXTRA_PLAYER_STAT_KEYS, NFL_EXTRA_TEAM_STAT_SOURCES } from './nflExtraStatKeys'
 
 type JsonRecord = Record<string, unknown>
@@ -54,10 +55,10 @@ export function normalizeNflWeeklyStats(raw: unknown): Record<string, number> {
   setIfNumber(out, 'rec', firstNumber(source, ['rec', 'receptions', 'receiving_receptions']))
   setIfNumber(out, 'rec_yds', firstNumber(source, ['rec_yds', 'rec_yd', 'receiving_yards', 'receivingYards']))
   setIfNumber(out, 'rec_td', firstNumber(source, ['rec_td', 'receiving_td', 'receiving_touchdowns', 'receivingTouchdowns']))
-  setIfNumber(out, 'two_pt', sumNumbers(source, ['two_pt', 'pass_2pt', 'rush_2pt', 'rec_2pt']))
+  setIfNumber(out, 'two_pt', asNumber(source.two_pt) ?? sumNumbers(source, ['pass_2pt', 'rush_2pt', 'rec_2pt']))
   setIfNumber(out, 'fum_lost', firstNumber(source, ['fum_lost', 'fumbles_lost', 'fumble_lost']))
   setIfNumber(out, 'fumble_td', firstNumber(source, ['fumble_td', 'fum_rec_td']))
-  setIfNumber(out, 'fg_0_39', sumNumbers(source, ['fg_0_39', 'fgm_0_19', 'fgm_20_29', 'fgm_30_39']))
+  setIfNumber(out, 'fg_0_39', asNumber(source.fg_0_39) ?? sumNumbers(source, ['fgm_0_19', 'fgm_20_29', 'fgm_30_39']))
   setIfNumber(out, 'fg_40_49', firstNumber(source, ['fg_40_49', 'fgm_40_49']))
   setIfNumber(out, 'fg_50_plus', firstNumber(source, ['fg_50_plus', 'fgm_50p', 'fgm_50_plus']))
   setIfNumber(out, 'fg_miss', firstNumber(source, ['fg_miss', 'fgmiss', 'fg_missed']))
@@ -74,6 +75,7 @@ export function normalizeNflWeeklyStats(raw: unknown): Record<string, number> {
   setIfNumber(out, 'idp_tfl', firstNumber(source, ['idp_tfl', 'idp_tkl_loss', 'tackle_loss', 'tfl']))
   setIfNumber(out, 'idp_qb_hit', firstNumber(source, ['idp_qb_hit', 'qb_hit', 'qb_hits']))
   // Scored straight from the provider's own count (first downs, long plays, bonuses, special teams).
+  normalizePointRuleStats(source, out, false)
   for (const key of NFL_EXTRA_PLAYER_STAT_KEYS) setIfNumber(out, key, asNumber(source[key]))
 
   return out
@@ -113,6 +115,7 @@ export function normalizeNflTeamDefenseWeeklyStats(raw: unknown): Record<string,
   )
   setIfNumber(out, 'def_kr_yd', firstNumber(source, ['def_kr_yd', 'kr_yd', 'kick_return_yards', 'kr_yards']))
   setIfNumber(out, 'def_pr_yd', firstNumber(source, ['def_pr_yd', 'pr_yd', 'punt_return_yards', 'pr_yards']))
+  normalizePointRuleStats(source, out, true)
   for (const [key, from] of NFL_EXTRA_TEAM_STAT_SOURCES) setIfNumber(out, key, firstNumber(source, [key, from]))
 
   return out

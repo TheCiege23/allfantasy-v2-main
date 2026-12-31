@@ -33,6 +33,7 @@ export function importedNflSettings(
       presetKey: 'custom',
       source: 'IMPORTED_MAPPED',
       rules: nfl.rules,
+      ...(nfl.pointRules?.length ? { pointRules: nfl.pointRules } : {}),
       matchesPreset: false,
       premiumFeaturesUsed: false,
       lastUpdatedAt: new Date().toISOString(),

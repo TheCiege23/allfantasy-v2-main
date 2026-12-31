@@ -17,6 +17,7 @@ export type ReviewPlayer = {
 export type ReviewScore = {
   missing: boolean; omitted: string[]; approximated: string[]; accepted: boolean
   originalRules: string[]
+  detailRules: string[]
   categories: Array<{ key: string; label: string; points: number; original: number }>
 }
 export type SwitchReview = {
@@ -105,7 +106,16 @@ function scoringReview(source: Scoring | null, stored: Record<string, unknown>, 
     const label = keys.length > 1 ? sharedLabels[engine] ?? engine.replace(/_/g, ' ') : NFL_STAT_LABELS[key] ?? key.replace(/_/g, ' ')
     return { key, label, original, points }
   })
-  return { categories, originalRules, missing: !source, omitted: source?.notScored ?? [], approximated: source?.approximated ?? [],
+  const detailRules: string[] = []
+  const imported = (source?.pointRules ?? []).map((rule, i) => {
+    const key = 'native_' + i
+    const adjusted = adjustments[key]
+    const points = typeof adjusted === 'number' && Number.isFinite(adjusted) && Math.abs(adjusted) <= 1000 ? adjusted : rule.points
+    if (rule.needsDetail) detailRules.push(rule.label)
+    const unit = rule.mode === 'once' ? 'once' : rule.mode === 'play' ? 'per play' : rule.mode === 'yards' ? 'per yard' : 'per unit'
+    return { key, label: rule.label + ' · ' + unit, original: rule.points, points }
+  })
+  return { categories: [...imported, ...categories], detailRules, originalRules, missing: !source, omitted: source?.notScored ?? [], approximated: source?.approximated ?? [],
     accepted: stored.accepted === true }
 }
 
@@ -118,7 +128,10 @@ export function reviewedScoring(source: Scoring | null | undefined, review?: Rev
   }
   // Absent leaves the usual default available if a future commissioner enables the bonus.
   if (!rules.te_premium) delete rules.te_premium
-  return { rules, enableTEPremium: !!rules.te_premium, convertedCount: source?.convertedCount ?? 0,
+  const pointRules = source?.pointRules?.map((rule, i) => ({
+    ...rule, points: review.categories.find(c => c.key === 'native_' + i)?.points ?? rule.points,
+  }))
+  return { rules, ...(pointRules?.length ? { pointRules } : {}), enableTEPremium: !!rules.te_premium, convertedCount: source?.convertedCount ?? 0,
     notScored: review.omitted, approximated: review.approximated }
 }
 
@@ -138,7 +151,7 @@ export async function prepareSwitchReview(db: Tx, args: {
     }
   }
   players.sort((a, b) => a.sourceId.localeCompare(b.sourceId))
-  const needsScore = scoring !== undefined && (!scoring || scoring.notScored.length > 0 || scoring.approximated.length > 0)
+  const needsScore = scoring !== undefined && (!scoring || scoring.notScored.length > 0 || scoring.approximated.length > 0 || !!scoring.pointRules?.length)
   if (!players.length && !needsScore) return
   // A resolution belongs to this roster and rulebook. Reject stale tabs and
   // invalidate old selections when the provider supplies different evidence.

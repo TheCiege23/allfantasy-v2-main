@@ -112,11 +112,11 @@ export async function persistIdpForGame(
  */
 export async function gameWeekMeta(
   riGameId: string,
-): Promise<{ season: number | null; week: number | null }> {
+): Promise<{ season: number | null; week: number | null; seasonType?: string | null }> {
   const row = await prisma.sportsGame
     .findFirst({
       where: { sport: 'NFL', externalId: riGameId, source: 'rolling_insights' },
-      select: { season: true, week: true },
+      select: { season: true, week: true, seasonType: true },
     })
     .catch(() => null)
   return { season: row?.season ?? null, week: row?.week ?? null }

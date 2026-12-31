@@ -45,6 +45,7 @@ export type PbpPlay = {
   possession: string
   isTouchdown: boolean
   isScoringPlay: boolean
+  kickSuccessful?: boolean
   isReturned: boolean
   isReversed: boolean
   description: string
@@ -133,6 +134,7 @@ export function parsePlayByPlay(payload: unknown, sport = 'NFL'): PbpGame[] {
         possession,
         isTouchdown: bool(p.isTouchdown),
         isScoringPlay: bool(p.isScoringPlay),
+        ...(p.event === 'field_goal' && typeof p.success === 'boolean' ? { kickSuccessful: p.success } : {}),
         isReturned: bool(p.isReturned),
         isReversed: bool(p.isReversed),
         description,

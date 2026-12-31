@@ -85,12 +85,7 @@ export interface MflImportPayload {
    * Codes are MFL's own event abbreviations, carried through un-translated — see
    * `parseMflScoringRules`. Optional so a payload built before this existed still types.
    */
-  scoringRules?: Array<{
-    code: string
-    name: string | null
-    positions: string[]
-    points: number
-  }>
+  scoringRules?: import('../../mfl/mflScoringRules').MflScoringRuleRaw[]
   /**
    * Every future pick each franchise holds, from `TYPE=futureDraftPicks` — including its
    * OWN untraded picks. The adapter filters to the moved ones; see `parseMflFutureDraftPicks`.

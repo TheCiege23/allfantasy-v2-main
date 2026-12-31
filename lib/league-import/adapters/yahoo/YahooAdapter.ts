@@ -118,15 +118,24 @@ export const YahooAdapter: ILeagueImportAdapter<YahooImportPayload> = {
     const scoring = raw.settings
       ? {
           scoring_format: scoringFormat ?? raw.settings.scoringType ?? 'standard',
-          rules: raw.settings.statModifiers.map((rule) => {
+          rules: raw.settings.statModifiers.flatMap((rule) => {
             const category = statCategoryById.get(rule.statId)
-            return {
+            const base = {
               stat_key: `yahoo_stat_${rule.statId}`,
               points_value: rule.value,
               multiplier: undefined,
               name: category?.name ?? undefined,
+              ...(raw.league.sport === 'NFL' ? {
+                stat_name: category?.name || category?.displayName || undefined,
+                position_type: category?.positionType ?? undefined,
+              } : {}),
               display_name: category?.displayName ?? undefined,
             }
+            if (raw.league.sport !== 'NFL') return [base]
+            return [base, ...(rule.bonuses ?? []).map((bonus, index) => ({
+              ...base, stat_key: base.stat_key + '_bonus_' + index, points_value: bonus.points,
+              conditional: true, once: true, lower: bonus.target,
+            }))]
           }),
           raw: raw.settings.raw,
         }

@@ -393,7 +393,7 @@ function mergeYahooFragments(entity: unknown): Record<string, unknown> {
  * simply translates nothing for Yahoo, and the rulebook stays honestly
  * uncomputable rather than wrong.
  */
-function extractYahooStatCategories(yahooSettings: unknown): Map<string, YahooCapturedStatCategory> {
+export function extractYahooStatCategories(yahooSettings: unknown): Map<string, YahooCapturedStatCategory> {
   const out = new Map<string, YahooCapturedStatCategory>()
   const root = Array.isArray(yahooSettings)
     ? (yahooSettings as unknown[]).find(

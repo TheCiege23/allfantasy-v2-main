@@ -1,6 +1,7 @@
 import { NFL_STAT_KEYS, NFL_STAT_LABELS } from '@/lib/nfl-scoring/NflScoringPresets'
 import { bridgeScoringKey } from '@/lib/nfl-scoring/scoringKeyBridge'
-import { providerScoringRulesInSleeperKeys } from '@/lib/projections/leagueScoring'
+import { pointRule, providerNflPoints } from './providerNflPoints'
+import type { NflPointRule } from '@/lib/nfl-scoring/nflPointRules'
 
 /**
  * Imported NFL scoring → the native league's scoring store, AS CLOSELY AS IT CAN BE SCORED.
@@ -208,26 +209,32 @@ const FLEA_NFL_KEYS: Record<string, string> = {
   22: 'rush_yd', 23: 'rush_2pt', 24: 'rush_td', 132: 'rush_fd',
   41: 'rec', 42: 'rec_yd', 43: 'rec_2pt', 44: 'rec_td', 131: 'rec_fd',
   26: 'fum', 27: 'fum_lost', 104: 'xpm', 105: 'xpmiss', 106: 'fgmiss',
-  62: 'kr_yd', 66: 'pr_yd', 82: 'idp_tkl_ast', 83: 'idp_tkl_solo',
+  62: 'kr_yd', 63: 'kr_td', 66: 'pr_yd', 67: 'pr_td', 82: 'idp_tkl_ast', 83: 'idp_tkl_solo',
   124: 'idp_tkl_loss', 84: 'idp_int', 85: 'idp_sack', 86: 'idp_ff',
   87: 'idp_fum_rec', 88: 'idp_safe', 89: 'idp_def_td', 96: 'idp_pass_def',
 }
 
-function fleaflickerRules(details: unknown[], gaps: string[]): Record<string, number> {
+function fleaflickerRules(details: unknown[], gaps: string[], extras: NflPointRule[]): Record<string, number> {
   // The flat map keeps only the last tier of a banded rule. Use the detail list
-  // and leave unsupported conditions for the commissioner to review.
+  // for the original bands, bonus vs rate and position eligibility.
   const groups = new Map<string, Record<string, unknown>[]>()
   for (const raw of details) {
     const row = record(raw)
     const id = String(row.statKey)
     groups.set(id, [...(groups.get(id) ?? []), row])
   }
+  // Only collapse these to the combined weekly counter when all three roles
+  // receive the same, unconditional award. A player can score in multiple roles.
+  const conversions = ['4', '23', '43'].map(id => groups.get(id))
+  const sharedConversion = conversions.every(rows => rows?.length === 1 &&
+    !rows[0]!.positions && !rows[0]!.conditional && rows[0]!.pointsValue === conversions[0]?.[0]?.pointsValue)
   const out: Record<string, number> = {}
   for (const [id, rows] of groups) {
     const first = rows[0]!
     const value = finite(first.pointsValue)
     const key = FLEA_NFL_KEYS[id]
-    if (rows.length === 1 && value != null && !first.conditional && !first.positions) {
+    const splitConversion = key?.endsWith('_2pt') && !sharedConversion
+    if (!splitConversion && rows.length === 1 && value != null && !first.conditional && !first.positions) {
       if (key) {
         out[key] = value
         continue
@@ -257,12 +264,48 @@ function fleaflickerRules(details: unknown[], gaps: string[]): Record<string, nu
         continue
       }
     }
-    if (rows.some(row => finite(row.pointsValue) !== 0)) gaps.push(String(first.statName || 'Fleaflicker ' + id))
+    const perPlay: Record<string, string> = {
+      6: 'pass_td', 25: 'rush_td', 45: 'rec_td', 90: 'idp_td', 102: 'fgm', 106: 'fgmiss', 119: 'fumble_td',
+    }
+    const direct: Record<string, string> = {
+      11: 'pass_rtg', 91: 'idp_blk_xp', 92: 'idp_blk_fg', 101: 'fgm', 118: 'fumble_td',
+      125: 'def_2pt', 128: 'idp_int_ret_yd', 129: 'idp_fum_ret_yd', 136: 'idp_qb_hit',
+    }
+    for (const row of rows) {
+      const points = finite(row.pointsValue)
+      if (!points) continue
+      const label = String(row.statName || 'Fleaflicker ' + id)
+      const positions = Array.isArray(row.positions) ? row.positions.map(String) : []
+      const min = finite(row.lower) ?? undefined
+      const max = finite(row.upper) ?? undefined
+      const bounded = min != null || max != null
+      // Old snapshots discarded the actual thresholds. Never turn a conditional
+      // award into an unrestricted one or assume a particular league's bands.
+      if (!bounded && (row.conditional || ['11', '6', '25', '45', '90', '102', '119'].includes(id))) {
+        gaps.push(label)
+        continue
+      }
+      const panel = key && SLEEPER_TO_PANEL[key]?.[0]
+      const stat = splitConversion ? key : bounded && perPlay[id] || direct[id] || (panel ? bridgeScoringKey(panel) : null)
+      if (!stat || (min != null && max != null && min > max)) { gaps.push(label); continue }
+      const mode = bounded && perPlay[id] ? 'play' : row.once ? 'once' : 'each'
+      const dst = positions.some(p => ['D/ST', 'DEF', 'DST'].includes(p))
+      const teamStat: Record<string, string> = {
+        idp_tfl: 'def_tkl_loss', idp_solo: 'def_tkl_solo', idp_assist: 'def_tkl_ast', idp_fr: 'def_fr',
+        idp_sack: 'def_sack', idp_td: 'def_td', idp_ff: 'def_ff', idp_pd: 'def_pass_def', idp_int: 'def_int',
+        idp_safety: 'def_safety', idp_qb_hit: 'def_qb_hit',
+        kr_td: 'def_kr_td', pr_td: 'def_pr_td', kr_yd: 'def_kr_yd', pr_yd: 'def_pr_yd',
+      }
+      const individual = positions.filter(p => !['D/ST', 'DEF', 'DST'].includes(p))
+      if (dst) extras.push(pointRule(teamStat[stat] ?? stat, label, points, mode, min, max, ['DEF']))
+      if (!dst || individual.length) extras.push(pointRule(stat, label, points, mode, min, max, individual))
+    }
   }
   return out
 }
 
 type ImportedNflScoring = {
+  pointRules?: NflPointRule[]
   /** The full panel store: every panel key, plus `te_premium` when the source awards it. */
   rules: Record<string, number>
   /** True when the source awards a tight-end reception bonus (the engine scores it only then). */
@@ -285,13 +328,14 @@ export function importedNflScoring(sourceSettings: unknown): ImportedNflScoring 
   const scoring = record(settings.scoringSettings)
   if (/categor|roti/i.test(String(scoring.format ?? ''))) return null
   const notScored: string[] = []
+  const pointRules: NflPointRule[] = []
   const sourceRules = record(settings.settings).fleaflicker && Array.isArray(scoring.rulesDetail)
-    ? fleaflickerRules(scoring.rulesDetail, notScored)
-    : providerScoringRulesInSleeperKeys(settings) ?? record(scoring.rules)
+    ? fleaflickerRules(scoring.rulesDetail, notScored, pointRules)
+    : providerNflPoints(settings, scoring, pointRules, notScored)
 
   const rules: Record<string, number> = Object.fromEntries(NFL_STAT_KEYS.map((key) => [key, 0]))
   const set = new Set<string>()
-  let convertedCount = 0
+  let convertedCount = pointRules.length
 
   for (const [key, raw] of Object.entries(sourceRules)) {
     const value = finite(raw)
@@ -322,7 +366,7 @@ export function importedNflScoring(sourceSettings: unknown): ImportedNflScoring 
     if (used) convertedCount += 1
   }
 
-  if (!CORE_PANEL_KEYS.some((key) => set.has(key))) return null
+  if (!pointRules.length && !CORE_PANEL_KEYS.some((key) => set.has(key))) return null
 
   const fantraxGaps = record(settings.fantrax_settings).scoringGaps
   if (Array.isArray(fantraxGaps)) for (const gap of fantraxGaps) if (typeof gap === 'string' && gap) notScored.push(gap)
@@ -343,7 +387,7 @@ export function importedNflScoring(sourceSettings: unknown): ImportedNflScoring 
 
   const enableTEPremium = (rules.te_premium ?? 0) !== 0
   if (!enableTEPremium) delete rules.te_premium
-  return { rules, enableTEPremium, convertedCount, notScored: [...new Set(notScored)].sort(), approximated }
+  return { rules, ...(pointRules.length ? { pointRules } : {}), enableTEPremium, convertedCount, notScored: [...new Set(notScored)].sort(), approximated }
 }
 
 const ENGINE_LABELS: Readonly<Record<string, string>> = {

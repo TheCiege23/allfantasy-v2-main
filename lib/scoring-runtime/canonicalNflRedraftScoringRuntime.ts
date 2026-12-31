@@ -7,6 +7,7 @@ import type {
 } from '@/lib/league-runtime/leagueRuntimeEvents'
 import { withoutDefenderStatsForOffense } from '@/lib/idp/defenderScoring'
 import { toCanonicalLeagueRuntimeEvent } from '@/lib/league-runtime/leagueRuntimeEvents'
+import { nflRuleUnits } from '@/lib/nfl-scoring/nflPointRules'
 import { bridgeScoringKey } from '@/lib/nfl-scoring/scoringKeyBridge'
 import { expandSportConfigToggles, getScoringCategories } from '@/lib/sportConfig'
 import type { ScoringCategory } from '@/lib/sportConfig/types'
@@ -381,7 +382,8 @@ export function calculateNflRedraftFantasyPoints(input: {
   let total = 0
   for (const cat of input.settings.categories) {
     const pointsValue = input.settings.categoryPoints[cat.key] ?? cat.defaultPoints
-    const points = categoryPoints(cat, effectiveStats, pointsValue)
+    const points = cat.nflRule ? nflRuleUnits(cat.nflRule, effectiveStats, input.position) * pointsValue
+      : categoryPoints(cat, effectiveStats, pointsValue)
     if (Math.abs(points) > 0.00001) breakdown[cat.key] = roundScore(points)
     total += points
   }

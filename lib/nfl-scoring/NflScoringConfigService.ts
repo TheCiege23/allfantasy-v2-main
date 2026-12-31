@@ -3,6 +3,7 @@
  * Read/write NFL scoring configuration from League.settings JSON.
  */
 
+import { readNflPointRules, type NflPointRule } from './nflPointRules'
 import { prisma } from '@/lib/prisma'
 import { getNflScoringPreset, detectNflPresetMatch, buildFullNflScoringConfig, type NflScoringPresetKey, type NflScoringSource } from './NflScoringPresets'
 
@@ -19,6 +20,7 @@ export interface LeagueNflScoringConfig {
   lastUpdatedBy: string | null
   warningFlags: string[]
   /** Set by an import carry-over (`importedNflScoring`): source rules AllFantasy cannot score yet. */
+  pointRules?: NflPointRule[]
   importNotScored?: string[]
   /** Set by an import carry-over: rules several source rules fed with different values. */
   importApproximated?: string[]
@@ -45,6 +47,7 @@ export async function getLeagueNflScoringConfig(leagueId: string): Promise<Leagu
     premiumFeaturesUsed: Boolean(raw.premiumFeaturesUsed),
     lastUpdatedAt: (raw.lastUpdatedAt as string) ?? null, lastUpdatedBy: (raw.lastUpdatedBy as string) ?? null,
     warningFlags: Array.isArray(raw.warningFlags) ? raw.warningFlags as string[] : [],
+    ...(Array.isArray(raw.pointRules) ? { pointRules: readNflPointRules(raw) } : {}),
     ...(raw.source === 'IMPORTED_MAPPED' ? { importNotScored: strings(raw.importNotScored), importApproximated: strings(raw.importApproximated) } : {}),
   }
 }
@@ -63,8 +66,9 @@ export async function saveLeagueNflScoringConfig(leagueId: string, config: { pre
    * non-zero `te_premium`, so removing it here switches it off too.
    */
   const sportConfig = currentSettings.sportConfig && typeof currentSettings.sportConfig === 'object' && !Array.isArray(currentSettings.sportConfig) ? (currentSettings.sportConfig as Record<string, unknown>) : {}
+  const preserved = config.presetKey === 'custom' ? readNflPointRules(currentSettings.nfl_scoring_config) : []
   const enableTEPremium = Number(config.rules.te_premium ?? 0) !== 0
-  await prisma.league.update({ where: { id: leagueId }, data: { settings: { ...currentSettings, sportConfig: { ...sportConfig, enableTEPremium }, [`${PREFIX}config`]: { presetKey: config.presetKey, source: config.source ?? (config.presetKey === 'af_default' ? 'AF_DEFAULT' : config.presetKey === 'custom' ? 'CUSTOM' : 'PLATFORM_PRESET'), rules: config.rules, matchesPreset: detectNflPresetMatch(config.rules) === config.presetKey, premiumFeaturesUsed: config.premiumFeaturesUsed ?? false, lastUpdatedAt: new Date().toISOString(), lastUpdatedBy: config.userId ?? null, warningFlags } } } })
+  await prisma.league.update({ where: { id: leagueId }, data: { settings: { ...currentSettings, sportConfig: { ...sportConfig, enableTEPremium }, [`${PREFIX}config`]: { presetKey: config.presetKey, source: config.source ?? (config.presetKey === 'af_default' ? 'AF_DEFAULT' : config.presetKey === 'custom' ? 'CUSTOM' : 'PLATFORM_PRESET'), rules: config.rules, ...(preserved.length ? { pointRules: preserved } : {}), matchesPreset: detectNflPresetMatch(config.rules) === config.presetKey, premiumFeaturesUsed: config.premiumFeaturesUsed ?? false, lastUpdatedAt: new Date().toISOString(), lastUpdatedBy: config.userId ?? null, warningFlags } } } })
 }
 
 /**

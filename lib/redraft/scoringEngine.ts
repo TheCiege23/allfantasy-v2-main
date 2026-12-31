@@ -208,7 +208,7 @@ export function buildLeagueStatScorer(league: Parameters<typeof resolveLeagueSco
   const sport = String((league as { sport?: unknown }).sport ?? '')
   return (rawStats, position) => {
     const line = withoutDefenderStatsForOffense(resolved, rawStats, position)
-    return scoreStatsWithCategories(resolved, applyTePremiumStat(resolved, applyPositionPremium(sport, premium, line, position), position), overrides)
+    return scoreStatsWithCategories(resolved, applyTePremiumStat(resolved, applyPositionPremium(sport, premium, line, position), position), overrides, position)
   }
 }
 
