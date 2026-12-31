@@ -436,15 +436,19 @@ async function GlanceCard({
   now,
   extras,
   upgrade,
+  onDrawn,
 }: {
   loads: HomeLoads
   scope: HomeScopeInfo
   now: Date
   extras: HomeExtras
   upgrade?: ReactNode
+  /** The other cards' reads wait for this (lib/core-app/headlineFirst.ts). */
+  onDrawn?: () => void
 }) {
   // Only the league summary gates the headline. Everything else streams into it.
   const data = await loads.dash34.catch(() => null)
+  onDrawn?.()
   if (!data) {
     // The check failed. Lineups we already showed stay, marked unchecked, rather than vanish.
     const kept = await savedGlance({ saved: loads.saved, scope, now, checking: false, extras })
@@ -534,9 +538,12 @@ async function savedGlance({
  */
 async function SavedGlanceCard({
   pending,
+  onDrawn,
   ...props
-}: Omit<Parameters<typeof savedGlance>[0], 'checking'> & { pending: ReactNode }) {
-  return (await savedGlance({ ...props, checking: true })) ?? pending
+}: Omit<Parameters<typeof savedGlance>[0], 'checking'> & { pending: ReactNode; onDrawn?: () => void }) {
+  const drawn = await savedGlance({ ...props, checking: true })
+  if (drawn) onDrawn?.()
+  return drawn ?? pending
 }
 
 /** "How your season is going" — HomeSeasonPulse.tsx. Renders nothing when the read failed or is empty. */
@@ -721,8 +728,11 @@ export function CoreHomeCards({
   viewerId,
   extras = {},
   start,
+  onHeadline,
 }: {
   loads: HomeLoads
+  /** Called as the headline is drawn, saved or checked: the other cards' reads start then (lib/core-app/headlineFirst.ts). */
+  onHeadline?: () => void
   extras?: HomeExtras
   /** The whole home for someone with no league (HomeStart.tsx). */
   start?: ReactNode
@@ -793,7 +803,7 @@ export function CoreHomeCards({
         <Suspense fallback={name === 'headline' ? (
           loads.saved ? (
             <Suspense fallback={headlinePending}>
-              <SavedGlanceCard saved={loads.saved} scope={scope} now={now} extras={extras} pending={headlinePending} />
+              <SavedGlanceCard saved={loads.saved} scope={scope} now={now} extras={extras} pending={headlinePending} onDrawn={onHeadline} />
             </Suspense>
           ) : headlinePending
         ) : placeholderHeight ? <CardSkeleton height={placeholderHeight} /> : null}>
@@ -980,7 +990,7 @@ export function CoreHomeCards({
             What needs you today (HomeToday.tsx). The upgrade ask is inside it, and only on a day with nothing to fix.
           */}
           {pinnedDraft && bands.drafts}
-          {card('headline', <GlanceCard loads={loads} scope={scope} now={now} extras={extras} upgrade={upgrade} />)}
+          {card('headline', <GlanceCard loads={loads} scope={scope} now={now} extras={extras} upgrade={upgrade} onDrawn={onHeadline} />)}
 
           {/*
             "More" (owner, 2026-12-30): every other card, unchanged, one tap away. Each keeps its own boundary, card name

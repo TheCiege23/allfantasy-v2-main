@@ -186,6 +186,12 @@ vi.mock('@/lib/core-app/recentTrades', () => ({
     },
   ),
 }))
+vi.mock('@/lib/core-app/nativeHomeActivity', () => ({
+  nativeHomeActivity: vi.fn(async () => {
+    g.calls.set('nativeActivity', (g.calls.get('nativeActivity') ?? 0) + 1)
+    return { offers: [], windows: [] }
+  }),
+}))
 vi.mock('@/lib/core-app/sinceLastVisit', () => ({ getSinceLastVisit: held('brief'), snapshotStandings: held('standings') }))
 vi.mock('@/lib/core-app/commissionerOverview', () => ({ getCommissionerOverview: held('commish') }))
 vi.mock('@/lib/core-app/matchup', () => ({ getMatchupData: held('matchup') }))
@@ -198,6 +204,19 @@ vi.mock('@/lib/core-app/urgencyBadges', () => ({ getUrgencyBadges: held('urgency
  * are stubbed: what they do is lib/core-app's own suites' business, WHEN the page uses them is this one's.
  */
 const summaries = vi.hoisted(() => ({ on: false }))
+// The real gate that holds the other reads behind the headline, remembered so each test can close its own.
+const headlines = vi.hoisted(() => [] as Array<{ drawn: () => void }>)
+vi.mock('@/lib/core-app/headlineFirst', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/core-app/headlineFirst')>()
+  return {
+    ...real,
+    createHeadlineGate: () => {
+      const gate = real.createHeadlineGate()
+      headlines.push(gate)
+      return gate
+    },
+  }
+})
 vi.mock('@/lib/sports-os/rollout', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/sports-os/rollout')>()),
   isEnabled: vi.fn(() => summaries.on),
@@ -299,6 +318,15 @@ async function homeCards() {
   return { cards, signals }
 }
 
+/**
+ * A home on summaries holds its other reads until the headline is drawn, unless there is nothing to draw yet
+ * (lib/core-app/headlineFirst.ts). For the cases about those reads: no saved lineups, so they start.
+ */
+async function nothingSavedToShow() {
+  g.gate('savedPortfolio').open(null)
+  await vi.waitFor(() => expect(called('career'), 'the other reads started').toBe(1))
+}
+
 const SUMMARY = { leagues: [], allLeagues: [], totalLeagues: 1, weekLabel: 'Week 3', book: [], valueBasis: null, coverage: [] }
 
 beforeEach(() => {
@@ -318,7 +346,10 @@ beforeEach(() => {
   g.leagueHome.data = null
 })
 
-afterEach(() => {
+afterEach(async () => {
+  // A page whose headline this test never drew would start its reads seconds later, inside the next test.
+  for (const headline of headlines.splice(0)) headline.drawn()
+  for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setImmediate(resolve))
   // Open everything so no page promise outlives its test.
   for (const gate of g.gates.values()) gate.open(null)
 })
@@ -664,6 +695,7 @@ describe('/core home cards stream independently', () => {
   it('serves the week card from its summary on an unscoped home, for a user on summaries', { timeout: 180_000 }, async () => {
     summaries.on = true
     await render(await homeBody())
+    await nothingSavedToShow()
     expect(called('weekSummary')).toBe(1)
     expect(called('week'), 'the live week read ran beside its summary').toBe(0)
   })
@@ -707,6 +739,12 @@ describe('/core home cards stream independently', () => {
     const list = (hurtStarters: number) => [{ id: 'L1', name: 'Ice Kings', platform: 'sleeper', sport: 'NFL', href: '/core?league=L1', hurtStarters }]
 
     let html = ''
+    let sentWhenReadsStarted: string | null = null
+    g.fns.get('career')!.mockImplementationOnce(() => {
+      g.calls.set('career', 1)
+      sentWhenReadsStarted = html
+      return g.gate('career').promise
+    })
     const sink = new PassThrough()
     sink.on('data', (chunk) => { html += String(chunk) })
     const failures: unknown[] = []
@@ -720,6 +758,9 @@ describe('/core home cards stream independently', () => {
     await vi.waitFor(() => expect(html).toContain('Checking lineups…'), { timeout: 20_000 })
     expect(html).toContain('1 lineup to fix')
     expect(called('dash34')).toBe(0)
+    // The other cards' reads start behind it: the browser already had the saved headline, and the check still runs.
+    await vi.waitFor(() => expect(sentWhenReadsStarted).not.toBeNull(), { timeout: 20_000 })
+    expect(sentWhenReadsStarted, 'the other reads started before the headline was sent').toContain('1 lineup to fix')
     const sentWhileChecking = html.length
 
     // The check comes back with that starter healthy again.
@@ -729,6 +770,35 @@ describe('/core home cards stream independently', () => {
     expect(failures).toEqual([])
     // Not `await` the end: later reads (the briefing's) start only once these settle, and stay held here.
     stream.abort()
+  })
+
+  /*
+   * About 30 reads on one server thread, started together, kept a finished headline waiting in line (2026-12-30). Every
+   * read the home makes is recorded here, so a new card that starts its read beside the headline fails this too.
+   */
+  it('starts no other read until a headline that has its answer is drawn', { timeout: 180_000 }, async () => {
+    summaries.on = true
+    g.account.leagues = [{ ...LEAGUE, isCommissioner: true }]
+    const { cards } = await homeCards()
+    g.gate('portfolio').open({ ...SUMMARY, summary: { builtAt: new Date().toISOString(), source: 'cache' } })
+    g.gate('savedPortfolio').open(null)
+    for (let i = 0; i < 10; i += 1) await tick()
+    expect([...g.calls.keys()].sort()).toEqual(['portfolio', 'savedPortfolio'])
+
+    await render(cards.get('headline')!)
+    await vi.waitFor(() => expect(called('career')).toBe(1))
+    await tick()
+    for (const name of ['tradeWeek', 'weekSummary', 'schedule', 'exposureSummary', 'rivalsSummary', 'following', 'strip', 'plays', 'regularSeason', 'drafts', 'standings', 'commish', 'nativeActivity', 'userOs', 'urgency']) {
+      expect(called(name), `${name} should start once the headline is drawn`).toBe(1)
+    }
+  })
+
+  it('does not hold the other reads for lineups that are still being checked with nothing saved', { timeout: 180_000 }, async () => {
+    summaries.on = true
+    await render(await homeBody())
+    await nothingSavedToShow()
+    expect(called('tradeWeek')).toBe(1)
+    expect(called('schedule')).toBe(1)
   })
 
   it('keeps the saved lineups, marked unchecked, when the check fails', { timeout: 180_000 }, async () => {
@@ -757,6 +827,7 @@ describe('/core home cards stream independently', () => {
   it('serves exposure and rivals from their own records — so each card still streams on its own', { timeout: 180_000 }, async () => {
     summaries.on = true
     const { cards } = await homeCards()
+    await nothingSavedToShow()
     expect(called('exposureSummary')).toBe(1)
     expect(called('rivalsSummary')).toBe(1)
     expect(called('exposure'), 'the live exposure join ran beside its record').toBe(0)
@@ -794,6 +865,7 @@ describe('/core home cards stream independently', () => {
   it('does not stamp a summary past its TTL into the badge cache as fresh', { timeout: 180_000 }, async () => {
     summaries.on = true
     await render(await homeBody())
+    await nothingSavedToShow()
     g.gate('portfolio').open({ ...SUMMARY, allLeagues: [{ id: 'L1', emptyStarters: 1 }], summary: { builtAt: 'x', source: 'last-known' } })
     g.gate('tradeWeek').open(3)
     await tick()
