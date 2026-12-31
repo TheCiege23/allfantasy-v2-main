@@ -79,6 +79,52 @@ describe('runBootstrapStep', () => {
   })
 })
 
+/**
+ * The timing line used to name every step by its failure code (`step=BOOTSTRAP_ROSTERS_FAILED ms=1158`) and add the
+ * word "failed" at the end only when it had. 19 good imports, 2026-12-24 to 2026-12-31, were read as lost rosters.
+ */
+describe('the timing line says whether the step worked', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  const timingLine = async (fn: () => Promise<void>) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    await runBootstrapStep(
+      'BOOTSTRAP_ROSTERS_FAILED',
+      'Teams and rosters could not be written for this league',
+      'error',
+      [],
+      fn,
+    )
+    const lines = info.mock.calls.map((call) => String(call[0])).filter((line) => line.startsWith('[import-timing]'))
+    expect(lines).toHaveLength(1)
+    return lines[0]!
+  }
+
+  it('says ok, and nothing that reads as a failure, when the step worked', async () => {
+    const line = await timingLine(async () => {})
+    expect(line).toMatch(/^\[import-timing\] step=BOOTSTRAP_ROSTERS result=ok ms=\d+$/)
+    expect(line).not.toMatch(/fail|could not/i)
+  })
+
+  it('says failed, with the database error code, when it did not', async () => {
+    const line = await timingLine(async () => {
+      throw Object.assign(new Error('Unique constraint failed for owner 12345'), { code: 'P2002' })
+    })
+    expect(line).toMatch(/^\[import-timing\] step=BOOTSTRAP_ROSTERS result=failed ms=\d+ error=P2002 what="Teams and rosters/)
+    // The reason can carry league or user data; it stays in the warning, never in this line.
+    expect(line).not.toContain('12345')
+  })
+
+  it('names the kind of error when there is no code', async () => {
+    const line = await timingLine(async () => {
+      throw new TypeError('x is undefined')
+    })
+    expect(line).toContain('result=failed')
+    expect(line).toContain('error=TypeError')
+  })
+})
+
 describe('the outcome actually reaches the user', () => {
   it('no post-create step is left as a bare console.warn swallow', () => {
     const svc = code('lib/league-import/ImportedLeagueCommitService.ts')
