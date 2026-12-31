@@ -6,6 +6,9 @@ import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import type { LeagueAction, LeagueActionCard } from '@/lib/core-app/leagueActions'
 import { leagueActionsCopy } from '@/lib/core-app/leagueActionsCopy'
 import { platformLabel } from '@/lib/core-app/platformLinks'
+import { adviceText } from '@/components/player-page/YourLeagues'
+import { useMessages } from '@/components/i18n/useMessages'
+import { playerPageMessages } from '@/lib/i18n/player-page-copy'
 
 /**
  * The phone's league list (Guap, 2026-10-08): one card per league you can swipe through, each with
@@ -16,13 +19,18 @@ import { platformLabel } from '@/lib/core-app/platformLinks'
  * The cards show the same leagues as the table (the screen passes the folded rows), so folding the
  * other managers' leagues behind one toggle holds on both.
  *
+ * IN YOUR OWN LEAGUES A FILLED BUTTON IS ADVICE (2026-12-30). It is drawn only for a change we recommend, with the
+ * reason in one line above it. When the lineup is already right the line says so and the button is an outline.
+ *
  * ⚠ The sheet is a plain `role="dialog"` with its own Escape and backdrop handling, not `<dialog>`:
  * it has to behave the same in every in-app webview, and a CLOSED one leaves nothing in the DOM.
  */
 
+const lastName = (name: string) => name.trim().split(/\s+/).slice(-1)[0] || name
+
 function ActionButton({ a, last, className }: { a: LeagueAction; last: string; className: string }) {
   const { language } = useOptionalLanguage()
-  const label = leagueActionsCopy(language).actionLabel(a, last)
+  const label = leagueActionsCopy(language).actionLabel(a, a.who ? lastName(a.who) : last)
   return a.external ? (
     <a href={a.href} className={className} target="_blank" rel="noopener noreferrer" data-kind={a.kind}>
       {label}
@@ -34,7 +42,21 @@ function ActionButton({ a, last, className }: { a: LeagueAction; last: string; c
   )
 }
 
-function ActionSheet({ card, last, onClose }: { card: LeagueActionCard; last: string; onClose: () => void }) {
+/** What to do in this league, in the words `/players/<name>` uses. */
+function Say({ card, isTeam }: { card: LeagueActionCard; isTeam: boolean }) {
+  const { language } = useOptionalLanguage()
+  const m = useMessages(playerPageMessages)
+  // Best ball prints its own line where the button would be.
+  if (!card.say || card.bestBall) return null
+  return (
+    <p className="af-pf-lcard-say">
+      {card.say.kind === 'ruledOut' ? leagueActionsCopy(language).ruledOut : adviceText(card.say, isTeam, m)}
+      {card.doubt ? ` ${m.adviceDoubt(card.doubt)}` : ''}
+    </p>
+  )
+}
+
+function ActionSheet({ card, last, isTeam, onClose }: { card: LeagueActionCard; last: string; isTeam: boolean; onClose: () => void }) {
   const { language } = useOptionalLanguage()
   const t = leagueActionsCopy(language)
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -65,10 +87,11 @@ function ActionSheet({ card, last, onClose }: { card: LeagueActionCard; last: st
           {t.state(card.state, card.owner)}
           {card.bestBall ? ` · ${t.bestBall}` : ''}
         </p>
+        <Say card={card} isTeam={isTeam} />
         <ul className="af-pf-sheet-list">
           {actions.map((a, i) => (
             <li key={`${a.kind}-${i}`}>
-              <ActionButton a={a} last={last} className={`af-pf-sheet-action${i === 0 && card.primary ? ' af-pf-sheet-action--primary' : ''}`} />
+              <ActionButton a={a} last={last} className={`af-pf-sheet-action${i === 0 && card.primary && card.filled ? ' af-pf-sheet-action--primary' : ''}`} />
             </li>
           ))}
         </ul>
@@ -81,11 +104,14 @@ function ActionSheet({ card, last, onClose }: { card: LeagueActionCard; last: st
 export function LeagueActionCards({
   cards,
   playerName,
+  isTeam = false,
   proj,
   footer,
 }: {
   cards: LeagueActionCard[]
   playerName: string
+  /** A football team's defense: "them", not "him". */
+  isTeam?: boolean
   /** This league's projection for him, preformatted ("14.2"), when the screen has one. */
   proj?: Record<string, string | null>
   /** Under the cards: the "show the other managers' leagues" toggle and the not-checked note. */
@@ -95,7 +121,7 @@ export function LeagueActionCards({
   const [openId, setOpenId] = useState<string | null>(null)
   if (cards.length === 0) return null
   const t = leagueActionsCopy(language)
-  const last = playerName.trim().split(/\s+/).slice(-1)[0] || playerName
+  const last = lastName(playerName)
   const open = openId ? (cards.find((c) => c.leagueId === openId) ?? null) : null
 
   return (
@@ -120,16 +146,17 @@ export function LeagueActionCards({
               {platformLabel(c.platform)}
               {proj?.[c.leagueId] ? ` · ${proj[c.leagueId]} pts` : ''}
             </span>
+            <Say card={c} isTeam={isTeam} />
             {c.primary ? (
-              <ActionButton a={c.primary} last={last} className="af-btn af-pf-lcard-go" />
-            ) : (
+              <ActionButton a={c.primary} last={last} className={`af-btn af-pf-lcard-go${c.filled ? '' : ' af-btn--ghost'}`} />
+            ) : c.say && !c.bestBall ? null : (
               <span className="af-pf-lcard-none">{c.bestBall ? t.bestBall : t.nothingHere}</span>
             )}
           </li>
         ))}
       </ul>
       {footer}
-      {open ? <ActionSheet card={open} last={last} onClose={() => setOpenId(null)} /> : null}
+      {open ? <ActionSheet card={open} last={last} isTeam={isTeam} onClose={() => setOpenId(null)} /> : null}
     </section>
   )
 }

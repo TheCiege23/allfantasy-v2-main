@@ -85,6 +85,8 @@ import { PhoneSearchDock } from '@/components/core-app/player-finder/PhoneSearch
 import { MatchPositionFilter, matchPositions } from '@/components/core-app/player-finder/MatchPositionFilter'
 import { redraftCorePosTone } from '@/lib/core-app/redraftCoreMyTeam'
 import { buildLeagueCards } from '@/lib/core-app/leagueActions'
+import { leagueCardAdvice } from '@/lib/core-app/leagueCardAdvice'
+import { isTeamDefense } from '@/lib/player-page/positions'
 import { ExposureChip, FormSpark } from '@/components/core-app/player-finder/PlayerFunChips'
 import { CoinFlips, type FlipLink } from '@/components/core-app/player-finder/CoinFlips'
 import { WeeklyMvpCard } from '@/components/core-app/player-finder/WeeklyMvpCard'
@@ -621,6 +623,14 @@ export function PlayerFinder({
   )
   const impactById = new Map(impactRows.map((i) => [i.leagueId, i]))
   const injuryStatus = detail?.injury.available ? detail.injury.data.status : null
+  // Not playing this week: a bye by the slate's shape, or absent from the schedule (byeStatus.ts keeps the two apart).
+  const byeState = detail ? byeStatus(detail.player.team, detail.kickoffs ?? {}, detail.scheduleWeek?.week ?? null, detail.kickoffsUnresolved ?? 0) : 'unknown'
+  /*
+   * What the week's kickoffs cannot tell a lineup call: his game is on now (a sport read by date has no kickoff
+   * map), or he has none this week. Every start/sit answer on this page gets the same one, so no two can differ.
+   */
+  const gameState: 'live' | 'idle' | null =
+    detail?.nextGames?.available && detail.nextGames.data.live ? 'live' : detail && (!detail.player.team || byeState === 'bye' || byeState === 'no-game') ? 'idle' : null
   const moves: PlayerMove[] = detail
     ? composePlayerMoves({
         playerName: detail.player.name,
@@ -633,10 +643,8 @@ export function PlayerFinder({
         kickoffs: detail.kickoffs ?? {},
         nowIso,
         playerTeam: detail.player.team,
-        notPlaying: (() => {
-          const s = byeStatus(detail.player.team, detail.kickoffs ?? {}, detail.scheduleWeek?.week ?? null, detail.kickoffsUnresolved ?? 0)
-          return s === 'bye' || s === 'no-game'
-        })(),
+        // Ruled out he keeps his old projection, and mid-game he cannot be moved: either way, not "swap him in".
+        notPlaying: gameState !== null || readiness(injuryStatus, detail.injury.available)?.tone === 'bad',
       })
     : []
   const moveByLeague = new Map<string, PlayerMove>()
@@ -684,10 +692,18 @@ export function PlayerFinder({
    * league where he is free, each with its one-tap move. Cross-league view only — a held league
    * already has its ownership card and the sticky bar. On a phone they replace the table.
    */
+  const readinessTone = ready?.tone ?? null
   const leagueCards =
-    detail && signedIn && !leagueMode && detail.leagues.available ? buildLeagueCards(shownRows.map((r) => r.slot), freeAgentBids?.rows ?? []) : []
+    detail && signedIn && !leagueMode && detail.leagues.available
+      ? buildLeagueCards(shownRows.map((r) => r.slot), freeAgentBids?.rows ?? [], {
+          advice: leagueCardAdvice({ detail, readinessTone, gameState, locked: depthLocked, nowIso }),
+          ruledOut: readinessTone === 'bad',
+        })
+      : []
   const cardProj: Record<string, string | null> = {}
-  for (const r of leagueRows) cardProj[r.slot.leagueId] = r.impact?.afPoints.available ? r.impact.afPoints.data.points.toFixed(1) : null
+  // No number for a man who is not playing: beside "take him out" it reads as though he might.
+  const outThisWeek = readinessTone === 'bad' || gameState === 'idle'
+  for (const r of leagueRows) cardProj[r.slot.leagueId] = !outThisWeek && r.impact?.afPoints.available ? r.impact.afPoints.data.points.toFixed(1) : null
   const ac = leagueActionsCopy(language)
   /*
    * The fun layer (2026-10-08, playerFun.ts): exposure across the leagues the finder reads (not in a
@@ -733,8 +749,6 @@ export function PlayerFinder({
   // Football only: whether a basketball or hockey league locks him at his game or for the week is not on file here.
   const gameKickoff = detail?.game?.available && !byDate ? detail.game.data.kickoff : null
   const gameDayStatus = ready && (ready.tone === 'bad' || ready.tone === 'warn') ? ready : null
-  // Not playing this week: a bye by the slate's shape, or absent from the schedule (byeStatus.ts keeps the two apart).
-  const byeState = detail ? byeStatus(detail.player.team, detail.kickoffs ?? {}, detail.scheduleWeek?.week ?? null, detail.kickoffsUnresolved ?? 0) : 'unknown'
   const byeMarkBase = byeChip(byeState, detail?.scheduleWeek?.week ?? null)
   const byeMark = byeMarkBase && (byeState === 'bye' || byeState === 'no-game') ? { ...byeMarkBase, kind: byeState } : null
   const injuryReportedAt = detail?.injury.available ? asIso(detail.injury.data.reportedAt) : null
@@ -1264,6 +1278,7 @@ export function PlayerFinder({
             <LeagueActionCards
               cards={leagueCards}
               playerName={detail.player.name}
+              isTeam={isTeamDefense(detail.player.sport, detail.player.position)}
               proj={cardProj}
               footer={
                 <>
@@ -1831,6 +1846,7 @@ export function PlayerFinder({
                     readinessTone: ready?.tone ?? null,
                     kickoffs: detail.kickoffs ?? {},
                     nowIso,
+                    gameState,
                   }),
                 )}
             />

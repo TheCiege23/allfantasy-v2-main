@@ -83,8 +83,17 @@ export function leagueCall(args: {
   readinessTone: MoveTone | null
   kickoffs: Kickoffs
   nowIso: string
+  /**
+   * What the kickoffs cannot say: his game is on now in a sport whose rows carry no week (`live`), or he has
+   * none this week (`idle`: a bye, or no club). Left out, the call is what it was.
+   */
+  gameState?: 'live' | 'idle' | null
 }): LeagueCall {
-  const { impact, player, readinessTone, kickoffs, nowIso } = args
+  const { impact, player, kickoffs, nowIso } = args
+  const idle = args.gameState === 'idle'
+  const readinessTone = idle ? 'bad' : args.readinessTone
+  /** Why he cannot be in a lineup. An injury is said first: it outlasts a bye. */
+  const gone = idle && args.readinessTone !== 'bad' ? 'He has no game this week' : 'He is ruled out'
   const base = {
     leagueId: impact.leagueId,
     leagueName: impact.leagueName,
@@ -104,6 +113,9 @@ export function leagueCall(args: {
   if (lock.locked) {
     return { ...base, kind: 'locked', tone: 'none', headline: 'Locked', why: `His game ${lock.label} — nothing can move now.`, swap: null }
   }
+  if (args.gameState === 'live') {
+    return { ...base, kind: 'locked', tone: 'none', headline: 'Locked', why: 'His game has started — nothing can move now.', swap: null }
+  }
 
   if (impact.isStarting) {
     const options = impact.replacements.available ? impact.replacements.data : []
@@ -115,10 +127,10 @@ export function leagueCall(args: {
             kind: 'sit',
             tone: 'bad',
             headline: `Sit him — start ${best.name}`,
-            why: `He is ruled out. ${best.name} is your best bench option here${best.afPoints != null ? ` (${best.afPoints.toFixed(1)} projected under this league's scoring)` : ''}.`,
+            why: `${gone}. ${best.name} is your best bench option here${best.afPoints != null ? ` (${best.afPoints.toFixed(1)} projected under this league's scoring)` : ''}.`,
             swap: { startId: best.playerId, startName: best.name, benchId: player.sleeperId, benchName: player.name },
           }
-        : { ...base, kind: 'sit', tone: 'bad', headline: 'Sit him', why: 'He is ruled out, and no bench player here can come in for him now.', swap: null }
+        : { ...base, kind: 'sit', tone: 'bad', headline: 'Sit him', why: `${gone}, and no bench player here can come in for him now.`, swap: null }
     }
     if (best && best.delta != null && best.delta > 0) {
       return {
@@ -169,7 +181,7 @@ export function leagueCall(args: {
       swap: { startId: player.sleeperId, startName: player.name, benchId: so.playerId, benchName: so.name },
     }
   }
-  return { ...base, kind: 'hold', tone: 'none', headline: 'Bench is right', why: readinessTone === 'bad' ? 'He is ruled out.' : 'He does not out-project a starter here.', swap: null }
+  return { ...base, kind: 'hold', tone: 'none', headline: 'Bench is right', why: readinessTone === 'bad' ? `${gone}.` : 'He does not out-project a starter here.', swap: null }
 }
 
 /**

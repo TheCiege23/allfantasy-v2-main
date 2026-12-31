@@ -13,14 +13,15 @@ vi.mock('next/link', () => ({
 import { LeagueActionCards } from '@/components/core-app/player-finder/LeagueActionCards'
 import { PhoneFold } from '@/components/core-app/player-finder/PhoneFold'
 import { PhoneSearchDock } from '@/components/core-app/player-finder/PhoneSearchDock'
-import { buildLeagueCards, cardForFree, cardForSlot } from '@/lib/core-app/leagueActions'
+import { buildLeagueCards, cardForFree, cardForSlot, type LeagueCardAdvice } from '@/lib/core-app/leagueActions'
 import type { LeagueSlot } from '@/lib/core-app/playerFinder'
 import type { FreeAgentBidRow } from '@/lib/core-app/freeAgentBids'
 
 /*
  * One-tap actions per league and the phone layout (Guap, 2026-10-08): Start / Bench / Trade / Add,
  * each straight to the platform screen that makes the move — and never a "Start him" button over a
- * page that cannot start anyone.
+ * page that cannot start anyone. Start and Bench come from the league's advice (2026-12-30), never from his
+ * slot: player-finder-button-advice.test.tsx has that rule, on the real screen.
  */
 
 const slot = (over: Partial<LeagueSlot>): LeagueSlot => ({
@@ -48,34 +49,65 @@ const free = (over: Partial<FreeAgentBidRow> = {}): FreeAgentBidRow => ({
   ...over,
 })
 
+const told = (over: Partial<LeagueCardAdvice>): LeagueCardAdvice => ({ place: 'start', advice: null, act: false, doubt: null, link: null, ...over })
+const known = (advice: Record<string, LeagueCardAdvice> = {}, ruledOut = false) => ({ advice: new Map(Object.entries(advice)), ruledOut })
+/** L1: take him out of the lineup. L2: put him in it. */
+const ADVICE = known({
+  L1: told({ advice: { kind: 'takeOut', start: 'Tank Bigsby' }, act: true }),
+  L2: told({ place: 'bench', advice: { kind: 'startHim', over: null, gain: null, ifPlays: false }, act: true }),
+})
+
 describe('leagueActions', () => {
-  it('a starter: Bench him, straight to the verified Sleeper lineup; the trade and the league home in the sheet', () => {
-    const c = cardForSlot(slot({}))
+  it('a starter to take out: Bench him, straight to the verified Sleeper lineup; the lineup, the trade and the league home in the sheet', () => {
+    const [c] = buildLeagueCards([slot({})], [], ADVICE)
     expect(c.state).toBe('start')
+    expect(c.filled).toBe(true)
     expect(c.primary).toEqual({ kind: 'bench', href: 'https://sleeper.com/leagues/123/team', external: true, platformLabel: 'Sleeper' })
     expect(c.more.map((a) => a.kind)).toEqual(['lineup', 'trade_away', 'league_home'])
     expect(c.more.find((a) => a.kind === 'trade_away')!.href).toBe('/core/trades?league=L1')
   })
 
-  it('on your bench: Start him; on IR: move him off it', () => {
-    expect(cardForSlot(slot({ slot: 'BENCH' })).primary!.kind).toBe('start')
-    expect(cardForSlot(slot({ slot: 'IR SLOT' })).primary!.kind).toBe('activate')
+  it('🛑 his slot alone never picks a side: every one of your leagues says "Set lineup" until there is advice', () => {
+    for (const s of ['STARTER', 'BENCH', 'IR SLOT', 'TAXI']) {
+      expect(cardForSlot(slot({ slot: s })).primary!.kind).toBe('lineup')
+      const [c] = buildLeagueCards([slot({ slot: s })], [], known())
+      expect(c.primary!.kind).toBe('lineup')
+      expect(c.filled).toBeFalsy()
+    }
+  })
+
+  it('advice to start him, or to move him off IR, puts that on the button', () => {
+    const [start] = buildLeagueCards([slot({ slot: 'BENCH', leagueId: 'L2' })], [], ADVICE)
+    expect([start.primary!.kind, start.filled]).toEqual(['start', true])
+    const [ir] = buildLeagueCards([slot({ slot: 'IR SLOT' })], [], known({ L1: told({ place: 'ir', advice: { kind: 'offIr' }, act: true }) }))
+    expect([ir.primary!.kind, ir.filled]).toEqual(['activate', true])
+  })
+
+  it('nobody on the bench can come in: the button adds the pickup the line names, with the lineup still in the sheet', () => {
+    const link = { href: 'https://sleeper.com/leagues/123/players', external: true, opens: 'add' as const, platform: 'Sleeper' }
+    const cards = buildLeagueCards([slot({})], [], known({ L1: told({ advice: { kind: 'pickUp', name: 'Tyler Allgeier' }, act: true, link }) }))
+    expect(cards[0].primary).toEqual({ kind: 'add', who: 'Tyler Allgeier', href: link.href, external: true, platformLabel: 'Sleeper' })
+    expect(cards[0].more[0].kind).toBe('lineup')
+    render(<LeagueActionCards cards={cards} playerName="Saquon Barkley" />)
+    expect(screen.getByRole('link', { name: 'Add Allgeier in Sleeper' })).toBeInTheDocument()
+    expect(screen.getByText('Nobody on your bench can come in. Pick up Tyler Allgeier.')).toBeInTheDocument()
   })
 
   it('🛑 best ball: no lineup button at all — the platform sets that lineup', () => {
-    const c = cardForSlot(slot({ bestBall: true }))
+    const [c] = buildLeagueCards([slot({ bestBall: true })], [], ADVICE)
     expect(c.primary).toBeNull()
+    expect(c.filled).toBeFalsy()
     expect(c.more.map((a) => a.kind)).toEqual(['trade_away', 'league_home'])
   })
 
   it('🛑 a platform with no verified lineup screen (MFL) never gets "Start him" — at most its league page, named as such', () => {
-    const c = cardForSlot(slot({ platform: 'mfl', slot: 'BENCH' }))
+    const [c] = buildLeagueCards([slot({ platform: 'mfl', slot: 'BENCH', leagueId: 'L2' })], [], ADVICE)
     expect(c.primary === null || c.primary.kind === 'open_league').toBe(true)
   })
 
   it('a native league starts on its own team tab', () => {
-    const c = cardForSlot(slot({ platform: 'allfantasy', slot: 'BENCH', platformLeagueId: null }))
-    expect(c.primary).toMatchObject({ kind: 'start', href: '/league/L1?view=team', external: false })
+    const [c] = buildLeagueCards([slot({ platform: 'allfantasy', slot: 'BENCH', platformLeagueId: null, leagueId: 'L2' })], [], ADVICE)
+    expect(c.primary).toMatchObject({ kind: 'start', href: '/league/L2?view=team', external: false })
   })
 
   it('someone else’s: Trade for him on AllFantasy (it grades the offer), and Propose on the platform when verified', () => {
@@ -90,17 +122,32 @@ describe('leagueActions', () => {
     expect(cardForFree(free({ claim: null })).primary).toBeNull()
   })
 
+  it('free and ruled out: he can still be added, but we say he is out and stop recommending it', () => {
+    expect(cardForFree(free())).toMatchObject({ filled: true, say: null })
+    expect(cardForFree(free(), true)).toMatchObject({ filled: false, say: { kind: 'ruledOut' }, primary: { kind: 'add' } })
+  })
+
   it('cards: yours first, then free, then other managers’ — and a free row for a league already held is not doubled', () => {
     const cards = buildLeagueCards(
       [slot({ leagueId: 'O', isYours: false, slot: 'NOT YOURS' }), slot({ leagueId: 'B', slot: 'BENCH' }), slot({ leagueId: 'S' })],
       [free({ leagueId: 'F1' }), free({ leagueId: 'S' })],
+      known(),
     )
     expect(cards.map((c) => `${c.leagueId}:${c.state}`)).toEqual(['S:start', 'B:bench', 'F1:free', 'O:other'])
+  })
+
+  it('a league of yours that needs a change leads the row, wherever he sits in it', () => {
+    const cards = buildLeagueCards(
+      [slot({ leagueId: 'S' }), slot({ leagueId: 'L2', slot: 'BENCH' }), slot({ leagueId: 'O', isYours: false, slot: 'NOT YOURS' })],
+      [free({ leagueId: 'F1' })],
+      ADVICE,
+    )
+    expect(cards.map((c) => c.leagueId)).toEqual(['L2', 'S', 'F1', 'O'])
   })
 })
 
 describe('LeagueActionCards', () => {
-  const cards = buildLeagueCards([slot({}), slot({ leagueId: 'L2', leagueName: 'Home', slot: 'BENCH', platform: 'yahoo', platformLeagueId: '55' })], [free()])
+  const cards = buildLeagueCards([slot({}), slot({ leagueId: 'L2', leagueName: 'Home', slot: 'BENCH', platform: 'yahoo', platformLeagueId: '55' })], [free()], ADVICE)
 
   it('every card leads with its one-tap move, opening the platform in a new tab', () => {
     render(<LeagueActionCards cards={cards} playerName="Josh Allen" proj={{ L1: '22.5' }} />)
