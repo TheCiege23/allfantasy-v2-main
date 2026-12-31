@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
       zombie: await getZombieJoinPreview(result.preview.leagueId),
       guillotineSeats: await resolveGuillotineSeatSummary(result.preview.leagueId).catch(() => null),
       // The league and its draft, for the invite card (owner, 2026-11-30). A failed read drops the card only.
-      card: await loadInviteLeagueCard(result.preview.leagueId).catch(() => null),
+      card: await loadInviteLeagueCard(result.preview.leagueId, result.preview.memberCount).catch(() => null),
     })
   }
 
@@ -105,7 +105,7 @@ export async function GET(req: NextRequest) {
       zombie: await getZombieJoinPreview(result.preview.leagueId),
       guillotineSeats: await resolveGuillotineSeatSummary(result.preview.leagueId).catch(() => null),
       // The league and its draft, for the invite card (owner, 2026-11-30). A failed read drops the card only.
-      card: await loadInviteLeagueCard(result.preview.leagueId).catch(() => null),
+      card: await loadInviteLeagueCard(result.preview.leagueId, result.preview.memberCount).catch(() => null),
     })
   }
 
