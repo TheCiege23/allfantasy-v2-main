@@ -3349,7 +3349,8 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
      * the HOLD / BID chip, and "Newer answer below". All from what the tools computed, never the prose.
      * `eliminationSettles` does the same for a decided guillotine week: SAFE / OUT.
      */
-    const toolContext = { leagueId: leagueSnapshot?.id ?? null, userId: userId ?? null, currentQuestion: message, startCalls: [] as ChatStartCall[], actionCards: [] as ChimmyActionCard[], tradeGrades: packetTradeGrades, faabPlans: [] as ChimmyFaabPlanRun[], toolRuns: [] as ChimmyToolRun[], eliminationSettles: [] as ChimmyEliminationSettleRun[], bracketEvidence: [] as BracketEvidence[], proToolsRefused: [] as string[], recalledPastChats: false as boolean, mockDraftBoard, mockQueueProposals: [] as MockQueueProposal[], musicCards: [] as MusicCard[] }
+    const draftChecks: Array<() => Promise<boolean>> = []
+    const toolContext = { leagueId: leagueSnapshot?.id ?? null, userId: userId ?? null, currentQuestion: message, startCalls: [] as ChatStartCall[], actionCards: [] as ChimmyActionCard[], tradeGrades: packetTradeGrades, faabPlans: [] as ChimmyFaabPlanRun[], toolRuns: [] as ChimmyToolRun[], eliminationSettles: [] as ChimmyEliminationSettleRun[], bracketEvidence: [] as BracketEvidence[], proToolsRefused: [] as string[], recalledPastChats: false as boolean, mockDraftBoard, mockQueueProposals: [] as MockQueueProposal[], musicCards: [] as MusicCard[], draftChecks }
     /*
      * ASKED FROM INSIDE THE DRAFT ROOM (stage 2 of drafts, 2026-11-16): the board is read up front and
      * handed to the loop, instead of costing the model a tool round trip first — which is several
@@ -3357,7 +3358,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
      * (`leagueSnapshot`), and a failed read just leaves the tool to do it as before.
      */
     const draftRoomBoard = insightType === 'draft' && leagueSnapshot && userId
-      ? await buildDraftContext(leagueSnapshot.id, userId).catch(() => null)
+      ? await buildDraftContext(leagueSnapshot.id, userId, { checks: draftChecks }).catch(() => null)
       : null
     const loopArgs = {
       /*
@@ -3551,12 +3552,19 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
        */
       const loopModeRequested = [mode, assistantMode].some((v) => typeof v === 'string' && v.trim().length > 0)
       /* A trailing `[gif: mood]` line never reaches the user as text; in Fun mode it becomes a GIF. */
+      const invalidDraft = draftChecks.length > 0 &&
+        !(await Promise.all(draftChecks.map(check => check().catch(() => false)))).every(Boolean)
+      if (invalidDraft) {
+        loop.text = 'The draft moved or the board could not be verified. Refresh your draft room and ask again for the next pick.'
+        toolContext.actionCards.length = 0
+        toolContext.mockQueueProposals.length = 0
+      }
       const loopGifLine = extractChimmyGifMood(loop.text)
       const loopText = loopModeRequested
         ? buildChimmyResponseForAssistantMode({ mode: selectedAssistantMode, fullResponse: loopGifLine.text })
         : loopGifLine.text
       const loopGif = isFunModeTone(tone) && loopGifLine.mood ? await resolveChimmyGif(loopGifLine.mood).catch(() => null) : null
-      const loopDelivery = judgeChimmyDelivery({ modelOutputs: [{ raw: loop.text }], answer: loopText, contextBlocked: (toolContext as { portfolioBlocked?: boolean }).portfolioBlocked })
+      const loopDelivery = judgeChimmyDelivery({ modelOutputs: [{ raw: loop.text }], answer: loopText, contextBlocked: invalidDraft || (toolContext as { portfolioBlocked?: boolean }).portfolioBlocked })
       const settlement = await settleUndeliveredChimmyAnswer({
         delivery: loopDelivery, ledgerId: spendLedger?.id, included: Boolean(planIncluded && userId),
         refund: ({ spendLedgerId, idempotencyKey, reason }) => spendService.refundSpendByLedger({

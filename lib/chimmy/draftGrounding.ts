@@ -279,7 +279,7 @@ export async function buildDraftContext(
    * whole board fits its own deadline. Past it the board is returned without the pick lines, which is this file's own
    * honest fallback ("answers from board state alone"); the draft tools still run the full budget.
    */
-  opts: { draftOsBudgetMs?: number } = {},
+  opts: { draftOsBudgetMs?: number; checks?: Array<() => Promise<boolean>> } = {},
 ): Promise<string | null> {
   if (!leagueId || !userId) return null
 
@@ -586,10 +586,23 @@ export async function buildDraftContext(
   }
 
   // Suppress recommendations if the draft moved during the OS reads.
-  if (!paused && !isAuction) {
-    const verified = await prisma.draftPick.count({ where: { sessionId: session.id } }).catch(() => null)
-    if (verified !== madeCount) return 'The draft board changed or could not be verified. Refresh the board before recommending a pick. Do not name a target.'
-    lines.push('Board checked at '+new Date().toISOString()+' after '+madeCount+' picks. Re-read before any queue change.')
+  if (!paused) {
+    const original = session
+    // Keep only a request-local verifier. Do not send private session ids to the model.
+    const stillCurrent = async () => {
+      const current = await prisma.draftSession.findFirst({
+        where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER,
+        select: { id: true, status: true, auctionState: true, timerEndAt: true },
+      })
+      if (!current || current.id !== original.id || current.status !== original.status) return false
+      if (isAuction && JSON.stringify(current.auctionState) !== JSON.stringify(original.auctionState)) return false
+      if (String(current.timerEndAt) !== String(original.timerEndAt)) return false
+      const count = await prisma.draftPick.count({ where: { sessionId: original.id } })
+      return count === madeCount
+    }
+    if (opts.checks) opts.checks.push(stillCurrent)
+    else if (!(await stillCurrent().catch(() => false))) return 'The draft moved or could not be verified. Refresh the board before recommending a pick.'
+    lines.push('Board read at '+new Date().toISOString()+' after '+madeCount+' picks. Re-read before any queue change.')
   }
 
   lines.push(

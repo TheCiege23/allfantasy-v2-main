@@ -393,6 +393,17 @@ describe('tryDeterministicAnswer', () => {
     expect(result).toContain('opening-match fixture cached')
   })
 
+  it('distinguishes a live lead from a win and refuses a frozen team score', async () => {
+    const live = { sport: 'NBA', awayTeam: 'New York Knicks', homeTeam: 'Boston Celtics',
+      awayScore: 101, homeScore: 99, status: 'in_progress', startTime: new Date(), fetchedAt: new Date() }
+    mockSportsGameFindMany.mockResolvedValueOnce([live])
+    const current = await tryDeterministicAnswerDetailed('What is the Knicks score?')
+    expect(current?.text).toContain('in progress')
+    expect(current?.text).not.toMatch(/beat|lost to|tied/i)
+    mockSportsGameFindMany.mockResolvedValueOnce([{ ...live, fetchedAt: new Date(Date.now()-360000) }])
+    expect((await tryDeterministicAnswerDetailed('What is the Knicks score?'))?.kind).toBe('refusal')
+  })
+
   it('answers a cached Knicks result from SportsGame rows', async () => {
     mockSportsGameFindMany.mockResolvedValueOnce([{
       sport: 'NBA',
