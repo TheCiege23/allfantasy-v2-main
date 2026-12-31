@@ -10,6 +10,7 @@ import {
   PROFILE_CAPTURE_EXPIRES_AT,
   PROFILE_CAPTURE_PREFIX,
 } from '@/lib/fantasycalc-profile-capture'
+import { FANTASYCALC_MIN_REFRESH_MS } from '@/lib/fantasycalc-refresh-rule'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 
 const KEY_PREFIX = 'fantasycalc:values:'
@@ -160,6 +161,13 @@ export async function captureFantasyCalcProfileDaily(
   return written.count > 0
 }
 
+/** When this profile's saved board was last read from FantasyCalc (`createdAt` is written as `syncedAt`). */
+async function savedAtMs(cacheKey: string): Promise<number | null> {
+  const row = await prisma.sportsDataCache.findUnique({ where: { cacheKey }, select: { createdAt: true } })
+  const ms = row?.createdAt?.getTime()
+  return ms != null && Number.isFinite(ms) ? ms : null
+}
+
 export type FantasyCalcWarmResult = {
   attempted: number
   refreshed: number
@@ -182,9 +190,12 @@ export type FantasyCalcWarmResult = {
  * slow vendor truncates the run instead of overrunning the cron budget; `timedOut` reports it
  * rather than letting a partial run look complete.
  *
- * ⚠ `minAgeMs` SKIPS PROFILES SYNCED VERY RECENTLY. Without it, two overlapping runs would each
- * re-fetch everything. It is not a freshness compromise — the default is well under the warm
- * interval.
+ * 🛑 `minAgeMs` IS THE VENDOR'S LIMIT (`FANTASYCALC_MIN_REFRESH_MS`, three hours), and only a test
+ * passes another value. The job still runs hourly, because each profile has its own clock: one that
+ * was read at 01:00 is due at 04:00 whatever the others are doing. So most runs refresh few profiles
+ * or none, and that is correct. The age is read again right before each fetch — a long run, a retried
+ * run on the other worker copy, or a person's read-through may have refreshed the profile since the
+ * list was read.
  */
 export async function warmFantasyCalcCache(options?: {
   limit?: number
@@ -194,7 +205,7 @@ export async function warmFantasyCalcCache(options?: {
 }): Promise<FantasyCalcWarmResult> {
   const startedAt = Date.now()
   const deadlineMs = options?.deadlineMs ?? 120_000
-  const minAgeMs = options?.minAgeMs ?? 1000 * 60 * 10
+  const minAgeMs = options?.minAgeMs ?? FANTASYCALC_MIN_REFRESH_MS
   const profiles = await listCachedFantasyCalcProfiles({ limit: options?.limit })
 
   const result: FantasyCalcWarmResult = {
@@ -210,6 +221,11 @@ export async function warmFantasyCalcCache(options?: {
     if (Date.now() - startedAt > deadlineMs) {
       result.timedOut = true
       break
+    }
+    const savedAt = await savedAtMs(profile.cacheKey)
+    if (savedAt != null && Date.now() - savedAt < minAgeMs) {
+      result.skippedFresh += 1
+      continue
     }
     result.attempted += 1
     try {
@@ -255,7 +271,7 @@ export type FantasyCalcCaptureCatchUpResult = {
   capturedFromCache: number
   /** Fetched (cached row older than today, or empty), then captured. */
   fetched: number
-  /** Still uncaptured because the per-run fetch cap or the deadline was reached; the next run continues. */
+  /** Still uncaptured: the per-run fetch cap or the deadline was reached, or its board is under three hours old. The next run continues. */
   deferred: number
   /** A row whose payload will not parse, or whose settings do not build its own key — never guessed at. */
   skippedUnreadable: number
@@ -278,6 +294,8 @@ export const CAPTURE_CATCH_UP_MAX_FETCHES = 20
  *   - its cached row was synced TODAY and is non-empty → capture FROM THAT ROW, `capturedAt` = its real
  *     `syncedAt`. No vendor call, and the capture-time rule still holds: the capture says when the board
  *     was really read.
+ *   - synced before midnight but under three hours ago → wait. FantasyCalc allows one refresh per profile
+ *     every three hours, so a later run captures it, by about 03:00 UTC.
  *   - otherwise → ONE fetch for that profile (the same fetch + write the warm does), then capture.
  *     At most `maxFetches` per run, and never past the deadline; the rest wait for the next hourly run.
  *
@@ -337,7 +355,9 @@ export async function catchUpFantasyCalcProfileCaptures(options?: {
       }
       continue
     }
-    if (result.fetched + result.fetchFailed >= maxFetches || Date.now() - startedAt > deadlineMs) {
+    // An empty board is not a copy worth waiting on; a real one inside the vendor's limit is.
+    const insideLimit = payload.players.length > 0 && Number.isFinite(syncedMs) && now.getTime() - syncedMs < FANTASYCALC_MIN_REFRESH_MS
+    if (insideLimit || result.fetched + result.fetchFailed >= maxFetches || Date.now() - startedAt > deadlineMs) {
       result.deferred += 1
       continue
     }
@@ -421,9 +441,11 @@ export async function getFantasyCalcValuesDbFirst(
  * 🛑 `maxStaleMs` IS AN AGE LIMIT, AND UNTIL 2026-09-28 IT WAS NOT ONE. The old test was
  * `!stale || age <= maxStale`, and a row is only `stale` once past its 6 h expiry — so any unexpired
  * row was served whatever its age, and the trade chart's 2 h limit never applied: the real bound was
- * 6 h (trade price coverage audit). Guap chose freshness over speed (see the warm cron): the hourly
- * warm keeps rows under an hour old, and the 2 h limit is what forces a live fetch when it lapses.
- * Now a row older than the limit IS refetched.
+ * 6 h (trade price coverage audit). Now a row older than the limit IS refetched.
+ *
+ * 🛑 AND IT CANNOT BE SET BELOW THREE HOURS. FantasyCalc allows one refresh per set of query parameters
+ * every three hours, so a smaller number is raised to that here, for every caller at once
+ * (`lib/fantasycalc-refresh-rule.ts`). Trade screens pass `FANTASYCALC_CHART_MAX_AGE_MS`.
  *
  * ⚠ AN OUTAGE STILL SERVES THE RECENT CHART. If that live fetch fails, a row still inside its own
  * expiry is returned with its TRUE sync time (every grade line now records it) rather than failing
@@ -434,7 +456,7 @@ export async function getFantasyCalcChartDbFirst(
   options?: { maxStaleMs?: number }
 ): Promise<{ players: FantasyCalcPlayer[]; syncedAt: string | null }> {
   const fromDb = await readFantasyCalcValuesFromDb(settings, { allowStale: true })
-  const maxStale = options?.maxStaleMs ?? 1000 * 60 * 60 * 6
+  const maxStale = Math.max(options?.maxStaleMs ?? 1000 * 60 * 60 * 6, FANTASYCALC_MIN_REFRESH_MS)
   const cached = fromDb.players.length > 0 ? { players: fromDb.players, syncedAt: fromDb.syncedAt } : null
   // No sync time means an unknown age, which is not "fresh enough".
   const ageMs = fromDb.syncedAt ? Date.now() - new Date(fromDb.syncedAt).getTime() : Infinity

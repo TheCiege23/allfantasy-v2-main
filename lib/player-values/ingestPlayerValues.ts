@@ -20,26 +20,22 @@
  * process.exit and no console output — it returns what happened and lets the caller
  * decide how to report it.
  */
+import type { FantasyCalcPlayer, FantasyCalcSettings } from '@/lib/fantasycalc'
+import { getFantasyCalcChartDbFirst } from '@/lib/fantasycalc-db'
+import { FANTASYCALC_CHART_MAX_AGE_MS } from '@/lib/fantasycalc-refresh-rule'
 import { prisma } from '@/lib/prisma'
 
-const FANTASYCALC_CURRENT = 'https://api.fantasycalc.com/values/current'
-
-const COMBOS = [
-  { format: 'DYNASTY', qbFormat: 'SUPERFLEX', url: 'isDynasty=true&numQbs=2&numTeams=12&ppr=1' },
-  { format: 'DYNASTY', qbFormat: 'ONE_QB', url: 'isDynasty=true&numQbs=1&numTeams=12&ppr=1' },
-  { format: 'REDRAFT', qbFormat: 'SUPERFLEX', url: 'isDynasty=false&numQbs=2&numTeams=12&ppr=1' },
-  { format: 'REDRAFT', qbFormat: 'ONE_QB', url: 'isDynasty=false&numQbs=1&numTeams=12&ppr=1' },
-] as const
-
-type FcRow = {
-  player: { name: string; sleeperId?: string | null; position?: string | null }
-  value: number
-  overallRank?: number
-  positionRank?: number
-  trend30Day?: number
-  maybeTradeFrequency?: number | null
-  maybeMovingStandardDeviation?: number | null
-}
+/*
+ * 🛑 THROUGH THE SHARED SAVED COPY, NEVER A CALL OF ITS OWN (2026-12-30). These four boards are the same
+ * four the trade screens read, and FantasyCalc allows one refresh per set of query parameters every three
+ * hours. This job used to fetch them itself, minutes after the hourly refresh had.
+ */
+const COMBOS: ReadonlyArray<{ format: string; qbFormat: string; settings: FantasyCalcSettings }> = [
+  { format: 'DYNASTY', qbFormat: 'SUPERFLEX', settings: { isDynasty: true, numQbs: 2, numTeams: 12, ppr: 1 } },
+  { format: 'DYNASTY', qbFormat: 'ONE_QB', settings: { isDynasty: true, numQbs: 1, numTeams: 12, ppr: 1 } },
+  { format: 'REDRAFT', qbFormat: 'SUPERFLEX', settings: { isDynasty: false, numQbs: 2, numTeams: 12, ppr: 1 } },
+  { format: 'REDRAFT', qbFormat: 'ONE_QB', settings: { isDynasty: false, numQbs: 1, numTeams: 12, ppr: 1 } },
+]
 
 export type ComboResult = {
   format: string
@@ -82,27 +78,9 @@ export async function ingestPlayerValues(now: Date = new Date()): Promise<Ingest
   let partial = false
 
   for (const combo of COMBOS) {
-    let rows: FcRow[]
+    let rows: FantasyCalcPlayer[]
     try {
-      const res = await fetch(`${FANTASYCALC_CURRENT}?${combo.url}`, {
-        // Identify ourselves: if we ever cause a problem, they should be able to email us
-        // rather than block us.
-        headers: { 'User-Agent': 'AllFantasy/1.0 (allfantasysportsapp@gmail.com)' },
-        cache: 'no-store',
-      })
-      if (!res.ok) {
-        partial = true
-        combos.push({
-          format: combo.format,
-          qbFormat: combo.qbFormat,
-          fetched: 0,
-          picksStored: 0,
-          stored: 0,
-          skipped: `HTTP ${res.status}`,
-        })
-        continue
-      }
-      rows = (await res.json()) as FcRow[]
+      rows = (await getFantasyCalcChartDbFirst(combo.settings, { maxStaleMs: FANTASYCALC_CHART_MAX_AGE_MS })).players
     } catch (e) {
       // One combo failing must not lose the other three.
       partial = true

@@ -6,6 +6,7 @@
  * every other trade action route already uses — since roster composition isn't sensitive within a
  * league (it's already visible on the Matchups tab).
  */
+import { FANTASYCALC_CHART_MAX_AGE_MS } from '@/lib/fantasycalc-refresh-rule'
 import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
 
 const getServerSession = vi.fn()
@@ -721,7 +722,7 @@ describe('🛑 market value on the roster rows', () => {
     expect(body.rosters[0].players[0].value).toBe(1801)
     expect(body.pickPreviewBook).toMatchObject({ leagueId: 'league-1', values: { '2027:2': 1585, '2028:2': 1200 } })
     expect(getFantasyCalcValues).toHaveBeenCalledExactlyOnceWith(
-      { isDynasty: true, numQbs: 2, numTeams: 12, ppr: 1 }, { maxStaleMs: 7200000 })
+      { isDynasty: true, numQbs: 2, numTeams: 12, ppr: 1 }, { maxStaleMs: FANTASYCALC_CHART_MAX_AGE_MS })
   })
 
   it('a valuation outage costs values and nothing else', async () => {

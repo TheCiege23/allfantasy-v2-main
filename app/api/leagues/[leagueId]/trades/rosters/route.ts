@@ -20,6 +20,7 @@ import { resolveNativeRosterPlayers } from '@/lib/player-identity/resolveNativeR
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { byeForTeam, resolveTeamByeWeeks } from '@/lib/schedule/teamByeWeeks'
 import { getFantasyCalcValuesDbFirst, readFantasyCalcValuesFromDb } from '@/lib/fantasycalc-db'
+import { FANTASYCALC_CHART_MAX_AGE_MS } from '@/lib/fantasycalc-refresh-rule'
 import { baseChartLookup } from '@/lib/trade-value/leagueBaseChart'
 import { fantasyCalcSettingsForChart, LARGE_LEAGUE_PICK_THRESHOLD } from '@/lib/fantasycalc-profile-capture'
 import { marketContextFor } from '@/lib/trade-intel/marketContext'
@@ -836,7 +837,7 @@ export async function GET(
     rosterIds.length ? readAfIntelligenceAccess(userId).then((a) => loadLeaguePlayerMetrics({ leagueId, rosterIds, limit: rosterIds.length, afIntelligence: a.unlocked })).catch(() => null) : null,
     league?.sport === 'NFL' ? (largeLeagueRookiePicks
       ? readFantasyCalcValuesFromDb(chartSettings, { allowStale: false }).then(row => row.players)
-      : getFantasyCalcValuesDbFirst(chartSettings, { maxStaleMs: 1000 * 60 * 60 * 2 })).catch(() => null) : null,
+      : getFantasyCalcValuesDbFirst(chartSettings, { maxStaleMs: FANTASYCALC_CHART_MAX_AGE_MS })).catch(() => null) : null,
     // Where each team's next-draft picks are projected to land: the read the grade itself makes.
     league?.sport === 'NFL' && chartIsDynasty && league.season
       ? (async () => loadPickSlotProjection({ leagueId, settings: league.settings, season: league.season, status: league.status }))().catch(() => null)

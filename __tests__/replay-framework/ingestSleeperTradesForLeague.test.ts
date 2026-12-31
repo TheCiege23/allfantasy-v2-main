@@ -42,10 +42,9 @@ vi.mock('@/lib/fantasycalc', () => ({
   getPickValue: () => 100,
 }))
 
-// The fetch moved out of the adapter into its own module; mocking @/lib/fantasycalc
-// alone would no longer intercept it.
-vi.mock('@/lib/fantasycalc-fetch', () => ({
-  fetchFantasyCalcValues: mockFetchFantasyCalcValues,
+// The chart comes from the shared saved copy (FantasyCalc allows one refresh per profile every three hours).
+vi.mock('@/lib/fantasycalc-db', () => ({
+  getFantasyCalcValuesDbFirst: mockFetchFantasyCalcValues,
 }))
 
 vi.mock('@/lib/replay-framework/writer', () => ({

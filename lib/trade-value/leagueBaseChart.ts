@@ -1,5 +1,6 @@
 import { getFantasyCalcValuesDbFirst } from '@/lib/fantasycalc-db'
 import { fantasyCalcSettingsForChart } from '@/lib/fantasycalc-profile-capture'
+import { FANTASYCALC_CHART_MAX_AGE_MS } from '@/lib/fantasycalc-refresh-rule'
 import { pricesOnDynastyChart } from '@/lib/core-app/valueBook'
 import { marketContextFor } from '@/lib/trade-intel/marketContext'
 import { valuePositionsAgree } from '@/lib/league-values/playerValueIdentity'
@@ -36,6 +37,6 @@ export function leagueChartSettings(league: { settings: unknown; leagueType?: st
 
 /** This league's own chart as a lookup. A chart that will not load prices nobody. */
 export async function loadLeagueBaseChart(league: Parameters<typeof leagueChartSettings>[0]): Promise<BaseChartLookup> {
-  const rows = await getFantasyCalcValuesDbFirst(leagueChartSettings(league), { maxStaleMs: 1000 * 60 * 60 * 2 }).catch(() => null)
+  const rows = await getFantasyCalcValuesDbFirst(leagueChartSettings(league), { maxStaleMs: FANTASYCALC_CHART_MAX_AGE_MS }).catch(() => null)
   return baseChartLookup(rows ?? [])
 }
