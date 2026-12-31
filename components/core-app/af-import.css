@@ -3200,6 +3200,16 @@
   .af-im-workspace .af-receipt-actions { flex-direction: column; gap: 8px; }
   .af-im-workspace .af-receipt-actions > * { width: 100%; }
 }
+/*
+ * Buttons that kept a 32 to 42px height on touch screens: 44px is the smallest comfortable tap.
+ * The done screen's buttons are already 48px or more, and a 44px minimum here would shrink them.
+ */
+@media (max-width: 720px), (pointer: coarse) {
+  .af-core.af-im-workspace :is(.af-btn--ghost:where(:not(.af-done-alt)), .af-im-fx-go, .af-im-verify-link, .af-guide-seg-btn, .af-ir-roster-toggle, .af-mi-repair) {
+    min-height: 44px;
+  }
+  .af-core.af-im-workspace :is(.af-next-actions a, .af-im-pick-fresh a) { display: inline-flex; align-items: center; min-height: 44px; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .af-im-workspace :is(.af-result-check, .af-done-check) {
     animation: af-confirm .42s cubic-bezier(.2,.9,.3,1.3) both;
