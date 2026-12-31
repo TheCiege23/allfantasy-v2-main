@@ -178,7 +178,7 @@ export function LandingPlayerCheck({
     setLoading(true)
     try {
       // The answer names a time ("tonight at 7:30 PM"), so it is asked for in the visitor's own zone and language.
-      const asked = new URLSearchParams({ id: player.id, lang: lang === 'es' ? 'es' : 'en', tz: Intl.DateTimeFormat().resolvedOptions().timeZone ?? '' })
+      const asked = new URLSearchParams({ id: player.id, lang, tz: Intl.DateTimeFormat().resolvedOptions().timeZone ?? '' })
       const res = await fetch(`/api/players/status?${asked}`)
       if (seq !== statusSeq.current) return
       if (res.status === 429) {
