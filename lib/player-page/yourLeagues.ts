@@ -3,6 +3,7 @@ import { cardForSlot, type LeagueCardState } from '@/lib/core-app/leagueActions'
 import { finderPlayerHref } from '@/lib/core-app/finderGuide'
 import { platformLabel } from '@/lib/core-app/platformLinks'
 import type { LeagueImpact, LeagueSlot, PlayerDetail } from '@/lib/core-app/playerFinder'
+import { withoutHisPoints } from '@/lib/core-app/notPlaying'
 import { composePlayerMoves } from '@/lib/core-app/playerMoves'
 import { playerLock } from '@/lib/core-app/swapLegality'
 import { rosterBadgeStatus } from '@/lib/injuries/injuryStatusDisplay'
@@ -42,6 +43,8 @@ export type LeagueAdvice =
   | { kind: 'stayBench' }
   | { kind: 'stayIr' }
   | { kind: 'started' }
+  /** An AllFantasy lineup he cannot be moved in: until next week, or the whole league is locked. */
+  | { kind: 'locked'; until: 'week' | 'league' }
   | { kind: 'partnerStarted'; name: string }
   | { kind: 'bestBall' }
   | { kind: 'taxi' }
@@ -57,6 +60,8 @@ export type YourLeagueRow = {
   place: LeaguePlace
   /** Points under this league's own scoring. Null when he is not playing: a number beside "No" reads as though he might. */
   points: string | null
+  /** His club has no game today (daily lineups) or this week, which is said where his points would be. */
+  idle: 'day' | 'week' | null
   advice: LeagueAdvice | null
   /** The man the advice says to start, by name, when he is himself not certain to play. Never sent without AF Pro. */
   doubt: string | null
@@ -107,6 +112,7 @@ const RANK: Record<LeagueAdvice['kind'], number> = {
   stayIr: 5,
   partnerStarted: 6,
   started: 6,
+  locked: 6,
   bestBall: 7,
   taxi: 7,
 }
@@ -133,6 +139,7 @@ function advise(slot: LeagueSlot, impact: LeagueImpact | undefined, place: Leagu
   if (slot.bestBall) return say({ kind: 'bestBall' })
   if (place === 'taxi') return say({ kind: 'taxi' })
   if (s.started) return say({ kind: 'started' })
+  if (impact?.locked) return say(impact.locked === 'day' ? { kind: 'started' } : { kind: 'locked', until: impact.locked })
 
   if (place === 'ir') {
     if (s.sidelined) return say({ kind: 'stayIr' })
@@ -163,7 +170,8 @@ function advise(slot: LeagueSlot, impact: LeagueImpact | undefined, place: Leagu
       return add ? say({ kind: 'pickUp', name: add.name }, { pickUp: add.link }) : say({ kind: 'takeOutNobody' })
     }
     if (!pro || !call) return say(null)
-    if (!bench) return say({ kind: 'noCompare' })
+    // Without a number for him, "nobody projects higher" is not something we know.
+    if (!bench || !impact?.afPoints.available) return say({ kind: 'noCompare' })
     if (call.kind === 'sit' && call.swap) {
       return say({ kind: 'startOther', start: call.swap.startName, gain: (next?.delta ?? 0).toFixed(1) }, { swap, doubt })
     }
@@ -208,12 +216,12 @@ export function buildYourLeagues(args: {
   locked: boolean
   nowIso: string
 }): YourLeagues {
-  const { detail, facts, leagueCount, nowIso } = args
-  if (!detail) return { state: 'unread', finderHref: null }
+  const { facts, leagueCount, nowIso } = args
+  if (!args.detail) return { state: 'unread', finderHref: null }
   if (leagueCount === 0) return { state: 'none', finderHref: null }
-  const { player } = detail
+  const { player } = args.detail
   const finderHref = finderPlayerHref({ sport: player.sport, externalId: player.externalId, source: player.source, sleeperId: player.sleeperId, name: player.name })
-  if (!detail.leagues.available) return { state: 'noMatch', finderHref }
+  if (!args.detail.leagues.available) return { state: 'noMatch', finderHref }
 
   const { schedule, sport } = facts
   const football = sport === 'NFL'
@@ -221,17 +229,20 @@ export function buildYourLeagues(args: {
   const quiet = seasonState(sport, new Date(nowIso)) === 'offseason' || (football && schedule.week === null && schedule.state !== 'unknown')
   // Football only: a basketball club with no game tonight still plays this week, and many leagues set lineups by the week.
   const idle = !facts.team || (football && (schedule.state === 'bye' || schedule.state === 'none'))
+  const sidelined = SIDELINED.has(facts.standing.kind) || idle
+  const detail = sidelined ? withoutHisPoints(args.detail) : args.detail
   const situation: Situation = {
     detail,
     standing: facts.standing.kind,
-    sidelined: SIDELINED.has(facts.standing.kind) || idle,
+    sidelined,
     started: schedule.state === 'live' || (football && schedule.state === 'done') || playerLock(player.team, detail.kickoffs ?? {}, nowIso).locked,
     nowIso,
   }
 
   const impacts = new Map((detail.impact.available ? detail.impact.data : []).map((i) => [i.leagueId, i]))
   let locked = false
-  const rows = detail.leagues.data
+  const slots = args.detail.leagues.data
+  const rows = slots
     .filter((slot) => slot.isYours)
     .map((slot): YourLeagueRow => {
       const impact = impacts.get(slot.leagueId)
@@ -243,12 +254,14 @@ export function buildYourLeagues(args: {
       const act = advice !== null && ACTIONS.has(advice.kind)
       const waiting = advice?.kind === 'keepReady' || advice?.kind === 'keepAlone'
       const lineup = act || waiting ? lineupOf(slot) : null
+      const noGame = !quiet && !situation.sidelined && !situation.started ? impact?.idle ?? null : null
       return {
         leagueId: slot.leagueId,
         leagueName: slot.leagueName,
         platform: platformLabel(slot.platform),
         place,
-        points: !quiet && !situation.sidelined && !situation.started && impact?.afPoints.available ? impact.afPoints.data.points.toFixed(1) : null,
+        points: !quiet && !situation.sidelined && !situation.started && !noGame && impact?.afPoints.available ? impact.afPoints.data.points.toFixed(1) : null,
+        idle: noGame,
         advice,
         doubt,
         act,
@@ -259,7 +272,7 @@ export function buildYourLeagues(args: {
     })
     .sort((a, b) => (a.advice ? RANK[a.advice.kind] : 4) - (b.advice ? RANK[b.advice.kind] : 4) || a.leagueName.localeCompare(b.leagueName))
 
-  const others = detail.leagues.data
+  const others = slots
     .filter((slot) => !slot.isYours)
     .map((slot) => {
       const card = cardForSlot(slot)

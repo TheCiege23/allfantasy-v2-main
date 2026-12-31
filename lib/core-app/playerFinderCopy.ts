@@ -172,6 +172,8 @@ export function designationText(label: string, language: string): string {
  * today, verbatim; see the module comment.
  */
 const REASON_ES: Record<string, string> = {
+  // lib/core-app/notPlaying.ts
+  'he is not expected to play': 'no se espera que juegue',
   // lib/core-app/playerFinder.ts
   'we have no platform id for this player, so we cannot tell which of your leagues roster him':
     'no tenemos un id de plataforma para este jugador, así que no podemos saber cuáles de tus ligas lo tienen',

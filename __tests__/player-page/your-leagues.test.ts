@@ -128,7 +128,7 @@ describe('a starter who will not play', () => {
     const moves = {
       recommendedMoves: {
         available: true as const,
-        data: [{ leagueId: 'L1', leagueName: 'Dynasty Dragons', platform: 'sleeper', projectionWeek: 17, affectedProjection: 0, freeAgents: [{ playerId: '9', name: 'Tyjae Spears', position: 'RB', team: 'TEN', delta: 8.2 }], claimTarget: { kind: 'native', url: '/waiver-wire?leagueId=L1' } }],
+        data: [{ leagueId: 'L1', leagueName: 'Dynasty Dragons', platform: 'sleeper', projectionWeek: 17, affectedProjection: 0, freeAgents: [{ playerId: '9', name: 'Tyjae Spears', position: 'RB', team: 'TEN', projectedPoints: 8.2, delta: 8.2 }], claimTarget: { kind: 'native', url: '/waiver-wire?leagueId=L1' } }],
       },
     } as unknown as Partial<PlayerDetail>
     const row = only('out', slot(), impact(), { detail: moves })

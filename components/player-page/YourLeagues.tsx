@@ -50,6 +50,8 @@ export function adviceText(advice: LeagueAdvice, team: boolean, m: PlayerPageMes
       return m.adviceStayIr
     case 'started':
       return m.adviceStarted(team)
+    case 'locked':
+      return m.adviceLocked(advice.until)
     case 'partnerStarted':
       return m.advicePartnerStarted(advice.name)
     case 'bestBall':
@@ -72,7 +74,7 @@ function linkLabel(row: YourLeagueRow, m: PlayerPageMessages): string {
 const home = (leagueId: string) => `/core?league=${encodeURIComponent(leagueId)}`
 
 function Meta({ row, m }: { row: YourLeagueRow; m: PlayerPageMessages }) {
-  return <>{[row.platform, m[PLACE[row.place]], row.points ? m.pointsHere(row.points) : null].filter(Boolean).join(' · ')}</>
+  return <>{[row.platform, m[PLACE[row.place]], row.idle ? m.noGameHere(row.idle) : row.points ? m.pointsHere(row.points) : null].filter(Boolean).join(' · ')}</>
 }
 
 /** A league with nothing to do: the whole row opens it. */

@@ -17,6 +17,8 @@ export type LeagueActionsCopy = {
   nothingHere: string
   /** On a league where he is free: he can be added, and he is not playing. */
   ruledOut: string
+  /** The same, for a man listed as doubtful. */
+  doubtful: string
   moreFor: (league: string) => string
   sheetTitle: (last: string, league: string) => string
   close: string

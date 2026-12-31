@@ -4,7 +4,7 @@ import { canFillSlotForSport, canFillSlotFromList, knowsSlotForSport } from './s
 
 /** No 'server-only' and no prisma: the My Team screens are client components and ask this too. */
 
-type SeatPlayer = {
+export type SeatPlayer = {
   position: string | null | undefined
   /** The seats his own platform lists for him, when the import stored them. */
   eligibleSlots?: readonly string[] | null

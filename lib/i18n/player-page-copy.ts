@@ -151,6 +151,7 @@ export const playerPageMessages = defineMessages({
     placeIr: 'On your IR',
     placeTaxi: 'On your taxi squad',
     pointsHere: (n: string) => `${n} projected points here`,
+    noGameHere: (when: 'day' | 'week') => (when === 'day' ? 'No game today' : 'No game this week'),
 
     // One line of advice for each league.
     adviceTakeOut: (team: boolean, start: string | null) => (start ? `Take ${team ? 'them' : 'him'} out and start ${start}.` : `Take ${team ? 'them' : 'him'} out of your lineup.`),
@@ -172,6 +173,8 @@ export const playerPageMessages = defineMessages({
     adviceStayBench: (team: boolean) => `Leave ${team ? 'them' : 'him'} on your bench.`,
     adviceStayIr: 'Leave him on IR.',
     adviceStarted: (team: boolean) => `${team ? 'Their' : 'His'} game has started, so this spot is locked.`,
+    adviceLocked: (until: 'week' | 'league') =>
+      until === 'week' ? 'His first game this week has started, so he is locked until next week.' : 'Lineups are locked in this league right now.',
     advicePartnerStarted: (name: string) => `${name}’s game has started, so you can’t swap them now.`,
     adviceBestBall: 'Best ball picks your lineup for you.',
     adviceTaxi: 'Players on a taxi squad do not score.',
@@ -374,6 +377,7 @@ export const playerPageMessages = defineMessages({
     placeIr: 'En tu IR',
     placeTaxi: 'En tu taxi',
     pointsHere: (n) => `${n} puntos proyectados aquí`,
+    noGameHere: (when) => (when === 'day' ? 'Hoy no juega' : 'No juega esta semana'),
 
     adviceTakeOut: (team, start) => (start ? `${team ? 'Sácala' : 'Sácalo'} y alinea a ${start}.` : `${team ? 'Sácala' : 'Sácalo'} de tu alineación.`),
     adviceNobody: (team) => `${team ? 'Sácala' : 'Sácalo'} si puedes. Nadie en tu banca puede entrar en este momento.`,
@@ -393,6 +397,8 @@ export const playerPageMessages = defineMessages({
     adviceStayBench: (team) => `${team ? 'Déjala' : 'Déjalo'} en la banca.`,
     adviceStayIr: 'Déjalo en IR.',
     adviceStarted: () => 'Su partido ya empezó, así que este puesto está cerrado.',
+    adviceLocked: (until) =>
+      until === 'week' ? 'Su primer partido de la semana ya empezó, así que no se puede mover hasta la próxima.' : 'Las alineaciones de esta liga están cerradas ahora mismo.',
     advicePartnerStarted: (name) => `El partido de ${name} ya empezó, así que ya no puedes moverlos.`,
     adviceBestBall: 'En best ball la alineación se arma sola.',
     adviceTaxi: 'Los jugadores en el taxi no suman puntos.',

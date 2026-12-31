@@ -1,5 +1,6 @@
 import 'server-only'
 
+import type { League } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { loadDailySportOutlook, type OutlookPlayerInput } from '@/lib/projections/dailySportOutlook'
 import { loadFinderCollegeSoccerOutlook } from '@/lib/projections/finderCollegeSoccerOutlook'
@@ -17,7 +18,9 @@ import { normalizePosition } from './positionNormalization'
 import { slotForStarterIndex, startingSlots } from './slotEligibility'
 import { storedStarterSlotLabels } from './rosterSlots'
 import { canStartIn } from './seatEligibility'
-import { countedLineupReplacementIsLegal } from './countedLineupSwap'
+import { countedLineupReplacementIsLegal, importedLineupSwapIsLegal, nativeLineupSwapIsLegal } from './countedLineupSwap'
+import { isDailyLineupScoringEnabled } from '@/lib/redraft/dailyLineups'
+import { loadLeagueWeekContext, resolveFullLineupLockContext } from '@/lib/roster-lineup-engine/lineupLockService'
 import type { LeagueImpact, ReplacementOption } from './playerImpact'
 import type { LeagueSlot, RecommendedMove } from './playerFinder'
 import { resolveCoreDepth } from '@/lib/core-app/corePaywall'
@@ -50,6 +53,24 @@ function unavailable(status: string | null): boolean {
   return /^(out|doubtful|suspended|ir|injured reserve)/i.test(String(status ?? '').trim())
 }
 
+type NativeLeague = Pick<League, 'id' | 'settings' | 'season' | 'leagueVariant' | 'lockAllMoves' | 'lifecycleState'>
+
+/**
+ * Who cannot be moved in this AllFantasy lineup right now, from the lock its lineup screen and its save both use. Null
+ * when it cannot be read: then nothing is recommended, because the save might refuse it.
+ */
+async function lineupLocks(league: NativeLeague, sport: string, roster: { id: string; playerData: unknown }): Promise<{ all: boolean; ids: ReadonlySet<string> } | null> {
+  try {
+    const { season, week } = await loadLeagueWeekContext(league.id, league.settings, league.season)
+    const lock = await resolveFullLineupLockContext({ leagueId: league.id, rosterId: roster.id, sport,
+      leagueVariant: league.leagueVariant, settings: league.settings, leagueWeek: week, editingWeek: week, season,
+      playerData: roster.playerData, lockAllMoves: league.lockAllMoves, lifecycleState: league.lifecycleState })
+    return { all: lock.locked, ids: new Set(lock.lockedPlayerIds) }
+  } catch {
+    return null
+  }
+}
+
 function rosterKey(platform: string, identity: Identity, sport: string): string | null {
   if (isNativePlatform(platform)) return identity.rollingInsightsId
   if (platform === 'fantrax') return identity.fantraxId
@@ -73,11 +94,11 @@ export async function getFinderDailyImpact(
   const [leagues, teams, rosters, subjectIdentity] = await Promise.all([
     prisma.league.findMany({ where: { id: { in: leagueIds } },
       select: { id: true, sport: true, platform: true, platformLeagueId: true, season: true, settings: true,
-        leagueType: true, leagueVariant: true } }),
+        leagueType: true, leagueVariant: true, lockAllMoves: true, lifecycleState: true } }),
     prisma.leagueTeam.findMany({ where: { leagueId: { in: leagueIds }, claimedByUserId: userId },
       select: { leagueId: true, platformUserId: true, externalId: true } }),
     prisma.roster.findMany({ where: { leagueId: { in: leagueIds } },
-      select: { leagueId: true, platformUserId: true, playerData: true } }),
+      select: { id: true, leagueId: true, platformUserId: true, playerData: true } }),
     identityForFinderPlayer(subject),
   ])
   const impact: LeagueImpact[] = []
@@ -204,6 +225,8 @@ export async function getFinderDailyImpact(
     ]
     const loadOutlook = ['NCAAF', 'NCAAB', 'SOCCER'].includes(subject.sport)
       ? loadFinderCollegeSoccerOutlook : loadDailySportOutlook
+    const native = isNativePlatform(platform)
+    const locksRead = native ? lineupLocks(league, subject.sport, mine) : null
     const outlook = await loadOutlook(prisma, {
       league: { sport: subject.sport, season: league.season, settings: league.settings,
         platform, leagueType: league.leagueType, leagueVariant: league.leagueVariant },
@@ -211,66 +234,93 @@ export async function getFinderDailyImpact(
       // AF Intelligence: a locked viewer's start-over comparison is priced without AF's learned factors.
       afIntelligence: (await resolveCoreDepth(userId, 'af_intelligence').catch(() => null))?.unlocked === true,
     }).catch(() => null)
+    const locks = await locksRead
+    // Nothing is known to be movable in an AllFantasy lineup whose lock we could not read.
+    const isLocked = (id: string) => native && (!locks || locks.all || locks.ids.has(id))
     const subjectPoints = outlook?.byKey.get(`roster:${subjectId}`)?.projectedPoints ?? null
+    const sidelined = unavailable(athleteById.get(subjectId)?.status ?? null)
     const starterIndex = starters.indexOf(subjectId)
     const lineupSlots = startingSlots(league.settings)
     /* Yahoo stores the seat of each starter, and every seat each of its players may fill. */
     const yahooSeats = platform === 'yahoo' ? storedStarterSlotLabels(data.starter_slot_by_id, starters) : null
     const yahooPlayers = platform === 'yahoo' ? readImportedRosterMetadata(data, 'yahoo') : null
+    const fantraxPlayers = platform === 'fantrax' ? readImportedRosterMetadata(data, 'fantrax') : null
     const seatAt = (index: number) => slotForStarterIndex(lineupSlots, starters.length, index) ?? yahooSeats?.[index] ?? null
     const fits = (seat: string, position: string | null, id?: string) => yahooPlayers
       ? canStartIn(seat, { position, eligibleSlots: id ? importedSeats(yahooPlayers[id]) : null }, subject.sport)
       : mayFill(subject.sport, seat, position)
     const exactSlot = starterIndex >= 0 ? seatAt(starterIndex) : null
     const starterPositions = starters.map((id) => athleteById.get(id)?.position ?? null)
-    const countedSwapIsLegal = (index: number, candidatePosition: string | null) =>
-      subject.sport === 'NCAAF' && platform === 'fantrax' && countedLineupReplacementIsLegal({
-        sport: subject.sport, settings: league.settings, starterPositions,
-        replacedIndex: index, candidatePosition,
-      })
-    const startOver: LeagueImpact['startOver'] = starterIndex >= 0 || subjectPoints == null ||
-      unavailable(athleteById.get(subjectId)?.status ?? null) ? null
+    const seatPlayer = (position: string | null, id?: string) => {
+      const listed = yahooPlayers ?? fantraxPlayers
+      return { position, eligibleSlots: id && listed ? importedSeats(listed[id]) : null }
+    }
+    /* No exact seat is known, so ask whether the whole lineup stays legal. Null: that cannot be told. */
+    const swapIsLegal = (index: number, candidatePosition: string | null, id?: string): boolean | null => {
+      if (native) return nativeLineupSwapIsLegal({ sport: subject.sport, settings: league.settings, starterPositions, replacedIndex: index, candidatePosition })
+      if (subject.sport !== 'NCAAF') return importedLineupSwapIsLegal({ sport: subject.sport, settings: league.settings,
+        starters: starters.map((starter, i) => seatPlayer(starterPositions[i], starter)), replacedIndex: index, candidate: seatPlayer(candidatePosition, id) })
+      return platform === 'fantrax' && countedLineupReplacementIsLegal({ sport: subject.sport, settings: league.settings,
+        starterPositions, replacedIndex: index, candidatePosition }) || null
+    }
+    const startOver: LeagueImpact['startOver'] = starterIndex >= 0 || subjectPoints == null || sidelined || isLocked(subjectId) ? null
       : starters.reduce<LeagueImpact['startOver']>((weakest, id, index) => {
           const athlete = athleteById.get(id)
           const seat = seatAt(index)
           const points = outlook?.byKey.get(`roster:${id}`)?.projectedPoints ?? null
-          if (!athlete || !(seat ? fits(seat, subject.position, subjectId) :
-            countedSwapIsLegal(index, subject.position)) || points == null) return weakest
+          if (!athlete || isLocked(id) || !(seat ? fits(seat, subject.position, subjectId) :
+            swapIsLegal(index, subject.position, subjectId)) || points == null) return weakest
           return weakest && weakest.afPoints <= points ? weakest : {
             playerId: id, name: athlete.name, position: athlete.position, team: athlete.team,
             slot: seat, afPoints: points, delta: Math.round((subjectPoints - points) * 100) / 100,
           }
         }, null)
     const benchIds = ownIds.filter((id) => id !== subjectId && !starters.includes(id))
-    const replacements: ReplacementOption[] = starterIndex >= 0 ? benchIds.flatMap((id) => {
+    /* One man on the bench we could not judge (no name, no number, no way to tell if he fits) and "nobody can come in" is not known. */
+    let unread = false
+    const replacements: ReplacementOption[] = starterIndex >= 0 && !isLocked(subjectId) ? benchIds.flatMap((id) => {
       const athlete = athleteById.get(id)
       const points = outlook?.byKey.get(`roster:${id}`)?.projectedPoints ?? null
       const eligible = exactSlot ? fits(exactSlot, athlete?.position ?? null, id) :
-        countedSwapIsLegal(starterIndex, athlete?.position ?? null)
-      if (!athlete || !eligible || points == null || unavailable(athlete.status)) return []
+        swapIsLegal(starterIndex, athlete?.position ?? null, id)
+      // Out, or locked where he is: judged, and he cannot come in.
+      if (athlete && (unavailable(athlete.status) || isLocked(id))) return []
+      if (!athlete || eligible === null || eligible && points == null) unread = true
+      if (!athlete || !eligible || points == null) return []
       return [{ playerId: id, name: athlete.name, position: athlete.position, team: athlete.team,
         afPoints: points, delta: subjectPoints == null ? null : Math.round((points - subjectPoints) * 100) / 100,
         injuryStatus: athlete.status, from: ids(data.reserve).includes(id) ? 'IR' : ids(data.taxi).includes(id) ? 'TAXI' : 'BENCH' }]
     }) : []
     replacements.sort((a, b) => (b.afPoints ?? -Infinity) - (a.afPoints ?? -Infinity))
+    const idle = !sidelined && outlook?.byKey.get(`roster:${subjectId}`)?.periodGames === 0
+      ? outlook.period?.kind === 'day' ? 'day' as const : 'week' as const : null
+    // Every man on the bench was judged, so an empty list is an answer: nobody can come in.
+    const benchRead = starterIndex >= 0 && !unread && (!native || locks !== null)
     impact.push({ leagueId: league.id, leagueName: slot.leagueName, platform,
       sport: String(league.sport), platformLeagueId: league.platformLeagueId, season: league.season, teamExternalId: slot.teamExternalId,
-      slot: slot.slot, exactSlot, slotConfirmed: Boolean(exactSlot) || starterIndex < 0,
+      slot: slot.slot, exactSlot, slotConfirmed: Boolean(exactSlot) || starterIndex < 0 || replacements.length > 0 || benchRead,
       isStarting: starterIndex >= 0,
       afPoints: subjectPoints == null
         ? { available: false, reason: outlook?.reason === 'category_league'
           ? 'category leagues have no points projection' : 'no league-scored period outlook is available for this player' }
         : { available: true, data: { points: subjectPoints, matchedKeys: null, scoredKeys: null } },
-      replacements: replacements.length
+      replacements: replacements.length || benchRead
         ? { available: true, data: replacements.slice(0, 5) }
-        : { available: false, reason: exactSlot ? 'no eligible, period-priced bench replacement is available' : 'the exact lineup slot is unavailable' },
+        : { available: false, reason: exactSlot || native ? 'no eligible, period-priced bench replacement is available' : 'the exact lineup slot is unavailable' },
       startOver,
+      idle,
+      locked: !locks ? null : locks.all ? 'league' : !locks.ids.has(subjectId) ? null
+        : isDailyLineupScoringEnabled(league.settings, subject.sport) ? 'day' : 'week',
     })
 
-    if (includeMoves && subjectPoints != null) {
+    /*
+     * No pickup is suggested over a man who is only off today: one day's points would say to drop a star. Nor in an
+     * AllFantasy league, where nobody here has checked whether the free agent's own game has started.
+     */
+    if (includeMoves && subjectPoints != null && idle !== 'day' && (exactSlot || !native)) {
       const freeAgents = pool.flatMap(({ id, athlete }) => {
         if (!(exactSlot ? fits(exactSlot, athlete.position) :
-          starterIndex >= 0 && countedSwapIsLegal(starterIndex, athlete.position))) return []
+          starterIndex >= 0 && swapIsLegal(starterIndex, athlete.position))) return []
         const points = outlook?.byKey.get(`pool:${id}`)?.projectedPoints ?? null
         return points == null ? [] : [{ playerId: id, name: athlete.name, position: athlete.position,
           team: athlete.team, projectedPoints: points, delta: Math.round((points - subjectPoints) * 100) / 100 }]
