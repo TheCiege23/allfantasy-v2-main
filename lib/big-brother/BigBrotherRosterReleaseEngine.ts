@@ -6,45 +6,29 @@
 
 import { prisma } from '@/lib/prisma'
 import { getBigBrotherConfig } from './BigBrotherLeagueConfig'
-import { appendBigBrotherAudit } from './BigBrotherAuditLog'
+import { cancelEvictedTeamTrades, releaseEvictedTeamInTransaction } from './releaseEvictedTeam'
 import type { WaiverReleaseTiming } from './types'
 
 /**
- * Archive the evicted roster state before clearing, then release players to waivers.
- * The archive is stored as an audit log entry with the full playerData snapshot.
+ * Release an evicted team's players again, for the commissioner's repair button: the same release an eviction makes
+ * (./releaseEvictedTeam.ts), so both copies of the roster are cleared and what was removed is archived first.
  */
 export async function releaseEvictedRoster(
   leagueId: string,
   rosterId: string,
   options?: { week?: number; cycleId?: string }
 ): Promise<void> {
-  const roster = await prisma.roster.findFirst({
-    where: { leagueId, id: rosterId },
-    select: { id: true, playerData: true, platformUserId: true },
-  })
-  if (!roster) return
-
-  // Archive the roster snapshot before clearing
-  const config = await prisma.bigBrotherLeagueConfig.findUnique({
-    where: { leagueId },
-    select: { id: true },
-  })
-  if (config) {
-    await appendBigBrotherAudit(leagueId, config.id, 'roster_archived', {
-      rosterId,
-      userId: roster.platformUserId,
-      week: options?.week,
-      cycleId: options?.cycleId,
-      playerDataSnapshot: roster.playerData,
-    })
-  }
-
-  // Clear playerData to release players to waiver/FA pool
-  const emptyData = Array.isArray(roster.playerData) ? [] : { ...(roster.playerData as object), players: [] }
-  await prisma.roster.update({
-    where: { id: roster.id },
-    data: { playerData: emptyData as object },
-  })
+  const [config, evictedIn] = await Promise.all([
+    prisma.bigBrotherLeagueConfig.findUnique({ where: { leagueId }, select: { id: true } }),
+    prisma.bigBrotherCycle.findFirst({ where: { leagueId, evictedRosterId: rosterId }, select: { id: true, week: true } }),
+  ])
+  if (!config) return
+  // Filed under the round that evicted this team, not the one being played now: that is where an undo looks for it.
+  const cycleId = evictedIn?.id ?? options?.cycleId ?? ''
+  const released = await prisma.$transaction((tx) =>
+    releaseEvictedTeamInTransaction(tx, { leagueId, configId: config.id, cycleId, round: evictedIn?.week ?? options?.week ?? 0, rosterId, now: new Date() }),
+  )
+  await cancelEvictedTeamTrades(leagueId, rosterId, released.redraftRosterId)
 }
 
 /**

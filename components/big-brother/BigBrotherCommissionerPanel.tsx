@@ -1,16 +1,23 @@
 'use client'
 
 /**
- * Commissioner panel: week progression, automation run, audit log, overrides, and the league rules editor.
+ * Commissioner panel: what the round needs now and what can be put right (BigBrotherCommissionerNow), the league rules,
+ * and the engine's own tools and log behind "More tools".
  */
 
 import { useState } from 'react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { BigBrotherCommissionerNow } from './BigBrotherCommissionerNow'
 import { BigBrotherRulesEditor } from './BigBrotherRulesEditor'
+import type { BigBrotherSpecialtySummary } from './BigBrotherSpecialtyHome'
+import { describeBigBrotherAuditEvent } from './bigBrotherCopy'
 
 interface BigBrotherCommissionerPanelProps {
   leagueId: string
   onAction?: () => void
   nominees?: { id: string; name: string }[]
+  /** The house as the home screen loaded it; without it only the tools and the rules show. */
+  summary?: BigBrotherSpecialtySummary | null
 }
 
 const AUTOMATION_ACTIONS = [
@@ -23,29 +30,33 @@ const AUTOMATION_ACTIONS = [
 ] as const
 
 const ADMIN_ACTIONS = [
-  { value: 'start_week_one', label: 'Start week 1 (create first cycle)' },
-  { value: 'force_advance_week', label: 'Force advance week (by phase)' },
+  { value: 'start_week_one', label: 'Start round 1' },
+  { value: 'force_advance_week', label: 'Finish the current step' },
   { value: 'reopen_nominations', label: 'Reopen nominations' },
   { value: 'reopen_veto', label: 'Reopen veto decision' },
   { value: 'extend_vote_window', label: 'Extend vote window' },
   { value: 'resolve_eviction_tie', label: 'Resolve commissioner eviction tie' },
+  { value: 'undo_eviction', label: 'Undo the last eviction' },
   { value: 'rerun_vote_tally', label: 'Rerun vote tally (no eviction)' },
   { value: 'force_waiver_release', label: 'Force waiver release (evicted roster)' },
   { value: 'resolve_veto_state', label: 'Resolve veto state (keep noms)' },
   { value: 'replace_inactive_hoh', label: 'Replace inactive HOH (auto-nominate)' },
   { value: 'replace_inactive_veto_decision', label: 'Replace inactive veto decision' },
   { value: 'repair_duplicate_status', label: 'Repair duplicate/invalid phases' },
-  { value: 'pause_week', label: 'Pause week progression' },
-  { value: 'resume_week', label: 'Resume week progression' },
+  { value: 'pause_week', label: 'Pause the game' },
+  { value: 'resume_week', label: 'Resume the game' },
 ] as const
 
-export function BigBrotherCommissionerPanel({ leagueId, onAction, nominees = [] }: BigBrotherCommissionerPanelProps) {
+export function BigBrotherCommissionerPanel({ leagueId, onAction, nominees = [], summary = null }: BigBrotherCommissionerPanelProps) {
+  const es = useOptionalLanguage().language === 'es'
+  const names = summary?.rosterDisplayNames ?? {}
+  const evicted = summary?.eligibility?.eliminatedRosterIds ?? []
   const [action, setAction] = useState<string>(AUTOMATION_ACTIONS[0].value)
   const [adminAction, setAdminAction] = useState<string>(ADMIN_ACTIONS[0].value)
   const [adminParams, setAdminParams] = useState<{ minutes?: string; rosterId?: string }>({})
   const [running, setRunning] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
-  const [audit, setAudit] = useState<{ eventType: string; createdAt: string }[]>([])
+  const [audit, setAudit] = useState<{ eventType: string; metadata?: unknown; createdAt: string }[]>([])
   const [auditLoading, setAuditLoading] = useState(false)
 
   const runAutomation = async () => {
@@ -103,7 +114,7 @@ export function BigBrotherCommissionerPanel({ leagueId, onAction, nominees = [] 
       const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/big-brother/audit?limit=30`, { cache: 'no-store' })
       if (res.ok) {
         const data = await res.json()
-        setAudit((data as { log?: { eventType: string; createdAt: string }[] }).log ?? [])
+        setAudit((data as { log?: { eventType: string; metadata?: unknown; createdAt: string }[] }).log ?? [])
       }
     } catch {
       setAudit([])
@@ -114,6 +125,14 @@ export function BigBrotherCommissionerPanel({ leagueId, onAction, nominees = [] 
 
   return (
     <div className="space-y-6">
+      {summary ? <BigBrotherCommissionerNow leagueId={leagueId} summary={summary} onAction={onAction} /> : null}
+
+      {/* Rules used to be fixed at creation: this note sent commissioners to a tab that did not exist, then said so. */}
+      <BigBrotherRulesEditor leagueId={leagueId} />
+
+      <details className="rounded-xl border border-[var(--line)] bg-[var(--surface2)] p-4" data-testid="bb-more-tools" open={summary ? undefined : true}>
+        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-[var(--text)]">{es ? 'Más herramientas' : 'More tools'}</summary>
+        <div className="mt-3 space-y-6">
       <div className="rounded-xl border border-[var(--line)] bg-white/[0.03] p-4">
         <h3 className="text-sm font-medium text-[var(--text)]">Automation</h3>
         <p className="mt-1 text-xs text-[var(--muted)]">Run a single automation step. Use when deadlines have passed or for testing.</p>
@@ -141,7 +160,7 @@ export function BigBrotherCommissionerPanel({ leagueId, onAction, nominees = [] 
 
       <div className="rounded-xl border border-[var(--line)] bg-white/[0.03] p-4">
         <h3 className="text-sm font-medium text-[var(--text)]">Admin tools</h3>
-        <p className="mt-1 text-xs text-[var(--muted)]">Force-advance, reopen phases, extend vote, rerun tally, force waiver release, resolve veto, replace inactive, repair phases, pause/resume.</p>
+        <p className="mt-1 text-xs text-[var(--muted)]">Every correction the game allows. Most of the time you only need the buttons at the top of this page.</p>
         <div className="mt-3">
           <select
             value={adminAction}
@@ -169,13 +188,11 @@ export function BigBrotherCommissionerPanel({ leagueId, onAction, nominees = [] 
             </select>
           </label>}
           {adminAction === 'force_waiver_release' && (
-            <input
-              type="text"
-              placeholder="Roster ID"
-              value={adminParams.rosterId ?? ''}
-              onChange={(e) => setAdminParams((p) => ({ ...p, rosterId: e.target.value }))}
-              className="ml-2 w-48 rounded-lg border border-[var(--line)] bg-[var(--chip)] px-2 py-2 text-sm text-[var(--text)]"
-            />
+            <label className="ml-2 text-sm text-[var(--text)]">Evicted team
+              <select aria-label="Evicted team" value={adminParams.rosterId ?? ''} onChange={(e) => setAdminParams((p) => ({ ...p, rosterId: e.target.value }))} className="ml-2 min-h-11 rounded-lg border border-[var(--line)] bg-[var(--chip)] px-3 py-2">
+                <option value="">Choose a team</option>{evicted.map((id) => <option key={id} value={id}>{names[id] ?? 'A houseguest'}</option>)}
+              </select>
+            </label>
           )}
           <button
             type="button"
@@ -201,15 +218,15 @@ export function BigBrotherCommissionerPanel({ leagueId, onAction, nominees = [] 
         </button>
         {audit.length > 0 && (
           <ul className="mt-2 max-h-48 overflow-y-auto text-xs text-[var(--text2)]">
-            {audit.map((e, i) => (
-              <li key={i}>{e.eventType} — {e.createdAt}</li>
-            ))}
+            {audit.map((e, i) => {
+              const { title, detail } = describeBigBrotherAuditEvent({ eventType: e.eventType, metadata: e.metadata }, names)
+              return <li key={i} className="py-1"><b>{title}</b>{detail ? ` · ${detail}` : ''} · {new Date(e.createdAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</li>
+            })}
           </ul>
         )}
       </div>
-
-      {/* Rules used to be fixed at creation: this note sent commissioners to a tab that did not exist, then said so. */}
-      <BigBrotherRulesEditor leagueId={leagueId} />
+        </div>
+      </details>
     </div>
   )
 }

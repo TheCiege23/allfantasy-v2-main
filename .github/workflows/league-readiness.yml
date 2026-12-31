@@ -7,6 +7,7 @@ on:
       - 'lib/scoring-engine/**'
       - 'server/services/**'
       - '__tests__/league-readiness-five-db.test.ts'
+      - '__tests__/big-brother/season-db.test.ts'
       - '.github/workflows/league-readiness.yml'
   workflow_dispatch:
 permissions:
@@ -36,3 +37,5 @@ jobs:
         run: node scripts/prisma-cli-guard.cjs db push --skip-generate
       - name: Complete cycles, scoring corrections, deadlines and reminders
         run: npx vitest run __tests__/league-readiness-five-db.test.ts
+      - name: Whole Big Brother seasons, from the draft to the champion
+        run: npx vitest run __tests__/big-brother/season-db.test.ts

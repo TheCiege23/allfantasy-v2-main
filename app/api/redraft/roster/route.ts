@@ -1,3 +1,4 @@
+import { isBigBrotherLeagueLike } from '@/lib/big-brother/isBigBrotherLeagueLike'
 import { acceptedCoOwnerRosterId, isAcceptedCoOwnerForRedraftRoster } from '@/lib/team-coowners/access'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
@@ -695,6 +696,10 @@ export async function PATCH(req: NextRequest) {
     if (chopped) {
       return NextResponse.json({ error: CHOPPED_TEAM_LINEUP_MESSAGE, code: 'ROSTER_ELIMINATED' }, { status: 403 })
     }
+  }
+  // An evicted Big Brother team is out in the same way; its eviction marks the season roster (lib/big-brother/releaseEvictedTeam.ts).
+  if (roster.isEliminated === true && isBigBrotherLeagueLike(leagueForLock)) {
+    return NextResponse.json({ error: 'This team was evicted from the house, so its lineup is closed.', code: 'ROSTER_ELIMINATED' }, { status: 403 })
   }
   // 🛑 The commissioner's move lock. The lineup screen's save (persistRosterLineupWithEngine) refuses every
   // lineup and IR move under it; this PATCH has no UI caller and did not, so it was the way around the lock.

@@ -45,13 +45,14 @@ export function runsStandardWeeklySeason(sport: string | null | undefined, forma
 /**
  * Variants whose own engine pairs the teams and writes the season's week, however `League.leagueType` was saved:
  * zombie (`weeklyResolutionEngine`), guillotine (`nativeGuillotineWeek`), Survivor Guilly
- * (`survivor-guillotine/live`) and season tournaments (`tournament/seasonScoring`).
+ * (`survivor-guillotine/live`), season tournaments (`tournament/seasonScoring`) and, since 2026-12-30, Big Brother
+ * (`big-brother/nativeBigBrotherWeek`).
  *
- * 🛑 `survivor`, `big_brother` and `tournament_mode` are left out on purpose. None of them has an engine that writes
+ * 🛑 `survivor` and `tournament_mode` are left out on purpose. Neither of them has an engine that writes
  * the season's week for a league saved as redraft, so it would sit on one week without the standard roller. (A Survivor
  * league created with a season plan is saved as `survivor`; its game moves the week, lib/survivor/survivorSeasonWeek.ts.)
  */
-const OWN_WEEK_VARIANTS: ReadonlySet<string> = new Set(['zombie', 'guillotine', 'survivor_guillotine', 'season_tournament'])
+const OWN_WEEK_VARIANTS: ReadonlySet<string> = new Set(['zombie', 'guillotine', 'survivor_guillotine', 'season_tournament', 'big_brother'])
 
 /**
  * The format that decides who runs a league's weeks: pass this, not the saved type alone, to

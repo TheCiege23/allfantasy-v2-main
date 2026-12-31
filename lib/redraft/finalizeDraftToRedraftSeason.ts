@@ -29,6 +29,7 @@ import { getPlatformEvents, EVENT } from '@/lib/events'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { readStartupRookieDraft, STARTUP_ROOKIE_DRAFT_LABEL, STARTUP_VETERAN_DRAFT_LABEL } from '@/lib/draft-defaults/startupRookieDraft'
 import { readStartupCollegeDraft, STARTUP_COLLEGE_DRAFT_LABEL, STARTUP_PRO_DRAFT_LABEL, yearlyCollegeDraftSeason } from '@/lib/draft-defaults/startupCollegeDraft'
+import { isBigBrotherLeagueLike } from '@/lib/big-brother/isBigBrotherLeagueLike'
 import { getGuillotineConfig, isGuillotineLeague } from '@/lib/guillotine/GuillotineLeagueConfig'
 import { resolveSeasonStartWeek } from '@/lib/redraft/seasonStartWeek'
 import { STANDARD_WEEKLY_SEASON_FORMATS } from '@/lib/season-week/standardSeasonScope'
@@ -448,8 +449,9 @@ export async function ensureScheduleForNewSeason(params: {
    * been chopped and emptied, and those matchups could never go final.
    */
   if (await isGuillotineLeague(params.leagueId).catch(() => false)) return
-  const format = await prisma.league.findUnique({ where: { id: params.leagueId }, select: { survivorMode: true } })
-  if (format?.survivorMode) return
+  const format = await prisma.league.findUnique({ where: { id: params.leagueId }, select: { survivorMode: true, leagueType: true, leagueVariant: true } })
+  // Big Brother has no opponents either: every team left plays the same week for Head of Household.
+  if (format?.survivorMode || isBigBrotherLeagueLike(format)) return
 
   // RedraftRoster has no createdAt column; order by id (cuid, roughly
   // creation-ordered) for a deterministic, schema-valid roster sequence so the

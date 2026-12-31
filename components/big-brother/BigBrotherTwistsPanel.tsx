@@ -69,19 +69,22 @@ export function BigBrotherTwistsPanel({ leagueId }: { leagueId: string }) {
   return (
     <div className="space-y-4 rounded-2xl border border-[var(--accent-line)] bg-gradient-to-b from-violet-950/25 to-[#07071a]/90 p-5 shadow-[0_12px_48px_rgba(80,40,120,0.18)]">
       <div>
-        <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">Twists · coming soon</h3>
+        <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">Twists</h3>
+        <p className="mt-2 text-sm text-[var(--text)]">
+          <b>Double evictions are live.</b> They happen only when a season has more evictions left than weeks to hold them. The house schedule marks those weeks.
+        </p>
         {/*
-          🛑 THIS SAID "Enabled for this league. Execution is driven by the phase engine…" AND NO TWIST HAS EVER RUN.
-          Nothing in lib/big-brother performs a double eviction, battle back, secret HOH, hidden power or safety pass;
-          the list was the spec's defaults, written at league creation. Until a twist really runs, the panel says so.
+          🛑 THIS SAID "Enabled for this league. Execution is driven by the phase engine…" AND NO TWIST HAD EVER RUN.
+          Only the double eviction runs (lib/big-brother/seasonPlan.ts). Nothing performs a battle back, secret HOH,
+          hidden power or safety pass; the list was the spec's defaults, written at league creation.
         */}
-        <p className="mt-1 text-[13px] text-[var(--muted)]">
-          Twists aren’t live yet. Every week plays as a classic week: HOH, nominations, veto and an eviction vote.
+        <p className="mt-2 text-[13px] text-[var(--muted)]">
+          The other twists aren’t live yet. Every other round is a classic one: HOH, nominations, veto and an eviction vote.
         </p>
       </div>
-      {enabled.length > 0 ? (
+      {enabled.some((k) => k !== 'double_eviction') ? (
         <ul className="flex flex-wrap gap-2" aria-label="Twists planned for this league">
-          {enabled.map((k) => (
+          {enabled.filter((k) => k !== 'double_eviction').map((k) => (
             <li
               key={k}
               className="rounded-full border border-[var(--line)] bg-white/[0.04] px-3 py-1 text-[12px] font-medium text-[var(--muted)]"
@@ -93,7 +96,7 @@ export function BigBrotherTwistsPanel({ leagueId }: { leagueId: string }) {
       ) : null}
       {weeks.length > 0 ? (
         <p className="text-[12px] text-[var(--muted)]">
-          Planned twist weeks (not active yet): <span className="text-[var(--text2)]">{weeks.join(', ')}</span>
+          Planned twist rounds (not active yet): <span className="text-[var(--text2)]">{weeks.join(', ')}</span>
         </p>
       ) : null}
     </div>

@@ -79,12 +79,12 @@ describe('Big Brother copy', () => {
     ]
     const out = rows.map((r) => describeBigBrotherAuditEvent(r, names))
     expect(out.map((o) => o.detail)).toEqual([
-      'Week 4: Casey was evicted.',
-      'Week 5: Quinn won the Veto.',
-      'Week 5: Riley and Jordan are on the block.',
-      'Week 4: Casey joined the jury.',
+      'Round 4: Casey was evicted.',
+      'Round 5: Quinn won the Veto.',
+      'Round 5: Riley and Jordan are on the block.',
+      'Round 4: Casey joined the jury.',
       'Pause week',
-      'Week 6: a houseguest is Head of Household.',
+      'Round 6: a houseguest is Head of Household.',
     ])
     expect(out.map((o) => o.title)).toEqual(['Eviction', 'Veto won', 'Nominations', 'Joined the jury', 'House update', 'Head of Household'])
     for (const o of out) expect(`${o.title} ${o.detail}`).not.toMatch(/[{}"]|ck-unknown|_/)
@@ -123,7 +123,7 @@ describe('Big Brother home', () => {
   it('lists the house log in sentences', async () => {
     stubApi()
     const { container } = render(<BigBrotherHome leagueId="L1" isCommissioner initialView="history" />)
-    await screen.findByText('Week 4: Casey was evicted.')
+    await screen.findByText('Round 4: Casey was evicted.')
     expect(container.textContent).not.toMatch(/ckbbroster|evictedRosterId|veto_winner/)
   })
 

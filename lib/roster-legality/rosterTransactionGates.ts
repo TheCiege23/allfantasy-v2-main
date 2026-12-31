@@ -4,6 +4,7 @@ import { parseSettingsSnapshot } from '@/lib/league-contract/types'
 import { isElevatedCommissioner } from '@/server/services/permissionService'
 import { evaluateLegalityForPersistedRoster } from '@/lib/roster-legality/loadLegalityEvaluationContext'
 import { isCommissionerRosterLocked } from '@/lib/league/commissioner-roster-lock'
+import { isEliminated as isEvictedFromHouse } from '@/lib/big-brother/bigBrotherGuard'
 import { getZombieTradeRestriction } from '@/lib/zombie/zombieTradePolicy'
 
 export type ResolvedRosterTransactionRules = {
@@ -75,6 +76,13 @@ export async function assertRosterTransactionsAllowed(params: {
     })
     if (chopped > 0) {
       return { ok: false, error: 'This team has been eliminated and cannot make transactions.', code: 'ELIMINATED_ROSTER' }
+    }
+  }
+
+  // Big Brother, the same rule: an evicted team watches from the jury; it does not add, drop or trade (PRD §5.3).
+  for (const rosterId of uniq) {
+    if (await isEvictedFromHouse(params.leagueId, rosterId).catch(() => false)) {
+      return { ok: false, error: 'This team was evicted from the house and cannot make transactions.', code: 'ELIMINATED_ROSTER' }
     }
   }
 

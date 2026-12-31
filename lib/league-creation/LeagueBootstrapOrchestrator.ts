@@ -397,14 +397,10 @@ export async function runLeagueBootstrap(
       await applyBigBrotherSetupRules(leagueId)
       try {
         const { runBigBrotherLeagueBootstrap } = await import('@/lib/big-brother/bigBrotherLeagueBootstrap')
-        const boot = await runBigBrotherLeagueBootstrap(leagueId)
-        if (!boot.weekOneCycle.ok && boot.weekOneCycle.error) {
-          console.warn('[league-bootstrap] big brother week-1 cycle:', boot.weekOneCycle.error)
-        }
+        await runBigBrotherLeagueBootstrap(leagueId)
       } catch (bootError) {
-        // The config is what makes the league usable; the week-1 cycle is
-        // recoverable from the commissioner panel. Keep them separately
-        // fallible so one cannot cost the other.
+        // The config is what makes the league usable; the rest is recoverable.
+        // Keep them separately fallible so one cannot cost the other.
         console.warn('[league-bootstrap] big brother bootstrap non-fatal:', bootError)
       }
     } catch (error) {

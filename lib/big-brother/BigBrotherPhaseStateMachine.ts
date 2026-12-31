@@ -8,6 +8,11 @@ import { prisma } from '@/lib/prisma'
 import { getBigBrotherConfig } from './BigBrotherLeagueConfig'
 import { resolveBigBrotherDeadlines } from './schedule'
 import { appendBigBrotherAudit } from './BigBrotherAuditLog'
+import { announceVetoUsed, announceVetoWinner, announceVotingOpen } from './BigBrotherChatAnnouncements'
+import { getExcludedRosterIds } from './bigBrotherGuard'
+import { getEligibleReplacementRosterIds, getFinalNomineeRosterIds } from './BigBrotherNominationEngine'
+import { getBigBrotherVetoDetail } from './BigBrotherScores'
+import { loadBigBrotherRoundTimingFor } from './roundTiming'
 import type { BigBrotherWeekPhase } from './types'
 
 const VALID_PHASES: BigBrotherWeekPhase[] = [
@@ -35,7 +40,7 @@ const TRANSITIONS: Record<BigBrotherWeekPhase, BigBrotherWeekPhase[]> = {
   HOH_OPEN: ['HOH_LOCKED'],
   HOH_LOCKED: ['NOMINATION_OPEN'],
   NOMINATION_OPEN: ['NOMINATION_LOCKED'],
-  NOMINATION_LOCKED: ['VETO_DRAW'],
+  NOMINATION_LOCKED: ['VETO_DRAW', 'VOTING_OPEN'], // VOTING_OPEN at the final three: a Veto could save nobody
   VETO_DRAW: ['VETO_CHALLENGE_OPEN'],
   VETO_CHALLENGE_OPEN: ['VETO_DECISION_OPEN'],
   VETO_DECISION_OPEN: ['REPLACEMENT_NOMINATION_OPEN', 'VOTING_OPEN'], // VOTING_OPEN if veto not used
@@ -90,8 +95,12 @@ export async function transitionPhase(
   }
 
   const now = new Date()
-  const config = toPhase === 'VOTING_OPEN' ? await getBigBrotherConfig(cycle.leagueId) : null
-  const dates = config ? resolveBigBrotherDeadlines(config, cycle) : null
+  const timed = toPhase === 'VOTING_OPEN' || toPhase === 'VETO_DECISION_OPEN' || toPhase === 'REPLACEMENT_NOMINATION_OPEN'
+  const config = timed ? await getBigBrotherConfig(cycle.leagueId) : null
+  // The step opens now; the log row that says so is written below, so it is added here by hand.
+  const logged = timed ? await loadBigBrotherRoundTimingFor(cycle.leagueId, { id: cycleId, week: cycle.week }) : null
+  const timing = logged ? { ...logged, opened: { ...logged.opened, [toPhase]: now } } : null
+  const dates = config ? resolveBigBrotherDeadlines(config, cycle, timing) : null
   const voteOpenedAt = dates?.voting_open && dates.voting_open > now ? dates.voting_open : now
   const changed = await prisma.bigBrotherCycle.updateMany({
     where: { id: cycleId, phase: from },
@@ -106,7 +115,43 @@ export async function transitionPhase(
     toPhase,
     ...metadata,
   })
+  if (timed) {
+    const dueAt = toPhase === 'VOTING_OPEN' ? cycle.voteDeadlineAt ?? dates?.eviction : toPhase === 'VETO_DECISION_OPEN' ? dates?.veto_decision : dates?.replacement
+    // The step stands whether or not chat could be reached.
+    await announceStep(cycleId, cycle.leagueId, cycle.week, toPhase, dueAt ?? null).catch(() => undefined)
+  }
   return { ok: true }
+}
+
+/**
+ * Tell the house what just opened and how long it has.
+ *
+ * 🛑 THE VETO AND THE VOTE OPENED IN SILENCE. Only the Head of Household, the nominations and the eviction were posted,
+ * so nobody was told who won the Veto, what they did with it, who the final nominees were, or that voting was open.
+ * Said here because every path into a step comes through here: the clock, the manager's own screen and Chimmy.
+ */
+async function announceStep(cycleId: string, leagueId: string, round: number, step: BigBrotherWeekPhase, dueAt: Date | null): Promise<void> {
+  const cycle = await prisma.bigBrotherCycle.findUnique({
+    where: { id: cycleId },
+    select: { hohRosterId: true, vetoWinnerRosterId: true, vetoUsed: true, vetoSavedRosterId: true, replacementNomineeRosterId: true },
+  })
+  if (!cycle) return
+  if (step === 'VETO_DECISION_OPEN' && cycle.vetoWinnerRosterId) {
+    const detail = await getBigBrotherVetoDetail(leagueId, round, cycle.vetoWinnerRosterId)
+    const cannotBeUsed = (await getEligibleReplacementRosterIds(cycleId)).length === 0
+    await announceVetoWinner({ leagueId, week: round, vetoWinnerRosterId: cycle.vetoWinnerRosterId, playerName: detail?.playerName ?? null, points: detail?.points ?? null, dueAt, cannotBeUsed })
+  } else if (step === 'REPLACEMENT_NOMINATION_OPEN' && cycle.vetoSavedRosterId) {
+    await announceVetoUsed({ leagueId, week: round, vetoWinnerRosterId: cycle.vetoWinnerRosterId, savedRosterId: cycle.vetoSavedRosterId, dueAt })
+  } else if (step === 'VOTING_OPEN') {
+    const [nomineeRosterIds, evicted, teams] = await Promise.all([getFinalNomineeRosterIds(cycleId), getExcludedRosterIds(leagueId), prisma.roster.count({ where: { leagueId } })])
+    if (nomineeRosterIds.length === 0) return
+    await announceVotingOpen({
+      leagueId, week: round, nomineeRosterIds, vetoWinnerRosterId: cycle.vetoWinnerRosterId, vetoUsed: cycle.vetoUsed,
+      replacementRosterId: cycle.replacementNomineeRosterId,
+      soleVoterRosterId: teams - new Set(evicted).size <= 3 ? cycle.hohRosterId : null,
+      dueAt,
+    })
+  }
 }
 
 /**

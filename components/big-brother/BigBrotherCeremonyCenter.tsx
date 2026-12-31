@@ -42,7 +42,7 @@ export function BigBrotherCeremonyCenter({ leagueId, summary }: BigBrotherCeremo
             key={t}
             type="button"
             onClick={() => setTab(t)}
-            className={`rounded-lg px-3 py-1.5 text-sm ${tab === t ? 'bg-[var(--warn-soft)] text-[var(--warn)]' : 'bg-[var(--chip)] text-[var(--text2)] hover:bg-[var(--chip)]'}`}
+            className={`min-h-11 rounded-lg px-3 py-1.5 text-sm ${tab === t ? 'bg-[var(--warn-soft)] text-[var(--warn)]' : 'bg-[var(--chip)] text-[var(--text2)] hover:bg-[var(--chip)]'}`}
           >
             {t}
           </button>
@@ -57,7 +57,7 @@ export function BigBrotherCeremonyCenter({ leagueId, summary }: BigBrotherCeremo
               <div className="mt-2">
                 <PersonPill
                   tone="hoh"
-                  label={`HOH: ${names[cycle.hohRosterId] ?? cycle.hohRosterId}`}
+                  label={`HOH: ${names[cycle.hohRosterId] ?? 'A houseguest'}`}
                 />
               </div>
             ) : null}
@@ -65,12 +65,12 @@ export function BigBrotherCeremonyCenter({ leagueId, summary }: BigBrotherCeremo
               <div className="mt-3 space-y-2">
                 <p className="text-sm text-[var(--text2)]">HOH nominations for the block:</p>
                 <div className="flex flex-wrap gap-2">
-                  <PersonPill tone="danger" label={names[cycle.nominee1RosterId] ?? cycle.nominee1RosterId} />
-                  <PersonPill tone="danger" label={names[cycle.nominee2RosterId] ?? cycle.nominee2RosterId} />
+                  <PersonPill tone="danger" label={names[cycle.nominee1RosterId] ?? 'A houseguest'} />
+                  <PersonPill tone="danger" label={names[cycle.nominee2RosterId] ?? 'A houseguest'} />
                 </div>
               </div>
             ) : (
-              <p className="mt-2 text-sm text-[var(--muted)]">Nominations not yet set for this week.</p>
+              <p className="mt-2 text-sm text-[var(--muted)]">Nominations not yet set for this round.</p>
             )}
           </>
         )}
@@ -80,7 +80,7 @@ export function BigBrotherCeremonyCenter({ leagueId, summary }: BigBrotherCeremo
             {cycle?.vetoParticipantRosterIds?.length ? (
               <div className="mt-2 flex flex-wrap gap-2">
                 {cycle.vetoParticipantRosterIds.map((id) => (
-                  <PersonPill key={id} tone="veto" label={names[id] ?? id} />
+                  <PersonPill key={id} tone="veto" label={names[id] ?? 'A houseguest'} />
                 ))}
               </div>
             ) : (
@@ -93,19 +93,19 @@ export function BigBrotherCeremonyCenter({ leagueId, summary }: BigBrotherCeremo
             <h3 className="text-sm font-medium text-[var(--text)]">Veto Result</h3>
             {cycle?.vetoWinnerRosterId ? (
               <div className="mt-2 space-y-2">
-                <PersonPill tone="veto" label={`Veto Winner: ${names[cycle.vetoWinnerRosterId] ?? cycle.vetoWinnerRosterId}`} />
+                <PersonPill tone="veto" label={`Veto Winner: ${names[cycle.vetoWinnerRosterId] ?? 'A houseguest'}`} />
                 {cycle.vetoUsed ? (
                   <div className="flex flex-wrap gap-2">
                     {cycle.vetoSavedRosterId ? (
                       <PersonPill
                         tone="safe"
-                        label={`Saved: ${names[cycle.vetoSavedRosterId] ?? cycle.vetoSavedRosterId}`}
+                        label={`Saved: ${names[cycle.vetoSavedRosterId] ?? 'A houseguest'}`}
                       />
                     ) : null}
                     {cycle.replacementNomineeRosterId ? (
                       <PersonPill
                         tone="danger"
-                        label={`Replacement: ${names[cycle.replacementNomineeRosterId] ?? cycle.replacementNomineeRosterId}`}
+                        label={`Replacement: ${names[cycle.replacementNomineeRosterId] ?? 'A houseguest'}`}
                       />
                     ) : null}
                   </div>
@@ -123,7 +123,7 @@ export function BigBrotherCeremonyCenter({ leagueId, summary }: BigBrotherCeremo
             <h3 className="text-sm font-medium text-[var(--text)]">Replacement Nominee</h3>
             {cycle?.vetoUsed && cycle?.replacementNomineeRosterId ? (
               <p className="mt-2 text-sm text-[var(--text2)]">
-                HOH named {names[cycle.replacementNomineeRosterId] ?? cycle.replacementNomineeRosterId} as the replacement nominee.
+                HOH named {names[cycle.replacementNomineeRosterId] ?? 'A houseguest'} as the replacement nominee.
               </p>
             ) : (
               <p className="mt-2 text-sm text-[var(--muted)]">{cycle?.vetoUsed ? 'Replacement not yet set.' : 'No replacement (veto not used).'}</p>
@@ -135,8 +135,8 @@ export function BigBrotherCeremonyCenter({ leagueId, summary }: BigBrotherCeremo
             <h3 className="text-sm font-medium text-[var(--text)]">Eviction</h3>
             {cycle?.evictedRosterId ? (
               <div className="mt-2 space-y-2">
-                <PersonPill tone="danger" label={`Evicted: ${names[cycle.evictedRosterId] ?? cycle.evictedRosterId}`} />
-                <p className="text-sm text-[var(--text2)]">The house vote has concluded and the roster is removed from active competition.</p>
+                <PersonPill tone="danger" label={`Evicted: ${names[cycle.evictedRosterId] ?? 'A houseguest'}`} />
+                <p className="text-sm text-[var(--text2)]">The house has voted. The team is out, and its players go to waivers.</p>
               </div>
             ) : (
               <p className="mt-2 text-sm text-[var(--muted)]">Eviction not yet held.</p>
@@ -145,7 +145,7 @@ export function BigBrotherCeremonyCenter({ leagueId, summary }: BigBrotherCeremo
         )}
       </div>
 
-      <p className="text-xs text-[var(--muted)]">Host recap and ceremony copy appear in league chat and from Chimmy.</p>
+      <p className="text-xs text-[var(--muted)]">Every result is also posted in league chat.</p>
     </div>
   )
 }

@@ -18,7 +18,7 @@ export function BigBrotherCommandDashboard({ leagueId }: { leagueId: string }) {
         <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--warn)]">Big Brother command</p>
         <h2 className="mt-2 text-xl font-bold text-[var(--text)] sm:text-2xl">House control room</h2>
         <p className="mt-2 max-w-xl text-[13px] leading-relaxed text-[var(--muted)]">
-          Run each week’s steps, check fairness, and set up @Chimmy from here. Votes stay private.
+          The game runs on its own. Step in from here when you need to. Votes stay private.
         </p>
       </div>
 
@@ -39,7 +39,7 @@ export function BigBrotherCommandDashboard({ leagueId }: { leagueId: string }) {
         >
           <Wand2 className="h-5 w-5 text-[var(--accent)]" aria-hidden />
           <span className="mt-3 text-sm font-semibold text-[var(--text)]">Twists</span>
-          <span className="mt-1 text-[12px] text-[var(--muted)]">Inventory and scheduled twist weeks.</span>
+          <span className="mt-1 text-[12px] text-[var(--muted)]">What can happen, and when.</span>
         </Link>
         <Link
           href={`/big-brother/${encodeURIComponent(leagueId)}`}

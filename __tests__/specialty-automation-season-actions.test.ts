@@ -10,6 +10,9 @@ vi.mock('@/lib/prisma', () => ({ prisma: { bigBrotherLeagueConfig: { findMany: b
 vi.mock('@/lib/big-brother/BigBrotherAutomationService', () => ({ runAutomation: bb.run }))
 vi.mock('@/lib/big-brother/bigBrotherSetupRulesApply', () => ({ applyBigBrotherSetupRules: bb.setup }))
 vi.mock('@/lib/big-brother/BigBrotherPhaseStateMachine', () => ({ getCurrentCycleForLeague: bb.cycle }))
+// A house run by hand: it has no season plan, so only the times its commissioner set come due.
+vi.mock('@/lib/big-brother/startBigBrotherSeason', () => ({ ensureBigBrotherSeasonStarted: vi.fn(async () => ({ state: 'run_by_hand', plan: null })) }))
+vi.mock('@/lib/big-brother/roundTiming', () => ({ loadBigBrotherSeasonPlan: vi.fn(async () => null), loadBigBrotherRoundTimingFor: vi.fn(async () => null) }))
 
 describe('season action evidence', () => {
   it('requires a zoned date, a positive weight, and an explicit expiration decision', () => {
@@ -57,10 +60,10 @@ describe('Big Brother deadline sweeps', () => {
     expect(bb.setup).not.toHaveBeenCalled()
     expect(bb.run).not.toHaveBeenCalled()
     expect(await runBigBrotherAutomationTick({ now })).toMatchObject({ processed: 1, ok: true })
-    expect(bb.run).toHaveBeenCalledWith({ leagueId: 'L', now, action: 'close_eviction' })
+    expect(bb.run).toHaveBeenCalledWith({ leagueId: 'L', now, action: 'close_eviction', game: { state: 'run_by_hand', plan: null } })
     bb.cycle.mockResolvedValue({ phase: 'VOTING_LOCKED', weekStartAt: new Date(0) })
     await runBigBrotherAutomationTick({ now })
-    expect(bb.run).toHaveBeenLastCalledWith({ leagueId: 'L', now, action: 'tick' })
+    expect(bb.run).toHaveBeenLastCalledWith({ leagueId: 'L', now, action: 'tick', game: { state: 'run_by_hand', plan: null } })
     expect(bb.run).toHaveBeenCalledTimes(2)
   })
 })

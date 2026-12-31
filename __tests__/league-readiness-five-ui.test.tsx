@@ -18,12 +18,32 @@ describe('house schedule',()=>{
   it('shows actual dates, missing setup, current action, history and commissioner navigation',async()=>{
     fetchMock.mockResolvedValue(response(schedule));render(<BigBrotherSchedule leagueId="l" />)
     await screen.findByText('Deadline not set')
-    expect(screen.getByText('Current action')).toBeTruthy()
+    expect(screen.getByText('Now')).toBeTruthy()
     expect(screen.getByRole('link',{name:'Commissioner Hub'}).getAttribute('href')).toBe('/league/l?tab=commissioner')
     expect(document.querySelector('time')?.getAttribute('datetime')).toBe('2026-10-12T20:00:00Z')
-    fireEvent.change(screen.getByLabelText('House week'),{target:{value:'1'}})
+    fireEvent.change(screen.getByLabelText('House round'),{target:{value:'1'}})
     expect(screen.getByText('Completed')).toBeTruthy()
     expect(screen.queryByText('Nominations due')).toBeNull()
+  })
+  it('a season played here: the deciding week, automatic deadlines, a double eviction and the rounds ahead',async()=>{
+    const events=[{key:'hoh',label:'HOH challenge',deadlineAt:null,state:'current'},{key:'nomination',label:'Nominations due',deadlineAt:null,state:'upcoming'}]
+    fetchMock.mockResolvedValue(response({...schedule,stage:'playing',currentWeek:3,weeks:[{week:3,fantasyWeek:4,doubleEviction:true,phase:'HOH_OPEN',closed:false,events}],
+      ahead:[{week:4,fantasyWeek:4,doubleEviction:true},{week:5,fantasyWeek:5,doubleEviction:false}],finale:{fantasyWeek:16,closesAt:null}}))
+    render(<BigBrotherSchedule leagueId="l" />)
+    await screen.findByText('Decided by the Week 4 scores')
+    // Nobody is asked to set a deadline the game sets itself.
+    expect(document.body.textContent).not.toMatch(/commissioner setup|Deadline not set/)
+    expect(screen.getByText('Set when the step before it ends')).toBeTruthy()
+    expect(screen.getByText(/Double eviction: Week 4 decides two rounds/)).toBeTruthy()
+    const ahead=screen.getByRole('region',{name:'Rounds ahead'})
+    expect(ahead.textContent).toContain('Round 4Week 4 scores · Double eviction')
+    expect(ahead.textContent).toContain('Round 5Week 5 scores')
+    expect(ahead.textContent).toContain('The jury votes in Week 16')
+  })
+  it('before the draft: says the house opens on its own',async()=>{
+    fetchMock.mockResolvedValue(response({...schedule,stage:'waiting_for_draft',currentWeek:null,weeks:[],ahead:[],finale:null}))
+    render(<BigBrotherSchedule leagueId="l" />)
+    await screen.findByText('Round 1 starts on its own once your league has drafted.')
   })
   it('preserves prior data on refresh failure, clears it on revoked access and recovers',async()=>{
     fetchMock.mockResolvedValue(response(schedule));render(<BigBrotherSchedule leagueId="l" />);await screen.findByText('Deadline not set')

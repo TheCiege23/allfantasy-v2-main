@@ -10,6 +10,7 @@ import { resolveFullLineupLockContext } from '@/lib/roster-lineup-engine/lineupL
 import { persistRosterLineupWithEngine } from '@/lib/roster-lineup-engine/lineupService'
 import type { LineupValidationContext } from '@/lib/roster-lineup-engine/types'
 import { isRosterChopped } from '@/lib/guillotine/guillotineGuard'
+import { isEliminated as isEvictedFromHouse } from '@/lib/big-brother/bigBrotherGuard'
 import { BEST_BALL_LINEUP_CODE, BEST_BALL_LINEUP_MESSAGE, lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 import { sourcePlatformLabel } from '@/lib/league/write-authority'
 import { mirroredTeamOfRoster } from '@/lib/league/switching/switchedTeamsServer'
@@ -125,6 +126,9 @@ async function checkMoves(args: {
   }
   if (await isRosterChopped(league.id, args.rosterId).catch(() => false)) {
     return { ok: false, code: 'eliminated', text: 'This team has been eliminated and cannot make lineup changes.' }
+  }
+  if (await isEvictedFromHouse(league.id, args.rosterId).catch(() => false)) {
+    return { ok: false, code: 'eliminated', text: 'This team was evicted from the house and cannot make lineup changes.' }
   }
   const template = await loadTemplate(league)
   if (!template) return { ok: false, code: 'unavailable', text: "This league's starting slots could not be loaded, so no lineup change can be prepared." }

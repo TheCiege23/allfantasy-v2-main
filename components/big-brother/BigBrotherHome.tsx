@@ -17,6 +17,7 @@ import { BigBrotherCommissionerPanel } from './BigBrotherCommissionerPanel'
 import { BigBrotherTwistsPanel } from './BigBrotherTwistsPanel'
 import { BigBrotherHistoryPanel } from './BigBrotherHistoryPanel'
 import { useUserTimezone } from '@/hooks/useUserTimezone'
+import { BigBrotherReplacementPicker } from './BigBrotherReplacementPicker'
 import { BigBrotherSpecialtyHome, type BigBrotherSpecialtySummary } from './BigBrotherSpecialtyHome'
 import { bigBrotherPhaseLabel } from './bigBrotherCopy'
 import { VetoDecisionCard } from '@/app/big-brother/components/chimmy/VetoDecisionCard'
@@ -118,8 +119,16 @@ export function BigBrotherHome({ leagueId, isCommissioner, initialView = 'house'
   // A roster with no name reads as a houseguest, as on the house view — never as its id.
   const nameOf = (id: string) => names[id] ?? 'A houseguest'
   const cycle = summary?.cycle
-  const phase = bigBrotherPhaseLabel(cycle?.phase)
-  const vetoDecisionOpen = summary?.myStatus === 'VETO_WINNER' && cycle?.phase === 'VETO_DECISION_OPEN'
+  const phase = bigBrotherPhaseLabel(cycle?.phase, es)
+  // A nominee can hold the Veto too, so this reads the holder, not the status shown on the wall.
+  const vetoDecisionOpen = Boolean(summary?.myRosterId) && cycle?.vetoWinnerRosterId === summary?.myRosterId && cycle?.phase === 'VETO_DECISION_OPEN'
+  const replacementOwed = summary?.myStatus === 'HOH' && cycle?.phase === 'REPLACEMENT_NOMINATION_OPEN' && (summary.replacementRosterIds?.length ?? 0) > 0
+  const deadlineText = summary?.home?.nextDecision ? formatInTimezone(summary.home.nextDecision.at) : null
+  /** The one decision this viewer owes the house, shown above everything else. */
+  const yourMove = !summary ? null
+    : vetoDecisionOpen ? <VetoDecisionCard leagueId={leagueId} summary={summary} onDone={load} deadlineText={deadlineText} />
+      : replacementOwed ? <BigBrotherReplacementPicker leagueId={leagueId} candidates={summary.replacementRosterIds ?? []} nameOf={nameOf} deadlineText={deadlineText} onDone={load} />
+        : null
 
   const viewOptions = (Object.keys(VIEW_LABELS) as BigBrotherView[]).filter(
     (v) => v !== 'commissioner' || isCommissioner,
@@ -133,12 +142,10 @@ export function BigBrotherHome({ leagueId, isCommissioner, initialView = 'house'
       <div className="pointer-events-none absolute -bottom-28 left-0 h-48 w-48 rounded-full bg-cyan-500/[0.06] blur-3xl" />
       {/* The house view opens with the specialty-league home (2026-10-18), which carries the title and your status. */}
       {view === 'house' && summary ? (
-        <BigBrotherSpecialtyHome leagueId={leagueId} summary={summary} onChanged={load} onOpenBallot={() => setView('voting')} />
+        <BigBrotherSpecialtyHome leagueId={leagueId} summary={summary} onChanged={load} onOpenBallot={() => setView('voting')} yourMove={yourMove} />
       ) : null}
       {/* "You hold the Veto" came with no use / don't-use choice on this page (2026-11-23). */}
-      {(view === 'house' || view === 'veto') && vetoDecisionOpen && summary ? (
-        <VetoDecisionCard leagueId={leagueId} summary={summary} onDone={load} />
-      ) : null}
+      {view === 'veto' || view === 'hoh' ? yourMove : null}
       {shellNav ? (
         <div
           className={`relative flex flex-wrap items-center justify-between gap-2 ${view !== 'house' ? '!mt-0' : ''}`}
@@ -252,17 +259,18 @@ export function BigBrotherHome({ leagueId, isCommissioner, initialView = 'house'
 
       {view === 'house' && summary && (
         <div className="space-y-4">
-          {!cycle && isCommissioner ? (
+          {/* A league that drafts here starts on its own, and the headline says when; only a house run by hand needs this. */}
+          {!cycle && isCommissioner && summary.home?.stage !== 'waiting_for_draft' && summary.home?.stage !== 'starting_soon' ? (
             <div className="rounded-xl border border-[var(--line2)] bg-[var(--warn-soft)] p-4">
-              <h3 className="text-sm font-medium text-[var(--warn)]">Week 1 hasn’t started</h3>
+              <h3 className="text-sm font-medium text-[var(--warn)]">{es ? 'La ronda 1 no ha empezado' : 'Round 1 hasn’t started'}</h3>
               <p className="mt-1 text-sm text-[var(--warn)]">
-                It usually starts on its own. If it doesn’t, open <strong>Admin tools</strong> and start week 1.
+                {es ? <>Abre <strong>Herramientas de liga</strong> y empieza la ronda 1.</> : <>Open <strong>Admin tools</strong> and start round 1.</>}
               </p>
             </div>
           ) : null}
           {/* How winners are decided (it read "Competition engine… Chimmy and Chimmy only narrate"). */}
           {summary.config.challengeMode ? (
-            // Closed until asked for (2026-11-24, the simplify pass): it is the same every week.
+            // Closed until asked for (2026-11-24, the simplify pass): it is the same every round.
             <details className="rounded-xl border border-[var(--accent-line)] bg-[var(--surface2)] p-4" data-testid="bb-how-winners">
               <summary className="flex min-h-[44px] cursor-pointer items-center">
                 <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">How winners are decided</h3>
@@ -271,7 +279,9 @@ export function BigBrotherHome({ leagueId, isCommissioner, initialView = 'house'
               <p className="mt-2 text-sm text-[var(--text)]">
                 Mode:{' '}
                 <span className="font-medium text-[var(--accent)]">
-                  {summary.config.challengeMode === 'hybrid'
+                  {summary.home?.stage && summary.home.stage !== 'by_hand'
+                    ? summary.config.challengeMode === 'ai_theme' ? 'Random draw, once the games are final' : 'Fantasy scoring'
+                    : summary.config.challengeMode === 'hybrid'
                     ? 'Hybrid (fantasy scoring + themed challenges)'
                     : summary.config.challengeMode === 'deterministic_score'
                       ? 'Fantasy scoring'
@@ -304,7 +314,7 @@ export function BigBrotherHome({ leagueId, isCommissioner, initialView = 'house'
             {cycle?.hohRosterId ? (
               <p className="mt-2 text-2xl font-bold text-[var(--warn)]">{nameOf(cycle.hohRosterId)}</p>
             ) : (
-              <p className="mt-2 text-sm text-[var(--warn)]">HOH not set for this week yet.</p>
+              <p className="mt-2 text-sm text-[var(--warn)]">{es ? 'Todavía no hay jefe de la casa en esta ronda.' : 'No Head of Household this round yet.'}</p>
             )}
             {cycle ? <p className="mt-2 text-[12px] text-[var(--muted)]">Now: {phase}</p> : null}
           </div>
@@ -373,7 +383,7 @@ export function BigBrotherHome({ leagueId, isCommissioner, initialView = 'house'
       )}
 
       {view === 'commissioner' && isCommissioner && summary && (
-        <BigBrotherCommissionerPanel leagueId={leagueId} onAction={load} nominees={summary.finalNomineeRosterIds.map(id => ({id, name: summary.rosterDisplayNames[id] ?? `Houseguest ${id.slice(0,8)}`}))} />
+        <BigBrotherCommissionerPanel leagueId={leagueId} onAction={load} summary={summary} nominees={summary.finalNomineeRosterIds.map(id => ({id, name: summary.rosterDisplayNames[id] ?? `Houseguest ${id.slice(0,8)}`}))} />
       )}
 
       {view === 'commissioner' && !isCommissioner && (

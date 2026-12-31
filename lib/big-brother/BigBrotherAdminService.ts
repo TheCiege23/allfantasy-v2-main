@@ -16,6 +16,8 @@ import { tallyEvictionVotes } from './BigBrotherVoteEngine'
 import { releaseEvictedRoster } from './BigBrotherRosterReleaseEngine'
 import { getExcludedRosterIds } from './bigBrotherGuard'
 import { appendBigBrotherAudit } from './BigBrotherAuditLog'
+import { ensureBigBrotherSeasonStarted } from './startBigBrotherSeason'
+import { undoLastEviction } from './undoEviction'
 import { parseBigBrotherConfigPatch } from './configPatch'
 import type { BigBrotherWeekPhase } from './types'
 
@@ -27,6 +29,7 @@ export type BigBrotherAdminAction =
   | 'extend_vote_window'
   | 'rerun_vote_tally'
   | 'resolve_eviction_tie'
+  | 'undo_eviction'
   | 'force_waiver_release'
   | 'resolve_veto_state'
   | 'replace_inactive_hoh'
@@ -62,6 +65,11 @@ export async function runBigBrotherAdminAction(input: BigBrotherAdminInput): Pro
 
   switch (action) {
     case 'start_week_one': {
+      const game = await ensureBigBrotherSeasonStarted(leagueId)
+      if (game.state === 'waiting_for_draft') return { ok: false, error: 'The game starts on its own once this league has drafted.' }
+      if (game.state === 'waiting_for_schedule') return { ok: false, error: 'The game starts on its own once this season’s schedule is out.' }
+      if (game.state === 'too_few_teams') return { ok: false, error: 'Big Brother needs at least four teams.' }
+      if (game.state === 'playing') return { ok: true, message: game.justStarted ? 'The game has started' : 'The game is already running' }
       const res = await createFirstCycleIfNeeded(leagueId)
       if (!res.ok) return { ok: false, error: res.error }
       return { ok: true, message: res.cycleId ? `Week 1 cycle created (${res.cycleId})` : 'Week 1 already exists' }
@@ -97,7 +105,7 @@ export async function runBigBrotherAdminAction(input: BigBrotherAdminInput): Pro
         data: { phase: 'NOMINATION_OPEN', nominee1RosterId: null, nominee2RosterId: null, vetoWinnerRosterId: null, vetoParticipantRosterIds: Prisma.JsonNull, vetoUsed: false, vetoSavedRosterId: null, replacementNomineeRosterId: null },
       })
       await prisma.bigBrotherEvictionVote.deleteMany({ where: { cycleId: current.id } })
-      await appendBigBrotherAudit(leagueId, config.configId, 'phase_transition', { adminAction: 'reopen_nominations', cycleId: current.id })
+      await appendBigBrotherAudit(leagueId, config.configId, 'phase_transition', { adminAction: 'reopen_nominations', cycleId: current.id, toPhase: 'NOMINATION_OPEN' })
       return { ok: true, message: 'Nominations reopened' }
     }
     case 'reopen_veto': {
@@ -111,7 +119,7 @@ export async function runBigBrotherAdminAction(input: BigBrotherAdminInput): Pro
         where: { id: current.id },
         data: { vetoUsed: false, vetoSavedRosterId: null, replacementNomineeRosterId: null, voteOpenedAt: null, voteDeadlineAt: null, phase: 'VETO_DECISION_OPEN' },
       })
-      await appendBigBrotherAudit(leagueId, config.configId, 'phase_transition', { adminAction: 'reopen_veto', cycleId: current.id })
+      await appendBigBrotherAudit(leagueId, config.configId, 'phase_transition', { adminAction: 'reopen_veto', cycleId: current.id, toPhase: 'VETO_DECISION_OPEN' })
       return { ok: true, message: 'Veto decision reopened' }
     }
     case 'extend_vote_window': {
@@ -128,6 +136,10 @@ export async function runBigBrotherAdminAction(input: BigBrotherAdminInput): Pro
       if (!current || typeof params.rosterId !== 'string') return { ok: false, error: 'Choose a tied nominee' }
       const result = await closeEviction(current.id, { commissionerTieBreakRosterId: params.rosterId, postToChat: true })
       return result.ok ? { ok: true, message: 'Commissioner tie-break applied and eviction published' } : { ok: false, error: result.error }
+    }
+    case 'undo_eviction': {
+      const result = await undoLastEviction(leagueId, { userId: typeof params.systemUserId === 'string' ? params.systemUserId : null })
+      return result.ok ? { ok: true, message: `The eviction in round ${result.week} was undone and voting is open again` } : { ok: false, error: result.error }
     }
     case 'rerun_vote_tally': {
       if (!current) return { ok: false, error: 'No cycle' }

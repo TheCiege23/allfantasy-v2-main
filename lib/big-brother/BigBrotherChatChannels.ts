@@ -10,7 +10,8 @@
 
 import { prisma } from '@/lib/prisma'
 import { acceptedCoOwnerRosterId } from '@/lib/team-coowners/access'
-import { getRosterTeamMap } from '@/lib/zombie/rosterTeamMap'
+import { getExcludedRosterIds } from './bigBrotherGuard'
+import { getBigBrotherWeeklyScores } from './BigBrotherScores'
 
 export type BigBrotherChannelKey = 'main' | 'hoh_room' | 'have_nots' | 'jury' | 'nominees'
 
@@ -100,6 +101,7 @@ export async function getAccessibleBbChannels(
       nominee1RosterId: true,
       nominee2RosterId: true,
       replacementNomineeRosterId: true,
+      tieBreakSeasonPoints: true,
     },
   })
   const jury = await prisma.bigBrotherJuryMember.findMany({
@@ -123,7 +125,7 @@ export async function getAccessibleBbChannels(
   const haveNots = await resolveHaveNotRosterIds({
     leagueId,
     cycleWeek: cycle?.week ?? 1,
-    seasonRaw: (league as { season?: unknown } | null)?.season,
+    override: (cycle?.tieBreakSeasonPoints as { haveNotOverride?: unknown } | null)?.haveNotOverride,
     hohRosterId: cycle?.hohRosterId ?? null,
     nomineeRosterIds: noms,
   })
@@ -173,13 +175,10 @@ export async function resolveHaveNotRosterIdsForCycle(
   leagueId: string,
   cycleId: string,
 ): Promise<string[]> {
-  const [cycle, league] = await Promise.all([
-    prisma.bigBrotherCycle.findUnique({
-      where: { id: cycleId },
-      select: { week: true, hohRosterId: true, nominee1RosterId: true, nominee2RosterId: true, replacementNomineeRosterId: true },
-    }),
-    prisma.league.findUnique({ where: { id: leagueId }, select: { season: true } }),
-  ])
+  const cycle = await prisma.bigBrotherCycle.findUnique({
+    where: { id: cycleId },
+    select: { week: true, hohRosterId: true, nominee1RosterId: true, nominee2RosterId: true, replacementNomineeRosterId: true, tieBreakSeasonPoints: true },
+  })
   if (!cycle) return []
   const noms = [cycle.nominee1RosterId, cycle.nominee2RosterId, cycle.replacementNomineeRosterId].filter(
     Boolean,
@@ -187,74 +186,40 @@ export async function resolveHaveNotRosterIdsForCycle(
   return resolveHaveNotRosterIds({
     leagueId,
     cycleWeek: cycle.week,
-    seasonRaw: (league as { season?: unknown } | null)?.season,
+    override: (cycle.tieBreakSeasonPoints as { haveNotOverride?: unknown } | null)?.haveNotOverride,
     hohRosterId: cycle.hohRosterId ?? null,
     nomineeRosterIds: noms,
   })
 }
 
-function parseSeasonValue(raw: unknown): number {
-  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return Math.trunc(raw)
-  if (typeof raw === 'string') {
-    const parsed = Number(raw)
-    if (Number.isFinite(parsed) && parsed > 0) return Math.trunc(parsed)
-  }
-  return new Date().getUTCFullYear()
-}
-
+/**
+ * The round's Have-Nots: the lowest scores among the teams still in the house that are neither Head of Household nor on
+ * the block.
+ *
+ * 🛑 THEY WERE PICKED BY ID. The scores came from a table nothing fills for these leagues, so everybody scored 0 and the
+ * two smallest roster ids were Have-Nots every round, evicted teams included. They come from the same finished week
+ * that decided the Head of Household now; before that week is final there are none. The commissioner's own choice wins.
+ */
 async function resolveHaveNotRosterIds(input: {
   leagueId: string
   cycleWeek: number
-  seasonRaw: unknown
+  override?: unknown
   hohRosterId: string | null
   nomineeRosterIds: string[]
 }): Promise<string[]> {
-  const { leagueId, cycleWeek, seasonRaw, hohRosterId, nomineeRosterIds } = input
-  const [allRosters, map] = await Promise.all([
+  const { leagueId, cycleWeek, hohRosterId, nomineeRosterIds } = input
+  const [allRosters, evicted, weekScores] = await Promise.all([
     prisma.roster.findMany({ where: { leagueId }, select: { id: true } }),
-    getRosterTeamMap(leagueId),
+    getExcludedRosterIds(leagueId),
+    getBigBrotherWeeklyScores(leagueId, cycleWeek),
   ])
+  const out = new Set(evicted)
+  if (Array.isArray(input.override)) return input.override.filter((id): id is string => typeof id === 'string' && !out.has(id))
 
-  const excluded = new Set<string>([...(hohRosterId ? [hohRosterId] : []), ...nomineeRosterIds])
+  const excluded = new Set<string>([...out, ...(hohRosterId ? [hohRosterId] : []), ...nomineeRosterIds])
   const eligibleRosterIds = allRosters.map((r) => r.id).filter((rid) => !excluded.has(rid))
-  if (eligibleRosterIds.length === 0) return []
-
-  const weekCandidates = [cycleWeek, cycleWeek - 1, cycleWeek - 2].filter((week, idx, all) => week > 0 && all.indexOf(week) === idx)
-  if (weekCandidates.length === 0) return []
-
-  const teamIds = eligibleRosterIds
-    .map((rid) => map.rosterIdToTeamId.get(rid))
-    .filter((id): id is string => typeof id === 'string' && id.length > 0)
-  if (teamIds.length === 0) return []
-
-  const perfRows = await prisma.teamPerformance.findMany({
-    where: {
-      teamId: { in: teamIds },
-      season: parseSeasonValue(seasonRaw),
-      week: { in: weekCandidates },
-    },
-    select: { teamId: true, week: true, points: true },
-  })
-
-  const byTeamAndWeek = new Map<string, Map<number, number>>()
-  for (const row of perfRows) {
-    const weekMap = byTeamAndWeek.get(row.teamId) ?? new Map<number, number>()
-    weekMap.set(row.week, row.points ?? 0)
-    byTeamAndWeek.set(row.teamId, weekMap)
-  }
-
-  const scores = eligibleRosterIds.map((rosterId) => {
-    const teamId = map.rosterIdToTeamId.get(rosterId)
-    const weekMap = teamId ? byTeamAndWeek.get(teamId) : undefined
-    let score = 0
-    for (const week of weekCandidates) {
-      if (weekMap?.has(week)) {
-        score = weekMap.get(week) ?? 0
-        break
-      }
-    }
-    return { rosterId, score }
-  })
+  const scores = eligibleRosterIds.filter((id) => Number.isFinite(weekScores[id])).map((rosterId) => ({ rosterId, score: weekScores[rosterId]! }))
+  if (scores.length === 0) return []
 
   scores.sort((a, b) => {
     if (a.score !== b.score) return a.score - b.score

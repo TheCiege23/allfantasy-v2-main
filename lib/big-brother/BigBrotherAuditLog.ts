@@ -20,6 +20,14 @@ export type BigBrotherAuditEventType =
   | 'auto_nomination'
   | 'auto_replacement_nominee'
   | 'roster_archived'
+  /** A fantasy week's final scores, with each team's best single starter (what the Veto competition compares). */
+  | 'week_scored'
+  /** The jury's voting window opened. */
+  | 'finale_opened'
+  /** The commissioner put an evicted team back in the house. */
+  | 'eviction_undone'
+  /** The game of an earlier season, kept when a renewed league starts a new one. */
+  | 'season_archived'
 
 export async function appendBigBrotherAudit(
   leagueId: string,
@@ -33,6 +41,8 @@ export async function appendBigBrotherAudit(
       configId,
       eventType,
       metadata: (metadata ?? {}) as object,
+      // Deadlines are measured from these rows (./roundTiming.ts), so they carry this server's own clock.
+      createdAt: new Date(),
     },
   })
 }

@@ -228,9 +228,9 @@ const ENTRIES: ConceptCatalogEntry[] = [
     formatRulesConcept: null,
     aliasTags: [],
     flattenedOnto: null,
-    supportedSports: ['NFL'],
+    supportedSports: ['NFL', 'NBA', 'NHL', 'MLB', 'NCAAF', 'NCAAB', 'SOCCER'],
     summary:
-      'A weekly HOH competition, nominations, a veto draw and decision, then an eviction vote — each on a configured weekly deadline.',
+      'Rounds of an HOH competition, nominations, a veto draw and decision, then an eviction vote. Each step has a deadline (automatic unless the commissioner sets one), and the league’s rules decide for anyone who misses it. The Big Brother winner is the league champion.',
     elimination: 'By eviction vote, following nominations and the veto decision.',
     tiebreak: null,
     playoffs: null,

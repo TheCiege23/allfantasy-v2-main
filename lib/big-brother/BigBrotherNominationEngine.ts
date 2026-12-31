@@ -43,6 +43,26 @@ export async function setNominations(
 }
 
 /**
+ * Who could still go up if the Veto were used: everyone left except the Head of Household, both nominees and the Veto
+ * winner.
+ *
+ * 🛑 THE FINAL FOUR COULD GET STUCK. When the one team not on the block won the Veto and used it, there was nobody left
+ * to nominate, so the round waited for a replacement that could not exist. With nobody here the Veto cannot be used.
+ */
+export async function getEligibleReplacementRosterIds(cycleId: string): Promise<string[]> {
+  const cycle = await prisma.bigBrotherCycle.findUnique({
+    where: { id: cycleId },
+    select: { leagueId: true, hohRosterId: true, vetoWinnerRosterId: true, vetoSavedRosterId: true, nominee1RosterId: true, nominee2RosterId: true },
+  })
+  if (!cycle) return []
+  const out = new Set(
+    [...(await getExcludedRosterIds(cycle.leagueId)), cycle.hohRosterId, cycle.vetoWinnerRosterId, cycle.vetoSavedRosterId, cycle.nominee1RosterId, cycle.nominee2RosterId].filter(Boolean),
+  )
+  const rosters = await prisma.roster.findMany({ where: { leagueId: cycle.leagueId }, select: { id: true } })
+  return rosters.map((r) => r.id).filter((id) => !out.has(id))
+}
+
+/**
  * Set replacement nominee after veto is used. Cannot be HOH or the saved nominee.
  */
 export async function setReplacementNominee(

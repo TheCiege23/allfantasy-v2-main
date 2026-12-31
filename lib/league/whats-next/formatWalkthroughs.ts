@@ -21,8 +21,8 @@ const W = (format: WhatsNextFormatId, title: string, steps: WalkthroughStep[]): 
 export const FORMAT_WALKTHROUGHS: Partial<Record<WhatsNextFormatId, FormatWalkthrough>> = {
   big_brother: W('big_brother', 'How Big Brother runs', [
     {
-      title: 'Every week is one eviction',
-      body: 'After the draft, each week runs the same loop: Head of Household, nominations, the Power of Veto, then an eviction vote. The banner on League Home always says which step you are on.',
+      title: 'Every round is one eviction',
+      body: 'After the draft, each round runs the same loop: Head of Household, nominations, the Power of Veto, then an eviction vote. A big house can fit two rounds in a week. The banner on League Home always says which step you are on.',
     },
     {
       title: 'The HOH nominates',
@@ -38,7 +38,7 @@ export const FORMAT_WALKTHROUGHS: Partial<Record<WhatsNextFormatId, FormatWalkth
     },
     {
       title: 'Your job as commissioner',
-      body: 'Start Week 1 from Big Brother command after the draft. The weeks then run on the schedule in settings — you only step in to pause, force a step forward, or settle something by hand.',
+      body: 'Very little. Round 1 starts on its own after the draft, every step has a deadline, and the game moves on if someone misses one. Step in from Big Brother command to pause, move a step along, or undo a mistake.',
     },
   ]),
   survivor: W('survivor', 'How Survivor runs', [

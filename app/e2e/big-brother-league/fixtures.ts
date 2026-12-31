@@ -35,9 +35,14 @@ export type BigBrotherHarnessTab = (typeof BIG_BROTHER_HARNESS_TABS)[number]
  * jury_finale:    the finale: ten out, seven on the jury (the viewer among them), the final two, the jury's vote open.
  * evicted_viewer: week 6, vote open; the viewer was evicted in week 2, before the jury, so is simply out. Totals private.
  * commissioner:   week 5, Veto competition running; the viewer commissions the league (Command tab, Admin tools).
- * empty:          the house before the season: no cycle yet, twelve houseguests, nobody out.
+ * viewer_hoh:     week 5, nominations open; the viewer is Head of Household and owes two names.
+ * replacement:    week 5, the Veto saved a nominee; the viewer is Head of Household and owes the replacement.
+ * champion:       the season is over: the jury voted and the winner is published.
+ * empty:          the house before the draft: no cycle yet, twelve houseguests, nobody out.
+ *
+ * Every mood is a season AllFantasy plays: a round for each fantasy week, automatic deadlines, the jury in week 16.
  */
-export const BIG_BROTHER_HARNESS_MOODS = ['hoh_comp', 'nominations', 'veto', 'eviction_vote', 'jury_finale', 'evicted_viewer', 'commissioner', 'empty'] as const
+export const BIG_BROTHER_HARNESS_MOODS = ['hoh_comp', 'nominations', 'veto', 'eviction_vote', 'jury_finale', 'evicted_viewer', 'commissioner', 'viewer_hoh', 'replacement', 'champion', 'empty'] as const
 export type BigBrotherHarnessMood = (typeof BIG_BROTHER_HARNESS_MOODS)[number]
 
 export const BB_SEASON = 2026
@@ -173,6 +178,8 @@ function summaryFor(opts: {
   nextDecision: Home['nextDecision']
   hasVoted?: boolean
   finaleFormat?: 'final_2' | 'final_3'
+  /** The published winner, once the jury has voted. */
+  winner?: string
 }): Summary {
   const { past, current, exact } = opts
   const cycle = current ? cycleFor(current) : null
@@ -271,7 +278,15 @@ function summaryFor(opts: {
     rosterDisplayNames,
     memoryWall,
     isCommissioner: opts.viewerIsCommissioner,
+    paused: false,
     haveNotRosterIds: cycle ? [ID(6), ID(7)].filter((id) => alive.includes(id)) : [],
+    // The route's own rule: during the Veto meeting and while a replacement is owed, who could still go up.
+    ...(cycle && (cycle.phase === 'VETO_DECISION_OPEN' || cycle.phase === 'REPLACEMENT_NOMINATION_OPEN')
+      ? {
+          vetoCanBeUsed: true,
+          replacementRosterIds: alive.filter((id) => ![cycle.hohRosterId, cycle.nominee1RosterId, cycle.nominee2RosterId, cycle.vetoWinnerRosterId].includes(id)),
+        }
+      : {}),
     ...(cycle?.phase === 'VETO_CHALLENGE_OPEN'
       ? {
           vetoChallenge: {
@@ -288,6 +303,12 @@ function summaryFor(opts: {
       nextDecision: opts.nextDecision,
       lastEviction,
       feed: feedOf(feedWeeks),
+      stage: cycle ? 'playing' : 'waiting_for_draft',
+      fantasyWeek: cycle?.week ?? null,
+      doubleEviction: false,
+      finaleWeek: cycle ? 16 : null,
+      finaleClosesAt: finalists.length > 0 && !opts.winner ? iso(2 * DAY) : null,
+      winnerRosterId: opts.winner ?? null,
     },
   }
 }
@@ -301,7 +322,8 @@ export function summary(mood: BigBrotherHarnessMood): Summary {
       return summaryFor({
         mood, past: PAST, exact: true, viewerIsCommissioner: false,
         current: emptyCycle(5, 'HOH_OPEN'),
-        nextDecision: { label: 'HOH challenge', at: iso(26 * HOUR) },
+        // The scores decide this step, so it has no clock.
+        nextDecision: null,
       })
     case 'nominations':
       return summaryFor({
@@ -341,6 +363,35 @@ export function summary(mood: BigBrotherHarnessMood): Summary {
         },
         nextDecision: null,
       })
+    case 'champion':
+      return summaryFor({
+        mood, past: PAST_FINALE, exact: true, viewerIsCommissioner: false,
+        // The week-10 cycle is the last one; it closed with Morgan's final-three vote.
+        current: {
+          ...emptyCycle(10, 'JURY_UPDATE', {
+            hohRosterId: ID(1), nominee1RosterId: ID(5), nominee2RosterId: ID(2), vetoWinnerRosterId: ID(1),
+            vetoParticipantRosterIds: [ID(1), ID(2), ID(5)], evictedRosterId: ID(5),
+            voteOpenedAt: iso(-3 * DAY), voteDeadlineAt: iso(-1 * DAY), closedAt: iso(-1 * DAY),
+          }),
+        },
+        nextDecision: null,
+        winner: ID(2),
+      })
+    case 'viewer_hoh':
+      return summaryFor({
+        mood, past: PAST, exact: true, viewerIsCommissioner: false,
+        current: emptyCycle(5, 'NOMINATION_OPEN', { hohRosterId: ME }),
+        nextDecision: { label: 'Nominations due', at: iso(14 * HOUR) },
+      })
+    case 'replacement':
+      return summaryFor({
+        mood, past: PAST, exact: true, viewerIsCommissioner: false,
+        current: emptyCycle(5, 'REPLACEMENT_NOMINATION_OPEN', {
+          hohRosterId: ME, nominee1RosterId: ID(2), nominee2RosterId: ID(3), vetoWinnerRosterId: ID(4),
+          vetoParticipantRosterIds: [ME, ID(2), ID(3), ID(4), ID(5), ID(6)], vetoUsed: true, vetoSavedRosterId: ID(2),
+        }),
+        nextDecision: { label: 'Replacement due if veto is used', at: iso(14 * HOUR) },
+      })
     case 'evicted_viewer':
       return summaryFor({
         mood, past: PAST_VIEWER_OUT, exact: false, viewerIsCommissioner: false,
@@ -374,7 +425,7 @@ type AuditRow = { eventType: string; metadata: Record<string, unknown>; createdA
 export function audit(mood: BigBrotherHarnessMood): { log: AuditRow[] } {
   if (mood === 'empty') return { log: [] }
   const s = summary(mood)
-  const past = mood === 'jury_finale' ? PAST_FINALE : mood === 'evicted_viewer' ? PAST_VIEWER_OUT : PAST
+  const past = mood === 'jury_finale' || mood === 'champion' ? PAST_FINALE : mood === 'evicted_viewer' ? PAST_VIEWER_OUT : PAST
   const exact = mood !== 'evicted_viewer'
   const rows: AuditRow[] = []
   // Each week runs Thursday–Wednesday; anchor the last closed week at four days ago.
@@ -430,6 +481,46 @@ export function config(mood: BigBrotherHarnessMood) {
   }
 }
 
+/** GET /api/leagues/[id]/big-brother/schedule: one round per week, weeks 1 to 15, then the jury in week 16. */
+export function schedule(mood: BigBrotherHarnessMood) {
+  const s = summary(mood)
+  const round = s.cycle?.week ?? 0
+  const late = mood === 'jury_finale' || mood === 'champion'
+  const step = s.cycle ? (STEP_BY_PHASE[s.cycle.phase] ?? 0) : 0
+  const events = [
+    { key: 'hoh', label: 'HOH challenge', at: null, step: 0 },
+    { key: 'nomination', label: 'Nominations due', at: 14, step: 1 },
+    { key: 'veto_draw', label: 'Veto draw', at: 14, step: 2 },
+    { key: 'veto_decision', label: 'Veto decision due', at: 38, step: 3 },
+    { key: 'replacement', label: 'Replacement due if veto is used', at: 62, step: 3 },
+    { key: 'voting_open', label: 'Voting opens', at: 38, step: 4 },
+    { key: 'eviction', label: 'Voting closes / eviction', at: 62, step: 4 },
+  ]
+  const past = Array.from({ length: Math.max(0, round - 1) }, (_, i) => i + 1)
+  return {
+    paused: false, finaleReady: late, winnerPublished: mood === 'champion', currentWeek: s.cycle?.week ?? null, isCommissioner: mood === 'commissioner',
+    stage: s.home?.stage,
+    ahead: late || !round ? [] : [
+      { week: 6, fantasyWeek: 7, doubleEviction: false }, { week: 7, fantasyWeek: 9, doubleEviction: true },
+      { week: 8, fantasyWeek: 9, doubleEviction: true }, { week: 9, fantasyWeek: 12, doubleEviction: false },
+      { week: 10, fantasyWeek: 15, doubleEviction: false },
+    ].filter((r) => r.week > round),
+    finale: round ? { fantasyWeek: 16, closesAt: s.home?.finaleClosesAt ?? null } : null,
+    weeks: [round, ...past.reverse()].filter(Boolean).map((week) => {
+      const closed = week < round || late
+      return {
+        week, fantasyWeek: week, doubleEviction: false, phase: closed ? 'EVICTION_RESOLVED' : s.cycle!.phase, closed,
+        events: events.map((e) => ({
+          key: e.key, label: e.label,
+          deadlineAt: e.at == null || (!closed && step === 0) ? null : iso((closed ? e.at - (round - week) * 168 - 72 : e.at) * HOUR),
+          state: closed ? (e.key === 'replacement' ? 'skipped' : 'complete') : e.key === 'replacement' ? 'conditional'
+            : e.step < step ? 'complete' : e.step === step && e.key !== 'voting_open' ? 'current' : 'upcoming',
+        })),
+      }
+    }),
+  }
+}
+
 /**
  * GET /api/user/settings `{ profile }` — hooks/useSettingsProfile, read by useUserTimezone for the Voting view's
  * deadline and the house view's "Vote deadline". The viewer's zone is pinned so the harness renders the same
@@ -454,6 +545,7 @@ export function bigBrotherHarnessApi(mood: BigBrotherHarnessMood): HarnessApiRou
     { path: `${base}/summary`, body: summary(mood) },
     { path: `${base}/audit`, body: audit(mood) },
     { path: `${base}/config`, body: config(mood) },
+    { path: `${base}/schedule`, body: schedule(mood) },
     // NativeLeagueWorkspace's scoring chip (it reads `config.presetLabel`).
     { path: `/api/commissioner/leagues/${BIG_BROTHER_LEAGUE_ID}/nfl-scoring`, body: { config: { presetLabel: 'Half PPR' } } },
     { path: '/api/subscription/entitlements', body: { hasAccess: true, entitlement: { plans: ['pro'], status: 'active' } } },

@@ -70,11 +70,34 @@ export async function submitFinaleVote(
     await tx.bigBrotherLeagueConfig.update({ where: { id: config.configId }, data: { updatedAt: new Date() } })
     const published = await tx.bigBrotherAuditLog.findFirst({ where: { leagueId, configId: config.configId, eventType: 'finale_vote' } })
     if (published) return { ok: false, error: 'Finale voting is closed' }
+    const opened = await tx.bigBrotherAuditLog.findFirst({ where: { leagueId, configId: config.configId, eventType: 'finale_opened' }, orderBy: { createdAt: 'desc' }, select: { metadata: true } })
+    const closesAt = (opened?.metadata as { closesAt?: unknown } | null)?.closesAt
+    if (typeof closesAt === 'string' && Date.now() >= Date.parse(closesAt)) return { ok: false, error: 'The jury vote has closed' }
     const member = await tx.bigBrotherJuryMember.findUnique({ where: { leagueId_rosterId: { leagueId, rosterId: juryRosterId } } })
     if (!member || member.configId !== config.configId || finalists.includes(juryRosterId)) return { ok: false, error: 'Not an eligible jury member' }
     await tx.bigBrotherFinaleVote.upsert({ where: { leagueId_juryRosterId: { leagueId, juryRosterId } }, create: { leagueId, juryRosterId, targetRosterId }, update: { targetRosterId } })
     return { ok: true }
   })
+}
+
+/** Every valid jury ballot so far, by finalist. Unlike the tally below it never decides anything. */
+export async function countFinaleVotes(leagueId: string, db: Prisma.TransactionClient = prisma): Promise<{ finalists: string[]; jurors: number; ballots: number; votesByFinalist: Record<string, number> } | null> {
+  const config = await getBigBrotherConfig(leagueId)
+  const finalists = await getBigBrotherFinalists(leagueId)
+  if (!config || !finalists) return null
+  const [votes, jury] = await Promise.all([
+    db.bigBrotherFinaleVote.findMany({ where: { leagueId }, select: { juryRosterId: true, targetRosterId: true } }),
+    db.bigBrotherJuryMember.findMany({ where: { leagueId, configId: config.configId }, select: { rosterId: true } }),
+  ])
+  const jurors = new Set(jury.map((j) => j.rosterId).filter((id) => !finalists.includes(id)))
+  const votesByFinalist: Record<string, number> = Object.fromEntries(finalists.map((id) => [id, 0]))
+  let ballots = 0
+  for (const vote of votes) {
+    if (!jurors.has(vote.juryRosterId) || !finalists.includes(vote.targetRosterId)) continue
+    votesByFinalist[vote.targetRosterId] = (votesByFinalist[vote.targetRosterId] ?? 0) + 1
+    ballots++
+  }
+  return { finalists, jurors: jurors.size, ballots, votesByFinalist }
 }
 
 /**

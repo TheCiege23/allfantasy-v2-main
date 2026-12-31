@@ -37,8 +37,11 @@ export const SCHEDULED_REDRAFT_SPORTS = ['NFL', 'NBA', 'NHL', 'MLB', 'NCAAB', 'N
  * (lib/league-creation/canonical/createCanonicalLeagueInTransaction.ts). So Pirate Best Ball started at its
  * time and Pirate Redraft, the same standalone seasonal draft, waited for the commissioner while the room
  * counted down. It takes the same rule. Keeper leagues are `SCHEDULED_TOGGLE_LEAGUE_TYPES` below.
+ *
+ * Big Brother joined them 2026-12-30: one draft, one season, and the game itself waits for that draft
+ * (lib/big-brother/startBigBrotherSeason.ts), so a draft nobody started held up the whole house.
  */
-export const SCHEDULED_SEASONAL_LEAGUE_TYPES = ['redraft', 'best_ball', 'pirate'] as const
+export const SCHEDULED_SEASONAL_LEAGUE_TYPES = ['redraft', 'best_ball', 'pirate', 'big_brother'] as const
 
 /**
  * League types whose scheduled draft starts at its time only when "Autostart Draft" is on, started by

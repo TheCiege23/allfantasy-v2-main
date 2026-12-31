@@ -8,6 +8,9 @@ vi.mock('@/lib/prisma', () => ({ prisma: {
   bigBrotherCycle: { findFirst: h.cycle }, bigBrotherJuryMember: { findMany: vi.fn(async () => []) },
   bigBrotherHohRoomGuest: { findMany: h.guests },
 } }))
+// Who is out of the house and what the week scored have their own tests; neither decides a co-owner's rooms.
+vi.mock('@/lib/big-brother/bigBrotherGuard', () => ({ getExcludedRosterIds: vi.fn(async () => []) }))
+vi.mock('@/lib/big-brother/BigBrotherScores', () => ({ getBigBrotherWeeklyScores: vi.fn(async () => ({})) }))
 import { getAccessibleBbChannels } from '@/lib/big-brother/BigBrotherChatChannels'
 describe('co-owner private channel access', () => {
   beforeEach(() => {

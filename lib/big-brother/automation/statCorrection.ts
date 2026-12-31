@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { prisma } from '@/lib/prisma'
 import { createLeagueChatMessage } from '@/lib/league-chat/LeagueChatMessageService'
+import { fantasyWeekForRound, readBigBrotherSeasonPlan } from '../seasonPlan'
 import type { BbStatCorrectionInput, BbStatCorrectionResult } from './types'
 
 /** Snapshot finalized totals; only changed revisions produce a notice. Published game outcomes stay final. */
@@ -16,12 +17,13 @@ export async function handleBbStatCorrectionSignal(input: BbStatCorrectionInput 
   const configs = await prisma.bigBrotherLeagueConfig.findMany({ where: scopedLeagueId ? { leagueId: scopedLeagueId } : {}, select: { leagueId: true, id: true } })
   for (const config of configs) {
     try {
-      const league = await prisma.league.findUnique({ where: { id: config.leagueId }, select: { season: true, userId: true } })
+      const league = await prisma.league.findUnique({ where: { id: config.leagueId }, select: { season: true, userId: true, settings: true } })
       if (!league) continue
+      const plan = readBigBrotherSeasonPlan(league.settings)
       const cycles = await prisma.bigBrotherCycle.findMany({ where: { leagueId: config.leagueId, configId: config.id, closedAt: { not: null }, ...(input.week ? { week: input.week } : {}) }, select: { id: true, week: true }, orderBy: { week: 'desc' } })
       let noted = false
       for (const cycle of cycles) {
-        const scores = await prisma.teamWeekResult.findMany({ where: { leagueId: config.leagueId, season: league.season, week: cycle.week, status: 'final' }, select: { rosterId: true, totalPoints: true }, orderBy: { rosterId: 'asc' } })
+        const scores = await prisma.teamWeekResult.findMany({ where: { leagueId: config.leagueId, season: plan?.season ?? league.season, week: fantasyWeekForRound(plan, cycle.week), status: 'final' }, select: { rosterId: true, totalPoints: true }, orderBy: { rosterId: 'asc' } })
         if (!scores.length) continue
         const fingerprint = createHash('sha256').update(JSON.stringify(scores)).digest('hex')
         const prior = await prisma.bigBrotherAuditLog.findFirst({ where: { leagueId: config.leagueId, configId: config.id, eventType: 'phase_transition', metadata: { path: ['scoreSnapshotCycleId'], equals: cycle.id } }, orderBy: { createdAt: 'desc' }, select: { id: true, metadata: true } })
@@ -33,7 +35,7 @@ export async function handleBbStatCorrectionSignal(input: BbStatCorrectionInput 
         if (changed) {
           if (!league.userId) throw new Error('League announcer unavailable')
           await createLeagueChatMessage(config.leagueId, league.userId,
-            `Week ${cycle.week} finalized fantasy totals changed. Standings now use the updated totals. Published HOH, Veto, and eviction outcomes remain final; the commissioner can review the scoring audit.`, {
+            `📊 The final scores for Week ${fantasyWeekForRound(plan, cycle.week)} were corrected, and the standings use the new numbers. Round ${cycle.week} stands: its Head of Household, Veto and eviction do not change.`, {
               idempotencyKey: `bb-correction-${revision}`, source: 'bb_automation', messageSubtype: 'bb_stat_correction',
               metadata: { chimmy: true, bigBrother: true, week: cycle.week, cycleId: cycle.id, fingerprint },
             })
