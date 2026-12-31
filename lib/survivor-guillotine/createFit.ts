@@ -194,6 +194,29 @@ export function sgPlannedTribeOptions(sport: SGSport, teamCount: number): number
   return choices.filter(tribes => teamCount % tribes === 0 && teamCount / tribes >= 3)
 }
 
+export type SGHandsOffFit = { tribeOptions: number[]; reason: null | 'no_dates' | 'uneven_tribes' | 'season_too_short' }
+
+/**
+ * Whether AllFantasy can run this season by itself, and with which starting tribe counts: it forms the tribes, dates
+ * every period, chops and crowns one winner. `reason` says why it cannot, for the create screen.
+ */
+export function sgHandsOffFit(input: { sport: SGSport; teamCount: number; draftAt?: Date; now?: Date }): SGHandsOffFit {
+  const now = input.now ?? new Date()
+  const season = resolveLeagueCreationSeason(input.sport, now)
+  if (!planSeasonOpener(input.sport, season) || !planRegularSeasonLastDay(input.sport, season)) return { tribeOptions: [], reason: 'no_dates' }
+  const equal = sgPlannedTribeOptions(input.sport, input.teamCount)
+  if (!equal.length) return { tribeOptions: [], reason: 'uneven_tribes' }
+  const tribeOptions = equal.filter((tribeCount) => {
+    try {
+      planSGSeason({ ...input, tribeCount, now })
+      return true
+    } catch {
+      return false
+    }
+  })
+  return tribeOptions.length ? { tribeOptions, reason: null } : { tribeOptions, reason: 'season_too_short' }
+}
+
 export function sgSetupHref(leagueId: string): string {
   return `/survivor-guillotine/setup?leagueId=${encodeURIComponent(leagueId)}`
 }

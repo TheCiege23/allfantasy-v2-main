@@ -308,7 +308,7 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
       ],
     },
     commish: {
-      label: 'Built for commissioners by one who’s been there for 10+ years.',
+      label: 'Built for commissioners by one who’s been there for 20+ years.',
       h2: 'Get your Sundays back.',
       body: 'You’ve got a lineup to set, too. Let AllFantasy handle the weekly reminders and draft prep. You decide when to step in.',
       quote: '“I run 28 leagues. I built AllFantasy because running them was taking over my week.”',
@@ -510,7 +510,7 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
       ],
     },
     commish: {
-      label: 'Para comisionados, por alguien que lleva más de 10 años dirigiendo ligas.',
+      label: 'Para comisionados, por alguien que lleva más de 20 años dirigiendo ligas.',
       h2: 'Recupera tus domingos.',
       body: 'Tú también tienes que armar tu equipo. AllFantasy se ocupa de los recordatorios y prepara el draft. Tú decides cuándo intervenir.',
       quote: '“Dirijo 28 ligas. Creé AllFantasy porque dirigirlas me estaba quitando la semana.”',

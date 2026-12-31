@@ -157,7 +157,11 @@ export async function configureSGLivePeriod(leagueId: string, tribes: SGTribeMem
   const active = rosters.filter(row => !chopped.has(row.id))
   if (active.length !== periodRule.teamsEntering || tribes.length !== active.length || tribes.some(row => chopped.has(row.rosterId))) throw new Error('Assign every surviving manager exactly once for this scoring period.')
   const tribeIds = new Set(tribes.map(m => m.tribeId))
-  const expectedTribes = ['merged', 'final_three'].includes(periodRule.mode) ? 1 : periodRule.mode === 'gauntlet' ? 2 : periodRule.mode === 'off' ? tribeIds.size : config.tribeCount
+  // A hands-off season keeps its starting tribes until the merge, so a tribe can be chopped out entirely (about half
+  // of 22-manager, two-tribe seasons). Demanding every starting tribe stopped the season there: the week never opened.
+  const expectedTribes = ['merged', 'final_three'].includes(periodRule.mode) ? 1 : periodRule.mode === 'gauntlet' ? 2
+    : periodRule.mode === 'off' ? tribeIds.size
+      : config.eliminationPlan && periodRule.mode === 'tribe_score' ? Math.min(tribeIds.size, config.tribeCount) : config.tribeCount
   if (tribeIds.size !== expectedTribes) throw new Error(`This phase requires ${expectedTribes} tribes.`)
   if (periodRule.mode === 'gauntlet' && [...tribeIds].some(id => tribes.filter(m => m.tribeId === id).length !== active.length / 2)) throw new Error('The Gauntlet requires two equal tribes.')
   if (state.champions.some(id => !allowed.has(id)) || state.sitOuts.some(id => !allowed.has(id)) ||

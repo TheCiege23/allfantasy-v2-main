@@ -196,6 +196,11 @@ export interface CreateLeagueV2State {
   survivorTribeCount: number
   /** Survivor Guilly only: starting tribes (2–4). Absent in a state restored from before it existed → 2. */
   survivorGuillotineTribeCount?: number
+  /**
+   * Survivor Guilly only: who runs the season. `allfantasy` (the default, and what an absent value means) forms the
+   * tribes, dates and chops by itself wherever the season's dates are known; see `survivorGuillySeason.ts`.
+   */
+  survivorGuillotineRunBy?: 'allfantasy' | 'commissioner'
   /** Whether the creator occupies one of the Survivor cast seats. */
   survivorCommissionerParticipationMode: 'participating_player' | 'non_participating_host'
   /** Survivor-only: a LABEL. Dues are collected off the app; AllFantasy takes no payments. */
@@ -440,6 +445,7 @@ export const DEFAULT_V2_STATE: CreateLeagueV2State = {
   tournamentPoolSize: 32,
   survivorTribeCount: 4,
   survivorGuillotineTribeCount: 2,
+  survivorGuillotineRunBy: 'allfantasy',
   // Owner's call, 2026-11-21: the commissioner plays by default; "Host only" is the switch.
   survivorCommissionerParticipationMode: 'participating_player',
   survivorEntryFeeMode: 'free',

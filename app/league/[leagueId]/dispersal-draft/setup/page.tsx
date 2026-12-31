@@ -24,6 +24,8 @@ import { toast } from 'sonner'
 import { SubscriptionGateModal } from '@/components/subscription/SubscriptionGateModal'
 import { useSubscriptionGateOptional } from '@/hooks/useSubscriptionGate'
 import { isOrphanPlatformUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
+import { useMessages } from '@/components/i18n/useMessages'
+import { removeTeamsGuideMessages } from '@/lib/core-app/messages/removeTeamsGuide'
 import type { SubscriptionFeatureId } from '@/lib/subscription/types'
 import type { DispersalAsset, DispersalScenario } from '@/lib/dispersal-draft/types'
 
@@ -74,6 +76,7 @@ export default function DispersalDraftSetupPage() {
   const params = useParams<{ leagueId: string }>() ?? ({} as { leagueId: string })
   const router = useRouter()
   const leagueId = params.leagueId
+  const removeTeams = useMessages(removeTeamsGuideMessages)
 
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1)
   const [scenario, setScenario] = useState<DispersalScenario | null>(null)
@@ -359,10 +362,7 @@ export default function DispersalDraftSetupPage() {
             />
             <div>
               <p className="text-sm font-medium">League downsizing</p>
-              <p className="text-xs text-white/50">
-                Shrink the league first, then run a dispersal draft from dissolved rosters. Use the downsizing tool
-                if you still need to merge teams.
-              </p>
+              <p className="text-xs text-white/50">{removeTeams.howToHint}</p>
             </div>
           </label>
         </div>
@@ -380,12 +380,12 @@ export default function DispersalDraftSetupPage() {
           ) : null}
           {scenario === 'league_downsizing' ? (
             <div className="rounded-lg border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-100/90">
-              <p className="mb-2">Reduce league size and merge or pool dissolved rosters first if needed.</p>
+              <p className="mb-2">{removeTeams.howToHint}</p>
               <Link
                 href={`/league/${leagueId}/downsize`}
                 className="inline-flex rounded-lg border border-amber-400/40 px-3 py-1.5 font-semibold text-amber-50 hover:bg-amber-500/20"
               >
-                Open downsizing tool
+                {removeTeams.howTo}
               </Link>
               <button
                 type="button"
@@ -412,7 +412,7 @@ export default function DispersalDraftSetupPage() {
                 </label>
               ))}
               {orphanPayload.orphanedTeams.length === 0 ? (
-                <p className="text-xs text-white/45">No orphaned rosters. Check downsizing or open slots.</p>
+                <p className="text-xs text-white/45">No orphaned rosters yet.</p>
               ) : null}
             </div>
           )}

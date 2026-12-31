@@ -562,7 +562,7 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
                     <strong className="text-white/85">
                       {pirateFormatLabel ? pirateFormatLabel : keepBestBallFormat ? 'Best Ball' : kingOfTheHillBase ? `King of the Hill (${kingOfTheHillBase === 'keeper' ? 'Keeper' : 'Redraft'})` : (LEAGUE_TYPES.find((x) => x.value === selectedType)?.label ?? selectedType)}
                     </strong>
-                    . {dispersalDraftEligible ? ' Dispersal draft may apply.' : ''}
+                    . {dispersalDraftEligible && selectedType === currentLeagueType ? ' Dispersal draft may apply.' : ''}
                   </p>
                   <p className="text-[12px] text-white/35">
                     {selectedType === 'redraft'

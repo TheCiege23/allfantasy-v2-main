@@ -5751,7 +5751,7 @@ export function DraftRoomPageClient({
             onPause={() => void handleCommissionerAction('pause')}
             onResume={() => void handleCommissionerAction('resume')}
             onResetTimer={() => void handleCommissionerResetTimer()}
-            onUndoPick={() => void handleCommissionerUndoPick()}
+            onUndoPick={(reason) => handleCommissionerUndoPick(reason)}
             commissionerPauseControlsEnabled={draftUISettings?.commissionerPauseControlsEnabled ?? true}
             commissionerLoading={commissionerLoading}
             isReconnecting={connectionDegraded}

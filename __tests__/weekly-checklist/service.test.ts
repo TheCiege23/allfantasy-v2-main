@@ -10,6 +10,8 @@ const m = vi.hoisted(() => ({
   rosters: [] as Array<{ id: string; seasonId: string; teamName: string | null; ownerName: string; players: Array<Record<string, unknown>> }>,
   tradeWhere: null as unknown,
   tradeCount: 0,
+  leagueTrades: [] as Array<{ leagueId: string; status: string }>,
+  wireClaims: [] as Array<{ leagueId: string; status: string; createdAt: Date; processedAt: Date | null }>,
   teams: [] as Array<{ id: string; teamName: string | null }>,
 }))
 
@@ -29,6 +31,13 @@ vi.mock('@/lib/prisma', () => ({
     },
     redraftTradeProposal: { count: vi.fn(async ({ where }: { where: unknown }) => { m.tradeWhere = where; return m.tradeCount }) },
     leagueTeam: { findMany: vi.fn(async () => m.teams) },
+    afLeagueTrade: { count: vi.fn(async ({ where }: { where: { leagueId: string; status: string } }) =>
+      m.leagueTrades.filter((t) => t.leagueId === where.leagueId && t.status === where.status).length) },
+    waiverClaim: {
+      findMany: vi.fn(async ({ where }: { where: { leagueId: string; status: string } }) => m.wireClaims.filter((c) => c.leagueId === where.leagueId && c.status === where.status)),
+      count: vi.fn(async ({ where }: { where: { leagueId: string; status: { in: string[] }; processedAt: { gte: Date } } }) =>
+        m.wireClaims.filter((c) => c.leagueId === where.leagueId && where.status.in.includes(c.status) && c.processedAt && c.processedAt >= where.processedAt.gte).length),
+    },
   },
 }))
 
@@ -56,6 +65,8 @@ beforeEach(() => {
     { id: 'r3', seasonId: 'S', teamName: 'Comets', ownerName: 'c', players: [...full.slice(1), starter('Hurt QB', 'QB', { injuryStatus: 'Out' })] },
   ]
   m.tradeCount = 1
+  m.leagueTrades = []
+  m.wireClaims = []
   m.teams = [{ id: 't1', teamName: 'Aces' }, { id: 't2', teamName: 'Bolts' }]
 })
 
@@ -85,6 +96,26 @@ describe('readWeeklyChecklist', () => {
     expect((items.lineups as { detail: { en: string } }).detail.en).toContain("Starting someone who can't play: Comets.")
     expect(items.trades).toMatchObject({ status: 'todo' })
     expect(m.tradeWhere).toEqual({ seasonId: 'S', status: 'pending', acceptedAt: { not: null }, vetoMode: 'commissioner' })
+  })
+
+  it('🛑 reads the current trade flow and waiver wire, not only the older tables', async () => {
+    m.claims = []
+    m.tradeCount = 0
+    const quiet = await readWeeklyChecklist('L', NOW)
+    const items = (view: unknown) => Object.fromEntries((view as { items: Array<{ id: string }> }).items.map((i) => [i.id, i])) as Record<string, { status: string; title?: { en: string } } | undefined>
+    // Control: with nothing in any table, neither line asks for anything.
+    expect(items(quiet).trades?.status).not.toBe('todo')
+    expect(items(quiet).waivers?.status).not.toBe('todo')
+
+    m.leagueTrades = [{ leagueId: 'L', status: 'awaiting_commissioner' }, { leagueId: 'L', status: 'processed' }, { leagueId: 'OTHER', status: 'awaiting_commissioner' }]
+    m.wireClaims = [
+      { leagueId: 'L', status: 'pending', createdAt: new Date(NOW.getTime() - 40 * 3_600_000), processedAt: null },
+      { leagueId: 'OTHER', status: 'pending', createdAt: new Date(NOW.getTime() - 40 * 3_600_000), processedAt: null },
+    ]
+    const busy = items(await readWeeklyChecklist('L', NOW))
+    expect(busy.trades).toMatchObject({ status: 'todo' })
+    expect(JSON.stringify(busy.trades)).toContain('1 trade')
+    expect(busy.waivers).toMatchObject({ status: 'todo' })
   })
 
   it("judges a league with a saved layout by ITS layout, not the default (a saved 6-starter lineup stays 6)", async () => {

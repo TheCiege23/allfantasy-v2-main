@@ -72,6 +72,27 @@ export async function readReviewSignals(
         _count: { _all: true },
       })
       .then(toMap)
+  /*
+   * The trade flow and the waiver wire a league uses today write `AfLeagueTrade` and `WaiverClaim`; the redraft
+   * tables above and below stay for the older routes. Each trade or claim lives in exactly one of the two, so the
+   * counts add up. (Until 2026-12-30 only the redraft tables were read, and both cards could only say zero.)
+   */
+  const readLeagueTrades = () =>
+    prisma.afLeagueTrade
+      .groupBy({
+        by: ['leagueId'],
+        where: { leagueId: { in: nativeIds }, status: 'awaiting_commissioner' },
+        _count: { _all: true },
+      })
+      .then(toMap)
+  const readWireClaims = () =>
+    prisma.waiverClaim
+      .groupBy({
+        by: ['leagueId'],
+        where: { leagueId: { in: nativeIds }, status: 'pending', createdAt: { lt: overdueBefore } },
+        _count: { _all: true },
+      })
+      .then(toMap)
   const readClaims = () =>
     prisma.redraftWaiverClaim
       .groupBy({
@@ -99,13 +120,15 @@ export async function readReviewSignals(
   }
 
   const none = new Map<string, number>()
-  const [alertMap, tradeMap, claimMap, drafts, gapMap, tradeFlags] = await Promise.all([
+  const [alertMap, tradeMap, claimMap, drafts, gapMap, tradeFlags, leagueTradeMap, wireClaimMap] = await Promise.all([
     settle(readAlerts(), none),
     nativeIds.length === 0 ? none : settle(readTrades(), none),
     nativeIds.length === 0 ? none : settle(readClaims(), none),
     preDraftIds.length === 0 ? null : settle<Awaited<ReturnType<typeof readDrafts>> | null>(readDrafts(), null),
     settle(readGaps(), none),
     settle(readTradeFlags(), []),
+    nativeIds.length === 0 ? none : settle(readLeagueTrades(), none),
+    nativeIds.length === 0 ? none : settle(readWireClaims(), none),
   ])
   const flagsByLeague = new Map<string, NonNullable<LeagueReviewSignals['tradeFlags']>>()
   for (const flag of tradeFlags) {
@@ -123,8 +146,8 @@ export async function readReviewSignals(
       ...NO_REVIEW_SIGNALS,
       tradeFlags: flagsByLeague.get(l.id) ?? [],
       integrityAlerts: alertMap.get(l.id) ?? 0,
-      tradesAwaitingReview: tradeMap.get(l.id) ?? 0,
-      overdueWaiverClaims: claimMap.get(l.id) ?? 0,
+      tradesAwaitingReview: (tradeMap.get(l.id) ?? 0) + (leagueTradeMap.get(l.id) ?? 0),
+      overdueWaiverClaims: (claimMap.get(l.id) ?? 0) + (wireClaimMap.get(l.id) ?? 0),
       draftDateMissing: dated != null && preDraft.has(l.id) && !dated.has(l.id),
       wideGapTrades: gapMap.get(l.id) ?? 0,
     })

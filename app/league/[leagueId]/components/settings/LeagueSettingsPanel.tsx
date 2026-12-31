@@ -128,7 +128,8 @@ export function LeagueSettingsPanel({
     setKeeperMinCostRound(roundOrNull(settingsSnapshot.keeper_min_cost_round))
     if (initialData.keeperSelectionDeadline) {
       const d = new Date(initialData.keeperSelectionDeadline)
-      setKeeperDeadlineLocal(d.toISOString().slice(0, 16))
+      // The box shows and saves the viewer's own time; the raw UTC hour here read hours off, and moved on every re-save.
+      setKeeperDeadlineLocal(new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16))
     }
   }, [initialData, settingsSnapshot])
 
@@ -391,7 +392,7 @@ export function LeagueSettingsPanel({
           )}
 
           <div>
-            <label className="mb-1 block text-[11px] text-white/45">Keeper selection deadline (local)</label>
+            <label className="mb-1 block text-[11px] text-white/45">Keeper selection deadline (your time)</label>
             <input
               type="datetime-local"
               className="max-w-xs rounded-lg border border-white/[0.12] bg-[#0a1220] px-3 py-2 text-white disabled:opacity-50"
@@ -407,7 +408,7 @@ export function LeagueSettingsPanel({
                 void save({ keeperSelectionDeadline: new Date(v).toISOString() })
               }}
             />
-            <p className="mt-1 text-[11px] text-white/40">Stored in UTC; pick time in your local browser.</p>
+            <p className="mt-1 text-[11px] text-white/60">Shown and saved in your own time zone.</p>
           </div>
 
           <div>

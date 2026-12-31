@@ -66,6 +66,8 @@ const GROUPS: { id: string; title: string; rows: RowSpec[] }[] = [
     rows: [
       { id: 'leagues', label: 'Create and import unlimited leagues', featureId: null, learnMoreHref: '/commissioners#league-hub' },
       { id: 'season', label: 'Drafts, trades, waivers and live scoring', featureId: null },
+      // Was on the "Coming soon" list until 2026-12-30; every keeper league already had it (lib/keeper/keeperAutoBoard.ts).
+      { id: 'keepers_on_board', label: 'Keepers on the draft board', detail: 'When keepers lock, each one goes on the draft board in the round it costs.', featureId: null },
       { id: 'basics', label: 'Commissioner basics: settings, invites and playoffs', featureId: null },
       {
         id: 'dues',
