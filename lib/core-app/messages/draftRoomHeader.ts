@@ -45,6 +45,15 @@ export const draftRoomHeaderMessages = defineMessages({
     /** A kept player's year as a keeper, on his tile (2+ only). */
     keeperYear: (n: number): string => `Yr ${n}`,
     keeperYearTitle: (n: number): string => `Year ${n} as a keeper`,
+    // Undo last pick: the reason prompt (top bar menu and commissioner panel).
+    undoTitle: 'Undo last pick',
+    undoWhat: 'The last pick comes off the board for everyone. If picks were traded, check them after. Only commissioners can see the reason.',
+    undoReason: 'Reason (required)',
+    undoPlaceholder: 'For example: wrong player picked by accident',
+    undoCancel: 'Cancel',
+    undoConfirm: 'Confirm undo',
+    undoWorking: 'Undoing…',
+    undoFailed: 'The pick was not undone. Try again.',
   },
   es: {
     upIn: (n: number): string => (n === 1 ? 'Te toca después' : `Te toca en ${n}`),
@@ -77,5 +86,13 @@ export const draftRoomHeaderMessages = defineMessages({
     seed: (n: number): string => `Cabeza de serie ${n} de la etapa anterior`,
     keeperYear: (n: number): string => `Año ${n}`,
     keeperYearTitle: (n: number): string => `Año ${n} como keeper`,
+    undoTitle: 'Deshacer la última selección',
+    undoWhat: 'La última selección se quita del tablero para todos. Si se intercambiaron selecciones, revísalas después. Solo los comisionados pueden ver el motivo.',
+    undoReason: 'Motivo (obligatorio)',
+    undoPlaceholder: 'Por ejemplo: se eligió al jugador equivocado por accidente',
+    undoCancel: 'Cancelar',
+    undoConfirm: 'Confirmar',
+    undoWorking: 'Deshaciendo…',
+    undoFailed: 'La selección no se deshizo. Inténtalo de nuevo.',
   },
 })

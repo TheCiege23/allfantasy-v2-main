@@ -5,7 +5,7 @@
  *   - Managers stay on their team
  *   - Orphan teams get labeled
  *   - History record created for completed season
- *   - 2+ orphans → dispersal draft highlighted
+ *   - 2+ orphans in a dynasty-style league that keeps its rosters → dispersal draft highlighted
  *   - Optional league finder listing
  *   - Player rankings attached
  *   - REDRAFT: one action resets every roster, creates next season's RedraftSeason and its draft,
@@ -46,6 +46,7 @@ import {
   shouldResetRostersForRenewal,
 } from '@/lib/leagues/renewalPolicy'
 import { buildSlotOrderForLeague } from '@/lib/live-draft-engine/DraftSessionService'
+import { isDispersalDraftDynastyEligible } from '@/lib/dispersal-draft/dynastyEligibility'
 import {
   RENEW_DRAFT_ORDER_MODES,
   renewRedraftLeague,
@@ -171,8 +172,8 @@ export async function GET(
   const activeMembers = league.teams.filter(t => !t.isOrphan && t.ownerName && !t.ownerName.startsWith('orphan-'))
   const orphanMembers = league.teams.filter(t => t.isOrphan || !t.ownerName || t.ownerName.startsWith('orphan-'))
 
-  // Dispersal draft eligibility: 2+ orphans and 2+ active managers
-  const dispersalDraftEligible = orphanMembers.length >= 2 && activeMembers.length >= 2
+  // Dispersal draft eligibility: a format the dispersal route accepts, 2+ orphans and 2+ active managers
+  const dispersalDraftEligible = isDispersalDraftDynastyEligible(league) && orphanMembers.length >= 2 && activeMembers.length >= 2
 
   // Check if league is already listed in finder
   let isListedInFinder = false
@@ -660,7 +661,15 @@ export async function POST(
 
   // Count orphans after removal for dispersal draft flag
   const orphanCount = await prisma.leagueTeam.count({ where: { leagueId, isOrphan: true } })
-  const dispersalDraftEligible = orphanCount >= 2
+  // Never offered where the dispersal route refuses it (its own check, on the format just saved), nor when this
+  // renewal emptied every roster: there is nothing left to hand out.
+  const typeChanged = newLeagueType != null && newLeagueType !== currentFormat
+  const dispersalDraftEligible = orphanCount >= 2 && !resetsRosters && isDispersalDraftDynastyEligible({
+    leagueType: league.leagueType,
+    settings,
+    leagueVariant: typeChanged ? newLeagueType : league.leagueVariant,
+    isDynasty: typeChanged ? newLeagueType === 'dynasty' || newLeagueType === 'devy' || newLeagueType === 'c2c' : league.isDynasty,
+  })
 
   const updatedSettings: Record<string, unknown> = {
     ...(noPlayoffSwitch?.settings ?? settings), // ← PRESERVES all existing settings (roster, scoring, draft, etc.)

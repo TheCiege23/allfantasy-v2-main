@@ -63,6 +63,8 @@ export type LeagueReviewSignals = {
 }
 
 export const OVERDUE_CLAIM_DAYS = 7
+/** The workspace writes one task per waiting trade under this key (`lib/commissioner-workspace/operationalTasks.ts`). */
+export const TRADE_TASK_PREFIX = 'operational:trade:'
 /** How far back a completed trade still counts as "recent" for the wide-gap card. */
 export const WIDE_GAP_TRADE_DAYS = 14
 /** The gap, in percent, the trade review already calls "outside" (`tradeAudit.AUDIT_OUTSIDE_PCT`). */

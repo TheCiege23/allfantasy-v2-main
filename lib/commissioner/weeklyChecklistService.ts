@@ -145,7 +145,7 @@ export async function readWeeklyChecklist(leagueId: string, now = new Date()): P
 
   const week = season.currentWeek
   const weekAgo = new Date(now.getTime() - 7 * 86_400_000)
-  const [lastWeekMatchups, pendingClaims, processedClaimsLast7Days, rosters, tradesAwaitingReview, teams] = await Promise.all([
+  const [lastWeekMatchups, redraftPending, redraftProcessed, rosters, redraftTrades, teams, wirePending, wireProcessed, leagueTrades] = await Promise.all([
     week > 1
       ? prisma.redraftMatchup.findMany({ where: { seasonId: season.id, week: week - 1 }, select: { status: true } })
       : Promise.resolve([] as Array<{ status: string }>),
@@ -164,7 +164,15 @@ export async function readWeeklyChecklist(leagueId: string, now = new Date()): P
       where: { seasonId: season.id, status: 'pending', acceptedAt: { not: null }, vetoMode: 'commissioner' },
     }),
     prisma.leagueTeam.findMany({ where: { leagueId }, select: { id: true, teamName: true } }),
+    // The waiver wire and the trade flow leagues use today. Until 2026-12-30 only the redraft tables above were read,
+    // so this checklist said "no claims, no trades" whatever was waiting. A claim or trade lives in one table only.
+    prisma.waiverClaim.findMany({ where: { leagueId, status: 'pending' }, select: { createdAt: true } }),
+    prisma.waiverClaim.count({ where: { leagueId, status: { in: ['processed', 'failed'] }, processedAt: { gte: weekAgo } } }),
+    prisma.afLeagueTrade.count({ where: { leagueId, status: 'awaiting_commissioner' } }),
   ])
+  const pendingClaims = [...redraftPending, ...wirePending.map((c) => ({ submittedAt: c.createdAt }))]
+  const processedClaimsLast7Days = redraftProcessed + wireProcessed
+  const tradesAwaitingReview = redraftTrades + leagueTrades
 
   // The same layout the scoring engine and the lineup validator size a lineup by.
   const required = [...resolveRedraftRosterConfig(String(league.sport ?? 'NFL'), league.settings).starterCapacities.values()].reduce((a, b) => a + b, 0)

@@ -11,6 +11,7 @@ import type { CreateLeagueV2State } from './state'
 import { getDefaultKeeperSetup } from './state'
 import { createFaabBudget } from './faabBudget'
 import { createPositionLimits } from './positionLimits'
+import { survivorGuillySeasonForWizard } from './survivorGuillySeason'
 import { getEffectiveLeagueType, isDynastyConcept, kingOfTheHillRulesFor, resolveBestBallSetupForWizard } from './state'
 import { bestBallCompetitionOf } from './bestBallWizard'
 import { finalizeCanonicalCreatePayload } from '@/lib/league-creation/normalizeCreateLeaguePayload'
@@ -126,7 +127,12 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
     if (state.guillotineMode === 'wipeout') conceptSetup.guillotineMode = 'wipeout'
   }
   // The server fits the season schedule to the team count; the tribe count is the one rule chosen here.
-  if (lt === 'survivor_guillotine') conceptSetup.survivorGuillotineTribeCount = state.survivorGuillotineTribeCount ?? 2
+  // An elimination calendar, even an empty one, asks for the season AllFantasy runs by itself; without it the commissioner runs it.
+  if (lt === 'survivor_guillotine') {
+    const season = survivorGuillySeasonForWizard(state)
+    conceptSetup.survivorGuillotineTribeCount = season.tribeCount
+    if (season.handsOff) conceptSetup.survivorGuillotineEliminationOverrides = {}
+  }
   if (lt === 'guillotine' && state.guillotineBestBall === true) {
     conceptSetup.guillotineBestBall = true
   }

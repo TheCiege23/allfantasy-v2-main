@@ -15,7 +15,7 @@ import { BestBallRulesSummary, BestBallSetupPanel } from './BestBallSetupPanel'
 import { bestBallCompetitionOf, fitBestBallToTeamCount } from '@/lib/create-league-v2/bestBallWizard'
 import { bestBallPoolCheckForWizard, playerSupplyCheckForWizard, survivorAvailabilityForWizard, survivorAvailabilityMessage } from '@/lib/create-league-v2/form-completion'
 import { isSurvivorDefaultFormatSport } from '@/lib/survivor/survivorCreationAvailability'
-import { SG_CREATE_TRIBE_COUNTS } from '@/lib/survivor-guillotine/createFit'
+import { survivorGuillySeasonForWizard } from '@/lib/create-league-v2/survivorGuillySeason'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { getFormatExplainer } from '@/lib/create-league-v2/format-explainers'
 import {
@@ -327,6 +327,30 @@ function conceptLabel(t: (key: string) => string, state: CreateLeagueV2State): s
   }
   const leagueType = getEffectiveLeagueType(state) ?? 'redraft'
   return getLeagueTypeLabel(t, leagueType, getClientLeagueCreateOptionsCatalog().concepts.find((concept) => concept.id === leagueType)?.title)
+}
+
+/** Survivor Guilly: who runs the season (English; the dictionaries hold both languages). */
+const SG_RUN_COPY = {
+  allfantasy: { label: 'AllFantasy runs it', hint: 'We set the tribes, the dates and every weekly chop. The last manager standing wins.' },
+  commissioner: { label: 'I run it', hint: 'You set the tribes, captains and dates. Three finalists play for the title.' },
+} as const
+/** Why AllFantasy cannot run it (`sgHandsOffFit`). */
+const SG_RUN_OFF_COPY = {
+  no_dates: 'Not ready yet: the dates for this season have not been added.',
+  uneven_tribes: 'Needs a size that splits into equal tribes, such as 12, 18 or 24.',
+  season_too_short: 'Too few weeks are left this season for this many managers.',
+} as const
+
+function SurvivorGuillyReviewTiles({ state, onEdit }: { state: CreateLeagueV2State; onEdit?: () => void }) {
+  const { t } = useLanguage()
+  const season = survivorGuillySeasonForWizard(state)
+  const runBy = season.handsOff ? 'allfantasy' : 'commissioner'
+  return (
+    <>
+      <SummaryTile label={tx(t, 'createLeague.g30.sg.run', 'Who runs the season?')} value={tx(t, `createLeague.g30.sg.run.${runBy}`, SG_RUN_COPY[runBy].label)} onEdit={onEdit} testId="g30-review-edit-sg-run" />
+      <SummaryTile label={tx(t, 'createLeague.g30.sg.tribes', 'Starting tribes')} value={String(season.tribeCount)} onEdit={onEdit} testId="g30-review-edit-sg-tribes" />
+    </>
+  )
 }
 
 /** `t()` returns the key itself when a dictionary lacks it; fall back to English rather than show a key. */
@@ -1114,6 +1138,7 @@ export function LeagueBasicsStep({
   const { t, language } = useLanguage()
   const survivorAvailability = survivorAvailabilityForWizard(state.sport)
   const guillyTicks = guillotineWizardTicks(state.sport, state)
+  const sgSeason = getEffectiveLeagueType(state) === 'survivor_guillotine' ? survivorGuillySeasonForWizard(state) : null
   // Odd keeper sizes are an AF Commissioner option: without the plan they leave the stepper and are
   // shown locked below instead (lib/league/oddTeamLeagues.ts).
   const kothSelected = isKingOfTheHillSelected(state)
@@ -1420,15 +1445,44 @@ export function LeagueBasicsStep({
         <ZombieCreationOptions state={state} onChange={onChange} />
       ) : null}
 
-      {getEffectiveLeagueType(state) === 'survivor_guillotine' ? (
-        <div className="space-y-3 rounded-2xl border border-violet-500/25 bg-violet-600/5 p-4" data-testid="g30-sg-setup">
+      {sgSeason ? (
+        <div className="space-y-4 rounded-2xl border border-violet-500/25 bg-violet-600/5 p-4" data-testid="g30-sg-setup">
+          <div>
+            <p className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">
+              {tx(t, 'createLeague.g30.sg.run', 'Who runs the season?')}
+            </p>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              {(['allfantasy', 'commissioner'] as const).map((runBy) => {
+                const selected = sgSeason.handsOff === (runBy === 'allfantasy')
+                const blocked = runBy === 'allfantasy' ? sgSeason.unavailable : null
+                return (
+                  <button key={runBy} type="button" aria-pressed={selected} disabled={blocked !== null}
+                    onClick={() => onChange({ survivorGuillotineRunBy: runBy })}
+                    className={cx('flex min-h-12 items-start gap-3 rounded-xl border p-3 text-left transition',
+                      selected ? 'border-violet-500 bg-violet-600/12' : 'border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)]',
+                      blocked !== null && 'cursor-not-allowed border-dashed')}
+                    data-testid={`g30-sg-run-${runBy}`}>
+                    <SelectionCheck selected={selected} className="mt-0.5" testId={`g30-sg-run-${runBy}-check`} />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-bold">{tx(t, `createLeague.g30.sg.run.${runBy}`, SG_RUN_COPY[runBy].label)}</span>
+                      <span className="block text-xs leading-5 text-[color:var(--text-secondary)]">
+                        {blocked !== null
+                          ? tx(t, `createLeague.g30.sg.run.off.${blocked}`, SG_RUN_OFF_COPY[blocked])
+                          : tx(t, `createLeague.g30.sg.run.${runBy}.hint`, SG_RUN_COPY[runBy].hint)}
+                      </span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
           <div>
             <p className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">
               {tx(t, 'createLeague.g30.sg.tribes', 'Starting tribes')}
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
-              {SG_CREATE_TRIBE_COUNTS.map((count) => {
-                const selected = (state.survivorGuillotineTribeCount ?? 2) === count
+              {sgSeason.tribeOptions.map((count) => {
+                const selected = sgSeason.tribeCount === count
                 return (
                   <button key={count} type="button" aria-pressed={selected}
                     onClick={() => onChange({ survivorGuillotineTribeCount: count })}
@@ -1443,7 +1497,9 @@ export function LeagueBasicsStep({
             </div>
           </div>
           <p className="text-xs leading-5 text-[color:var(--text-secondary)]" data-testid="g30-sg-note">
-            {tx(t, 'createLeague.g30.sg.note', `Tribes win immunity each week, and the lowest score is chopped. The elimination schedule is built for ${state.teamCount} managers so three finalists reach the championship; after creating, you'll fine-tune tribes, idols and the calendar on the Survivor Guilly setup page.`)}
+            {sgSeason.handsOff
+              ? tx(t, 'createLeague.g30.sg.noteHandsOff', 'Until the tribes merge, the best-scoring tribe is safe each week and the lowest score outside it is chopped. Play starts in the first full week after your draft.')
+              : tx(t, 'createLeague.g30.sg.note', `Tribes win immunity each week, and the lowest score is chopped. The elimination schedule is built for ${state.teamCount} managers so three finalists reach the championship; after creating, you'll fine-tune tribes, idols and the calendar on the Survivor Guilly setup page.`)}
           </p>
         </div>
       ) : null}
@@ -2477,9 +2533,7 @@ export function ReviewCreateStep({
           {getEffectiveLeagueType(state) === 'survivor' ? (
             <SummaryTile label="Starting tribes" value={String(state.survivorTribeCount)} onEdit={edit('basics')} testId="g30-review-edit-survivor-tribes" />
           ) : null}
-          {getEffectiveLeagueType(state) === 'survivor_guillotine' ? (
-            <SummaryTile label="Starting tribes" value={String(state.survivorGuillotineTribeCount ?? 2)} onEdit={edit('basics')} testId="g30-review-edit-sg-tribes" />
-          ) : null}
+          {getEffectiveLeagueType(state) === 'survivor_guillotine' ? <SurvivorGuillyReviewTiles state={state} onEdit={edit('basics')} /> : null}
           <KingOfTheHillReviewTiles state={state} onEdit={edit('basics')} />
           <FaabBudgetReviewTile state={state} onEdit={edit('basics')} />
           <PositionLimitsReviewTile state={state} onEdit={edit('basics')} />

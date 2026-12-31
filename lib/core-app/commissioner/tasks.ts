@@ -30,7 +30,7 @@
 import type { CoreIssue } from '@/lib/core-app/outstandingIssues'
 import type { CalendarEvent } from './calendar'
 import type { HealthFlag } from './health'
-import { reviewSignalCards, type LeagueReviewSignals } from './signals'
+import { reviewSignalCards, TRADE_TASK_PREFIX, type LeagueReviewSignals } from './signals'
 import { issueText } from '@/lib/core-app/decisionQueueCopy'
 import { commissionerToolsMessages } from '@/lib/core-app/messages/commissionerTools'
 import { messagesFor } from '@/lib/i18n/messages'
@@ -199,6 +199,8 @@ export function buildTaskCards(input: {
   const issueIds = new Set(input.issues.map((i) => i.id))
   for (const w of input.workspace) {
     if (input.suppressInactiveFindings && w.sourceKey === 'inactive-managers:v1') continue
+    // The review card above counts these same trades; one trade is one row.
+    if (w.sourceKey.startsWith(TRADE_TASK_PREFIX) && (input.signals?.values.tradesAwaitingReview ?? 0) > 0) continue
     const covered = COVERED_BY[w.sourceKey]
     if (covered && covered({ flags: flagged, measured, issueIds, staleCard })) continue
     cards.push({

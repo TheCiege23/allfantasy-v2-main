@@ -80,10 +80,16 @@ describe('Slice 4 — chat-event payload re-adds aiManager / commissionerOverrid
 })
 
 describe('Slice 4 — undo UI forces non-empty reason', () => {
-  const src = read('components/app/draft-room/CommissionerControlCenterModal.tsx')
+  // One prompt for both controls (2026-12-27): the commissioner panel and the top bar's menu.
+  const src = read('components/app/draft-room/UndoPickPrompt.tsx')
+  const panel = read('components/app/draft-room/CommissionerControlCenterModal.tsx')
+  const topBar = read('components/app/draft-room/DraftTopBar.tsx')
 
   it('opens a reason prompt instead of firing undo immediately', () => {
-    expect(src).toMatch(/setUndoPromptOpen\(true\)/)
+    for (const control of [panel, topBar]) {
+      expect(control).toMatch(/setUndoPromptOpen\(true\)/)
+      expect(control).toMatch(/<UndoPickPrompt/)
+    }
     expect(src).toMatch(/data-testid="draft-commissioner-undo-prompt"/)
   })
 
@@ -92,7 +98,8 @@ describe('Slice 4 — undo UI forces non-empty reason', () => {
   })
 
   it('passes reason in onAction undo_pick payload', () => {
-    expect(src).toMatch(/onAction\('undo_pick', \{ reason: trimmed \}\)/)
+    expect(src).toMatch(/onUndo\(trimmed\)/)
+    expect(panel).toMatch(/onUndo=\{\(reason\) => onAction\('undo_pick', \{ reason \}\)\}/)
   })
 
   it('caps the textarea at 500 characters', () => {

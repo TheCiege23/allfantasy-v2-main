@@ -173,7 +173,6 @@ export const COMMISSIONERS_ROADMAP = {
   badge: 'Coming soon',
   note: 'Not live yet. We will say so here when each one ships.',
   items: [
-    { title: 'Keepers on the draft board', body: 'Keepers placed in the right round on the draft board automatically.' },
     { title: 'Trade evals in league chat', body: 'Evaluations posted to league chat, where the league already talks.' },
     { title: 'Draft scheduler', body: 'Find a draft time that works for everyone in the league.' },
     { title: 'Rule-change voting', body: 'Propose a rule change and let the league vote on it.' },

@@ -25,6 +25,7 @@ import { DraftInventorySettings } from './DraftInventorySettings'
 import { DEFAULT_TRADE_RULES } from '@/lib/commissioner-ai-draft-manager/types'
 import { DraftImportFlow } from './DraftImportFlow'
 import { SwapManagerModal } from './SwapManagerModal'
+import { UndoPickPrompt } from './UndoPickPrompt'
 import { TimerPresetSelect } from '@/components/draft/TimerPresetSelect'
 import { DRAFT_ROOM } from '@/lib/analytics/eventNames'
 import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
@@ -171,9 +172,6 @@ export function CommissionerControlCenterModal({
   const [showSwapManager, setShowSwapManager] = useState(false)
   // Slice 4 — undo-with-reason prompt state.
   const [undoPromptOpen, setUndoPromptOpen] = useState(false)
-  const [undoReason, setUndoReason] = useState('')
-  const [undoSubmitting, setUndoSubmitting] = useState(false)
-  const [undoError, setUndoError] = useState<string | null>(null)
   // Phase 4 (2026-11-19): Fix a pick, Penalties and Reset.
   const [fixRound, setFixRound] = useState(1)
   const [fixPick, setFixPick] = useState(1)
@@ -616,79 +614,10 @@ export function CommissionerControlCenterModal({
         />
       ) : null}
       {undoPromptOpen ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Undo last pick"
-          data-testid="draft-commissioner-undo-prompt"
-        >
-          <div className="w-full max-w-md rounded-2xl border border-white/12 bg-[#070f21] p-5 shadow-2xl">
-            <h3 className="mb-1 text-base font-semibold text-white">Undo last pick</h3>
-            <p className="mb-3 text-xs text-white/60">
-              A reason is required and will be stored in the commissioner-only audit log.
-            </p>
-            <label className="block text-xs font-medium text-white/70" htmlFor="draft-commissioner-undo-reason">
-              Reason
-            </label>
-            <textarea
-              id="draft-commissioner-undo-reason"
-              data-testid="draft-commissioner-undo-reason"
-              value={undoReason}
-              onChange={(e) => setUndoReason(e.target.value.slice(0, 500))}
-              maxLength={500}
-              rows={3}
-              placeholder="e.g. wrong player picked by accident; pre-arranged correction"
-              className="mt-1 w-full rounded-md border border-white/15 bg-black/30 p-2 text-sm text-white placeholder:text-white/30"
-            />
-            <div className="mt-1 flex items-center justify-between text-[11px] text-white/40">
-              <span>{undoReason.length}/500</span>
-              {undoError ? <span className="text-rose-300" role="alert">{undoError}</span> : null}
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setUndoPromptOpen(false)}
-                disabled={undoSubmitting}
-                data-testid="draft-commissioner-undo-cancel"
-                className="min-h-[44px] rounded-lg border border-white/15 px-4 text-sm text-white/80 hover:bg-white/10"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={undoSubmitting || undoReason.trim().length === 0}
-                data-testid="draft-commissioner-undo-confirm"
-                onClick={async () => {
-                  const trimmed = undoReason.trim()
-                  if (!trimmed) {
-                    setUndoError('Reason is required.')
-                    return
-                  }
-                  setUndoSubmitting(true)
-                  setUndoError(null)
-                  try {
-                    const result = (await onAction('undo_pick', { reason: trimmed })) as
-                      | { ok?: boolean; error?: string; code?: string }
-                      | undefined
-                    if (result && result.ok === false) {
-                      setUndoError(result.error ?? 'Undo failed')
-                      return
-                    }
-                    setUndoPromptOpen(false)
-                  } catch (err) {
-                    setUndoError(err instanceof Error ? err.message : 'Undo failed')
-                  } finally {
-                    setUndoSubmitting(false)
-                  }
-                }}
-                className="min-h-[44px] rounded-lg bg-rose-600 px-4 text-sm font-medium text-white hover:bg-rose-500 disabled:opacity-50"
-              >
-                {undoSubmitting ? 'Undoing…' : 'Confirm undo'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <UndoPickPrompt
+          onUndo={(reason) => onAction('undo_pick', { reason })}
+          onClose={() => setUndoPromptOpen(false)}
+        />
       ) : null}
 
       {/* The only scroll container. */}
@@ -782,11 +711,7 @@ export function CommissionerControlCenterModal({
                       ? 'Takes it back: puts that player back in the pool and gives the team its money back.'
                       : 'Takes it back: puts that player back in the pool and that team back on the clock.'
                   }
-                  onClick={() => {
-                    setUndoReason('')
-                    setUndoError(null)
-                    setUndoPromptOpen(true)
-                  }}
+                  onClick={() => setUndoPromptOpen(true)}
                   disabled={busy}
                 />
                 {!isOfflineAuction && (

@@ -8,6 +8,7 @@ import { prisma } from '@/lib/prisma'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { readReviewSignals } from './signalReads'
+import { TRADE_TASK_PREFIX } from './signals'
 import { object } from './parityWorkflow'
 import { connectedSpecialty } from './connectedSpecialty'
 import { readLeaguePair } from '@/lib/league/collegePro/pairRecord'
@@ -153,7 +154,9 @@ export async function readConnectedWorkspace(leagueId: string, userId: string, n
       queue.push({ id: flag.id, leagueId: id, league: names.get(id) ?? 'League', title: flag.summary ?? 'Trade flag needs review',
         urgent: ['critical', 'high'].includes(flag.severity), href: '/league/' + encodeURIComponent(id) + '/commissioner/integrity?flag=' + encodeURIComponent(flag.id) })
     }
-    const actionable = review.tradesAwaitingReview + review.overdueWaiverClaims
+    // A waiting trade that already has its own task row is not counted again here.
+    const listedTrades = actionableTasks.filter((task) => task.leagueId === id && task.sourceKey?.startsWith(TRADE_TASK_PREFIX)).length
+    const actionable = Math.max(0, review.tradesAwaitingReview - listedTrades) + review.overdueWaiverClaims
     if (actionable) queue.push({
       id: id + ':settlements', leagueId: id, league: names.get(id) ?? 'League', title: '' + actionable + ' trade or waiver decisions',
       urgent: false, href: commissionerHubHref(id, 'af-lsh-needs'),

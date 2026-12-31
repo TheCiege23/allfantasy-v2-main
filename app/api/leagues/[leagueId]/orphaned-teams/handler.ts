@@ -9,6 +9,7 @@ import { authOptions } from '@/lib/auth'
 import { getOrphanRosterIdsForLeague } from '@/lib/orphan-ai-manager/orphanRosterResolver'
 import { buildAssetPoolFromRosters } from '@/lib/dispersal-draft/assetPoolBuilder'
 import { DispersalDraftEngine } from '@/lib/dispersal-draft/DispersalDraftEngine'
+import { isDispersalDraftDynastyEligible } from '@/lib/dispersal-draft/dynastyEligibility'
 import { EntitlementResolver } from '@/lib/subscription/EntitlementResolver'
 import { prisma } from '@/lib/prisma'
 
@@ -39,6 +40,12 @@ export async function GET(_req: Request, ctx: { params: Promise<{ leagueId: stri
     }
 
     const orphanIds = await getOrphanRosterIdsForLeague(leagueId)
+    const league = await prisma.league.findFirst({
+      where: { id: leagueId },
+      select: { isDynasty: true, leagueType: true, leagueVariant: true, settings: true },
+    })
+    // The same check the dispersal route makes, so this screen never offers a draft that would be refused.
+    const dispersalDraftAllowed = league != null && isDispersalDraftDynastyEligible(league)
 
     const resolver = new EntitlementResolver()
     const dispersalAccess = await resolver.resolveForUser(userId, 'commissioner_dispersal_draft')
@@ -105,7 +112,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ leagueId: stri
       canAdvertise: orphanCount >= 1,
       canAssignAI: orphanCount >= 1,
       // One orphaned team is enough (2026-11-30).
-      canRunDispersalDraft: orphanCount >= 1 && dispersalAccess.hasAccess,
+      canRunDispersalDraft: dispersalDraftAllowed && orphanCount >= 1 && dispersalAccess.hasAccess,
+      dispersalDraftAllowed,
       dispersalDraftGated,
     })
   } catch (err: unknown) {

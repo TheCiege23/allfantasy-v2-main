@@ -11,7 +11,7 @@
  *   7. controlActionInflightRef is incremented before the fetch and decremented in finally
  *   8. DraftRoomPageClient imports and uses useLiveDraftSync (regression lock)
  *   9. DraftRoomPageClient imports and uses useCommissionerActions
- *  10. undo_pick confirm-cancelled path returns { ok: false, cancelled: true } without fetching
+ *  10. undo_pick always carries a reason; its prompt (UndoPickPrompt) is where it can be cancelled
  */
 
 import { readFileSync } from 'node:fs'
@@ -195,15 +195,21 @@ describe('DraftRoomPageClient — useCommissionerActions wiring', () => {
 })
 
 // ---------------------------------------------------------------------------
-// 10: undo_pick cancelled path — no fetch, returns cancelled: true
+// 10: undo_pick carries the reason. Cancelling is the prompt's, tested in draft-room/undo-asks-for-a-reason.
 // ---------------------------------------------------------------------------
 
-describe('useCommissionerActions — handleCommissionerUndoPick cancel path', () => {
-  it('returns { ok: false, cancelled: true } when confirm is rejected', () => {
-    expect(src).toMatch(/cancelled: true/)
+describe('useCommissionerActions — handleCommissionerUndoPick', () => {
+  it('sends the reason the server requires', () => {
+    expect(src).toMatch(/\(reason: string\) => handleCommissionerAction\('undo_pick', \{ reason \}\)/)
   })
 
-  it('returns without calling handleCommissionerAction when cancelled', () => {
+  it('never sends undo_pick without a reason', () => {
+    expect(src).not.toMatch(/handleCommissionerAction\('undo_pick'\)/)
+  })
+})
+
+describe('useCommissionerActions — handleCommissionerResetTimer cancel path', () => {
+  it('returns { ok: false, cancelled: true } without calling handleCommissionerAction', () => {
     const match = src.match(
       /!window\.confirm\([\s\S]*?\) \{[\s\S]*?return Promise\.resolve\(\{ ok: false[\s\S]*?cancelled: true[\s\S]*?\}\)/
     )

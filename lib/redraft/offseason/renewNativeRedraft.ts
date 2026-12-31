@@ -122,7 +122,8 @@ export async function renewNativeRedraft(input: Input) {
       slotOrder: toPrismaJsonInput(order.slotOrder) } })
     const orphanCount = await tx.leagueTeam.count({ where: { leagueId: league.id, isOrphan: true } })
     const result = { ok: true, completedSeason: input.expectedSeason, nextSeason: next.season, seasonId: next.id, draftSessionId: draft.id, draft: { sessionId: draft.id, orderMode: mode, slotOrder: order.slotOrder },
-      orphanCount, dispersalDraftEligible: orphanCount >= 2, listedInFinder: Boolean(input.listInFinder && orphanCount) }
+      // No dispersal draft: this renewal just emptied every roster, so there is nothing to hand out.
+      orphanCount, dispersalDraftEligible: false, listedInFinder: Boolean(input.listInFinder && orphanCount) }
     delete settings.redraft_start_week
     delete settings.rotisserie_result
     settings.redraft_renewal = result

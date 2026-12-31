@@ -22,6 +22,8 @@ vi.mock('@/lib/prisma', () => ({
     redraftRoster: { findMany: vi.fn(async ({ where }: { where: { seasonId: string } }) => m.rosters.filter((r) => r.seasonId === where.seasonId)) },
     redraftTradeProposal: { count: vi.fn(async () => 0) },
     leagueTeam: { findMany: vi.fn(async () => []) },
+    afLeagueTrade: { count: vi.fn(async () => 0) },
+    waiverClaim: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
     guillotineSeason: {
       findFirst: vi.fn(async ({ where }: { where: { leagueId: string; season?: number } }) =>
         m.gSeasons.find((g) => g.leagueId === where.leagueId && (where.season == null || g.season === where.season)) ?? null),

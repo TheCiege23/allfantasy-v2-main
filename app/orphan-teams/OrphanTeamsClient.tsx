@@ -67,6 +67,8 @@ type OrphanedTeamsApiResponse = {
   canAdvertise: boolean
   canAssignAI: boolean
   canRunDispersalDraft: boolean
+  /** False when this league's format cannot hold one (a redraft league): the card is left out. */
+  dispersalDraftAllowed?: boolean
   dispersalDraftGated: boolean
 }
 
@@ -309,7 +311,8 @@ function CommissionerLeagueOrphanPanel({ leagueId }: { leagueId: string }) {
               </button>
             </div>
 
-            <div className="rounded-xl border border-white/10 bg-[#080f1f] p-4">
+            {data.dispersalDraftAllowed !== false || data.hasActiveDispersalDraft ? (
+            <div className="rounded-xl border border-white/10 bg-[#080f1f] p-4" data-testid="orphan-dispersal-card">
               <h4 className="text-sm font-semibold text-white">🏈 Dispersal Draft</h4>
               <p className="mt-2 text-[11px] leading-relaxed text-white/50">
                 Pool all orphaned team assets and draft them among remaining managers.
@@ -362,6 +365,7 @@ function CommissionerLeagueOrphanPanel({ leagueId }: { leagueId: string }) {
                 </div>
               )}
             </div>
+            ) : null}
           </div>
         </div>
       ) : (

@@ -37,11 +37,50 @@ export async function getSGManagerRoster(leagueId: string, userId: string) {
   return roster
 }
 
+/**
+ * A hands-off season is planned when the league is created. A draft that finishes after the planned first period has
+ * begun would open on games already played, so the season is planned again from the next period. When the periods left
+ * cannot reach one winner, the saved plan stays and the commissioner decides.
+ */
+async function replanSGAfterLateDraft(
+  leagueId: string,
+  season: { config: unknown; periodCalendar?: unknown; currentPeriod: number; revision: number },
+  leagueSeason: number | null | undefined,
+  now = new Date(),
+): Promise<boolean> {
+  const config = season.config as SGConfig
+  const plan = config.eliminationPlan
+  if (!plan || season.currentPeriod !== 0) return false
+  const startsAt = Date.parse(readSGCalendar(season.periodCalendar)[plan.firstPeriod]?.scoringStartsAt ?? '')
+  if (!Number.isFinite(startsAt) || startsAt > now.getTime()) return false
+  const { planSGSeason } = await import('./createFit')
+  const refit = (overrides: unknown) => planSGSeason({ sport: config.sport, teamCount: config.teamCount, tribeCount: config.tribeCount,
+    endPeriod: config.championshipPeriod, now, overrides, ...(leagueSeason ? { season: leagueSeason } : {}) })
+  try {
+    const firstPeriod = refit({}).config.eliminationPlan!.firstPeriod
+    // Weeks the commissioner fixed that are still to come keep their chop count.
+    const kept = Object.fromEntries(Object.entries(plan.overrides).filter(([period]) => Number(period) >= firstPeriod))
+    const fit = refit(kept)
+    // Dates the commissioner set for the weeks still to come stay as saved.
+    const upcoming = Object.fromEntries(Object.entries(readSGCalendar(season.periodCalendar)).filter(([period]) => Number(period) >= firstPeriod))
+    const saved = await prisma.survivorGuillotineLeague.updateMany({
+      where: { leagueId, revision: season.revision, status: 'setup', currentPeriod: 0 },
+      data: { config: { ...config, eliminationPlan: fit.config.eliminationPlan } as unknown as Prisma.InputJsonValue,
+        periodCalendar: { ...fit.calendar, ...upcoming } as unknown as Prisma.InputJsonValue, revision: { increment: 1 } },
+    })
+    return saved.count === 1
+  } catch (error) {
+    console.warn('[survivor-guillotine] late draft: the season could not be planned again', { leagueId,
+      reason: error instanceof Error ? error.message : String(error) })
+    return false
+  }
+}
+
 /** Draft-completion hook; idempotent and safe to retry after roster finalization. */
 export async function bootstrapSGAfterDraft(leagueId: string) {
   // Draft completion calls this hook for every format. Read the shared discriminator
   // before touching optional specialty tables, which may not be installed.
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { leagueVariant: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { leagueVariant: true, season: true } })
   if (league?.leagueVariant !== 'survivor_guillotine') return { status: 'not_applicable' as const }
   const season = await prisma.survivorGuillotineLeague.findUnique({ where: { leagueId } })
   // A renewed league can already have a scoring season before its combined rules exist.
@@ -53,7 +92,8 @@ export async function bootstrapSGAfterDraft(leagueId: string) {
   if (draft?.status !== 'completed' || draft.sessionKind === 'mock') return { status: 'draft_incomplete' as const }
   const { prepareRenewedSurvivorCalendar } = await import('@/lib/survivor/survivorRenewalCalendar')
   const renewed = await prepareRenewedSurvivorCalendar(leagueId)
-  const rules = renewed ? await prisma.survivorGuillotineLeague.findUniqueOrThrow({ where: { leagueId } }) : season
+  const replanned = !renewed && await replanSGAfterLateDraft(leagueId, season, league.season)
+  const rules = renewed || replanned ? await prisma.survivorGuillotineLeague.findUniqueOrThrow({ where: { leagueId } }) : season
   const rosters = await prisma.roster.findMany({ where: { leagueId }, select: { id: true } })
   const config = rules.config as unknown as SGConfig
   if (rosters.length !== config.teamCount) throw new Error('Drafted roster count does not match Survivor rules.')

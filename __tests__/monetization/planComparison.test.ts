@@ -39,6 +39,11 @@ describe('plan comparison', () => {
     expect(cells('chimmy')).toEqual(['2 a day', '100 a day', '2 a day', '100 a day'])
   })
 
+  it('🛑 lists keepers on the draft board as included on every plan, never as coming soon', () => {
+    expect(cells('keepers_on_board')).toEqual(['yes', 'yes', 'yes', 'yes'])
+    expect(COMMISSIONERS_ROADMAP.items.some((i) => /keeper/i.test(i.title + i.body))).toBe(false)
+  })
+
   it('marks the Commissioner OS roadmap as coming soon, and only that', () => {
     const soon = buildPlanComparison().find((g) => g.id === 'soon')!
     expect(soon.rows.map((r) => r.label)).toEqual(COMMISSIONERS_ROADMAP.items.map((i) => i.title))

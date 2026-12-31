@@ -97,14 +97,9 @@ async function runAutomation() {
         }
       }
 
-      await prisma.tournamentAnnouncement.updateMany({
-        where: {
-          tournamentId: shell.id,
-          isPosted: false,
-          scheduledFor: { lte: new Date() },
-        },
-        data: { isPosted: true, postedAt: new Date() },
-      })
+      // Scheduled announcements are NOT touched here. This job used to mark the due ones posted without sending
+      // them, and it runs on the same hour as `/api/cron/tournament-announcements`, which sends only unposted
+      // rows, so a message could be recorded as sent and reach nobody. That sweep is the only writer now.
     } catch (e) {
       errors.push({
         id: shell.id,

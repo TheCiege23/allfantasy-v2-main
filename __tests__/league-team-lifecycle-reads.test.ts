@@ -122,14 +122,15 @@ describe('the display reads that were migrated actually use it', () => {
 /**
  * 🛑 THESE READ THE WHOLE LEAGUE ON PURPOSE. FILTERING ONE IS A BUG, NOT A MISSING MIGRATION.
  *
- * Of the 22 league-wide `leagueTeam.findMany` sites, only six should exclude an archived team.
+ * Of the 21 league-wide `leagueTeam.findMany` sites, only six should exclude an archived team.
  * (It was 23 and seven until 2026-10-06, when `app/api/trade-value/league-teams` was deleted —
- * its only caller was the AI tools grid, deleted the same day.)
+ * its only caller was the AI tools grid, deleted the same day. And 22 until 2026-12-30, when the old
+ * downsizing tool stopped reading teams: it only says where teams are removed now.)
  * The rest are NAME LOOKUPS or POSITIONAL JOINS, and the failure mode is the opposite of the one
  * the filter exists for: instead of hiding a departed franchise, filtering blanks a label on a row
  * that is still shown, or silently shifts an array index.
  *
- * The danger this guards is somebody reading "6 of 22 migrated" as unfinished work and completing
+ * The danger this guards is somebody reading "6 of 21 migrated" as unfinished work and completing
  * the sweep mechanically. Each entry names what would break.
  */
 describe('the league-wide reads that must NOT be filtered', () => {
@@ -140,7 +141,6 @@ describe('the league-wide reads that must NOT be filtered', () => {
     ['app/api/league/trades-panel/route.ts', 'labels trade partners — a past trade with a departed team must keep its name'],
     ['app/api/discover/orphan-teams/route.ts', 'only attaches a W-L record; the card comes from the roster row, so filtering shows a fake 0-0'],
     ['app/api/leagues/[leagueId]/claim-roster/handler.ts', 'labels placeholders; claimability is decided by the roster query, not here'],
-    ['app/api/leagues/[leagueId]/downsize/handler.ts', 'nameByExternal — filtering renders "Team" instead of the name'],
     ['app/api/leagues/[leagueId]/rivalries/[rivalryId]/head-to-head/route.ts', 'history; filtering anonymises the rivalry we preserved the row for'],
     ['app/api/leagues/[leagueId]/draft/import/validate/route.ts', 'POSITIONAL ZIP: teams[index] against rosters — filtering misnames every team'],
     ['app/api/leagues/[leagueId]/zombie/summary/route.ts', 'POSITIONAL ZIP: teams[i] against rosters[i] — filtering misaligns every row'],

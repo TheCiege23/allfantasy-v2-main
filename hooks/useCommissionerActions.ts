@@ -55,7 +55,7 @@ type UseCommissionerActionsProps = {
 
 type UseCommissionerActionsReturn = {
   handleCommissionerAction: (action: string, payload?: Record<string, unknown>) => Promise<CommissionerControlApiResult>
-  handleCommissionerUndoPick: () => Promise<CommissionerControlApiResult>
+  handleCommissionerUndoPick: (reason: string) => Promise<CommissionerControlApiResult>
   handleCommissionerResetTimer: () => Promise<CommissionerControlApiResult>
 }
 
@@ -216,17 +216,11 @@ export function useCommissionerActions({
     ],
   )
 
-  const handleCommissionerUndoPick = useCallback(() => {
-    if (
-      typeof window !== 'undefined' &&
-      !window.confirm(
-        'Undo the last drafted pick for everyone in this league? Traded-pick swaps may need a manual double-check.',
-      )
-    ) {
-      return Promise.resolve({ ok: false as const, error: 'Cancelled.', cancelled: true })
-    }
-    return handleCommissionerAction('undo_pick')
-  }, [handleCommissionerAction])
+  /** The controls route refuses an undo without a reason. UndoPickPrompt asks for it, and is where this can be cancelled. */
+  const handleCommissionerUndoPick = useCallback(
+    (reason: string) => handleCommissionerAction('undo_pick', { reason }),
+    [handleCommissionerAction],
+  )
 
   const handleCommissionerResetTimer = useCallback(() => {
     if (typeof window !== 'undefined' && !window.confirm('Reset the pick clock to full time for the current pick?')) {

@@ -12,6 +12,8 @@ const m = vi.hoisted(() => ({
   aiCommissionerAlert: { groupBy: vi.fn() },
   redraftTradeProposal: { groupBy: vi.fn() },
   redraftWaiverClaim: { groupBy: vi.fn() },
+  afLeagueTrade: { groupBy: vi.fn() },
+  waiverClaim: { groupBy: vi.fn() },
   leagueSettings: { findMany: vi.fn() },
 }))
 vi.mock('@/lib/prisma', () => ({ prisma: m }))
@@ -45,6 +47,21 @@ describe('review signal cards', () => {
     expect(cards.every((c) => c.source === 'review')).toBe(true)
   })
 
+  it('🛑 shows a waiting trade once: the review card replaces the same trade’s workspace row, and only then', () => {
+    const workspace = [
+      { id: 'w1', sourceKey: 'operational:trade:t1', title: 'Review a trade', priority: 'standard', dueAt: null, status: 'open' },
+      { id: 'w2', sourceKey: 'weekly-review:v1', title: 'Weekly review', priority: 'standard', dueAt: null, status: 'open' },
+    ] as unknown as Parameters<typeof buildTaskCards>[0]['workspace']
+    const rows = (tradesAwaitingReview: number) => JSON.stringify(buildTaskCards({
+      issues: [], flags: [], calendar: [], workspace,
+      signals: { leagueId: 'L1', values: { ...NO_REVIEW_SIGNALS, tradesAwaitingReview } },
+    } as Parameters<typeof buildTaskCards>[0]).cards)
+    expect(rows(1)).toContain('1 trade awaiting your review')
+    expect(rows(1)).not.toContain('Review a trade')
+    expect(rows(1)).toContain('Weekly review')
+    expect(rows(0)).toContain('Review a trade')
+  })
+
   it('joins the same queue the one-league screen ranks, worst first', () => {
     const { cards } = buildTaskCards({
       issues: [],
@@ -65,7 +82,23 @@ describe('readReviewSignals', () => {
     m.aiCommissionerAlert.groupBy.mockResolvedValue([{ leagueId: 'IMP', _count: { _all: 1 } }])
     m.redraftTradeProposal.groupBy.mockResolvedValue([{ leagueId: 'NAT', _count: { _all: 2 } }])
     m.redraftWaiverClaim.groupBy.mockResolvedValue([{ leagueId: 'NAT', _count: { _all: 4 } }])
+    m.afLeagueTrade.groupBy.mockResolvedValue([])
+    m.waiverClaim.groupBy.mockResolvedValue([])
     m.leagueSettings.findMany.mockResolvedValue([{ leagueId: 'DATED', draftDateUtc: new Date() }])
+  })
+
+  it('🛑 counts the trades and claims made in the current trade flow and waiver wire, on top of the older ones', async () => {
+    m.afLeagueTrade.groupBy.mockResolvedValue([{ leagueId: 'NAT', _count: { _all: 3 } }, { leagueId: 'NODATE', _count: { _all: 1 } }])
+    m.waiverClaim.groupBy.mockResolvedValue([{ leagueId: 'NAT', _count: { _all: 5 } }])
+    const { byLeague } = await readReviewSignals(leagues, NOW)
+    expect(byLeague.get('NAT')).toMatchObject({ tradesAwaitingReview: 5, overdueWaiverClaims: 9 })
+    expect(byLeague.get('NODATE')).toMatchObject({ tradesAwaitingReview: 1, overdueWaiverClaims: 0 })
+    const hosted = { in: ['NAT', 'NODATE', 'DATED', 'DRAFTING'] }
+    // Only a trade that is waiting on the commissioner, and only a claim a run should already have decided.
+    expect(m.afLeagueTrade.groupBy.mock.calls[0][0].where).toEqual({ leagueId: hosted, status: 'awaiting_commissioner' })
+    expect(m.waiverClaim.groupBy.mock.calls[0][0].where).toEqual({
+      leagueId: hosted, status: 'pending', createdAt: { lt: new Date(NOW.getTime() - OVERDUE_CLAIM_DAYS * 86_400_000) },
+    })
   })
 
   const leagues = [
@@ -119,6 +152,8 @@ describe('readReviewSignals', () => {
     await readReviewSignals([{ id: 'IMP', native: false, status: 'in_season' }], NOW)
     expect(m.redraftTradeProposal.groupBy).not.toHaveBeenCalled()
     expect(m.redraftWaiverClaim.groupBy).not.toHaveBeenCalled()
+    expect(m.afLeagueTrade.groupBy).not.toHaveBeenCalled()
+    expect(m.waiverClaim.groupBy).not.toHaveBeenCalled()
   })
 })
 

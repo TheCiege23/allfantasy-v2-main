@@ -16,6 +16,7 @@ import { resolvePickDueTime, type QuietWindow } from '@/lib/draft-room/pickClock
 import { useMessages } from '@/components/i18n/useMessages'
 import { pickClockPlannerMessages } from '@/lib/core-app/messages/pickClockPlanner'
 import { draftRoomHeaderMessages } from '@/lib/core-app/messages/draftRoomHeader'
+import { UndoPickPrompt } from './UndoPickPrompt'
 import type { LeagueAccent } from '@/lib/draft-room/leagueAccent'
 import type { LeagueNote } from '@/lib/draft-room/leagueNote'
 
@@ -56,7 +57,8 @@ type DraftTopBarProps = {
   onPause?: () => void
   onResume?: () => void
   onResetTimer?: () => void
-  onUndoPick?: () => void
+  /** Takes the reason typed in the prompt; a result with `ok: false` keeps the prompt open with its error. */
+  onUndoPick?: (reason: string) => unknown
   commissionerLoading?: boolean
   /** When false, pause/resume commissioner actions are disabled per league automation settings (server-enforced too). */
   commissionerPauseControlsEnabled?: boolean
@@ -419,6 +421,7 @@ export function DraftTopBar({
   const menuButtonRef = useRef<HTMLButtonElement | null>(null)
   const menuDropdownRef = useRef<HTMLDivElement | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [undoPromptOpen, setUndoPromptOpen] = useState(false)
   const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null)
   const [copyFeedback, setCopyFeedback] = useState<'idle' | 'copied'>('idle')
 
@@ -1630,7 +1633,7 @@ export function DraftTopBar({
                       <button
                         type="button"
                         onClick={() => {
-                          onUndoPick()
+                          setUndoPromptOpen(true)
                           setMenuOpen(false)
                         }}
                         disabled={commissionerLoading}
@@ -1677,6 +1680,22 @@ export function DraftTopBar({
           </button>
         </div>
       ) : null}
+
+      {/* On the page itself, like the menu that opens it: inside this header it would sit under the board. */}
+      {undoPromptOpen && onUndoPick
+        ? createPortal(
+          <div className="relative z-[9999] af-draft-dark">
+            <UndoPickPrompt
+              onUndo={onUndoPick}
+              onClose={() => {
+                setUndoPromptOpen(false)
+                menuButtonRef.current?.focus()
+              }}
+            />
+          </div>,
+          document.body,
+        )
+        : null}
     </header>
   )
 }
