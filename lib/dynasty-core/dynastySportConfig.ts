@@ -31,7 +31,7 @@ export type DynastySportConfig = {
   /** Devy draft rounds (if applicable) */
   devyDraftRounds: number
   /** Default rookie draft order method */
-  rookieDraftOrderMethod: 'reverse_standings' | 'lottery' | 'potential_points'
+  rookieDraftOrderMethod: 'max_pf' | 'reverse_standings' | 'lottery' | 'potential_points'
   /** Default draft pick trade years into the future */
   maxFuturePickYears: number
 
@@ -104,7 +104,7 @@ export const DYNASTY_SPORT_CONFIGS: Record<string, DynastySportConfig> = {
     startupDraftRounds: 25,
     rookieDraftRounds: 5,
     devyDraftRounds: 4,
-    rookieDraftOrderMethod: 'reverse_standings',
+    rookieDraftOrderMethod: 'max_pf',
     maxFuturePickYears: 3,
     regularSeasonWeeks: 14,
     defaultPlayoffStartWeek: 15,
@@ -144,7 +144,7 @@ export const DYNASTY_SPORT_CONFIGS: Record<string, DynastySportConfig> = {
     startupDraftRounds: 20,
     rookieDraftRounds: 4,
     devyDraftRounds: 3,
-    rookieDraftOrderMethod: 'lottery',
+    rookieDraftOrderMethod: 'max_pf',
     maxFuturePickYears: 3,
     regularSeasonWeeks: 20,
     defaultPlayoffStartWeek: 21,
@@ -184,7 +184,7 @@ export const DYNASTY_SPORT_CONFIGS: Record<string, DynastySportConfig> = {
     startupDraftRounds: 30,
     rookieDraftRounds: 5,
     devyDraftRounds: 5,
-    rookieDraftOrderMethod: 'reverse_standings',
+    rookieDraftOrderMethod: 'max_pf',
     maxFuturePickYears: 3,
     regularSeasonWeeks: 21,
     defaultPlayoffStartWeek: 22,
@@ -229,7 +229,7 @@ export const DYNASTY_SPORT_CONFIGS: Record<string, DynastySportConfig> = {
     startupDraftRounds: 22,
     rookieDraftRounds: 4,
     devyDraftRounds: 3,
-    rookieDraftOrderMethod: 'reverse_standings',
+    rookieDraftOrderMethod: 'max_pf',
     maxFuturePickYears: 3,
     regularSeasonWeeks: 21,
     defaultPlayoffStartWeek: 22,
@@ -270,7 +270,7 @@ export const DYNASTY_SPORT_CONFIGS: Record<string, DynastySportConfig> = {
     startupDraftRounds: 20,
     rookieDraftRounds: 4,
     devyDraftRounds: 0,
-    rookieDraftOrderMethod: 'reverse_standings',
+    rookieDraftOrderMethod: 'max_pf',
     maxFuturePickYears: 2,
     regularSeasonWeeks: 12,
     defaultPlayoffStartWeek: 13,
@@ -310,7 +310,7 @@ export const DYNASTY_SPORT_CONFIGS: Record<string, DynastySportConfig> = {
     startupDraftRounds: 15,
     rookieDraftRounds: 3,
     devyDraftRounds: 0,
-    rookieDraftOrderMethod: 'lottery',
+    rookieDraftOrderMethod: 'max_pf',
     maxFuturePickYears: 2,
     regularSeasonWeeks: 16,
     defaultPlayoffStartWeek: 17,
@@ -350,7 +350,7 @@ export const DYNASTY_SPORT_CONFIGS: Record<string, DynastySportConfig> = {
     startupDraftRounds: 22,
     rookieDraftRounds: 4,
     devyDraftRounds: 3,
-    rookieDraftOrderMethod: 'reverse_standings',
+    rookieDraftOrderMethod: 'max_pf',
     maxFuturePickYears: 3,
     regularSeasonWeeks: 34,
     defaultPlayoffStartWeek: 35,

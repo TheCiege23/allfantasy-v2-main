@@ -138,13 +138,19 @@ export function sleeperBoard({ league, rosters, users, games, history, trades, c
     tradedTo: row.ownerId && row.ownerId !== row.id ? slots.find(s=>s.id===row.ownerId)!.name : null,
     held: ownershipKnown ? slots.filter(s=>s.ownerId===row.id).map(s=>s.pick+(s.pending?'*':'')) : null,
   }))
-  const chat = [title, ownershipKnown ? '' : 'Pick ownership unavailable.', 'Original slots • ' + rule,
+  const pending = rows.filter(row => row.pending)
+  const championshipPending = finalistsLast && pending.length === 2 &&
+    rows.slice(-2).every(row => row.playoff && row.pending)
+  const orderNotice = championshipPending
+    ? `The championship will decide the last two picks. The runner-up gets ${pending[0].pick} and the champion gets ${pending[1].pick}.`
+    : pending.length ? 'Playoffs are still underway. Projected picks can change as results come in.' : ''
+  const chat = [title, orderNotice, ownershipKnown ? '' : 'Pick ownership unavailable.', 'Original slots • ' + rule,
     ...rows.map(r => [r.pick + (r.pending ? '* ' : ' ') + r.name + (r.tradedTo ? ' → ' + r.tradedTo : ''), r.max + ' Max PF',
       r.detail === 'Non-playoff' ? '' : r.detail].filter(Boolean).join(' | ')),
     rows.some(r => r.pending) ? '* Projected' : '',
   ].filter(Boolean).join('\n')
   return {
-    title, rows, chat, season, rule, nonPlayoffLabel, playoffLabel, leagueName: league.name.trim(), ownershipKnown,
+    title, rows, chat, championshipPending, orderNotice, season, rule, nonPlayoffLabel, playoffLabel, leagueName: league.name.trim(), ownershipKnown,
     logo: league.avatar ? 'https://sleepercdn.com/avatars/' + encodeURIComponent(league.avatar) : null,
   }
 }

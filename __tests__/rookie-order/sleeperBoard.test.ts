@@ -25,13 +25,20 @@ describe('Sleeper commissioner draft board', () => {
     expect(live.rows[0].max).toBe('800.04')
     expect(live.rows[2].pending).toBe(true)
     expect(live.chat).toContain('1.03*')
+    expect(live.championshipPending).toBe(false)
+    expect(live.orderNotice).toContain('Playoffs')
     input.games[1].w = 2
-    expect(sleeperBoard(input).rows[2].pending).toBe(false)
+    const waiting = sleeperBoard(input)
+    expect(waiting.rows[2].pending).toBe(false)
+    expect(waiting.championshipPending).toBe(true)
+    expect(waiting.orderNotice).toContain('runner-up gets 1.05 and the champion gets 1.06')
+    expect(waiting.chat).toContain(waiting.orderNotice)
     input.games[2] = { r: 2, t1: 4, t2: 2, w: 4, p: 1 }
     input.games.push({ r: 2, t1: 3, t2: 1, w: 3, p: 3 })
     const final = sleeperBoard(input)
     expect(final.rows.map(r => r.name)).toEqual([6,5,3,1,2,4].map(id => 'Roster ' + id))
     expect(final.chat).toContain('1.06 Roster 4')
+    expect(final.orderNotice).toBe('')
     expect(final.chat).not.toContain('Projected')
   })
   it('never substitutes PF or classifies missing playoff teams as eliminated', () => {

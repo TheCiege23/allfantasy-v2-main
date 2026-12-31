@@ -61,7 +61,7 @@ export interface DevyCommissionerSettings {
   devyDraftType: 'snake' | 'linear'
   maxYearlyDevyPromotions: number | null
   earlyDeclareBehavior: 'allow' | 'block' | 'commissioner'
-  rookiePickOrderMethod: 'reverse_standings' | 'lottery' | 'consolation' | 'custom'
+  rookiePickOrderMethod: 'max_pf' | 'reverse_standings' | 'lottery' | 'consolation' | 'custom'
   devyPickOrderMethod: 'reverse_standings' | 'lottery' | 'consolation' | 'custom'
   devyPickTradeRules: 'allowed' | 'locked_until_draft' | 'commissioner_only'
   rookiePickTradeRules: 'allowed' | 'locked_until_draft' | 'commissioner_only'
