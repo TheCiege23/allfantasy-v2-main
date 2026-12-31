@@ -1,5 +1,6 @@
 'use client'
 
+import { LinkedFantasyCalc } from '@/components/attribution/FantasyCalcCredit'
 import Link from 'next/link'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import type { SectionState } from '@/lib/core-app/leagueHome'
@@ -242,7 +243,7 @@ export function TradeVisual({ state, playerName }: { state: SectionState<PlayerT
       </div>
 
       <p className="af-pf-readonly-note">
-        {t.valuesFoot(v.values.mode, v.values.ppr, v.values.numQbs)}
+        <LinkedFantasyCalc text={t.valuesFoot(v.values.mode, v.values.ppr, v.values.numQbs)} />
         {v.values.scoringAdjustment ? ` ${scoringAdjustmentText(v.values.scoringAdjustment, language)}` : ''}
         {' '}
         {t.neverSends(platformLabel(v.platform))}

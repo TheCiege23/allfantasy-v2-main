@@ -12,7 +12,8 @@ const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 describe('FantasyCalc is called at one address, from one file', () => {
   it('lib/fantasycalc-fetch.ts holds one address, and it is GET /values/current', () => {
     const src = read('lib/fantasycalc-fetch.ts')
-    expect(src.match(/['"`]https:\/\/api\.fantasycalc\.com[^'"`]*/g)).toEqual(["'https://api.fantasycalc.com/values/current"])
+    const addresses = [...src.matchAll(/['"`]https:\/\/(api\.fantasycalc\.com[^'"`]*)/g)].map((m) => m[1])
+    expect(addresses).toEqual(['api.fantasycalc.com/values/current'])
     expect(src).not.toMatch(/method:/)
   })
 
@@ -22,8 +23,8 @@ describe('FantasyCalc is called at one address, from one file', () => {
    */
   it('the DB-first guard refuses the address anywhere else', () => {
     const guard = read('scripts/check-db-first-api-boundary.mjs')
-    const hosts = guard.slice(guard.indexOf('DATA_API_HOST_PATTERNS'), guard.indexOf('ALLOWED_PATH_PATTERNS'))
-    expect(hosts).toMatch(/fantasycalc/)
+    // The live entry, at the start of its line: a comment naming the host does not count.
+    expect(guard).toMatch(/^\s*\/\(\^\|\\\.\)api\\\.fantasycalc\\\.com\$\/i,/m)
     expect(guard.match(/^\s*\/\^lib\\\/fantasycalc[^\n]*$/gm)).toHaveLength(1)
     // The three that used to call it themselves now read the shared saved copy.
     for (const file of ['lib/player-values/ingestPlayerValues.ts', 'lib/admin-dashboard/SystemHealthResolver.ts', 'lib/replay-framework/ingest/ingestSleeperTradesForLeague.ts']) {

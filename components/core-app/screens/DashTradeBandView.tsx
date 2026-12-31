@@ -1,5 +1,7 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import Link from 'next/link'
 import type { RecentTrade } from '@/lib/core-app/recentTrades'
 import { gradeMoment, type GradeMomentInput } from '@/lib/decision-os/trade/gradeMoment'
@@ -294,6 +296,7 @@ export function DashTradeBandView({
           })}
         </div>
       ) : null}
+      {trades.some((t) => t.verdict && mayShowFantasyCalc(t.sport)) ? <FantasyCalcCredit /> : null}
     </section>
   )
 }

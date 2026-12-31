@@ -1,5 +1,6 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import { Search, ChevronDown, ChevronUp, Copy, MessageCircle, ArrowRight, ArrowLeft, Zap, RefreshCw, AlertTriangle, Users, TrendingUp, Shield, Layers, BarChart3, Info, Send, RotateCcw, Handshake } from 'lucide-react'
 import { Card, Button, Pill, cx, Divider } from '@/components/ui/legacy-ui'
@@ -1642,6 +1643,7 @@ export default function TradeFinderV2({
         assetIndex={activeAssetIndex}
         onCandidateUpdate={handleCandidateUpdate}
       />
+      <FantasyCalcCredit />
     </div>
   )
 }

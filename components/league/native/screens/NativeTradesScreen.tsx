@@ -1,5 +1,7 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import { LeagueActions } from '@/components/core-app/LeagueActions'
 import { isPirateLeague } from '@/lib/pirate/rules'
 import { pirateKeeperCostLabel } from '@/lib/pirate/tradeViewTypes'
@@ -589,6 +591,7 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
           </aside>}
         </div></div>
       ) : null}
+      {mayShowFantasyCalc(league.sport) ? <FantasyCalcCredit /> : null}
 
       <ProposeTradeModal open={builderOpen} counterTradeId={counterTradeId} initialGetPlayerId={blockPlayerId} initialPartnerRosterId={blockRosterId} onClose={() => setBuilderOpen(false)} leagueId={league.id} teams={teams} platform={league.platform} leagueSettings={league.settings} sport={league.sport} onSubmitted={() => { setBuilderOpen(false); void load() }} />
     </div>

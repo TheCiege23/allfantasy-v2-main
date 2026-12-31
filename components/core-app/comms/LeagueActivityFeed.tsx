@@ -1,5 +1,6 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { useCallback, useEffect, useState } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import type { ActivityTradeGrade } from '@/lib/activity/types'
@@ -215,6 +216,7 @@ function LeagueActivityFeed({ onOpenLeague }: { onOpenLeague?: (leagueId: string
           </div>
         )
       })}
+      {items.some((item) => tradeGradeLabel(item.tradeGrade, language)?.kind === 'graded') ? <FantasyCalcCredit style={{ padding: '0 12px 8px' }} /> : null}
     </div>
   )
 }

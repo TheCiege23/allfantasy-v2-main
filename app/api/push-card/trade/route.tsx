@@ -1,3 +1,4 @@
+import { FANTASYCALC_CREDIT_TEXT, tradeUsesFantasyCalc } from '@/lib/fantasycalc-credit'
 import { ImageResponse } from 'next/og'
 import { shareFontOptions } from '@/lib/fonts/shareFontOptions'
 import { NextRequest, NextResponse } from 'next/server'
@@ -171,8 +172,11 @@ export async function GET(req: NextRequest) {
           <div style={{ display: 'flex', width: 24 }} />
           <SideColumn side={card.sides[1]} photos={photosB} />
         </div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14, fontSize: 18, color: '#98b0ca' }}>
-          AllFantasy
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 14, fontSize: 18, color: '#98b0ca' }}>
+          <span style={{ display: 'flex' }}>
+            {card.sides.some((s) => s.letter) && tradeUsesFantasyCalc(card.sides.flatMap((s) => s.gets.map((a) => a.d?.split(' · ')[0]))) ? FANTASYCALC_CREDIT_TEXT : ''}
+          </span>
+          <span style={{ display: 'flex' }}>AllFantasy</span>
         </div>
       </div>
     ),

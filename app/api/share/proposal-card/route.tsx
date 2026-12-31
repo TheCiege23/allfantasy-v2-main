@@ -1,3 +1,4 @@
+import { FANTASYCALC_CREDIT_TEXT } from '@/lib/fantasycalc-credit'
 import { ImageResponse } from 'next/og'
 import { shareFontOptions } from '@/lib/fonts/shareFontOptions'
 import { NextRequest, NextResponse } from 'next/server'
@@ -99,7 +100,10 @@ export async function POST(req: NextRequest) {
               <span style={{ display: 'flex' }}>{es?'Intercambio propuesto':'Proposed trade'} · {copy(card.basis ?? 'League value').slice(0, 65)} · {copy(card.uncertainty ?? 'Value estimate')}</span>
               <span style={{ display: 'flex', maxWidth:960 }}>{es?'A fecha de':'As of'} {card.asOf ? new Date(card.asOf).toLocaleString(getIntlLocale(card.language), { timeZone: 'UTC' }) + ' UTC' : (es?'hora desconocida':'time unavailable')} · {es?'Valor estimado, no resultado ni predicción de aceptación':'Projected value, not a result or acceptance prediction'}</span>
             </div>
-            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#adc2d8' }}>AllFantasy.ai</div>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', fontSize: 18, fontWeight: 800, color: '#adc2d8' }}>
+              <span style={{ display: 'flex' }}>AllFantasy.ai</span>
+              {league.sport?.toUpperCase() === 'NFL' ? <span style={{ display: 'flex', fontSize: 14, fontWeight: 400 }}>{FANTASYCALC_CREDIT_TEXT}</span> : null}
+            </div>
           </div>
         </div>
       </div>

@@ -6184,6 +6184,7 @@ export function DraftRoomPageClient({
           <DraftPickTradePanel
             leagueId={leagueId}
             leagueName={leagueName}
+            sport={sport}
             draftSessionStatus={session.status}
             pickTradeEnabled={draftUISettings?.pickTradeEnabled ?? true}
             presentationVariant={presentationVariant}

@@ -1,5 +1,7 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { fantasyCalcPricesPosition } from '@/lib/fantasycalc-credit'
 import { useCallback, useEffect, useState } from 'react'
 import { fetchAllFantasyMarketValues, type AllFantasyMarketValueRow } from '@/lib/redraft/client'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -71,6 +73,7 @@ export function MarketValuePanel({ leagueId }: { leagueId: string }) {
               <p className="text-[11px] text-white/35" data-testid="market-value-disclaimer">
                 {t('tradeCenter.marketValue.disclaimer')}
               </p>
+              {values.some((v) => fantasyCalcPricesPosition(v.position)) ? <FantasyCalcCredit /> : null}
             </>
           ) : (
             <p className="text-white/55" data-testid="market-value-insufficient">

@@ -1,5 +1,7 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 import { PlayerAvatar } from '@/components/app/draft-room/PlayerAvatar'
@@ -181,6 +183,7 @@ export function DraftPlayerModal({ open, playerId, player, sport, onClose }: Pro
                 <Cell label="Dynasty" value={p.dynastyValue != null ? String(p.dynastyValue) : 'N/A'} />
               </dl>
             ) : null}
+            {p?.dynastyValue != null && mayShowFantasyCalc(sport) ? <FantasyCalcCredit /> : null}
             {p?.injuryNotes ? (
               <p className="mt-3 rounded-lg border border-rose-500/20 bg-rose-500/5 px-2 py-1.5 text-[11px] text-rose-100/85">
                 {p.injuryNotes}

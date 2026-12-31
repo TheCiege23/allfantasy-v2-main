@@ -412,7 +412,7 @@ export function RedraftWarRoomPanel({ leagueId }: { leagueId: string }) {
                 engine's own accept/reject/neutral and value delta are not sent, and no grade reads
                 "Not graded" with the reason.
               */}
-              <WarRoomTradeGradeLine grade={tradeGrade} testId="redraft-war-room-trade-grade" inherit />
+              <WarRoomTradeGradeLine grade={tradeGrade} testId="redraft-war-room-trade-grade" inherit sport={context.sport} />
               {tradeAnalysis.explanationFacts.map((f) => (
                 <p key={f}>{f}</p>
               ))}

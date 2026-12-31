@@ -92,6 +92,7 @@ import { useUserTimezone } from "@/hooks/useUserTimezone"
 import { currentPathForReturn, readPlanRefusal, type PlanRefusal } from '@/lib/monetization/planRefusal'
 import { PlanRefusalNotice } from '@/components/monetization/PlanRefusalNotice'
 import { isRoundReversed as pickOrderRoundReversed } from '@/lib/draft-order/pickOrder'
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 
 function cx(...classes: Array<string | false | null | undefined>) {
   return classes.filter(Boolean).join(' ')
@@ -16502,6 +16503,9 @@ function AFLegacyContent() {
                     <LegacyIdeasTab />
                   </LegacyHeroTabSection>
                 )}
+
+                {/* Every tab here that shows an NFL trade value or a grade made from one. */}
+                {['trade', 'finder', 'player-finder', 'waiver', 'rankings', 'compare', 'share', 'strategy'].includes(activeTab) ? <FantasyCalcCredit /> : null}
 
                 {activeTab === 'mock-draft' && (
                   <div className={`${mockIsFullscreen ? 'fixed inset-0 z-[9999]' : '-mx-3 sm:-mx-4 md:-mx-6 -mb-4'} overflow-hidden`} style={mockIsFullscreen ? { background: '#1a1d26' } : { height: 'calc(100vh - 180px)', minHeight: '600px' }}>

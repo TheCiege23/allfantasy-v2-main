@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState, useCallback, useMemo } from 'react'
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 
 type EnhancedView = 'this_year' | 'dynasty_horizon' | 'overall'
 type GoalOption = 'win-now' | 'balanced' | 'rebuild' | ''
@@ -574,6 +575,7 @@ export default function EnhancedRankingsPanel({ username, leagueId, leagueName }
           {sortedPlayers.length > 100 && (
             <p className="text-center text-xs text-white/30">Showing top 100 of {sortedPlayers.length} players</p>
           )}
+          <FantasyCalcCredit />
         </>
       )}
     </div>

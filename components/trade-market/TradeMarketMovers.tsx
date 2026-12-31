@@ -1,5 +1,6 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { readerLocale } from '@/lib/i18n/appLocale'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
@@ -205,6 +206,7 @@ export function TradeMarketMovers({
             <MoverList title={t.falling} rows={board.falling} tone="down" t={t} />
           </div>
           <p className={styles.foot}>{t.foot(board.playersPriced, updated)}</p>
+          <FantasyCalcCredit />
         </>
       ) : null}
     </section>

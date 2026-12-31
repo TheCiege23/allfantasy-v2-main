@@ -1,5 +1,6 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, ArrowLeftRight, Minus, Plus } from 'lucide-react'
 import type { UserLeague } from '@/app/dashboard/types'
@@ -202,8 +203,9 @@ export function TrendTab({ league, onPlayerClick, sport }: TrendTabProps) {
       <div className="space-y-1.5">
         <p className="text-[11px] leading-snug text-white/35">
           Trend blends <span className="text-white/55">real-world signals</span> from injuries, usage, lineup and market activity with{' '}
-          <span className="text-white/55">fantasy valuation</span> from the DB-backed FantasyCalc cache. Each row is labeled as Real, Fantasy, or Real + Fantasy.
+          <span className="text-white/55">fantasy valuation</span>. Each row is labeled as Real, Fantasy, or Real + Fantasy.
         </p>
+        {resolvedSport === 'NFL' ? <FantasyCalcCredit /> : null}
         {data?.sourceFlags ? <SourceFlagsBar flags={data.sourceFlags} /> : null}
         {data?.dataGaps?.length ? (
           <div className="flex items-start gap-2 rounded-xl border border-amber-500/20 bg-amber-500/8 px-3 py-2 text-[11px] text-amber-100/85">

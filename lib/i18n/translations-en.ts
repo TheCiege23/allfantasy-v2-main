@@ -7598,7 +7598,7 @@ export const translationsEn: Record<string, string> = {
   "tradeCenter.marketValue.loadFailed": "Failed to load market values",
   "tradeCenter.marketValue.toggle": "AllFantasy Market Value",
   "tradeCenter.marketValue.loading": "Loading…",
-  "tradeCenter.marketValue.disclaimer": "AllFantasy market value is separate from provider, ADP, projection, and historical snapshot values.",
+  "tradeCenter.marketValue.disclaimer": "The first number is the published market price. The second is where completed trades on AllFantasy have moved it.",
   "tradeCenter.marketValue.insufficient": "Not enough verified AllFantasy market history to publish an official market value yet.",
   "tradeCenter.reverseDialog.title": "Reverse trade",
   "tradeCenter.reverseDialog.checking": "Checking whether this trade can still be reversed…",

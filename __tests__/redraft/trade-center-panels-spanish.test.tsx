@@ -499,7 +499,7 @@ describe('market value — Spanish', () => {
     const text = expectFullySpanish()
     expect(text).toContain('Valor de mercado de AllFantasy')
     expect(screen.getByTestId('market-value-disclaimer').textContent?.trim()).toBe(
-      'El valor de mercado de AllFantasy es independiente de los valores del proveedor, el ADP, las proyecciones y las instantáneas históricas.',
+      'El primer número es el precio de mercado publicado. El segundo es adonde lo han llevado los intercambios completados en AllFantasy.',
     )
   })
 

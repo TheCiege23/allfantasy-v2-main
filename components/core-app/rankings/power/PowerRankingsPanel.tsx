@@ -8,6 +8,8 @@
  * hub's `.af-rk-powerpanel` wrapper rather than edited in four places.
  */
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -1938,6 +1940,7 @@ export default function PowerRankingsPanel({
                 ctaLabel={t("powerRankingsPage.hero.openTradeHub")}
               />
             </div>
+            {mayShowFantasyCalc(selectedLeague?.sport) ? <FantasyCalcCredit /> : null}
 
             <div className="rounded-3xl border border-white/8 bg-[#0c0c1e] p-4 sm:p-5">
               <div className="mb-4 flex items-center justify-between gap-3">

@@ -1,5 +1,7 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import { useState } from 'react'
 import type { TradeRef } from '@/lib/decision-os/trade/tradeRecord'
 import type { readSettlementTradeContext } from '@/lib/decision-os/trade/settlementTradeContext'
@@ -45,6 +47,7 @@ export function TradeSettlementReview({ leagueId, trade }: { leagueId: string; t
       <p>{quote.basis}</p>
       {quote.lines.length > 0 && <ul>{quote.lines.map((line, index) =>
         <li key={index}>{line.side === 'give' ? 'Proposer sent' : 'Receiver sent'} {line.name} · {line.leagueValue ?? 'Unavailable'}</li>)}</ul>}
+      {mayShowFantasyCalc(league.sport) ? <FantasyCalcCredit /> : null}
     </> : <p>Prices were unavailable when this trade settled.</p>}
     {league.categoryScoring?.categories.length ? <p>Scoring categories · {league.categoryScoring.categories.map((category) => category.label).join(', ')}</p> : null}
     {result.standings.length > 0 && <details>

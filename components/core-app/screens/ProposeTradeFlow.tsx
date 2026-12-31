@@ -21,6 +21,8 @@
  * simply shows neither — nothing here is invented.
  */
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { fantasyCalcPricesPosition } from '@/lib/fantasycalc-credit'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { TradeOfferReviewPanel } from '@/components/core-app/screens/TradeOfferReviewPanel'
 import { draftAfterChange, type DraftChange } from '@/lib/league-trade-engine/draftCounterEdit'
@@ -469,6 +471,7 @@ export function ProposeTradeFlow(props: {
             <div className="af-ptf-review">
               {summary}
               <DealGrade teams={sentenceTeams} grades={preview.grades} loading={preview.loading} />
+              {props.rosters.some((r) => r.players.some((p) => fantasyCalcPricesPosition(p.position))) ? <FantasyCalcCredit /> : null}
               {graded ? null : <ValueLine assets={assets} viewerRosterId={viewerRosterId} m={m} />}
               {partners.length === 1 && (
                 <TradeOfferReviewPanel leagueId={leagueId} proposerRosterId={viewerRosterId}

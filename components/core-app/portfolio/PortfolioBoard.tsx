@@ -1,5 +1,6 @@
 'use client'
 
+import { FantasyCalcCredit, LinkedFantasyCalc } from '@/components/attribution/FantasyCalcCredit'
 import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -1065,8 +1066,8 @@ export function PortfolioBoard({
               />
             </header>
             <p className="af-pfb-copy">
-              Each league is priced in its own book (dynasty or redraft, 1QB or superflex) from FantasyCalc’s daily
-              capture. A recorded day is the roster you actually held; an estimated day shows how the market moved on
+              <LinkedFantasyCalc text="Each league is priced in its own book (dynasty or redraft, 1QB or superflex) from FantasyCalc’s daily" />
+              {' '}capture. A recorded day is the roster you actually held; an estimated day shows how the market moved on
               the roster you hold now.
             </p>
             {valueLeague != null && indexes.includes(valueLeague) ? (
@@ -1203,6 +1204,7 @@ export function PortfolioBoard({
           status because we cannot know it, not because they are healthy.
         </p>
       ) : null}
+      <FantasyCalcCredit />
     </div>
   )
 }

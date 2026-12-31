@@ -1,5 +1,7 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import { DraftSlotValueTable, readSlotPair } from './DraftSlotValueTable'
 import type { DraftPickTradeGrade } from '@/lib/live-draft-engine/draftPickTradeGrade'
 
@@ -32,9 +34,12 @@ export function readDraftPickTradeGrade(raw: unknown): DraftPickTradeGrade | nul
 export function DraftPickTradeGradeLine({
   grade,
   partnerName,
+  sport,
 }: {
   grade: DraftPickTradeGrade | null | undefined
   partnerName?: string | null
+  /** The league's sport: only an NFL grade is made from FantasyCalc values, so only it is credited. */
+  sport?: string | null
 }) {
   if (!grade) return null
   if (!grade.graded) {
@@ -44,7 +49,8 @@ export function DraftPickTradeGradeLine({
       </p>
     )
   }
-  if (grade.slots) return <DraftSlotValueTable grade={grade} slots={grade.slots} partnerName={partnerName} />
+  const credit = sport && mayShowFantasyCalc(sport) ? <FantasyCalcCredit /> : null
+  if (grade.slots) return <><DraftSlotValueTable grade={grade} slots={grade.slots} partnerName={partnerName} />{credit}</>
   return (
     <div data-testid="draft-trade-grade" className="af-core d3-slots">
       <p className="font-bold">
@@ -54,6 +60,7 @@ export function DraftPickTradeGradeLine({
       <p>
         You get {Math.round(grade.getValue).toLocaleString()} for {Math.round(grade.giveValue).toLocaleString()} in league value
       </p>
+      {credit}
     </div>
   )
 }

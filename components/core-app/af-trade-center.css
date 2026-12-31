@@ -2620,6 +2620,9 @@ html[data-mode='light'] .af-core .af-tc {
 .af-tc-share-sides strong { color: #75e2dc; font-size: 30px; }
 .af-tc-share-sides small { overflow-wrap: anywhere; }
 .af-tc-share-card > .af-btn { justify-self: start; min-height: 44px; }
+/* A long Spanish button label wraps instead of pushing the page sideways on a 280px screen. */
+.af-tc-share-card { grid-template-columns: minmax(0, 1fr); }
+.af-tc-share-card > .af-btn { max-width: 100%; white-space: normal; }
 .af-tc-saved-list { margin-top: 14px; }
 .af-tc-saved-list summary { cursor: pointer; font-weight: 700; }
 .af-tc-saved-list ul { list-style: none; margin: 8px 0 0; padding: 0; }

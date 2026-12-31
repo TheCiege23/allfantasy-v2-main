@@ -3,6 +3,7 @@
 import React, { useState, useCallback } from 'react'
 import { Globe, Users, User, ChevronDown, ChevronUp, TrendingUp, TrendingDown, BarChart3, Flame, ArrowUpDown } from 'lucide-react'
 import { cx } from '@/components/ui/legacy-ui'
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 
 type RankingView = 'global' | 'league' | 'team' | 'win_now' | 'rebuild' | 'consolidate'
 type TopView = 'global' | 'league' | 'team'
@@ -562,6 +563,7 @@ export default function AdaptiveRankings({ username, leagueId, leagueName }: Ada
           {sortedPlayers.length > 100 && (
             <p className="text-center text-xs text-white/30">Showing top 100 of {sortedPlayers.length} players</p>
           )}
+          <FantasyCalcCredit />
         </>
       )}
     </div>

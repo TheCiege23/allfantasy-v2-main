@@ -11,6 +11,7 @@
  * for the LeagueContext valuation slice. Missing feed parts render as chips.
  */
 
+import { LinkedFantasyCalc } from '@/components/attribution/FantasyCalcCredit'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { UserLeague } from '@/app/dashboard/types'
 import type {
@@ -511,7 +512,7 @@ export function DraftIntelHome({
               {/* ── Best available by the league's own ADP (slice 5) ── */}
               {intel.bestAvailable ? (
                 <div className="bdx-panelbox" style={{ marginBottom: 14 }} data-testid="best-available">
-                  <h3>Best available · {intel.bestAvailable.source}</h3>
+                  <h3>Best available · <LinkedFantasyCalc text={intel.bestAvailable.source} /></h3>
                   <div className="bdx-rows">
                     {intel.bestAvailable.players.map((p, i) => (
                       <div className="bdx-row" key={p.playerId} style={{ alignItems: 'center' }}>

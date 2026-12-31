@@ -1,5 +1,6 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import type { ActivityFeedItem } from '@/lib/activity/types'
@@ -117,6 +118,8 @@ export default function LeagueFeed({
           <FeedEvent key={item.id} item={item} />
         ))}
       </div>
+
+      {visible.some((item) => item.type === 'trade' && item.tradeGrade?.graded) ? <FantasyCalcCredit /> : null}
 
       {/* Build rule 5: explicit pagination, never infinite scroll — the read position stays put. */}
       {visible.length > 0 ? (

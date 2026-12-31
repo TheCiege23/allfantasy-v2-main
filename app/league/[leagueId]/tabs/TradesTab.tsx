@@ -1,5 +1,6 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import '@/components/core-app/af-core.css'
 import '@/components/league/league-transactions.css'
 
@@ -2067,6 +2068,7 @@ export function TradesTab({ league, teams }: TradesTabProps) {
           </Link>
         </div>
       ) : null}
+      {sport === 'NFL' && !loading && !nothingAtAll ? <FantasyCalcCredit /> : null}
 
       <ProposeTradeModal
         open={proposeOpen}

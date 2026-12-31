@@ -1,5 +1,6 @@
 'use client';
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { paidToolFetchWithConfirm } from '@/lib/tokens/paidToolClient'
 
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
@@ -506,6 +507,7 @@ export function PlayerComparisonPage() {
 
       {comparison && (
         <>
+          {comparison.sourceCoverage.fantasyCalc ? <FantasyCalcCredit /> : null}
           <Card className="border-white/10 bg-white/5" data-testid="comparison-source-coverage">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm text-white">Deterministic data sources</CardTitle>

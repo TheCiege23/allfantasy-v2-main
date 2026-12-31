@@ -1,5 +1,6 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import '@/components/core-app/af-decisions.css'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -246,6 +247,7 @@ export function DecisionLogScreen({
           ) : (
             <>
               {rows.length > 0 ? <Summary summary={state.data.summary} rows={rows} c={c} /> : null}
+              {shown.some((row) => tradeGradeView(row).kind === 'graded') ? <FantasyCalcCredit style={{ margin: '0 0 8px' }} /> : null}
               {shown.length > 0 ? (
                 <ol className="af-dl-list" data-testid="decision-list">
                   {shown.map((row) => {

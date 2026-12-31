@@ -1,5 +1,7 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { LeagueFormatFaqLink } from '@/components/league/LeagueFormatFaqLink'
 
@@ -1342,7 +1344,9 @@ export function LeagueHome({
                 ))}
               </ul>
             )}
-          </StatePanel></LeagueSection>
+          </StatePanel>
+          {mayShowFantasyCalc(league.sport) && data.buzz.available && data.buzz.data.some((b) => b.grades?.length) ? <FantasyCalcCredit /> : null}
+          </LeagueSection>
 
           {/*
             Rivalry radar. Same `() => null` trap as the matchup strip above.

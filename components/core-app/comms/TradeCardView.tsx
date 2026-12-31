@@ -1,5 +1,7 @@
 'use client'
 
+import { FantasyCalcCredit, LinkedFantasyCalc } from '@/components/attribution/FantasyCalcCredit'
+import { tradeUsesFantasyCalc } from '@/lib/fantasycalc-credit'
 import {
   readTradeOffer,
   readTradeOfferStatus,
@@ -195,9 +197,10 @@ function CompletedTradeView({ card: stored, dynasty = false }: { card: TradeCard
       ) : null}
       {valued ? (
         <p className="af-cm-trade-when af-cm-trade-valuenote">
-          {card.valueBasis === 'league' ? m.leagueValue : m.marketValue}
+          {card.valueBasis === 'league' ? m.leagueValue : <LinkedFantasyCalc text={m.marketValue} />}
         </p>
       ) : null}
+      {(valued ? card.valueBasis === 'league' : card.grade?.graded) && tradeUsesFantasyCalc([...card.gave, ...card.got].map((a) => a.position)) ? <FantasyCalcCredit style={{ marginTop: 2 }} /> : null}
       {card.note ? <p className="af-cm-trade-when af-cm-trade-note">{tradeCardNoteText(card.note, language)}</p> : null}
     </div>
   )

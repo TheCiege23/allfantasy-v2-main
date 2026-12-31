@@ -1,4 +1,6 @@
 'use client'
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import { useTradeVisualCopy } from "./useTradeVisualCopy"
 import { TradeTranslationStatus } from './TradeTranslationStatus'
 import { TopicTip } from '@/components/core-app/TopicTip'
@@ -479,6 +481,7 @@ export function GenericTradeAnalyzer({ viewerId, initialSport = 'NFL' }: { viewe
               ) : null}
             </>
           ) : <p>{copy(result.grade.reason)}</p>}
+          {result.grade.graded && mayShowFantasyCalc(sport) ? <FantasyCalcCredit /> : null}
           {result.dataGaps?.length ? <p className="af-tc-generic-hint">{copy("Data gaps: ")}{copy(result.dataGaps.join(' · '))}</p> : null}
         </div>
       ) : result ? <p className="af-tc-generic-error">{copy("No reliable grade was returned for this trade.")}</p> : null}

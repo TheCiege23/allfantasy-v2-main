@@ -653,7 +653,7 @@ export async function buildAvailablePlayersContext(
         ? ` (+${available.length - shown.length} more ranked players available)`
         : ''
     lines.push(
-      `UNROSTERED PLAYERS in "${leagueName}", highest AllFantasy market value first:`,
+      `UNROSTERED PLAYERS in "${leagueName}", highest trade value first (NFL trade values: FantasyCalc):`,
       `${shown.join('; ')}${more}`,
       `That is ${available.length} of the ${valued.length} players we publish a value for.`,
     )

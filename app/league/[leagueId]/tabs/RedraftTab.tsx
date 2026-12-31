@@ -372,6 +372,7 @@ export function RedraftTab({
             standings={standings}
             currentWeek={currentWeek}
             myRosterId={selectedRosterId}
+            sport={sport}
           />
 
           <StandingsView rows={standings} seasonId={seasonId} />

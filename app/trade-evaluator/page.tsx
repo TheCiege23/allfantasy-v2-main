@@ -1,5 +1,7 @@
 "use client"
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import { paidToolFetchWithConfirm } from '@/lib/tokens/paidToolClient'
 
 export const dynamic = "force-dynamic"
@@ -1277,6 +1279,7 @@ function TradeHubInner() {
               import needed. Values come from the current market, adjusted by what managers actually paid in
               completed trades across AllFantasy leagues.
             </p>
+            {mayShowFantasyCalc(sport) ? <FantasyCalcCredit /> : null}
           </div>
         </div>
 
@@ -1497,6 +1500,7 @@ function TradeHubInner() {
               <p className="mt-2 text-sm text-white/85">{visibleGrade.reason}</p>
             )}
             {asOfDate ? <p className="mt-2 text-sm text-white/65">The free verdict uses current values.</p> : null}
+            {visibleGrade.graded && mayShowFantasyCalc(sport) ? <FantasyCalcCredit /> : null}
           </section>
         ) : null}
         {postPurchaseSync.state.phase !== "idle" ? (

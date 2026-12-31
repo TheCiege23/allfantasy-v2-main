@@ -79,6 +79,7 @@ export type DraftPickTradePanelProps = {
   /** Draft session id (telemetry / parity with callers). */
   sessionId?: string
   leagueName?: string
+  sport?: string | null
   /** Draft session status — pick trades only apply while live. */
   draftSessionStatus?: string
   /** From league draft UI settings; disables composer when false. */
@@ -114,6 +115,7 @@ export type DraftPickTradePanelProps = {
 export function DraftPickTradePanel({
   leagueId,
   leagueName,
+  sport,
   draftSessionStatus = 'in_progress',
   pickTradeEnabled = true,
   presentationVariant = 'default',
@@ -733,6 +735,7 @@ export function DraftPickTradePanel({
   const targetPartnerName = targetPick ? otherManagers.find((m) => m.rosterId === offerReceiverRosterId)?.displayName ?? null : null
   const offerHeader = targetPick ? (
     <TradeForPickOffers
+      sport={sport}
       target={{ ...targetPick, ownerName: targetPartnerName }}
       pickLabel={pickLabel}
       offers={targetOffers}
@@ -751,6 +754,7 @@ export function DraftPickTradePanel({
       className="flex max-h-[min(92vh,940px)] min-h-0 w-full flex-col overflow-hidden rounded-3xl border-0 shadow-[0_40px_120px_rgba(0,0,0,0.65)]"
       presentationVariant={presentationVariant}
       leagueName={leagueName}
+      sport={sport}
       tradesLocked={tradesLocked}
       pickTradeEnabled={pickTradeEnabled}
       draftSessionStatus={draftSessionStatus}

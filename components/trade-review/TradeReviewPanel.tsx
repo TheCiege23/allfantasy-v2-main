@@ -1,5 +1,6 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { useCallback, useEffect, useState } from 'react'
 import type { ReviewCheck, TradeReview } from '@/lib/decision-os/trade/tradeReview'
 import { TradeReviewSummary, type ReviewSummary } from './TradeReviewSummary'
@@ -160,6 +161,7 @@ function ReviewForTrade(props: Parameters<typeof TradeReviewPanel>[0]) {
               </div>
 
               <TradeReviewSummary summary={data.summary} sides={data.sides} checks={data.review.checks} />
+              {data.tradeGrade.grade && data.recordScope?.sport?.toUpperCase() === 'NFL' ? <FantasyCalcCredit /> : null}
 
               {letterRecord ? (
                 <p className="text-white/60" data-testid="trade-review-letter-record">

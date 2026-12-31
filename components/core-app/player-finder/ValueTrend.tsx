@@ -1,5 +1,6 @@
 'use client'
 
+import { LinkedFantasyCalc } from '@/components/attribution/FantasyCalcCredit'
 import { CoreDepthLock } from '@/components/core-app/CoreDepthLock'
 import { lockSubjectText } from '@/lib/core-app/coreDepthLockCopy'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -110,7 +111,7 @@ export function ValueTrend({ data, access }: { data: ValueTrendData | null; acce
         </p>
       ) : null}
       {data.nudgeLocked && access ? <CoreDepthLock access={access} what={lockSubjectText('Buy-low and sell-high calls', language)} lang={language} /> : null}
-      <p className="af-pf-vt-foot">{copy.trendFoot}</p>
+      <p className="af-pf-vt-foot"><LinkedFantasyCalc text={copy.trendFoot} /></p>
     </section>
   )
 }

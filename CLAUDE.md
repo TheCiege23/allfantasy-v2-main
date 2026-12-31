@@ -306,9 +306,14 @@ than silently serving nulls. `DevyPlayer.passingYards` had no such fallback,
 which is exactly why that one was fatal and this one is not. Scheduling the sync
 is a quota and latency win, not a correctness prerequisite.
 
-**Only `replay-framework/ingest/ingestSleeperTradesForLeague` still fetches
-live**, and deliberately: it is ingestion by name and nature, the rule permits
-ingestion to call providers, and a replay run wants one deliberate snapshot.
+**Nothing calls FantasyCalc past the shared copy any more (2026-12-31).** Their Terms of
+Use allow each set of parameters to be refreshed once every three hours, and only
+`GET /values/current` without written permission. `lib/fantasycalc-refresh-rule.ts`
+holds the limit and `lib/fantasycalc-db.ts` enforces it for every reader, the replay
+ingest included. Their Terms also require the name FantasyCalc, linked, on every screen,
+email and picture that shows their values or ours made from them: add
+`components/attribution/FantasyCalcCredit.tsx` and list the file in
+`__tests__/fantasycalc-credit.test.tsx`.
 
 Five modules that *looked* like capture/history were checked individually and
 migrated — `trade-learning`, `comprehensive-trade-learning`, `historical-values`,

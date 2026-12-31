@@ -164,7 +164,7 @@ export async function buildPlayerValueContext(args: { playerName: string; league
       `${m.overallRank != null ? `, #${m.overallRank} overall` : ''}${m.positionRank != null ? `, #${m.positionRank} at his position` : ''}` +
       `${m.delta ? `, ${m.delta.change >= 0 ? '+' : ''}${m.delta.change.toLocaleString()} over ${m.delta.days} days` : ''}` +
       ` (as of ${m.capturedAt.slice(0, 10)}).`,
-    'This is the SAME number his player card shows for this league. Quote it as his value.',
+    'This is the SAME number his player card shows for this league. Quote it as his value, and say it comes from FantasyCalc.',
     /*
      * ⚠ THE SCALE HAS TO BE NAMED OR THE NUMBER IS UNREADABLE. 6,552 means nothing on its own, and a model given a
      * bare figure will reach for a comparison it invents.

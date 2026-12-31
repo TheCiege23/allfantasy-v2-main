@@ -1,5 +1,6 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { getIntlLocale } from '@/lib/i18n/constants'
 import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { ComparisonArrival } from '../ComparisonArrival'
@@ -415,6 +416,7 @@ function PositionStrengthCard({ grade }: { grade: RosterGrade }) {
       <p className="af-mt-posstr-note">
         {grade.basis.leagueScored ? m.posStrNoteLeagueScored : m.posStrNoteMarket}
       </p>
+      {grade.basis.source === 'nba_projection' ? null : <FantasyCalcCredit />}
     </section>
   )
 }

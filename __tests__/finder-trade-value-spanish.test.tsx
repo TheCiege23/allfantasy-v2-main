@@ -162,10 +162,10 @@ describe('the trade visual, in Spanish', () => {
     expect(out).toContain('B · Te favorece ligeramente')
     expect(out).toContain('Envíalo en Sleeper')
     expect(out).toContain('Abrir Centro de intercambios')
-    expect(out).toContain('Los valores son valores de mercado de AllFantasy (dinastía, 1 PPR, superflex).')
+    expect(out).toContain('Los valores parten de los precios de la NFL de FantasyCalc (dinastía, 1 PPR, superflex).')
     expect(out).toMatch(/Ajustado a las reglas de recepción propias de esta liga, que la tabla de 1 PPR no puede expresar: TE \+[\d.]+%\./)
     expect(out).toContain('AllFantasy nunca envía un intercambio: lo envías tú en Sleeper.')
-    expect(container.querySelector('.af-pf-tv-asset-value')?.getAttribute('title')).toBe('Valor de mercado de AllFantasy')
+    expect(container.querySelector('.af-pf-tv-asset-value')?.getAttribute('title')).toBe('Valor de mercado')
   })
 
   it('every recommendation the grader writes, letter by letter', () => {
@@ -563,7 +563,7 @@ describe('English mode is unchanged', () => {
     expect(tv).toContain('D · Slightly favors opponent')
     expect(tv).toContain(G_D.available ? G_D.data.recommendation : '')
     expect(tv).toContain('-1,130 market value to you')
-    expect(tv).toContain(`Values are AllFantasy market values (dynasty, 1 PPR, superflex). ${SCORING_NOTE} AllFantasy never sends a trade — you send it on Sleeper.`)
+    expect(tv).toContain(`Values start from FantasyCalc’s NFL prices (dynasty, 1 PPR, superflex). ${SCORING_NOTE} AllFantasy never sends a trade — you send it on Sleeper.`)
     r.unmount()
 
     const b = bid({ parts: { bid: 'upgrade', sharePct: 23, weekBudget: 400, paced: false, budgetRemaining: 400, weeksAssumed: 1, faabKnown: true } })

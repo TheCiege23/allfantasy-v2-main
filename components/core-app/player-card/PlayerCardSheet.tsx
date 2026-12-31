@@ -1,5 +1,7 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { fantasyCalcPricesPosition } from '@/lib/fantasycalc-credit'
 import { BadgeDollarSign } from 'lucide-react'
 import { formatCapMoney } from '@/lib/salary-cap/capMoney'
 import type { PlayerCardContract } from '@/lib/salary-cap/playerCardContract'
@@ -1105,6 +1107,9 @@ export default function PlayerCardSheet({
 
                   {/* Phones only: on a wide screen the same news sits in the side column. */}
                   {activeTab === 'news' ? <div className="af-pc-news-tab">{newsBody}</div> : null}
+                  {/* The tabs with a trade price on them; a defender or a kicker is priced by our own model. */}
+                  {String(sport).toUpperCase() === 'NFL' && fantasyCalcPricesPosition(position) && (value || tradeValue != null)
+                    && (activeTab === 'outlook' || activeTab === 'schedule' || activeTab === 'history') ? <FantasyCalcCredit /> : null}
                 </div>
               </div>
 
