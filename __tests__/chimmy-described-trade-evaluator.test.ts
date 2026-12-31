@@ -120,6 +120,21 @@ describe('buildDescribedTradeContext', () => {
     expect(out).not.toMatch(/fairness \d+\/100/)
   })
 
+  it('puts a longer season on football’s footing, so an NBA star and a bench player are not priced alike', async () => {
+    // Denver, 51 games left: at football's scale these two totals priced at 9,962 and 9,641.
+    mocks.projFindFirst.mockResolvedValue({ season: 2026 })
+    const row = (playerName: string, rosProjection: number) => ({ playerId: playerName, playerName, position: 'C', rosProjection, computedAt: new Date('2026-12-30T07:53:00Z') })
+    mocks.projFindMany.mockResolvedValue([row('Nikola Jokic', 2550), row('Zeke Nnaji', 510)])
+    const priced = async (sport: string) => {
+      const out = await buildDescribedTradeContext({ message: 'Is Nikola Jokic for Zeke Nnaji fair?', leagueId: null, sport })
+      return ['Nikola Jokic', 'Zeke Nnaji'].map((name) => Number(out?.match(new RegExp(`${name}.*trade value (\\d+)`))?.[1]))
+    }
+    const [star, bench] = await priced('NBA')
+    expect(star).toBeGreaterThan(9_000)
+    expect(bench).toBeLessThan(3_500)
+    expect((await priced('NFL'))[1]).toBeGreaterThan(9_000)
+  })
+
   it('a withheld grade is passed through as NOT GRADED, never as a letter', async () => {
     mocks.adpFindMany.mockResolvedValue([adp('Jamarr Chase', 2), adp('Jahmyr Gibbs', 6, 'RB')])
     const out = await buildDescribedTradeContext({

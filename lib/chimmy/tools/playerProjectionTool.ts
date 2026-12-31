@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { playsByDate } from '@/lib/af-projections/dateSports'
 import { findAfProjectionsByName } from '@/lib/af-projections/readAfProjections'
 import { prisma } from '@/lib/prisma'
 import { normalizePlayerName } from '@/lib/player-identity/playerIdentityResolution'
@@ -173,13 +174,24 @@ async function buildPlayerProjectionContextFull(args: {
 
     if (r.rosProjection == null) {
       lines.push(
-        '- Rest-of-season total: NOT COMPUTED for this player. Say so plainly. Do NOT report it as 0, and do NOT multiply the per-game number yourself — the weeks remaining and his bye are not in this block.',
+        playsByDate(sport)
+          ? '- Rest-of-season total: NOT COMPUTED for this player. Say so plainly. Do NOT report it as 0, and do NOT multiply the per-game number yourself — the games his club has left are not in this block.'
+          : '- Rest-of-season total: NOT COMPUTED for this player. Say so plainly. Do NOT report it as 0, and do NOT multiply the per-game number yourself — the weeks remaining and his bye are not in this block.',
       )
     } else {
-      const weeks = r.rosWeeksRemaining
-      lines.push(
-        `- AF: ${r.rosProjection.toFixed(1)} points REST OF SEASON${weeks != null ? `, over ${weeks} remaining week${weeks === 1 ? '' : 's'}` : ''}. This is a total, not a weekly number.`,
-      )
+      const left = r.rosWeeksRemaining
+      if (playsByDate(sport)) {
+        // Counted over his club's games. A pitcher or a goalie sits some of them out, and the total already says so.
+        const sitsSome = left != null && r.rosProjection < r.afProjection * left * 0.98
+        lines.push(
+          `- AF: ${r.rosProjection.toFixed(1)} points REST OF SEASON${left != null ? `, over the ${left} game${left === 1 ? '' : 's'} his club has left` : ''}. This is a total, not a per-game number.` +
+            (sitsSome ? ' He does not play in all of them, and the total already counts only his usual share.' : ''),
+        )
+      } else {
+        lines.push(
+          `- AF: ${r.rosProjection.toFixed(1)} points REST OF SEASON${left != null ? `, over ${left} remaining week${left === 1 ? '' : 's'}` : ''}. This is a total, not a weekly number.`,
+        )
+      }
     }
 
     lines.push(`- Confidence: ${r.confidenceLevel}.`)

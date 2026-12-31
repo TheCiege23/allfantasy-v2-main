@@ -7,7 +7,7 @@
  * `perGame` is points per game. `restOfSeason` is a season total. Confusing them understates a
  * player by roughly the number of weeks remaining — the 17× error the entire projections audit
  * began with, and one that looks completely plausible on screen. So they get separate columns,
- * separate labels, and the rest-of-season figure carries its week count.
+ * separate labels, and the rest-of-season figure carries its week count, or its game count.
  *
  * ── 🛑 A MISSING REST-OF-SEASON IS A DASH, NEVER A ZERO ────────────────────────────────────
  * The schema says it outright: null means "not computed", and 0 is a real claim the value engine
@@ -25,6 +25,8 @@ export interface AfProjectionView {
   weatherAdjustment: number
   restOfSeason: number | null
   restOfSeasonWeeks: number | null
+  /** What `restOfSeasonWeeks` counts: football's weeks, or for a sport played by date the club's games left. */
+  restOfSeasonUnit?: 'weeks' | 'games'
   confidence: string
   reason: string | null
   isOutdoorGame: boolean
@@ -83,7 +85,7 @@ export function AfProjectionRow({ p }: { p: AfProjectionView }) {
                 {num(p.restOfSeason)}
               </span>
               <span className="ml-0.5 text-[11px] text-white/35">
-                {p.restOfSeasonWeeks != null ? `/${p.restOfSeasonWeeks}wk` : 'ROS'}
+                {p.restOfSeasonWeeks != null ? `/${p.restOfSeasonWeeks}${p.restOfSeasonUnit === 'games' ? 'gm' : 'wk'}` : 'ROS'}
               </span>
             </>
           )}

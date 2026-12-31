@@ -16,6 +16,7 @@ import {
   normalizedPlayerValue,
   valueBasisFor,
   type ScoringContext,
+  seasonGamesForValue,
 } from './valueEngine'
 import { canonicalFairnessGrade } from '@/lib/decision-os/trade/fairnessGrader'
 import { applyFormatFit } from './formats/applyFormat'
@@ -60,6 +61,7 @@ function internalValueFor(
   currentSeason: number | null,
   scoring?: ScoringContext | null,
   dynastyMarket = false,
+  sport?: string | null,
 ): number {
   switch (asset.kind) {
     case 'player':
@@ -75,6 +77,8 @@ function internalValueFor(
         // Slice 16: real league scoring settings (superflex / TE premium / PPR).
         scoring,
         projectionScoringFormat: asset.sources.projectionScoringFormat,
+        // Only our own total counts the games left; a number the browser sent (no format) is on no known season.
+        projectionSeasonGames: asset.sources.projectionScoringFormat != null ? seasonGamesForValue(sport) : null,
         // Dynasty: the dynasty market price decides, the projection is the fallback.
         preferMarket: dynastyMarket,
       })
@@ -182,7 +186,7 @@ export function buildTradeValueSnapshot(input: {
     faabAmount: a.faabAmount ?? null,
     faabContext: a.faabContext ?? null,
     sources: a.sources,
-    internalValue: internalValueFor(a, currentSeason, input.scoring, dynastyMarket),
+    internalValue: internalValueFor(a, currentSeason, input.scoring, dynastyMarket, input.context.sport),
     /*
      * ⚠ A PLAYER ALWAYS HAS A BASIS; A PICK HAS ONE ONLY WHEN THE MARKET PRICED IT. A curve-priced
      * pick and FAAB consult no `sources`, so labelling them would name an input that had no part

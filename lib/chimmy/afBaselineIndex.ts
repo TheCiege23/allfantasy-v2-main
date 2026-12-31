@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { currentProjectionSeason } from '@/lib/af-projections/currentProjectionSeason'
 import { normalizePlayerName } from '@/lib/player-identity/playerIdentityResolution'
 import { projectionCoverageFor } from '@/lib/projections/projectionCoverage'
 
@@ -45,14 +46,12 @@ export async function loadBaselineIndex(sportRaw: string): Promise<BaselineIndex
   if (!baselineAvailable(sport)) return empty
   const sports = SPORT_ALIASES[sport] ?? [sport]
 
-  const newest = await prisma.aFProjectionSnapshot
-    .findFirst({ where: { sport: { in: sports } }, orderBy: { season: 'desc' }, select: { season: true } })
-    .catch(() => null)
-  if (!newest) return empty
+  const season = await currentProjectionSeason(prisma, sports).catch(() => null)
+  if (season == null) return empty
 
   const rows = await prisma.aFProjectionSnapshot
     .findMany({
-      where: { sport: { in: sports }, season: newest.season, week: null },
+      where: { sport: { in: sports }, season, week: null },
       select: { playerId: true, playerName: true, position: true, afProjection: true, computedAt: true },
       orderBy: { computedAt: 'desc' },
       take: 20_000,
@@ -73,7 +72,7 @@ export async function loadBaselineIndex(sportRaw: string): Promise<BaselineIndex
       byName.set(key, null)
     }
   }
-  return { sport, season: newest.season, byName }
+  return { sport, season, byName }
 }
 
 export function baselineFor(index: BaselineIndex, name: string | null | undefined): BaselineRow | null {

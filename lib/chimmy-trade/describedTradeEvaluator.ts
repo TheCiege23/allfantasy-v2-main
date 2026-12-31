@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { evaluateTrade } from '@/lib/decision-os/trade/evaluateTrade'
 import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
 import type { GradeInputs } from '@/lib/decision-os/trade/tradeGradeInputs'
-import { explainPlayerValue, type ScoringContext, type ValueBasis } from '@/lib/trade-value/valueEngine'
+import { explainPlayerValue, seasonGamesForValue, type ScoringContext, type ValueBasis } from '@/lib/trade-value/valueEngine'
 import { newestProjectionSeason } from '@/lib/af-projections/readAfProjections'
 import { footballSlotNames } from '@/lib/core-app/slotEligibility'
 import { AF_SNAPSHOT_SCORING_FORMAT } from '@/lib/af-projections/types'
@@ -364,6 +364,7 @@ export async function buildDescribedTradeContext(args: {
       idpValue: null,
       scoring,
       projectionScoringFormat: ros != null ? AF_PROJECTION_FORMAT : null,
+      projectionSeasonGames: ros != null ? seasonGamesForValue(sport) : null,
     })
     return {
       playerName: base.playerName,
