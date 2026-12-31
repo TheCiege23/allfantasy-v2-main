@@ -63,6 +63,7 @@ import { afEngineForLeague } from '@/lib/core-app/afEngineCarry'
 import type { LeagueSlot, PlayerDetail, PlayerMatch } from '@/lib/core-app/playerFinder'
 import type { PlayerLeagueView } from '@/lib/core-app/playerLeagueView'
 import type { PlayerTradeVisual } from '@/lib/core-app/playerTradeVisual'
+import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
 import type { ManagerPresence } from '@/lib/core-app/managerPresence'
 import type { PitchPackage } from '@/lib/core-app/tradePitch'
 import type { RecentPlayerSearch } from '@/lib/core-app/recentPlayerSearches'
@@ -1250,10 +1251,10 @@ export function PlayerFinder({
             {detail && leagueView ? <LeagueOwnershipCard view={leagueView} playerName={detail.player.name} /> : null}
             {/* Phones: the same next move, pinned above the tab bar once the card's buttons scroll away. */}
             {detail && leagueView ? <StickyActionBar view={leagueView} playerName={detail.player.name} /> : null}
-            {/* The trade visual, under the ownership card, when someone else has him here. */}
-            {detail && leagueView?.ownership.kind === 'other' && depthAccess && depthLocked ? (
+            {/* The trade visual, under the ownership card, when someone else has him here. NFL only: its packages price on the NFL chart. */}
+            {!detail || !usesNflPrices(detail.player.sport) ? null : leagueView?.ownership.kind === 'other' && depthAccess && depthLocked ? (
               <CoreDepthLock access={depthAccess} what={tradingForSubject(detail.player.name, language)} lang={language} />
-            ) : detail && leagueView?.ownership.kind === 'other' && tradeVisual ? (
+            ) : leagueView?.ownership.kind === 'other' && tradeVisual ? (
               <CoreDepthGate access={depthAccess} lang={language}>
                 <TradeVisual state={tradeVisual} playerName={detail.player.name} />
               </CoreDepthGate>

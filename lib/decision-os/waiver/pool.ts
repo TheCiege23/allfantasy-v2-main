@@ -36,6 +36,7 @@
  * targets" — which a reader would take for "nobody is worth adding".
  */
 import { prisma } from '@/lib/prisma'
+import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
 import { rosterIdForPoolRow } from '@/lib/waiver-wire/nflRosterIdForPoolRow'
 import { countTowardRosterLimit, leagueRosterLimit } from '@/lib/league/rosterLimit'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
@@ -281,7 +282,7 @@ export async function loadWaiverPool(leagueId: string, sport: string, rosterId?:
         import('@/lib/trade-intel/marketValueService'),
       ])
       const ctx = marketContextFor(settings, league?.leagueType ?? null, teams)
-      const values = await getMarketValues(ctx)
+      const values = usesNflPrices(sport) ? await getMarketValues(ctx) : null
       const shape = { variant: ctx.variant, scoringSettings: ctx.scoring.settings, get: null as null | ((sleeperId: string | null) => number), basis: null as string | null }
       if (!values) return shape
       return {

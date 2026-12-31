@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
  * Best ball sets its own lineup, so "2 empty starter slots" is a warning about something nobody can fix.
  * This runs the real feed builder over one league; every engine it asks about other things is quiet.
  */
-const db = vi.hoisted(() => ({ lineupRow: null as Record<string, unknown> | null, lineupReads: 0, starters: [] as string[] }))
+const db = vi.hoisted(() => ({ lineupRow: null as Record<string, unknown> | null, lineupReads: 0, starters: [] as string[], sport: 'NFL', chartReads: 0 }))
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({
@@ -13,7 +13,7 @@ vi.mock('@/lib/prisma', () => ({
     userProfile: { findUnique: vi.fn(async () => ({ sleeperUserId: 's1' })) },
     league: {
       findMany: vi.fn(async () => [{
-        id: 'L1', name: 'Alpha', platformLeagueId: 'P1', platform: 'sleeper', sport: 'NFL', scoring: 'ppr',
+        id: 'L1', name: 'Alpha', platformLeagueId: 'P1', platform: 'sleeper', sport: db.sport, scoring: 'ppr',
         isDynasty: false, leagueSize: 12, status: 'in_season', lifecycleState: 'in_season', userId: 'U1', teams: [],
       }]),
       findUnique: vi.fn(async () => {
@@ -28,7 +28,7 @@ vi.mock('@/lib/prisma', () => ({
 vi.mock('@/lib/decision-os/league-pulse', () => ({ buildLeagueHomePulse: () => ({ status: 'healthy' }) }))
 vi.mock('@/lib/league-context/leagueContextService', () => ({ getLeagueContext: async () => ({ houseRules: {}, variant: { dynasty: false, keeper: false, superflex: false }, teams: 12, scoring: { format: 'ppr' } }) }))
 vi.mock('@/lib/matchup-intel/matchupCenterService', () => ({ getMatchupCenter: async () => null }))
-vi.mock('@/lib/trade-intel/marketValueService', () => ({ getMarketValues: async () => null, playerValue: () => null }))
+vi.mock('@/lib/trade-intel/marketValueService', () => ({ getMarketValues: async () => { db.chartReads += 1; return null }, playerValue: () => null }))
 vi.mock('@/lib/league-history/sleeperH2HService', () => ({ getLeagueH2H: async () => null }))
 vi.mock('@/lib/draft-intel/sleeperDraftIntelService', () => ({ listLeagueDrafts: async () => [] }))
 vi.mock('@/lib/league-trade-engine/tradeService', () => ({ listAfLeagueTrades: async () => [] }))
@@ -44,6 +44,8 @@ beforeEach(() => {
   db.starters = ['p1', '0', '0']
   db.lineupRow = { bestBallMode: false, leagueVariant: null, leagueType: null, settings: {} }
   db.lineupReads = 0
+  db.sport = 'NFL'
+  db.chartReads = 0
 })
 
 const lineupItems = async () => {
@@ -71,4 +73,12 @@ it('still warns when the league row cannot be read, and reads it only when a slo
   db.lineupReads = 0
   expect(await lineupItems()).toEqual([])
   expect(db.lineupReads).toBe(0)
+})
+
+it('reads the football chart for a football roster only: Sleeper reuses its numbers across sports', async () => {
+  await getCommandCenter('U1', { force: true })
+  expect(db.chartReads).toBe(1)
+  db.sport = 'NBA'
+  await getCommandCenter('U1', { force: true })
+  expect(db.chartReads).toBe(1)
 })

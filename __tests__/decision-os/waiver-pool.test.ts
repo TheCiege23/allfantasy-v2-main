@@ -88,6 +88,15 @@ beforeEach(() => {
   resolveByeWeekMap.mockResolvedValue({ KC: 6, SEA: 9 })
 })
 
+describe('loadWaiverPool — the football chart', () => {
+  it('prices an NFL pool on it, and never an NBA one: Sleeper reuses its numbers across sports', async () => {
+    getPool.mockResolvedValue([player('4046', { external_source_id: '4046' })])
+    expect((await loadWaiverPool('L1', 'NBA')).pricing.basis).toBeNull()
+    expect(getMarketValues).not.toHaveBeenCalled()
+    expect((await loadWaiverPool('L1', 'NFL')).pricing.basis).toContain('redraft')
+  })
+})
+
 describe('loadWaiverPool — the subtraction', () => {
   it('🛑 subtracts EVERY roster in the league, not just the asker’s', async () => {
     rosterFindMany.mockResolvedValue([

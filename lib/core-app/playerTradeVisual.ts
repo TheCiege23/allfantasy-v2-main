@@ -43,6 +43,7 @@ import { isDeclaredReadableLeague } from './bridgedRosterIds'
  * test that mocks it here — is unchanged.
  */
 import { marketContextFor } from '@/lib/trade-intel/marketContext'
+import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
 export { marketContextFor }
 
 /**
@@ -664,6 +665,9 @@ function bidFor(args: {
   }
 }
 
+/** Why another sport's league gets no package here. The Trade Center grades those on the league's own values. */
+export const NFL_PACKAGES_ONLY = 'trade packages are built for NFL leagues only, so use the Trade Center for this league'
+
 export async function getPlayerTradeVisual(
   leagueId: string,
   targetSleeperId: string,
@@ -680,6 +684,8 @@ export async function getPlayerTradeVisual(
     .league()
     .catch(() => null)
   if (!league) return { available: false, reason: 'league not found' }
+  // The chart, the package finder and its positions are all NFL (`usesNflPrices`). Chimmy says this reason too.
+  if (!usesNflPrices(league.sport)) return { available: false, reason: NFL_PACKAGES_ONLY }
 
   const tradeRows = await readLeagueTradeRows(leagueId)
   const { teams, rosters } = tradeRows
