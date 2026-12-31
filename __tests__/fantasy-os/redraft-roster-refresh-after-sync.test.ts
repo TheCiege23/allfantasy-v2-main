@@ -276,6 +276,32 @@ describe('a season that is short of teams', () => {
   })
 })
 
+/* The query, and the rows it corrects, run against a real database in other-sport-names.db.integration.test.ts. */
+describe("a league whose rows are named after another sport's player", () => {
+  const listed = (leagueId: string, over: { stale?: number; unlinked?: number; misnamed?: number }) =>
+    ({ leagueId, stale: 0, missing: 0, unlinked: 0, ...over })
+  const run = (needing: ReturnType<typeof listed>[], maxLeagues = 10) => {
+    const materialize = vi.fn(async (_leagueId: string) => counts)
+    return refreshRedraftRosterPlayersAfterSync({
+      results: [{ rosterChangedLeagueIds: [] }], maxLeagues, budgetMs: 60_000, materialize, findLeaguesNeedingWork: async () => needing,
+    }).then((out) => ({ out, order: materialize.mock.calls.map(([id]) => id) }))
+  }
+
+  it('🛑 counts as rows to repair: ahead of a league that only needs a link, and the largest first', async () => {
+    const { out, order } = await run([
+      listed('linkOnly', { unlinked: 9 }), listed('few', { misnamed: 2 }), listed('moved', { stale: 3 }), listed('many', { misnamed: 200 }),
+    ])
+    expect(order).toEqual(['many', 'moved', 'few', 'linkOnly'])
+    expect(out).toMatchObject({ misnamedRows: 202, unlinkedOnly: 1, refreshed: 4 })
+  })
+
+  it('what does not fit in this run is counted, and says how many rows are still wrong', async () => {
+    const { out, order } = await run([listed('few', { misnamed: 2 }), listed('many', { misnamed: 200 })], 1)
+    expect(order).toEqual(['many'])
+    expect(out).toMatchObject({ misnamedRows: 202, refreshed: 1, deferred: 1 })
+  })
+})
+
 /* The query itself runs against a real database in missing-season.db.integration.test.ts. */
 describe('a league with no season at all', () => {
   const run = (over: Partial<Parameters<typeof refreshRedraftRosterPlayersAfterSync>[0]>) =>
