@@ -1802,8 +1802,12 @@
   border-style: dashed;
 }
 
-/* Import / Back ride the bottom of the screen while a long team list scrolls past. */
-.af-im-card--preview .af-im-actions,
+/*
+ * Import / Back ride the bottom of the screen while a long team list scrolls past. Only the card's own
+ * row: the review panel inside it has a row too ("Refresh preview"), and two floating rows share one
+ * spot, so the import bar covered it.
+ */
+.af-im-card--preview > .af-im-actions,
 .af-im-card--attest .af-im-actions {
   position: sticky;
   bottom: 12px;
@@ -1817,6 +1821,11 @@
 .af-core .af-im-card--preview .af-im-actions .af-im-submit,
 .af-core .af-im-card--attest .af-im-actions .af-im-submit {
   flex: 1 1 200px;
+}
+/* Tab scrolls a control only just into view, which would leave it under that bar. The bar is 66px tall,
+   or 120px when its two buttons stack on the narrowest phones. */
+.af-im-card--preview > :not(.af-im-actions) :is(a, button, input, select, summary) {
+  scroll-margin-bottom: 148px;
 }
 
 /* ── Confirmation ── */
@@ -3259,7 +3268,7 @@ html[data-mode='light'] .af-im-workspace .af-health span:nth-child(2) { color:va
 /* League list and review */
 html[data-mode='light'] .af-im-workspace .af-im-card--leagues .af-im-league[data-picked=true] { background:#08658312; }
 html[data-mode='light'] .af-im-workspace .af-im-card--leagues .af-im-league-btn { background:#0865830f; border-color:#08658366; }
-html[data-mode='light'] .af-im-workspace :is(.af-im-card--leagues .af-im-bulk,.af-im-card--preview .af-im-actions,.af-im-card--attest .af-im-actions) {
+html[data-mode='light'] .af-im-workspace :is(.af-im-card--leagues .af-im-bulk,.af-im-card--preview > .af-im-actions,.af-im-card--attest .af-im-actions) {
   box-shadow:0 10px 26px rgb(6 29 49 / 14%);
 }
 
