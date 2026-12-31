@@ -117,8 +117,10 @@ type RosterPlayerMetadata = Pick<ResolvedSleeperPlayer, 'name' | 'position' | 't
  * it. That asymmetry is deliberate — a two-way sync between two roster stores is the bug this
  * codebase already has twice.
  *
- * The one field that DOES follow `playerData` after creation is `slotType`, and only on a native
- * lineup save: `lib/roster-lineup-engine/redraftSlotSync.ts`, one-way, same rule as here.
+ * The one field that DOES follow `playerData` after creation is `slotType`, one-way and by the same rule as
+ * here, from whoever owns the lineup: a native save (`lib/roster-lineup-engine/redraftSlotSync.ts`), or the
+ * platform's own lineup on each roster sync of an imported league
+ * (`lib/import-os/collector/syncImportedLineupSlots.ts`; Fantrax, `syncFantraxRedraftLineups.ts`).
  *
  * ⚠ TWO KINDS OF BROKEN ROW ARE CORRECTED IN PLACE, both of them this module's own work: a row still
  * named by its id, and an imported row named after another sport's player with the same Sleeper id

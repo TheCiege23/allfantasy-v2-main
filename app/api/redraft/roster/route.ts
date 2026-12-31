@@ -75,6 +75,13 @@ type SportsInjuryRow = {
   status: string | null
 }
 
+/**
+ * The roster as it is now. A dropped player keeps his row (`droppedAt`), and this route loaded every row: the
+ * Season Hub, Trade Center and trade block listed players the team no longer has, and a re-added player's old
+ * row could stand in for his current one in the lineup rules below.
+ */
+const ROSTER_WITH_CURRENT_PLAYERS = { players: { where: { droppedAt: null } }, season: true } as const
+
 type RedraftRosterRouteRow = {
   id: string
   leagueId: string
@@ -266,7 +273,7 @@ export async function GET(req: NextRequest) {
 
   const roster = (await prisma.redraftRoster.findFirst({
     where: { id: lookup.roster.id },
-    include: { players: true, season: true },
+    include: ROSTER_WITH_CURRENT_PLAYERS,
   })) as RedraftRosterRouteRow | null
   if (!roster) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
@@ -664,7 +671,7 @@ export async function PATCH(req: NextRequest) {
 
   const roster = (await prisma.redraftRoster.findFirst({
     where: { id: targetLookup.roster.id },
-    include: { players: true, season: true },
+    include: ROSTER_WITH_CURRENT_PLAYERS,
   })) as RedraftRosterRouteRow | null
   if (!roster) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
@@ -846,7 +853,7 @@ export async function PATCH(req: NextRequest) {
 
   const updated = (await prisma.redraftRoster.findFirst({
     where: { id: roster.id },
-    include: { players: true, season: true },
+    include: ROSTER_WITH_CURRENT_PLAYERS,
   })) as RedraftRosterRouteRow | null
 
   const updatedPlayers = updated

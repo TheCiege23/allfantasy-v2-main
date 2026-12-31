@@ -23,6 +23,7 @@ import { championTeamLink } from '@/lib/league-import/championTeamLink'
 import { completedImportSeasonFields } from '@/lib/season-recap/importedSeasonFields'
 import { prisma } from '@/lib/prisma'
 import { syncFantraxRedraftLineups } from './syncFantraxRedraftLineups'
+import { syncImportedLineupSlots } from './syncImportedLineupSlots'
 import { planSupersededTeams, SUPERSEDED_ARCHIVE_REASON, type LiveTeam, type SupersedePlan } from './supersededTeams'
 import type { NormalizedImportResult } from '@/lib/league-import/types'
 import {
@@ -375,6 +376,14 @@ async function applyTeamsRosters(
   if (normalized.source?.source_provider === 'fantrax') {
     const updated = await syncFantraxRedraftLineups(leagueId)
     out.notes.push(`teams_rosters: synchronized ${updated} Fantrax scoring lineup slot(s)`)
+  } else {
+    // Best-effort: a failed write leaves the season copy as it was, never costs the roster sync.
+    try {
+      const moved = await syncImportedLineupSlots(leagueId)
+      if (moved > 0) out.notes.push(`teams_rosters: moved ${moved} player(s) to the slot the platform has them in`)
+    } catch (err) {
+      out.notes.push(`teams_rosters: lineup slot sync failed — ${err instanceof Error ? err.message.slice(0, 120) : 'unknown'}`)
+    }
   }
 
   /*
