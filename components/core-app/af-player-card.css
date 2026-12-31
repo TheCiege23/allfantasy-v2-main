@@ -1513,3 +1513,103 @@ html[data-mode='light'] .af-pc-hero {
   .af-pc-contract { padding: 11px; }
   .af-pc-contract-terms > div { padding-inline: 7px; }
 }
+
+/* Trade stock (2026-12-30): the last row of the header, its own surface so the text reads on every team colour in both
+   modes. Own top-level blocks, appended. */
+.af-pc-hero[data-stock] {
+  flex-wrap: wrap;
+}
+.af-pc-stock {
+  position: relative;
+  flex: 0 1 620px;
+  min-width: 0;
+  margin-left: 192px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid #28445c;
+  border-radius: 12px;
+  background: #06111e;
+  color: #f4f9fc;
+}
+.af-pc-stock-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+}
+.af-pc-stock-call {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.af-pc-stock-t {
+  font: 700 13px/1.3 'Archivo', system-ui, sans-serif;
+  color: #adc2d8;
+}
+.af-pc-stock-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 800 22px/1.2 'Archivo', system-ui, sans-serif;
+  color: #f4f9fc;
+}
+.af-pc-stock-h svg {
+  flex: none;
+}
+.af-pc-stock[data-move='up'] .af-pc-stock-h {
+  color: #34d399;
+}
+.af-pc-stock[data-move='down'] .af-pc-stock-h {
+  color: #fb7a92;
+}
+.af-pc-stock-btn {
+  appearance: none;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(101, 228, 250, 0.45);
+  border-radius: 10px;
+  background: transparent;
+  color: #65e4fa;
+  font: 700 14px/1.2 'Archivo', system-ui, sans-serif;
+  cursor: pointer;
+}
+.af-pc-stock-btn:hover {
+  background: rgba(101, 228, 250, 0.12);
+}
+.af-pc-stock-btn:focus-visible {
+  outline: 2px solid #65e4fa;
+  outline-offset: 2px;
+}
+.af-pc-stock-line,
+.af-pc-stock-basis {
+  margin: 0;
+  text-wrap: pretty;
+}
+.af-pc-stock-line {
+  font: 500 15px/1.4 'Archivo', system-ui, sans-serif;
+}
+.af-pc-stock-basis {
+  font: 500 13px/1.4 'Archivo', system-ui, sans-serif;
+  color: #adc2d8;
+}
+@media (max-width: 780px) {
+  .af-pc-stock {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}
+/* A phone reads the headline, what it means, then the button: beside a longer headline it wrapped in between. */
+@media (max-width: 480px) {
+  .af-pc-stock-top {
+    display: contents;
+  }
+  .af-pc-stock-btn {
+    order: 1;
+    width: 100%;
+    margin-top: 6px;
+  }
+}

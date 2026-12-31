@@ -123,7 +123,16 @@ function installHarnessFetch(sport: string) {
   }
 }
 
-function cardFor(sport: string, who: 'mine' | 'fa' | 'theirs', contract: 'rookie' | 'tagged' | null): { data: PlayerCardData; more: PlayerCardMore } {
+type StockState = 'up' | 'down' | 'steady' | 'few' | null
+
+/** The trade stock panel: football gets a direction or "too few", every other sport a count. */
+function stockFor(sport: string, stock: StockState): PlayerCardData['tradeStock'] {
+  if (!stock) return null
+  if (sport !== 'NFL') return { move: null, trades: 6, sport, book: 'ALL' }
+  return { move: stock === 'few' ? null : stock, trades: stock === 'few' ? 5 : 52, sport, book: 'DYNASTY:SUPERFLEX' }
+}
+
+function cardFor(sport: string, who: 'mine' | 'fa' | 'theirs', contract: 'rookie' | 'tagged' | null, stock: StockState = null): { data: PlayerCardData; more: PlayerCardMore } {
   const f = FIXTURES[sport] ?? FIXTURES.NFL!
   const rosterId = f.player.sleeperId ?? f.player.externalId
   const data = {
@@ -135,6 +144,7 @@ function cardFor(sport: string, who: 'mine' | 'fa' | 'theirs', contract: 'rookie
     schedule: NO('none'),
     byeWeek: null,
     trades: NO('none'),
+    tradeStock: stockFor(sport, stock),
     comps: NO('none'),
     news: OK(f.news.map((n, i) => ({ ...n, url: null, publishedAt: new Date(Date.now() - (i + 1) * 7_200_000).toISOString() }))),
     injury: NO('none'),
@@ -164,8 +174,8 @@ function cardFor(sport: string, who: 'mine' | 'fa' | 'theirs', contract: 'rookie
   return { data, more: f.more }
 }
 
-export default function PlayerCardHarnessClient({ sport, who, confirm, contract }: { sport: string; who: 'mine' | 'fa' | 'theirs'; confirm: boolean; contract: 'rookie' | 'tagged' | null }) {
-  const { data, more } = cardFor(sport, who, contract)
+export default function PlayerCardHarnessClient({ sport, who, confirm, contract, stock = null }: { sport: string; who: 'mine' | 'fa' | 'theirs'; confirm: boolean; contract: 'rookie' | 'tagged' | null; stock?: StockState }) {
+  const { data, more } = cardFor(sport, who, contract, stock)
   if (typeof window !== 'undefined') installHarnessFetch(sport)
   const [open, setOpen] = useState(true)
   useEffect(() => {
