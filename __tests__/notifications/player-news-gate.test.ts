@@ -26,6 +26,8 @@ const REGISTRY = [{ id: 'pim-gibbs', canonicalName: 'Jahmyr Gibbs', position: 'R
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     playerNewsRecord: { findMany: h.newsFind, updateMany: h.newsUpdate },
+    // No imported team is claimed here (lib/notifications/importedRosterAccounts.ts).
+    $queryRawUnsafe: async () => [],
     redraftRosterPlayer: { findMany: h.rosterFind },
     playerIdentityMap: {
       findMany: async ({ where }: { where: { OR: Array<{ canonicalName?: { contains: string } }> } }) =>

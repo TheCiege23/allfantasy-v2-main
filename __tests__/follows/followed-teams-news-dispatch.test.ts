@@ -22,6 +22,8 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     playerNewsRecord: { findMany: h.newsFind, updateMany: h.newsUpdate },
+    // No imported team is claimed here (lib/notifications/importedRosterAccounts.ts).
+    $queryRawUnsafe: async () => [],
     redraftRosterPlayer: { findMany: h.rosterFind },
     // The registry the story is bound to: the team followers hear about is HIS team from here.
     playerIdentityMap: {

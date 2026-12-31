@@ -342,6 +342,12 @@ const KNOWN_IMPORT_PLATFORMS = ['sleeper', 'espn', 'fantrax', 'mfl', 'fleaflicke
  */
 export const FINISHED_SEASON_STATUSES: readonly string[] = ['complete', 'completed', 'archived']
 
+/** The newest season stored for the league aliased `l`: last year's copy of a league is not one of today's teams. */
+export const LATEST_SEASON_OF_LEAGUE_SQL = `(SELECT MAX(l2.season) FROM leagues l2
+                    WHERE l2."platformLeagueId" = l."platformLeagueId"
+                      AND lower(l2.platform) = lower(l.platform)
+                      AND l2."userId" = l."userId")`
+
 type ImportedRosterRow = {
   leagueId: string
   platformUserId: string
@@ -535,13 +541,7 @@ export async function resolvePlayerNewsRecipients(
      * key — so the current season OF A GIVEN LEAGUE is the max over rows sharing the first
      * three. Correlating the subquery to `l` is what makes it a per-league answer.
      */
-    const SEASON_PIN = `l.season = COALESCE(
-                  $4::int,
-                  (SELECT MAX(l2.season) FROM leagues l2
-                    WHERE l2."platformLeagueId" = l."platformLeagueId"
-                      AND lower(l2.platform) = lower(l.platform)
-                      AND l2."userId" = l."userId")
-                )`
+    const SEASON_PIN = `l.season = COALESCE($4::int, ${LATEST_SEASON_OF_LEAGUE_SQL})`
 
     const SELECT_HEAD = `SELECT r."leagueId",
                 r."platformUserId",
