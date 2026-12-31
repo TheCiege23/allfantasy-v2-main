@@ -641,8 +641,12 @@ async function buildCurrentGamesAnswer(
     }
   }
 
-  const live = fixtures
-    .filter((game) => normalizeGameStatus(game.status) === 'live')
+  // Never let one fresh game certify another provider's frozen live row.
+  const reportedLive = fixtures.filter((game) => normalizeGameStatus(game.status) === 'live')
+  const live = reportedLive.filter((game) => {
+    const age = now.getTime() - (game.fetchedAt?.getTime() ?? NaN)
+    return age >= -60_000 && age <= LIVE_GAME_STALE_MS
+  })
     .sort((a, b) => (a.startTime?.getTime() ?? 0) - (b.startTime?.getTime() ?? 0))
 
   const describe = (game: CurrentGameRow) => {
@@ -653,11 +657,14 @@ async function buildCurrentGamesAnswer(
     return `- ${game.awayTeam} @ ${game.homeTeam}${score}`
   }
   const asOf = formatEt(newestFetchedAt)
+  if (reportedLive.length && !live.length) {
+    return { reliable: false, text: reliableUnavailable(locale)+' Current scores are stale or unverified.' }
+  }
 
   if (live.length > 0) {
     return {
       reliable: true,
-      text: `Live ${label} games as of ${asOf}:\n${live.slice(0, 20).map(describe).join('\n')}\nSource: AllFantasy live-score cache.`,
+      text: `Live ${label} games as of ${asOf}:\n${live.slice(0, 20).map(g => describe(g)+' • observed '+formatEt(g.fetchedAt!)).join('\n')}${reportedLive.length > live.length ? '\nUnverified live scores omitted.' : ''}${live.length > 20 ? '\nShowing 20 of '+live.length+' verified games.' : ''}\nSource: AllFantasy live-score cache.`,
     }
   }
 

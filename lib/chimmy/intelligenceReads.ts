@@ -76,7 +76,7 @@ export async function accountHelp(topic: keyof typeof HELP, q: string, userId: s
     if (topic === 'notifications' || topic === 'briefing') {
       const { loadChimmyAlertPreferences } = await import('@/lib/chimmy-alerts/ChimmyAlertPreferencesService')
       const p = await loadChimmyAlertPreferences(userId)
-      lines.push('Chimmy frequency '+p.frequency+' • '+p.mutedClasses.length+' muted categories • '+p.mutedTypes.length+' muted alert types.')
+      lines.push('Chimmy frequency '+(p.frequency ?? 'default')+' • '+(p.mutedClasses?.length ?? 0)+' muted categories • '+(p.mutedTypes?.length ?? 0)+' muted alert types.')
     }
   } catch { lines.push('I could not verify the latest account data. Check the linked screen before making changes.') }
   return lines.join('\n')

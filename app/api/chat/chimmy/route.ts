@@ -1421,12 +1421,12 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
    * trophy room cannot disagree. Before this the only history Chimmy had was the Sleeper-only
    * import slice, which undercounts every ESPN, Yahoo, Fantrax, MFL and Fleaflicker season.
    */
-  const direct = !hasImage && !mockDraftBoard && !insightType
+  const direct = !hasImage && !mockDraftBoard && !insightType && !/^@chimmy\s+(use|play)\b/i.test(message)
   const help = direct ? helpTopic(message) : null
   const career = direct && isCareerAsk(message)
-  const recordOnly = career && /\b(?:record|wins?|losses|titles?|championships?)\b/i.test(message)
+  const recordOnly = career && !help && /\b(?:record|wins?|losses|titles?|championships?)\b/i.test(message)
     && !/\b(?:why|analyze|best|worst|how can|improve|compare my strategy|streak|playoffs?)\b/i.test(message)
-  const countGames = direct && isSlateCount(message)
+  const countGames = direct && !help && !career && isSlateCount(message)
   const privateTab = formData.get('chimmyVisibility') !== 'public'
   const careerGroundingBlock = privateTab && !recordOnly && (coreSurface === 'career' || career) && userId ? await loadCareerGroundingBlock(userId) : null
   const requestedAssistantMode = normalizeChimmyAssistantMode(
@@ -1447,7 +1447,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
    * English it was written from; anything a person typed is itself. The model is always given `message`.
    */
   let asked = chimmyQuestionInEnglish(message)
-  const portfolioTurn = !postWinPickup && !hasImage ? await preparePortfolioTurn({ userId, question: asked,
+  const portfolioTurn = !postWinPickup && !hasImage && !help && !recordOnly && !countGames ? await preparePortfolioTurn({ userId, question: asked,
     selectedLeagueId: leagueId, previous: readPortfolioState(formData.get('portfolioState')),
     refresh: formData.get('portfolioRefresh') === 'true' }) : null
   const portfolioReport = portfolioTurn?.kind === 'report' ? portfolioTurn.evidence : null
@@ -1457,7 +1457,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
     asked = portfolioTurn.question
   }
 
-  const publicSportsEvent = !postWinPickup && !hasImage && !portfolioTurn && !teamId && !insightType && !/trade|waiver|lineup/.test(source?.toLowerCase() ?? '')
+  const publicSportsEvent = !mockDraftBoard && !help && !career && !countGames && !postWinPickup && !hasImage && !portfolioTurn && !teamId && !insightType && !/trade|waiver|lineup/.test(source?.toLowerCase() ?? '')
     ? getPublicSportsEvent(message)
     : null
   const initialIntent = classifyPecrIntent(asked)

@@ -12,17 +12,18 @@ export function isCareerAsk(q: string) {
     && !/\b(?:against|head to head|my player's|his|her|player stats)\b/i.test(q)
 }
 export function isSlateCount(q: string) {
+  if (/\b(?:college|basketball|football|baseball|hockey|ncaa)\b/i.test(q) && !sportsIn(q).length) return false
   return /\b(?:how many|count|number of)\b/i.test(q) && /\b(?:games|fixtures|matches)\b/i.test(q)
     && /\b(?:tonight|today|tomorrow|yesterday|last night)\b/i.test(q)
-    && !/\b(?:i|my|our|fantasy|starters?|players?|won|lost|left|remaining|live|over|under|team|league|score|scored|playoffs?|postponed|cancelled|watch|tv|before|after)\b/i.test(q)
+    && !/\b(?:i|my|our|fantasy|starters?|players?|won|lost|left|remaining|live|over|under|team|league|played|against|have|starts? at|kickoffs?|score|scored|playoffs?|postponed|cancelled|watch|tv|before|after)\b/i.test(q)
 }
 export function helpTopic(q: string) {
   if (/\b(?:morning briefing|my daily briefing|unread alerts?|latest chimmy alerts?)\b/i.test(q)) return 'briefing'
   if (/\b(?:password|two.factor|2fa|login security)\b/i.test(q)) return 'security'
   if (/\b(?:how|where|show|manage|change|edit|open|turn|disable|enable|mute|stop|set up)\b/i.test(q) && /\b(?:alerts?|notifications?|push notifications?|chimmy reminders?)\b/i.test(q)) return 'notifications'
-  if (/\b(?:connected (?:leagues|providers|platforms)|connect(?:ed|ing)? accounts?|link (?:my )?account|connect (?:my )?(?:espn|yahoo|sleeper|fantrax)|disconnect|reconnect|sync status|last sync|not syncing|isn't syncing)\b/i.test(q)) return 'connected'
+  if (/\b(?:connected (?:providers|platforms)|connect(?:ed|ing)? accounts?|link (?:my )?account|connect (?:my )?(?:espn|yahoo|sleeper|fantrax)|disconnect|reconnect|sync status|last sync|not syncing|isn't syncing)\b/i.test(q)) return 'connected'
   if (/\bimport\b/i.test(q) && /\b(?:history|career|past seasons?|legacy)\b/i.test(q)) return 'legacy'
-  if (/\b(?:my subscription|subscription tier|my plan|billing|payment method|cancel (?:my )?(?:plan|subscription)|subscribe|upgrade (?:my plan|to af)|what plan|subscription plans?|chimmy limit|daily limit|answers? (?:do i have|left)|how (?:do|can) i pay)\b/i.test(q)) return 'billing'
+  if (/\b(?:my subscription|subscription tier|my subscription plan|billing|payment method|cancel (?:my )?(?:plan|subscription)|subscribe|upgrade (?:my plan|to af)|what plan|subscription plans?|chimmy limit|daily limit|answers? (?:do i have|left)|how (?:do|can) i pay)\b/i.test(q)) return 'billing'
   if (/\btokens?\b/i.test(q) && !/\b(?:league|prize|pot|survivor|bet)\b/i.test(q)) return 'tokens'
   if (/\b(?:contact support|support ticket|customer support)\b/i.test(q)) return 'support'
   if (/\b(?:account settings|delete my account|close my account)\b/i.test(q)) return 'account'

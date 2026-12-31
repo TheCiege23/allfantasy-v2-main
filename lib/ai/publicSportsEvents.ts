@@ -29,9 +29,11 @@ export function detectPublicSportsEvent(question: string, hasNamedTeam: () => bo
   question = withoutAccents(question)
   // Keep roster moves and fantasy boards out of public search, even from global chat.
   if (/\b(?:league chat|our league|league mates?|leaguemates?|faab|waivers?|mock draft|draft room|trade block|pending trades?|trade offers?|startups?|rookie draft|superflex|team in my|roster|league trades?)\b/i.test(question)) return null
+  if (/\b(?:this|selected|private|in the) league\b/i.test(question)) return null
   if (/\b(?:nba|nfl|nhl|mlb)\b/i.test(question) &&
-      /\b(?:lottery|draft(?: dates?| order| picks?| schedule| rounds?)?|picks? (?:do|does|owned|belong)|pick ownership)\b/i.test(question) &&
+      /\b(?:lottery|draft (?:dates?|order|picks?|schedule|rounds?|time|night|start)|when (?:is|are|does).{0,48}draft|dates? of (?:the )?(?:nba|nfl|mlb|nhl) draft|picks? (?:do|does|owned|belong)|pick ownership|(?:nba|nfl|mlb|nhl) draft\s+(?:20\d{2}|date))\b/i.test(question) &&
       !/\b(?:mock|rankings?|adp|strategy|advice|recommend|targets?|value|keep|drop|pick up|prospects?)\b/i.test(question)) return 'draft'
+  if (/\b(?:our|this|in the|my|private|selected) league\b|\b(?:league moves|league transactions|free agent budget|lineup|starting lineup|drops?|adds?|my team|who can i)\b/i.test(question)) return null
   const moves = /\b(?:trades|traded|released?|releases|waived|pickups?|picked up|signings?|signed|transactions?|transfers?|claimed|cuts?|portal entries|designated for assignment)\b/i.test(question)
   const roundup = /\b(?:today|yesterday|latest|tonight|this week|recent|last night)\b/i.test(question)
   if (moves && !/\b(?:offer|accept|reject|evaluate|grade|proposal|recommend|trade ideas?|worth|available|target|add|best)\b/i.test(question) &&
