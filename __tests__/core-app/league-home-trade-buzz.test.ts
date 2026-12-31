@@ -18,6 +18,8 @@ const reads = vi.hoisted(() => ({
   recentTrades: vi.fn(),
   gradeProvider: vi.fn(),
   scan: vi.fn(),
+  activity: vi.fn(),
+  offers: vi.fn(),
 }))
 
 vi.mock('@/lib/prisma', () => {
@@ -54,6 +56,8 @@ vi.mock('@/lib/core-app/recentTrades', async (importOriginal) => ({
   gradeProviderRecentTrade: reads.gradeProvider,
 }))
 vi.mock('@/lib/provider-trades/scanPendingSleeperTrades', () => ({ scanPendingSleeperTrades: reads.scan }))
+vi.mock('@/lib/core-app/leagueActivity', async (importOriginal) => ({ ...(await importOriginal<object>()), getLeagueActivity: reads.activity }))
+vi.mock('@/lib/core-app/urgencyBadges', async (importOriginal) => ({ ...(await importOriginal<object>()), recordPendingOffers: reads.offers }))
 
 import { getLeagueHomeData } from '@/lib/core-app/leagueHome'
 
@@ -86,7 +90,10 @@ const liveTrade = (transactionId: string, hoursAgo: number) => ({
 
 type BuzzRow = { id: string; grades?: Array<{ team: string; letter: string }>; gradeLine?: string | null; players?: Array<{ imageUrl: string | null; name: string | null }> }
 
-async function buzz(): Promise<BuzzRow[]> {
+type Feed = { available: boolean; data?: BuzzRow[]; reason?: string }
+
+/** The league page as the server hands it over: `buzz` with it, `buzzWithTrades` once the trades are checked. */
+async function leaguePage(): Promise<{ buzz: Feed; buzzWithTrades: Promise<Feed> }> {
   const ctx = {
     leagueId: L,
     userId: U,
@@ -97,8 +104,11 @@ async function buzz(): Promise<BuzzRow[]> {
     claimedTeam: vi.fn(async () => ({ externalId: '1', teamName: 'Ada' })),
     claimedTeams: vi.fn(async () => [{ externalId: '1' }]),
   }
-  const home = await getLeagueHomeData(L, U, null, ctx as never)
-  const b = (home as unknown as { buzz: { available: boolean; data?: BuzzRow[] } }).buzz
+  return await getLeagueHomeData(L, U, null, ctx as never) as unknown as { buzz: Feed; buzzWithTrades: Promise<Feed> }
+}
+
+async function buzz(): Promise<BuzzRow[]> {
+  const b = await (await leaguePage()).buzzWithTrades
   return b.available ? b.data ?? [] : []
 }
 
@@ -107,6 +117,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   db.answers['userProfile.findUnique'] = () => ({ sleeperUserId: 's-1' })
   reads.recentTrades.mockResolvedValue([structuredClone(GRADED)])
+  reads.activity.mockResolvedValue(null)
+  reads.offers.mockResolvedValue(undefined)
   reads.scan.mockResolvedValue({ trades: [], completedTrades: [], scanned: true, reason: null, unscannedKind: null, weeksUnanswered: 0 })
   reads.gradeProvider.mockImplementation(async (t: RecentTrade) => {
     t.sides[0]!.grade = 'A'; t.sides[0]!.gradeBasis = 'League'
@@ -160,5 +172,91 @@ describe('League buzz — a trade carries its grade', () => {
     reads.recentTrades.mockResolvedValue([mixed])
     const row = (await buzz()).find((r) => r.id === 'pl-1:tx-1')!
     expect(row.grades).toBeUndefined()
+  })
+})
+
+/**
+ * The page is not held back by the trades (2026-12-31).
+ *
+ * 🛑 THE REGRESSION IS ONE `await` LONG. Checking a league's trades takes 3 to 12 seconds on the live site.
+ * Await that read anywhere before the return and the whole league page waits for it again, with every trade
+ * still correct and every test above still green. So the trades are held open here and the page is asked for.
+ */
+describe('League buzz — the page does not wait for the trades', () => {
+  const WAITED = Symbol('the page waited for the trades')
+  const openPage = async () => {
+    const page = await Promise.race([leaguePage(), new Promise<typeof WAITED>((r) => setTimeout(() => r(WAITED), 5_000))])
+    if (page === WAITED) throw new Error('the page waited for the trades')
+    return page as Awaited<ReturnType<typeof leaguePage>>
+  }
+  /** Holds a read open until the test lets it go. */
+  const hold = (read: { mockReturnValue: (v: unknown) => unknown }) => {
+    let release!: (value: unknown) => void
+    read.mockReturnValue(new Promise((r) => { release = r }))
+    return release
+  }
+  const waiver = (id: string, hoursAgo: number) => ({
+    id, kind: 'waiver', teamName: 'Cy', managerName: null, avatarUrl: null, bid: 4,
+    occurredAt: new Date(Date.now() - hoursAgo * HOUR), adds: [{ id: 'p9', label: 'Tank Dell' }], drops: [],
+  })
+  const settledYet = (p: Promise<unknown>) => Promise.race([p.then(() => true), new Promise((r) => setTimeout(() => r(false), 25))])
+
+  it('🛑 hands the page over while the trade history is still being read, then sends the trade', async () => {
+    const release = hold(reads.recentTrades)
+    const page = await openPage()
+    expect(reads.recentTrades).toHaveBeenCalledTimes(1)
+    expect(await settledYet(page.buzzWithTrades)).toBe(false)
+    release([structuredClone(GRADED)])
+    const checked = await page.buzzWithTrades
+    expect(checked.data?.map((r) => r.id)).toEqual(['pl-1:tx-1'])
+    expect(checked.data?.[0]?.grades).toEqual([{ team: 'Ada', letter: 'B' }, { team: 'Bea', letter: 'D' }])
+  })
+
+  it('🛑 hands the page over while the platform is still being asked for offers, and still records them', async () => {
+    const release = hold(reads.scan)
+    const page = await openPage()
+    expect(await settledYet(page.buzzWithTrades)).toBe(false)
+    expect(reads.offers).not.toHaveBeenCalled()
+    release({ trades: [liveTrade('tx-9', 1)].map((t) => ({ ...t, lifecycleStatus: 'pending' })), completedTrades: [], scanned: true, reason: null, unscannedKind: null, weeksUnanswered: 0 })
+    await page.buzzWithTrades
+    expect(reads.scan.mock.calls[0]![0]).toMatchObject({ alertOnNewOffers: true })
+    expect(reads.offers.mock.calls[0]!.slice(0, 2)).toEqual([U, [{ leagueId: L, waiting: 1 }]])
+  })
+
+  it('never says there were no trades before they were checked', async () => {
+    const release = hold(reads.recentTrades)
+    const page = await openPage()
+    expect(page.buzz).toEqual({ available: false, reason: 'Checking for recent trades…' })
+    release([])
+    expect(await page.buzzWithTrades).toEqual({
+      available: false,
+      reason: 'nothing has moved in this league recently — no completed trades, waivers or roster moves on file',
+    })
+  })
+
+  it('sends the waivers with the page, and puts the trade in its place by date once it is checked', async () => {
+    reads.activity.mockResolvedValue({ items: [waiver('w-new', 0.5), waiver('w-old', 5)] })
+    const release = hold(reads.recentTrades)
+    const page = await openPage()
+    expect(page.buzz.data?.map((r) => r.id)).toEqual(['w-new', 'w-old'])
+    release([structuredClone(GRADED)])
+    expect((await page.buzzWithTrades).data?.map((r) => r.id)).toEqual(['w-new', 'pl-1:tx-1', 'w-old'])
+  })
+
+  it('says the trades are unknown when the check breaks, and never fails the page', async () => {
+    reads.recentTrades.mockResolvedValue([{ id: 'broken' }])
+    const page = await openPage()
+    expect(await page.buzzWithTrades).toEqual({ available: false, reason: 'recent trades could not be checked just now' })
+  })
+
+  it('keeps the waivers when the check breaks, marked as maybe missing a trade', async () => {
+    reads.activity.mockResolvedValue({ items: [waiver('w-1', 1)] })
+    reads.recentTrades.mockResolvedValue([{ id: 'broken' }])
+    const checked = await (await openPage()).buzzWithTrades
+    expect(checked.data?.map((r) => r.id)).toEqual(['w-1'])
+    expect(checked).toMatchObject({ tradesUnknown: true })
+    // A check that worked never carries the mark.
+    reads.recentTrades.mockResolvedValue([])
+    expect(await (await openPage()).buzzWithTrades).not.toHaveProperty('tradesUnknown')
   })
 })
