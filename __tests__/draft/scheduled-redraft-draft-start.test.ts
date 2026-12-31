@@ -69,7 +69,8 @@ describe('scheduled redraft draft start', () => {
     expect(where.league.is).toMatchObject({ isDynasty: false })
     // Classic Best Ball is a seasonal draft like redraft (lib/draft/redraftScheduledStart.ts).
     // Pirate Redraft is stored as leagueType 'pirate' and is the same standalone seasonal draft.
-    expect([...where.league.is.leagueType.in].sort()).toEqual(['best_ball', 'pirate', 'redraft'])
+    // Big Brother too: its house stays empty until this one draft is done.
+    expect([...where.league.is.leagueType.in].sort()).toEqual(['best_ball', 'big_brother', 'pirate', 'redraft'])
     expect([...where.league.is.sport.in].sort()).toEqual(['MLB', 'NBA', 'NCAAB', 'NCAAF', 'NFL', 'NHL', 'SOCCER'])
   })
 
@@ -81,6 +82,12 @@ describe('scheduled redraft draft start', () => {
 
   it.each(['NFL', 'NBA', 'NHL', 'MLB', 'NCAAB', 'NCAAF', 'SOCCER'])('starts a due Pirate Redraft %s draft without anyone pressing Start', async (sport) => {
     m.due.mockResolvedValue([row({}, { sport, leagueType: 'pirate', leagueVariant: 'pirate', platform: 'manual' })])
+    expect(await startScheduledRedraftDrafts(NOW)).toMatchObject({ scanned: 1, started: 1, errors: [] })
+    expect(m.start).toHaveBeenCalledWith('league-1')
+  })
+
+  it.each(['NFL', 'NBA', 'NHL', 'MLB', 'NCAAB', 'NCAAF', 'SOCCER'])('starts a due Big Brother %s draft without anyone pressing Start', async (sport) => {
+    m.due.mockResolvedValue([row({}, { sport, leagueType: 'big_brother', platform: 'manual' })])
     expect(await startScheduledRedraftDrafts(NOW)).toMatchObject({ scanned: 1, started: 1, errors: [] })
     expect(m.start).toHaveBeenCalledWith('league-1')
   })

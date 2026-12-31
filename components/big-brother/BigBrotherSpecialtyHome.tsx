@@ -11,6 +11,7 @@
  */
 
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { getIntlLocale } from '@/lib/i18n/constants'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   SpecialtyCard,
@@ -220,7 +221,7 @@ export function BigBrotherSpecialtyHome({
       : waitsForGames
         ? { label: t('Head of Household', 'Jefe de la casa'), at: null, caption: t(`Decided when the Week ${home!.fantasyWeek} games are final`, `Se decide al terminar los juegos de la semana ${home!.fantasyWeek}`), fallback: `${t('Week', 'Sem.')} ${home!.fantasyWeek}` }
         : deadline
-          ? { label: bigBrotherDeadlineLabel(deadline.label, es), at: deadline.at, caption: new Date(deadline.at).toLocaleString(es ? 'es' : undefined, { weekday: 'long', hour: 'numeric', minute: '2-digit' }), fallback: undefined }
+          ? { label: bigBrotherDeadlineLabel(deadline.label, es), at: deadline.at, caption: new Date(deadline.at).toLocaleString(es ? getIntlLocale('es') : undefined, { weekday: 'long', hour: 'numeric', minute: '2-digit' }), fallback: undefined }
           : { label: t('Next decision', 'Próxima decisión'), at: null, caption: home?.stage === 'waiting_for_draft' ? t('After your draft', 'Después del draft') : t('Not scheduled yet', 'Sin fecha todavía'), fallback: undefined }
   const finalists = wallFinalists(summary)
 
@@ -261,7 +262,7 @@ export function BigBrotherSpecialtyHome({
     `${t('The house votes to evict.', 'La casa vota a quién expulsar.')} ${bbTieBreakRule(summary.config.evictionTieBreakMode, es)}`,
     t(
       `Evicted managers lose their team and their players go to waivers. Pending trades are cancelled. The jury starts ${juryWords}.`,
-      `Los expulsados pierden su equipo y sus jugadores van a waivers. Se cancelan los intercambios pendientes. El jurado empieza ${juryWords}.`,
+      `Los expulsados pierden su equipo y sus jugadores pasan a agentes libres. Se cancelan los intercambios pendientes. El jurado empieza ${juryWords}.`,
     ),
   ]
 
@@ -411,7 +412,7 @@ export function BigBrotherSpecialtyHome({
                 id="bb-houseguests"
                 label={t('Houseguests', 'Participantes')}
                 testId="bb-houseguests"
-                aside={<span className={sp.t2} style={{ fontSize: 12.5 }}>{t('Evicted managers lose their team. Their players go to waivers.', 'Los expulsados pierden su equipo. Sus jugadores van a waivers.')}</span>}
+                aside={<span className={sp.t2} style={{ fontSize: 12.5 }}>{t('Evicted managers lose their team. Their players go to waivers.', 'Los expulsados pierden su equipo. Sus jugadores pasan a agentes libres.')}</span>}
               >
                 <ul className={bb.hgGrid}>
                   {wall.map((h) => {
@@ -764,8 +765,8 @@ export function BigBrotherEvictionMoment({
           <span className={sp.t2} style={{ fontSize: 13 }}>
             {es
               ? done
-                ? `${evictedName} ${eviction.juryEnrolled ? 'pasa al jurado' : 'deja la casa'}. Su equipo deja de puntuar y ${eviction.releasedPlayerCount != null ? `sus ${eviction.releasedPlayerCount} jugadores van` : 'sus jugadores van'} a waivers.`
-                : 'Los jugadores del equipo expulsado van a waivers. Sus intercambios pendientes se cancelan.'
+                ? `${evictedName} ${eviction.juryEnrolled ? 'pasa al jurado' : 'deja la casa'}. Su equipo deja de puntuar y ${eviction.releasedPlayerCount != null ? `sus ${eviction.releasedPlayerCount} jugadores pasan` : 'sus jugadores pasan'} a agentes libres.`
+                : 'Los jugadores del equipo expulsado pasan a agentes libres. Sus intercambios pendientes se cancelan.'
               : done
               ? `${evictedName}${eviction.juryEnrolled ? ' joins the jury.' : ' leaves the house.'} Their team stops scoring and ${
                   eviction.releasedPlayerCount != null ? `all ${eviction.releasedPlayerCount} players go` : 'their players go'

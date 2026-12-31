@@ -36,7 +36,7 @@ function stepFor(s: BigBrotherSpecialtySummary, es: boolean): Step | null {
       return say('Name the replacement', 'Puts up one team by your league’s missed-deadline rule.', 'Nombrar el reemplazo', 'Nomina a un equipo con la regla de tu liga para plazos vencidos.')
     case 'VOTING_OPEN':
     case 'VOTING_LOCKED':
-      return say('Count the votes and evict', 'Counts the votes cast so far. The team leaves and its players go to waivers.', 'Contar los votos y expulsar', 'Cuenta los votos recibidos. El equipo sale y sus jugadores van a waivers.')
+      return say('Count the votes and evict', 'Counts the votes cast so far. The team leaves and its players go to waivers.', 'Contar los votos y expulsar', 'Cuenta los votos recibidos. El equipo sale y sus jugadores pasan a agentes libres.')
     case 'HOH_LOCKED':
     case 'NOMINATION_LOCKED':
       return say('Move to the next step', 'Nothing is waiting on a manager.', 'Pasar al siguiente paso', 'Nadie tiene nada pendiente.')

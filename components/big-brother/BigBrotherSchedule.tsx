@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { getIntlLocale } from '@/lib/i18n/constants'
 import type { BigBrotherScheduleData } from '@/lib/big-brother/BigBrotherScheduleService'
 import { bigBrotherDeadlineLabel, bigBrotherPhaseLabel } from './bigBrotherCopy'
 import '@/components/core-app/af-core.css'
@@ -36,7 +37,7 @@ export function BigBrotherSchedule({ leagueId }: { leagueId: string }) {
   }, [leagueId, refresh])
   const cycle = data?.weeks.find(c => c.week === week)
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const when = (at: string) => new Date(at).toLocaleString(es ? 'es' : undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+  const when = (at: string) => new Date(at).toLocaleString(es ? getIntlLocale('es') : undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
   // A league that plays its season here runs on its own deadlines; one run by hand still needs them set.
   const played = Boolean(data?.stage && data.stage !== 'by_hand')
   const ahead = data?.ahead ?? []

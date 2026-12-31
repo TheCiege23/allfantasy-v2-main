@@ -42,6 +42,9 @@ vi.mock('@/lib/prisma', () => {
       upsert: vi.fn(),
     },
     bigBrotherAuditLog: { create: vi.fn(), findFirst: vi.fn().mockResolvedValue(null) },
+    // No season tables in these tests: only the game's own copy of a roster exists.
+    redraftSeason: { findFirst: vi.fn().mockResolvedValue(null) },
+    afLeagueTrade: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     rosterWaiverRequest: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn() },
   }
   return { prisma: { ...db, $transaction: vi.fn(async fn => fn(db)) } }
@@ -364,11 +367,15 @@ describe('Big Brother — HOH Engine', () => {
     const rosters = makeRosters(10)
     vi.mocked(prisma.bigBrotherCycle).findMany.mockResolvedValue([])
     vi.mocked(prisma.roster).findMany.mockResolvedValue(rosters as never)
-    vi.mocked(prisma.bigBrotherCycle).findUnique.mockResolvedValue({
+    vi.mocked(prisma.bigBrotherCycle).findFirst.mockResolvedValueOnce({
       hohRosterId: 'roster-1',
     } as never)
 
     const eligible = await getEligibleHOHRosterIds('league-1', 'config-1', 2, false)
+    // The last round that HAD a Head of Household, not simply the round before: a mid-week exit is a round without one.
+    expect(vi.mocked(prisma.bigBrotherCycle).findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { configId: 'config-1', week: { lt: 2 }, hohRosterId: { not: null } }, orderBy: { week: 'desc' } })
+    )
     expect(eligible).not.toContain('roster-1')
     expect(eligible).toHaveLength(9)
   })
@@ -978,7 +985,11 @@ describe('Big Brother — Waiver Release (Eviction)', () => {
 
     const { releaseEvictedRoster } = await import('@/lib/big-brother/BigBrotherRosterReleaseEngine')
     await releaseEvictedRoster('league-1', 'roster-5', { week: 3 })
-    expect(prisma.bigBrotherAuditLog.create).toHaveBeenCalled() // archived
+    // Archived first, with the players it is about to clear: an undone eviction puts these back.
+    expect(prisma.bigBrotherAuditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ eventType: 'roster_archived', metadata: expect.objectContaining({ rosterId: 'roster-5', playerDataSnapshot: [{ playerId: 'p1' }] }) }),
+    })
+    expect(vi.mocked(prisma.bigBrotherAuditLog.create).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(prisma.roster.update).mock.invocationCallOrder[0])
     expect(prisma.roster.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: { playerData: expect.anything() } })
     )
