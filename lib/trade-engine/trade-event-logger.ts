@@ -189,6 +189,12 @@ export async function logTradeOutcomeEvent(input: TradeOutcomeEventInput): Promi
   }
 }
 
+/**
+ * Rows one pass may write. The pass runs hourly inside a cron with a 300 second limit and writes one row at a
+ * time; 11,958 trades were waiting on 2026-12-30, which one pass could not finish. The rest go in later passes.
+ */
+export const MAX_OUTCOMES_PER_PASS = 500
+
 export async function logAcceptedTradesAsOutcomes(
   season?: number,
 ): Promise<number> {
@@ -219,7 +225,7 @@ export async function logAcceptedTradesAsOutcomes(
     })
     const existingIds = new Set(existingOutcomes.map((o: { leagueTradeId: string | null }) => o.leagueTradeId))
 
-    const newTrades = trades.filter(t => !existingIds.has(t.id))
+    const newTrades = trades.filter(t => !existingIds.has(t.id)).slice(0, MAX_OUTCOMES_PER_PASS)
     if (newTrades.length === 0) return 0
 
     const history = await prisma.leagueTradeHistory.findMany({

@@ -6,20 +6,20 @@
  * exactly one season determination path." This file proves that end to end:
  * every one of these functions, called with NO explicit season argument,
  * resolves the real season via lib/trade-engine/season-resolver.ts's
- * MAX(League.season) query — not via any of the ~11 hardcoded constants that
+ * newest-season-with-valued-trades query — not via any of the ~11 hardcoded constants that
  * used to live in accept-calibration.ts, auto-recalibration.ts,
  * isotonic-calibrator.ts, diagnostics.ts, calibration-metrics.ts,
  * drift-detection.ts, trade-event-logger.ts, and lib/trade-learning.ts.
  *
  * Uses the REAL (unmocked) season-resolver module, with only its underlying
- * `prisma.league.aggregate` call mocked — so this is a genuine test of the
+ * `prisma.leagueTrade.groupBy` call mocked — so this is a genuine test of the
  * resolution wiring, not a re-test of the resolver's own unit behavior
  * (see season-resolver.test.ts for that).
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 
 const {
-  mockLeagueAggregate,
+  mockSeasonQuery,
   mockTradeOutcomeEventFindMany,
   mockTradeOfferEventFindMany,
   mockTradeLearningStatsFindUnique,
@@ -28,7 +28,7 @@ const {
   mockLeagueTradeFindMany,
   mockComputeCalibrationHealth,
 } = vi.hoisted(() => ({
-  mockLeagueAggregate: vi.fn(),
+  mockSeasonQuery: vi.fn(),
   mockTradeOutcomeEventFindMany: vi.fn(),
   mockTradeOfferEventFindMany: vi.fn(),
   mockTradeLearningStatsFindUnique: vi.fn(),
@@ -40,7 +40,6 @@ const {
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
-    league: { aggregate: mockLeagueAggregate },
     tradeOutcomeEvent: { findMany: mockTradeOutcomeEventFindMany },
     tradeOfferEvent: { findMany: mockTradeOfferEventFindMany },
     tradeLearningStats: {
@@ -48,7 +47,7 @@ vi.mock('@/lib/prisma', () => ({
       update: mockTradeLearningStatsUpdate,
       upsert: mockTradeLearningStatsUpsert,
     },
-    leagueTrade: { findMany: mockLeagueTradeFindMany },
+    leagueTrade: { findMany: mockLeagueTradeFindMany, groupBy: mockSeasonQuery },
   },
 }))
 
@@ -61,13 +60,13 @@ import { computeShadowB0, runWeeklyRecalibration } from '@/lib/trade-engine/auto
 import { getCalibratedWeights, invalidateCalibrationCache } from '@/lib/trade-engine/accept-calibration'
 import { buildTradeLearningDiagnostics } from '@/lib/trade-engine/diagnostics'
 
-const REAL_CURRENT_SEASON = 2026 // matches League.season's real default (prisma/schema.prisma)
+const REAL_CURRENT_SEASON = 2026 // the newest season with valued trades
 
 function resetMocks() {
   vi.clearAllMocks()
   invalidateSeasonResolverCache()
   invalidateCalibrationCache()
-  mockLeagueAggregate.mockResolvedValue({ _max: { season: REAL_CURRENT_SEASON } })
+  mockSeasonQuery.mockResolvedValue([{ season: REAL_CURRENT_SEASON }])
   mockTradeLearningStatsFindUnique.mockResolvedValue(null)
   mockTradeOutcomeEventFindMany.mockResolvedValue([])
   mockTradeOfferEventFindMany.mockResolvedValue([])
@@ -94,7 +93,7 @@ describe('canonical season resolution — cross-component wiring', () => {
 
     await computeShadowB0()
 
-    expect(mockLeagueAggregate).toHaveBeenCalled()
+    expect(mockSeasonQuery).toHaveBeenCalled()
     const outcomeQuery = mockTradeOutcomeEventFindMany.mock.calls[0][0]
     expect(outcomeQuery.where.season).toBe(REAL_CURRENT_SEASON)
   })
@@ -102,7 +101,7 @@ describe('canonical season resolution — cross-component wiring', () => {
   it('getCalibratedWeights() with no explicit season resolves through the same canonical path', async () => {
     await getCalibratedWeights()
 
-    expect(mockLeagueAggregate).toHaveBeenCalled()
+    expect(mockSeasonQuery).toHaveBeenCalled()
     const statsQuery = mockTradeLearningStatsFindUnique.mock.calls[0][0]
     expect(statsQuery.where.season).toBe(REAL_CURRENT_SEASON)
   })
@@ -110,7 +109,7 @@ describe('canonical season resolution — cross-component wiring', () => {
   it('buildTradeLearningDiagnostics() with no explicit season resolves through the same canonical path', async () => {
     const diag = await buildTradeLearningDiagnostics()
 
-    expect(mockLeagueAggregate).toHaveBeenCalled()
+    expect(mockSeasonQuery).toHaveBeenCalled()
     expect(diag.season).toBe(REAL_CURRENT_SEASON)
   })
 
@@ -118,7 +117,7 @@ describe('canonical season resolution — cross-component wiring', () => {
     await runWeeklyRecalibration()
 
     // Resolved once via the canonical resolver...
-    expect(mockLeagueAggregate).toHaveBeenCalledTimes(1)
+    expect(mockSeasonQuery).toHaveBeenCalledTimes(1)
 
     // ...and every downstream Prisma call in this cycle used that one resolved value.
     const cadenceLookupSeason = mockTradeLearningStatsFindUnique.mock.calls[0][0].where.season
@@ -132,7 +131,7 @@ describe('canonical season resolution — cross-component wiring', () => {
 
     await computeShadowB0(2024)
 
-    expect(mockLeagueAggregate).not.toHaveBeenCalled()
+    expect(mockSeasonQuery).not.toHaveBeenCalled()
     const outcomeQuery = mockTradeOutcomeEventFindMany.mock.calls[0][0]
     expect(outcomeQuery.where.season).toBe(2024)
   })
