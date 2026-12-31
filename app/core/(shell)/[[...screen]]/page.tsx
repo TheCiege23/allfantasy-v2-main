@@ -327,6 +327,7 @@ import CoreScreenErrorBoundary from '@/components/core-app/CoreScreenErrorBounda
 import { PublishShellSignals, type ShellUrgencyBadges } from '@/components/core-app/shellSignals'
 import { PublishNoRailScores, PublishRailScores } from '@/components/core-app/railScores'
 import { createRailGate, openRailGate, screenNeedsLineups } from '@/lib/core-app/railAfterCards'
+import { createHeadlineGate, openHeadlineGate } from '@/lib/core-app/headlineFirst'
 import { recordCompletedSpan, recordRootDuration, recordRootNumber } from '@/lib/observability/rootTiming'
 import { loopBusyPctSince, markLoop } from '@/lib/observability/loopBusy'
 import { CoreHomeCards, emptyHomeLoads, type HomeExtras, type HomeLoads } from '@/components/core-app/home/HomeCards'
@@ -4414,6 +4415,14 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
    * `weekOnSummary` above — and serves both the home and the tab badges on every other screen.
    */
   const portfolioOnSummary = standingsOnSummary
+  /*
+   * The headline goes out first (lib/core-app/headlineFirst.ts): when it has lineups to show, checked or saved, every
+   * read below except its own waits until it has been drawn. The wait is inside the card's span, so a card's time is
+   * still what its reader waited. A filtered home keeps no lineups to show at once, and with no league there is no
+   * headline, so neither waits.
+   */
+  const headline = isHome3a && portfolioOnSummary && !homeScoped && homePlayed.length > 0 ? createHeadlineGate() : openHeadlineGate()
+  const cardAfterHeadline: typeof traceCard = (card, load) => traceCard(card, () => headline.after(load))
   const homeLoads: HomeLoads | null = !isHome3a
     ? null
     : homeScoped && homePlayed.length === 0
@@ -4436,13 +4445,14 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
             ? (() => {
                 const opened = openHomePortfolio(userId, homeLeagueRows as unknown as Dash34LeagueRow[], now)
                 saved = opened.saved
+                headline.waitsFor(opened.current, opened.saved)
                 return opened.current
               })()
             : getDash34Data(userId, homeLeagueRows as unknown as Dash34LeagueRow[], now),
         ).catch(() => null)
         const mergedIssues = summary.then((data) => mergeDash34Issues(homeDerivedIssues, data))
 
-        const tradeWeek = traceCard('trade-week', () =>
+        const tradeWeek = cardAfterHeadline('trade-week', () =>
           resolveCurrentWeek(
             homePlayed
               .map((league) => (league as { platformLeagueId?: string | null }).platformLeagueId ?? '')
@@ -4464,7 +4474,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
          * filtered to one sport or platform it would show every league's scores under a
          * "Showing NBA leagues" note. A scoped home reads its own leagues, live.
          */
-        const weekAll = traceCard('week', () =>
+        const weekAll = cardAfterHeadline('week', () =>
           weekOnSummary && !homeScoped
             ? readWeekAllSummary(userId).then((entry) => entry?.data ?? null)
             : getWeekAll(userId, homeWeekLeagues),
@@ -4480,7 +4490,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
          * on this branch and 'week' on the other caller above, so the two are
          * mutually exclusive and nothing is fetched twice.
          */
-        const schedule = traceCard('schedule', () => getHomeWeekBoard(userId, homeWeekLeagues)).catch(() => null)
+        const schedule = cardAfterHeadline('schedule', () => getHomeWeekBoard(userId, homeWeekLeagues)).catch(() => null)
 
         /*
          * Trades that landed in the last fortnight. Reads the cache the
@@ -4504,13 +4514,13 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
         // calendar groups schedules by platform and truncates the display.
         const schedulesForHome = hiddenHomeSections.has('calendar')
           ? Promise.resolve(null)
-          : traceCard('calendar', async () => {
+          : cardAfterHeadline('calendar', async () => {
               const ids = homePlayed.filter(l => platformKey(String(l.platform ?? '')) === 'sleeper').map(l => l.id)
               const loaded = await loadSleeperWaiverSchedules(prisma, ids)
               return new Map([...loaded].map(([id, s]) => [id, s.schedule] as const))
             }).catch(() => null)
         let tradesIncomplete = false
-        const trades = traceCard('trades', () =>
+        const trades = cardAfterHeadline('trades', () =>
           tradeWeek.then((currentWeek) =>
             getRecentTrades(
               homePlayed.map((l) => ({
@@ -4573,7 +4583,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
          * claimed rosters plus the weekly scores of the players you added (five set-based
          * queries, at most 12 leagues). Each kind fails on its own; null hides the card.
          */
-        const receipts = traceCard('receipts', () =>
+        const receipts = cardAfterHeadline('receipts', () =>
           tradeWeek.then((currentWeek) =>
             getDecisionReceipts({
               userId,
@@ -4589,7 +4599,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
          * starter, and this week's adds from the transaction facts the receipts already read.
          * Each fails to null ("unknown"), never to "none".
          */
-        const routineFacts = traceCard('routine-facts', () =>
+        const routineFacts = cardAfterHeadline('routine-facts', () =>
           tradeWeek.then((currentWeek) =>
             getRoutineFacts({
               userId,
@@ -4635,7 +4645,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
          * resolveUserOsSnapshot scopes every fact to the caller's own managerId.
          * It never throws, and a null here renders NOTHING — see DashUserOs.
          */
-        const userOs = traceCard('user-os', () =>
+        const userOs = cardAfterHeadline('user-os', () =>
           Promise.all([summary, mergedIssues]).then(async ([data, merged]) => {
             const ranked = data?.allLeagues ?? data?.leagues ?? []
             const anchorId =
@@ -4678,7 +4688,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
          * reported by any brief. A real defect on a different axis, named on `tradesSeenAt`, and
          * NOT covered by this gate.
          */
-        const brief = traceCard('since-last-visit', () =>
+        const brief = cardAfterHeadline('since-last-visit', () =>
           trades.then((recentTrades) =>
             getSinceLastVisit({
               userId,
@@ -4716,7 +4726,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
          * percentage at all rather than a hedged one — a greyed-out probability still
          * reads as a probability.
          */
-        const winProb = traceCard('win-probability', () =>
+        const winProb = cardAfterHeadline('win-probability', () =>
           Promise.all([summary, weekAll]).then(async ([data, week]) => {
             const scoredIds = scoredMatchupLeagueIds((data?.leagues ?? []).filter((l) => l.score).map((l) => l.id), week)
             const priced = scoredIds.length
@@ -4743,7 +4753,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
          * site — the unfiltered list carries hundreds of past-season board rows. A
          * loader failure is null, and null renders NOTHING — see DashDraftsBand.
          */
-        const drafts = traceCard('drafts', () =>
+        const drafts = cardAfterHeadline('drafts', () =>
           getDraftHqAll(
             userId,
             homePlayed.map((l) => ({
@@ -4764,7 +4774,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
           dash34: summary,
           saved,
           issues: mergedIssues,
-          career: traceCard('career', () => getCareerData(userId)).catch(() => null),
+          career: cardAfterHeadline('career', () => getCareerData(userId)).catch(() => null),
           week: weekAll,
           winProb,
           /*
@@ -4773,12 +4783,12 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
            * (lib/core-app/homePortfolioSummary.ts), live otherwise. Separate records, so each
            * card still streams on its own.
            */
-          exposure: traceCard('exposure', () =>
+          exposure: cardAfterHeadline('exposure', () =>
             portfolioOnSummary && !homeScoped
               ? readHomeExposure(userId, homeLeagueRows as unknown as Dash34LeagueRow[], now)
               : getCrossLeagueExposure(userId, homePlayed.map((l) => l.id)),
           ).catch(() => null),
-          rivals: traceCard('rivals', () =>
+          rivals: cardAfterHeadline('rivals', () =>
             portfolioOnSummary && !homeScoped
               ? readHomeRivals(userId, homeLeagueRows as unknown as Dash34LeagueRow[], now)
               : getRivalRecords(userId, homePlayed.map((l) => l.id)),
@@ -4789,7 +4799,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
            * are unavailable, which hides the card. The leagues feed the waiver nudge ("free
            * agent in Ice Kings"), which reads every roster of up to 12 of your leagues once.
            */
-          following: traceCard('following', () =>
+          following: cardAfterHeadline('following', () =>
             getFollowingCard(
               userId,
               now,
@@ -4813,7 +4823,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
            * return quiet values off a slate ([] and an unavailable record), and
            * the band renders nothing on them.
            */
-          strip: traceCard('today-strip', () =>
+          strip: cardAfterHeadline('today-strip', () =>
             getTodayStrip(
               userId,
               homePlayed.map((l) => ({
@@ -4828,7 +4838,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
               now,
             ),
           ).catch(() => null),
-          plays: traceCard('plays', () => getPlayFeed(12)).catch(() => []),
+          plays: cardAfterHeadline('plays', () => getPlayFeed(12)).catch(() => []),
           /*
            * Has the regular season actually kicked off? The game-day band claimed
            * in prose that it must not render over preseason football and then did
@@ -4836,7 +4846,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
            * nobody's lineup scores. Cached and user-independent, so it costs
            * nothing per viewer.
            */
-          regularSeason: traceCard('regular-season', () => hasRegularSeasonStarted('NFL')).catch(() => false),
+          regularSeason: cardAfterHeadline('regular-season', () => hasRegularSeasonStarted('NFL')).catch(() => false),
           trades,
           /*
            * The trade band's "why this grade" line is the Trade Center's paid depth (trade_depth,
@@ -4847,18 +4857,18 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
            * The daily check-in streak. Recorded on the same condition as the "since your last visit"
            * marker — a real, unfiltered home visit — so a prefetch never keeps a streak alive.
            */
-          streak: traceCard('streak', () =>
+          streak: cardAfterHeadline('streak', () =>
             loadDailyStreak(userId, now, { record: homeRecordVisit && !homeScoped }),
           ).catch(() => null),
-          tradeDepth: traceCard('trade-depth', () =>
+          tradeDepth: cardAfterHeadline('trade-depth', () =>
             resolveCorePaywall(userId, { email: viewerEmail, now }).then((p) => p.trade_depth),
           ).catch(() => null),
           // AF Pro on the triage card: the best-free-agent button and Questionable game-time calls.
-          playerDepth: traceCard('player-depth', () =>
+          playerDepth: cardAfterHeadline('player-depth', () =>
             resolveCorePaywall(userId, { email: viewerEmail, now }).then((p) => p.player_depth),
           ).catch(() => null),
           // The Receipts card's link to the full log: /core/decisions is AF Pro + AF Supreme (2026-11-28).
-          decisionLogDepth: traceCard('decision-log-depth', () =>
+          decisionLogDepth: cardAfterHeadline('decision-log-depth', () =>
             resolveCorePaywall(userId, { email: viewerEmail, now }).then((p) => p.decision_history),
           ).catch(() => null),
           brief,
@@ -4868,20 +4878,20 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
            * from the same set-based read the "since your last visit" brief diffs (one query, plus one
            * for AllFantasy-native leagues). Skipped entirely when the section is off.
            */
-          nativeActivity: nativeHomeActivity(userId, homePlayed.map(l => ({
+          nativeActivity: headline.after(() => nativeHomeActivity(userId, homePlayed.map(l => ({
             id: l.id, platform: String(l.platform ?? ''),
             platformLeagueId: (l as { platformLeagueId?: string | null }).platformLeagueId,
-          })), now).catch(() => ({ offers: [], windows: [] })),
+          })), now)).catch(() => ({ offers: [], windows: [] })),
           waiverWindows: schedulesForHome.then(schedules => Array.from(schedules ?? [], ([id, schedule]) => ({
             id, runAt: nextWaiverRunMs(schedule, now.getTime()) ?? undefined,
           }))).catch(() => []),
           pendingOffers: trades.then(() => Array.from(offers, ([id, count]) => ({ id, count }))),
           titleOdds: hiddenHomeSections.has('season-pulse')
             ? Promise.resolve([])
-            : traceCard('home-title-odds', () => homeTitleOdds(userId, [...homeIds], now)).catch(() => []),
+            : cardAfterHeadline('home-title-odds', () => homeTitleOdds(userId, [...homeIds], now)).catch(() => []),
           standings: hiddenHomeSections.has('season-pulse')
             ? Promise.resolve(null)
-            : traceCard('season-pulse', () =>
+            : cardAfterHeadline('season-pulse', () =>
                 snapshotStandings(userId, homePlayed.map((l) => l.id)).then((snap) =>
                   homePlayed.map((l) => {
                     const size = l as { leagueSize?: number | null; teamCount?: number | null }
@@ -4903,7 +4913,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
           commish: (() => {
             const runIds = homePlayed.filter((l) => Boolean(l.isCommissioner)).map((l) => l.id)
             if (runIds.length === 0 || hiddenHomeSections.has('commish')) return Promise.resolve(null)
-            return traceCard('commish', () =>
+            return cardAfterHeadline('commish', () =>
               getCommissionerOverview({ userId, candidateLeagueIds: runIds, issues: mergedIssues, now, language }),
             ).catch(() => null)
           })(),
@@ -4922,7 +4932,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
             const first = new Set(todo.filter((r) => r.fixes?.length).slice(0, 5).map((r) => r.id))
             const rows = homePlayed.filter((l) => first.has(l.id))
             return rows.length
-              ? homeGames(await traceCard('fix-games', () => getRailMatchups(userId, rows.map(railLeagueInput), { chances: true })))
+              ? homeGames(await cardAfterHeadline('fix-games', () => getRailMatchups(userId, rows.map(railLeagueInput), { chances: true })))
               : {}
           }).catch(() => ({})),
           /*
@@ -4932,7 +4942,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
            */
           formats: hiddenHomeSections.has('formats') || homePlayed.length === 0
             ? Promise.resolve(null)
-            : traceCard('formats', () =>
+            : cardAfterHeadline('formats', () =>
                 prisma.league
                   .findMany({
                     where: { id: { in: homePlayed.map((l) => l.id) } },
@@ -5144,9 +5154,9 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
    * shell on their own (`ScreenShellSignals`, below) and the screen renders without them.
    */
   const urgencyBadges = traceCard('urgency-badges', () =>
-    // On the home, reuse the summary without waiting for the trade card.
+    // On the home, reuse the summary: after the headline has gone out, without waiting for the trade card.
     (homeLoads
-      ? homeLoads.dash34
+      ? headline.after(() => homeLoads.dash34)
       : Promise.resolve(dash34)
     ).then((summary) =>
       getUrgencyBadges({
@@ -6345,6 +6355,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
         homeLoads ? (
           <CoreHomeCards
             loads={homeLoads}
+            onHeadline={headline.drawn}
             language={language}
             tradeLeagues={tradeStripLeagues.filter((l) => homePlayed.some((p) => p.id === l.id))}
             viewerId={userId}
