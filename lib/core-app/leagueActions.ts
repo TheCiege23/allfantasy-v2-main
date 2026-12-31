@@ -1,6 +1,7 @@
 import type { LeagueSlot } from './playerFinder'
 import type { FreeAgentBidRow } from './freeAgentBids'
 import { handoffFor, lineupFixLink, tradeLink, verifiedHandoff, type LinkLeague, type PlatformLink } from './platformLinks'
+import type { LeagueAdvice, YourLeagueRow } from '@/lib/player-page/yourLeagues'
 
 /**
  * One-tap actions per league (Guap, 2026-10-08): for the open player, in every league where he is
@@ -15,6 +16,11 @@ import { handoffFor, lineupFixLink, tradeLink, verifiedHandoff, type LinkLeague,
  *     platform's trade screen, when verified, is the second button.
  *   - an add is the free-agent row's own claim link (freeAgentBids.ts → `waiverClaimLink`).
  *
+ * 🛑 THE SLOT SAYS WHERE THE BUTTON GOES, NEVER WHAT IT SAYS. Until 2026-12-30 the word came from the slot alone,
+ * so every bench player got a filled "Start him" (one on injured reserve too) and every healthy starter got "Bench
+ * him". `cardForSlot` now offers only "Set lineup"; Start, Bench and "off IR" come from the league's advice
+ * (leagueCardAdvice.ts), which is the same advice `/players/<name>` and "Your call, league by league" give.
+ *
  * ⚠ AllFantasy is read-only. None of these change anything here; they open where the change is made.
  *
  * Pure, client-safe. The words are built at render (leagueActionsCopy.ts) from `kind` + `platform`.
@@ -28,6 +34,8 @@ export type LeagueAction = {
   external: boolean
   /** "Sleeper", "ESPN", "AllFantasy" — the screen the tap lands in. */
   platformLabel: string
+  /** The man the button is about, when that is not the open player: the pickup who takes his place. */
+  who?: string
 }
 
 export type LeagueCardState = 'start' | 'bench' | 'ir' | 'taxi' | 'other' | 'free'
@@ -44,7 +52,16 @@ export type LeagueActionCard = {
   primary: LeagueAction | null
   /** Everything else, for the sheet. */
   more: LeagueAction[]
+  /** One line under his slot: what to do here, or that nothing needs doing. Null when we cannot say. */
+  say?: LeagueAdvice | { kind: 'ruledOut' } | null
+  /** The man the advice says to start, when he may not play either. */
+  doubt?: string | null
+  /** Draw the button filled. In your own leagues that is a promise: only a change we recommend gets it. */
+  filled?: boolean
 }
+
+/** What a league's card takes from the shared advice (leagueCardAdvice.ts). */
+export type LeagueCardAdvice = Pick<YourLeagueRow, 'place' | 'advice' | 'act' | 'doubt' | 'link'>
 
 function action(kind: LeagueActionKind, link: PlatformLink): LeagueAction {
   return { kind, href: link.href, external: link.external, platformLabel: link.platformLabel }
@@ -76,7 +93,7 @@ function leagueHome(leagueId: string): LeagueAction {
   return { kind: 'league_home', href: `/core?league=${encodeURIComponent(leagueId)}`, external: false, platformLabel: 'AllFantasy' }
 }
 
-/** A league where he is on a roster — yours or someone else's. */
+/** A league where he is on a roster — yours or someone else's. Your own leagues get "Set lineup" and no verdict. */
 export function cardForSlot(slot: LeagueSlot): LeagueActionCard {
   const state = stateOf(slot)
   const bestBall = slot.bestBall === true
@@ -89,7 +106,7 @@ export function cardForSlot(slot: LeagueSlot): LeagueActionCard {
     const there = verifiedHandoff(linkLeague(slot, slot.owner?.externalId ?? null), 'trade')
     if (there) more.push(action('propose', there))
     more.push(leagueHome(slot.leagueId))
-    return { ...base, owner: slot.owner?.ownerName ? `@${slot.owner.ownerName}` : (slot.owner?.teamName ?? null), primary: action('trade_for', trades.here), more }
+    return { ...base, owner: slot.owner?.ownerName ? `@${slot.owner.ownerName}` : (slot.owner?.teamName ?? null), primary: action('trade_for', trades.here), more, filled: true }
   }
 
   const more: LeagueAction[] = [action('trade_away', tradeLink(linkLeague(slot)).here)]
@@ -97,10 +114,7 @@ export function cardForSlot(slot: LeagueSlot): LeagueActionCard {
   if (!bestBall) {
     const fix = lineupFixLink(linkLeague(slot))
     if (fix) {
-      const kind: LeagueActionKind = state === 'start' ? 'bench' : state === 'bench' ? 'start' : state === 'ir' ? 'activate' : 'lineup'
-      primary = action(kind, fix)
-      // A starter's sheet still offers the lineup under its plain name, for a slot change rather than a bench.
-      if (state === 'start') more.unshift(action('lineup', fix))
+      primary = action('lineup', fix)
     } else {
       // No verified lineup screen: the league's verified page, named as what it is.
       const page = handoffFor(linkLeague(slot), 'league')
@@ -111,8 +125,38 @@ export function cardForSlot(slot: LeagueSlot): LeagueActionCard {
   return { ...base, owner: null, primary, more }
 }
 
-/** A league where nobody has him — the claim. */
-export function cardForFree(row: FreeAgentBidRow): LeagueActionCard {
+/** The word on the button for each piece of advice that asks for a change. Everything else keeps "Set lineup". */
+const VERB: Partial<Record<LeagueAdvice['kind'], LeagueActionKind>> = {
+  takeOut: 'bench',
+  takeOutNobody: 'bench',
+  pickUp: 'bench',
+  startOther: 'bench',
+  startHim: 'start',
+  offIr: 'activate',
+}
+
+/** One of your leagues, once its advice is known. Without advice the card stays neutral. */
+function withAdvice(card: LeagueActionCard, row: LeagueCardAdvice | undefined): LeagueActionCard {
+  // Best ball has its own line and no lineup to set.
+  if (card.state === 'other' || card.bestBall || !row) return card
+  // The advice was worked out for `place`, so the card names the same one.
+  const said = { ...card, state: row.place, say: row.advice, doubt: row.doubt, filled: row.act }
+  // His game is on: no lineup button can work.
+  if (row.advice?.kind === 'started') return { ...said, primary: null, filled: false }
+  // Nobody on the bench can come in: the button makes the pickup the line above it names.
+  if (row.advice?.kind === 'pickUp' && row.link?.opens === 'add') {
+    const add: LeagueAction = { kind: 'add', who: row.advice.name, href: row.link.href, external: row.link.external, platformLabel: row.link.platform }
+    return { ...said, primary: add, more: card.primary ? [card.primary, ...card.more] : card.more }
+  }
+  const verb = row.act && row.advice ? VERB[row.advice.kind] : undefined
+  // A league whose lineup screen we cannot open keeps "Open league": the page there cannot start anyone.
+  if (!verb || card.primary?.kind !== 'lineup') return said
+  // A bench button's sheet still offers the lineup under its plain name, for a slot change instead.
+  return { ...said, primary: { ...card.primary, kind: verb }, more: verb === 'bench' ? [card.primary, ...card.more] : card.more }
+}
+
+/** A league where nobody has him — the claim. Adding a man who is ruled out is possible, not advised. */
+export function cardForFree(row: FreeAgentBidRow, ruledOut = false): LeagueActionCard {
   return {
     leagueId: row.leagueId,
     leagueName: row.leagueName,
@@ -122,20 +166,29 @@ export function cardForFree(row: FreeAgentBidRow): LeagueActionCard {
     bestBall: false,
     primary: row.claim ? action('add', row.claim) : null,
     more: [leagueHome(row.leagueId)],
+    say: ruledOut ? { kind: 'ruledOut' } : null,
+    filled: !ruledOut,
   }
 }
 
 const ORDER: Record<LeagueCardState, number> = { start: 0, bench: 1, ir: 2, taxi: 3, free: 4, other: 5 }
+/** The cards are a row you swipe, so a league of yours that needs a change comes before every settled one. */
+const rank = (c: LeagueActionCard): number => (c.filled && c.state !== 'free' && c.state !== 'other' ? -1 : ORDER[c.state])
 
 /**
- * Every card for the open player: yours first, then where he is free, then other managers'. `slots`
- * come already filtered and folded by the screen (OTHERS_FOLD_AFTER), so the cards and the table
- * show the same leagues.
+ * Every card for the open player: yours first (the ones that need a change leading), then where he is free,
+ * then other managers'. `slots` come already filtered and folded by the screen (OTHERS_FOLD_AFTER), so the
+ * cards and the table show the same leagues.
  */
-export function buildLeagueCards(slots: readonly LeagueSlot[], free: readonly FreeAgentBidRow[]): LeagueActionCard[] {
+export function buildLeagueCards(
+  slots: readonly LeagueSlot[],
+  free: readonly FreeAgentBidRow[],
+  known: { advice: ReadonlyMap<string, LeagueCardAdvice>; ruledOut: boolean },
+): LeagueActionCard[] {
   const held = new Set(slots.map((s) => s.leagueId))
-  return [...slots.map(cardForSlot), ...free.filter((f) => !held.has(f.leagueId)).map(cardForFree)].sort(
-    (a, b) => ORDER[a.state] - ORDER[b.state],
-  )
+  return [
+    ...slots.map((s) => withAdvice(cardForSlot(s), known.advice.get(s.leagueId))),
+    ...free.filter((f) => !held.has(f.leagueId)).map((f) => cardForFree(f, known.ruledOut)),
+  ].sort((a, b) => rank(a) - rank(b) || ORDER[a.state] - ORDER[b.state])
 }
 

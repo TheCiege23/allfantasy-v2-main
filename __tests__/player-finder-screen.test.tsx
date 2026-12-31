@@ -891,7 +891,8 @@ describe('Player Finder — legal bench swaps', () => {
   })
 
   it('keeps a locked recommended move in the list without its button, and says his own game has started in the banner', () => {
-    renderCore({ detail: { ...DETAIL, injury: { available: true, data: { status: 'Out', description: 'Ankle', reportedAt: null } } }, nowIso: KICKED_OFF })
+    // Questionable, not out: a man who is out is never recommended into a lineup (player-finder-button-advice.test.tsx).
+    renderCore({ detail: { ...DETAIL, injury: { available: true, data: { status: 'Questionable', description: 'Ankle', reportedAt: null } } }, nowIso: KICKED_OFF })
     // Kincaid (BUF) kicked off: the Dragons swap cannot be made.
     const moves = screen.getByRole('region', { name: 'Recommended moves' })
     const swap = within(moves).getByText(/Swap Ferguson out for Kincaid/).closest('li') as HTMLElement

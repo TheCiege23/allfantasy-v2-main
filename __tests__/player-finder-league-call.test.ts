@@ -41,6 +41,18 @@ describe('leagueCall', () => {
     expect(c).toMatchObject({ kind: 'sit', tone: 'bad', headline: 'Sit him — start Tucker Kraft', swap: { startId: 'ok', benchId: '10236' } })
   })
 
+  it('never names a replacement who will not play, whichever word the feed uses for it', () => {
+    const startWith = (injuryStatus: string | null) =>
+      leagueCall({
+        impact: impact({ replacements: { available: true, data: [opt({ playerId: 'only', name: 'Only Option', injuryStatus })] } }),
+        player: HIM, readinessTone: 'bad', kickoffs: KICKOFFS, nowIso: NOW,
+      }).swap?.startId ?? null
+    for (const word of ['Out', 'IR', 'Doubtful', 'Suspended', 'Suspension', 'Sus', 'PUP', 'NFI', '60-day IL', 'I.L.', 'Injured Reserve']) {
+      expect(startWith(word), word).toBeNull()
+    }
+    for (const word of [null, 'Active', 'Probable', 'Questionable', 'Day-To-Day']) expect(startWith(word), String(word)).toBe('only')
+  })
+
   it('can be swapped from here only when AllFantasy sets the lineup and the advice is to change it', () => {
     const replacements = { available: true, data: [opt({ playerId: 'ok', name: 'Tucker Kraft', delta: -1 })] } as LeagueImpact['replacements']
     const at = (o: Partial<LeagueImpact>, readinessTone: 'bad' | 'warn' | null) =>

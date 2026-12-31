@@ -118,7 +118,7 @@ export function composePlayerMoves(args: {
   kickoffs?: Kickoffs
   nowIso?: string | null
   playerTeam?: string | null
-  /** His club is not playing this week (a bye, or absent from the schedule): never recommend him INTO a lineup. */
+  /** He is not playing this week (a bye, absent from the schedule, or ruled out), or is playing right now: never recommend him INTO a lineup. */
   notPlaying?: boolean
 }): PlayerMove[] {
   const { playerName, injuryStatus, impact, freeAgents } = args

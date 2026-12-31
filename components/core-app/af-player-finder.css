@@ -5308,3 +5308,29 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ── A league card's one line of advice (LeagueActionCards.tsx, 2026-12-30) ── */
+.af-core .af-pf-lcard-say {
+  margin: 0;
+  color: var(--text2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.af-core .af-pf-sheet .af-pf-lcard-say {
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+.af-core .af-pf-lcard .af-pf-lcard-state {
+  font-size: 12px;
+}
+/* A long name, or Spanish, takes a second line instead of being cut off. */
+.af-core .af-pf-lcard .af-pf-lcard-go {
+  padding-block: 8px;
+  white-space: normal;
+}
+@media (max-width: 720px) {
+  /* The bottom bar sits over the sheet, and hid its last action. */
+  .af-core .af-pf-sheet {
+    padding-bottom: calc(16px + var(--af-tabbar-height, calc(56px + env(safe-area-inset-bottom, 0px))));
+  }
+}

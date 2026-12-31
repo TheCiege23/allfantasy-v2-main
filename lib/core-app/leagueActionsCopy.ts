@@ -15,6 +15,8 @@ export type LeagueActionsCopy = {
   state: (s: LeagueCardState, owner: string | null) => string
   bestBall: string
   nothingHere: string
+  /** On a league where he is free: he can be added, and he is not playing. */
+  ruledOut: string
   moreFor: (league: string) => string
   sheetTitle: (last: string, league: string) => string
   close: string
