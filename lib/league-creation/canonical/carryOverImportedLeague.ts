@@ -39,8 +39,8 @@ type CarriedFuturePicks = { copied: number; skippedUnmapped: number; skippedNotT
  * bought a 2027 1st arrived holding nothing and the seller was on the clock for it.
  *
  * Only rows that say something are copied: every team implicitly owns its own picks, so a row whose
- * holder is its original team is not a trade. A row naming a team that cannot be mapped is skipped
- * rather than guessed, and a season at or before the native horizon start is skipped because no
+ * holder is its original team is not a trade. An unmapped future trade blocks the transaction.
+ * A season before the native horizon start is skipped because no
  * native rookie draft will ever consume it. `skipDuplicates` on the
  * (leagueId, pickSeason, round, originalRosterId) key keeps a retried carryover from duplicating rows.
  */
