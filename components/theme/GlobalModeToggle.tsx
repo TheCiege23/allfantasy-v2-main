@@ -65,6 +65,11 @@ export function GlobalModeToggle() {
    *  legacy `/leagues/create` and `/create-league/v2` redirect but may flash on client. */
   if (pathname === '/create-league' || pathname.startsWith('/create-league/') || pathname === '/leagues/create') return null
 
+  /** 2026-12-30: a player page is one answer and one button, and on a phone this pill sat on both, and on the
+   *  reader's own leagues under them. The page carries the same switch in its top bar (PlayerAnswerPage), so a
+   *  signed-out visitor, who has no settings screen, keeps it. */
+  if (pathname.startsWith('/players/')) return null
+
   /*
    * `bottom-20` (80px) is clearance for a phone bottom bar, and on the marketing
    * landing page there is no bottom bar to clear — so it parked this pill in the

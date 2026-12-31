@@ -143,6 +143,35 @@ describe('a starter who will not play', () => {
   })
 })
 
+describe('the man it says to start may not play either', () => {
+  const hurt = (status: string | null, delta = 4) => impact({ replacements: { available: true, data: [bench('CeeDee Lamb', delta, { injuryStatus: status }), bench('Jaylen Warren', delta - 5)] } })
+
+  it.each(['Questionable', 'QUESTIONABLE', 'Q', 'Day-To-Day', 'Game-Time Decision'])('says so for "%s"', (status) => {
+    expect(only('ir', slot(), hurt(status))).toMatchObject({ advice: { kind: 'takeOut', start: 'CeeDee Lamb' }, doubt: 'CeeDee Lamb' })
+  })
+
+  it('says it wherever the advice names him', () => {
+    expect(only('clear', slot(), hurt('Questionable'))).toMatchObject({ advice: { kind: 'startOther', start: 'CeeDee Lamb', gain: '4.0' }, doubt: 'CeeDee Lamb' })
+    expect(only('questionable', slot(), hurt('Questionable', -1))).toMatchObject({ advice: { kind: 'keepReady', start: 'CeeDee Lamb' }, doubt: 'CeeDee Lamb' })
+  })
+
+  it('says nothing about a healthy man, or about another man on that bench', () => {
+    for (const status of [null, 'Active', 'Probable']) expect(only('ir', slot(), hurt(status)).doubt).toBeNull()
+    const other = impact({ replacements: { available: true, data: [bench('CeeDee Lamb', 4), bench('Jaylen Warren', 1, { injuryStatus: 'Questionable' })] } })
+    expect(only('ir', slot(), other)).toMatchObject({ advice: { start: 'CeeDee Lamb' }, doubt: null })
+    // Nobody to start is named here, so there is nobody to doubt.
+    expect(only('clear', slot(), hurt('Questionable', -2))).toMatchObject({ advice: { kind: 'keep' }, doubt: null })
+  })
+
+  it('is not sent to a viewer without AF Pro, because it is the name they do not get', () => {
+    for (const kind of ['ir', 'clear', 'questionable'] as const) {
+      const free = only(kind, slot(), hurt('Questionable'), { locked: true })
+      expect(free.doubt).toBeNull()
+      expect(JSON.stringify(free)).not.toContain('Lamb')
+    }
+  })
+})
+
 describe('a player who can play', () => {
   it('stays in, gives way to a better man on the bench, or replaces a weaker starter', () => {
     expect(only('clear', slot(), impact({ replacements: { available: true, data: [bench('Jaylen Warren', -2)] } })).advice).toEqual({ kind: 'keep' })

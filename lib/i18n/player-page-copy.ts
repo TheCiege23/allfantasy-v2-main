@@ -163,6 +163,8 @@ export const playerPageMessages = defineMessages({
         : ifPlays
           ? 'If he plays, he projects higher than one of your starters.'
           : `${team ? 'They project' : 'He projects'} higher than one of your starters.`,
+    /** About the man the advice says to start, when he may not play either. */
+    adviceDoubt: (name: string) => `${name} is questionable, so check again before his game.`,
     adviceOffIr: 'Move him off IR if you want him to play.',
     adviceKeepReady: (name: string) => `Keep him in, and have ${name} ready in case he is out.`,
     adviceKeepAlone: 'Keep him in for now. Nobody on your bench can come in.',
@@ -383,6 +385,7 @@ export const playerPageMessages = defineMessages({
         : ifPlays
           ? 'Si juega, proyecta más que uno de tus titulares.'
           : 'Proyecta más que uno de tus titulares.',
+    adviceDoubt: (name) => `${name} está en duda. Revisa otra vez antes de su partido.`,
     adviceOffIr: 'Sácalo de IR si quieres que juegue.',
     adviceKeepReady: (name) => `Déjalo de titular y ten listo a ${name} por si no juega.`,
     adviceKeepAlone: 'Déjalo de titular por ahora. Nadie en tu banca puede entrar.',
