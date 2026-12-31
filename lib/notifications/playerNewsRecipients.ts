@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma'
 import { normalizePlayerName } from '@/lib/team-abbrev'
 import { yahooRosterPlayerId } from '@/lib/league-import/yahoo/yahooRosterPlayerId'
+import { identityMapSleeperIdOf } from '@/lib/player-identity/identityMapSleeperColumn'
 import { hostedRosterSpotWhere } from '@/lib/notifications/hostedRosterAlerts'
 
 /**
@@ -72,7 +73,9 @@ export type ResolvedPlayerIdentity = {
   sport: string
   canonicalName: string
   currentTeam: string | null
+  /** NFL only. A basketball player's Sleeper id is `sleeperNbaId`; `importedRosterPlayerId` picks by sport. */
   sleeperId: string | null
+  sleeperNbaId: string | null
   rollingInsightsId: string | null
   apiSportsId: string | null
   espnId: string | null
@@ -99,6 +102,7 @@ const IDENTITY_SELECT = {
   canonicalName: true,
   currentTeam: true,
   sleeperId: true,
+  sleeperNbaId: true,
   rollingInsightsId: true,
   apiSportsId: true,
   espnId: true,
@@ -117,6 +121,7 @@ function toIdentity(r: Record<string, unknown>, fallbackName: string): ResolvedP
     canonicalName: s('canonicalName') ?? fallbackName,
     currentTeam: s('currentTeam'),
     sleeperId: s('sleeperId'),
+    sleeperNbaId: s('sleeperNbaId'),
     rollingInsightsId: s('rollingInsightsId'),
     apiSportsId: s('apiSportsId'),
     espnId: s('espnId'),
@@ -286,9 +291,13 @@ export type PlayerNewsRecipients = {
  * Yahoo is not in this table because `PlayerIdentityMap` has no Yahoo player-id column. Its rosters are still
  * searched: the import writes our own id for every player it could identify (`yahooRosterPlayerId`). One it could
  * not identify keeps Yahoo's key, and his manager is not told.
+ *
+ * 🛑 SLEEPER IS NOT IN THIS TABLE EITHER: ITS ID DEPENDS ON THE SPORT. Sleeper numbers each sport on its own, and
+ * the registry keeps the NBA ids in a column of their own. This read the football column for every sport, so no
+ * manager in a Sleeper NBA league was ever told. 2133 is Davante Adams in the NFL and Anthony Edwards in the NBA,
+ * so the column is picked by sport (`identityMapSleeperIdOf`) and the roster query below names the sport too.
  */
 const IMPORTED_PLATFORM_ID_FIELD: Record<string, keyof ResolvedPlayerIdentity> = {
-  sleeper: 'sleeperId',
   espn: 'espnId',
   fantrax: 'fantraxId',
   mfl: 'mflId',
@@ -298,6 +307,7 @@ const IMPORTED_PLATFORM_ID_FIELD: Record<string, keyof ResolvedPlayerIdentity> =
 /** The athlete's id as this platform's rosters write it, or null when he has none there. */
 export function importedRosterPlayerId(platform: string, identity: ResolvedPlayerIdentity): string | null {
   if (platform === 'yahoo') return yahooRosterPlayerId(identity.sport, identity)
+  if (platform === 'sleeper') return identityMapSleeperIdOf(identity, identity.sport)?.trim() || null
   const field = IMPORTED_PLATFORM_ID_FIELD[platform]
   return field ? identity[field]?.trim() || null : null
 }
@@ -442,9 +452,13 @@ export async function resolvePlayerNewsRecipients(
    * 73,883 NCAAF `SportsPlayer` rows carry a `sleeperId`, which is why the college ids are here
    * at all.
    *
-   * Hosted NBA, NHL and college basketball rosters hold Rolling Insights numbers instead. That id is
-   * asked for only inside leagues hosted here (`hostedRosterSpotWhere`), never in the list below: this
+   * Hosted NBA, NHL, college basketball and baseball rosters hold Rolling Insights numbers instead. That id
+   * is asked for only inside leagues hosted here (`hostedRosterSpotWhere`), never in the list below: this
    * table holds imported leagues too, where the same number is somebody else.
+   *
+   * ⚠ `sleeperNbaId` IS LEFT OUT ON PURPOSE. 40 of 419 hosted NBA spots hold a number that is another NBA
+   * player's Sleeper id. Sleeper NBA leagues are matched below, in `rosters`, which reaches every one of their
+   * managers; this table's copy of them marks 511 of 2,382 starters as benched (production, 2026-12-30).
    */
   const nativeIds = [identity.sleeperId, identity.cfbdId, identity.fantraxId].filter(
     (v): v is string => typeof v === 'string' && v.trim() !== '',

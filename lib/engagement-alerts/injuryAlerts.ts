@@ -153,7 +153,7 @@ export async function notifySyncedInjuries(sport: string, now = new Date()): Pro
          * player back healthy who out-projects a starter (with the swap). Everything else is the
          * in-app bell only. See lib/notifications/lineupImpactCopy.ts.
          */
-        const impacts = await resolveLineupImpacts({ userId, leagueIds, startingLeagueIds: starters, sport, sleeperId: identity.sleeperId,
+        const impacts = await resolveLineupImpacts({ userId, leagueIds, startingLeagueIds: starters, sport, sleeperId: importedRosterPlayerId('sleeper', identity),
           playerName: row.playerName, team, bucket: statusBucket(status), prior, now }).catch(() => [])
         const impactCopy = lineupImpactCopy(row.playerName, impacts)
         const lineup = impactCopy != null

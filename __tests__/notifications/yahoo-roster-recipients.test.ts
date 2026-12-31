@@ -36,7 +36,8 @@ beforeEach(() => {
 
 describe('importedRosterPlayerId', () => {
   it('spells a player the way each platform’s rosters do', () => {
-    const star = player('NBA', { sleeperId: '1', espnId: ' 22 ', rollingInsightsId: '812' })
+    // His Sleeper id is the NBA one; `sleeperId` is the football column and never his.
+    const star = player('NBA', { sleeperId: '9', sleeperNbaId: '1', espnId: ' 22 ', rollingInsightsId: '812' })
     expect(['sleeper', 'espn', 'fantrax', 'yahoo', 'cbs'].map((p) => importedRosterPlayerId(p, star))).toEqual([
       '1', '22', null, 'rolling_insights:812', null,
     ])
