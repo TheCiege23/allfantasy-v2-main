@@ -345,7 +345,7 @@ export async function answerSportsQuestionFromSearch(
 ): Promise<LiveSportsAnswer | null> {
   if (publicEvent ? question.trim().length < 8 || isPrivateSportsEventQuestion(question) : !isSearchableSportsQuestion(question)) return null
   const system = publicEvent
-    ? [SYSTEM_PROMPT, publicSportsEventEvidenceRules(publicEvent.event, publicEvent.locale)].join('\n')
+    ? [SYSTEM_PROMPT, 'Reference UTC time '+new Date().toISOString()+'. Use the user-specified timezone if given. Include the source date for each event.', publicSportsEventEvidenceRules(publicEvent.event, publicEvent.locale)].join('\n')
     : SYSTEM_PROMPT
   const result = hasAnthropicKey() ? await answerWithClaude(question, system) : await answerWithGrok(question, system, Boolean(publicEvent))
   return result?.text.includes(NO_VERIFIED_PUBLIC_EVENT) ? null : result

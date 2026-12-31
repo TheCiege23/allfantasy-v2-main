@@ -51,7 +51,7 @@ type ChimmyQuestionOutcome =
   | `http_${number}`
 
 type ResponseBody = {
-  meta?: { portfolio?: { status?: unknown } }
+  meta?: { readStatus?: string; portfolio?: { status?: unknown } }
   code?: unknown
   upgradeRequired?: unknown
   preview?: { canSpend?: unknown } | null
@@ -59,6 +59,8 @@ type ResponseBody = {
 
 export function questionOutcome(status: number, body: ResponseBody): ChimmyQuestionOutcome {
   if (status >= 200 && status < 300) {
+    if (body?.meta?.readStatus === 'blocked') return 'needs_context'
+    if (body?.meta?.readStatus === 'unavailable') return 'partial_answer'
     if (body?.meta?.portfolio?.status === 'blocked') return 'needs_context'
     if (body?.meta?.portfolio?.status === 'partial') return 'partial_answer'
     return body?.upgradeRequired === true ? 'upgrade_required' : 'answered'

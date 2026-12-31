@@ -585,6 +585,13 @@ export async function buildDraftContext(
     }
   }
 
+  // Suppress recommendations if the draft moved during the OS reads.
+  if (!paused && !isAuction) {
+    const verified = await prisma.draftPick.count({ where: { sessionId: session.id } }).catch(() => null)
+    if (verified !== madeCount) return 'The draft board changed or could not be verified. Refresh the board before recommending a pick. Do not name a target.'
+    lines.push('Board checked at '+new Date().toISOString()+' after '+madeCount+' picks. Re-read before any queue change.')
+  }
+
   lines.push(
     'RULES: use ONLY the picks above when saying who has been taken. AllFantasy never makes a pick for the user — recommend, then point them at their draft room.',
   )

@@ -356,7 +356,7 @@ export const CHIMMY_TOOL_SPECS = [
     type: 'function' as const,
     function: {
       name: 'get_league_standings',
-      description:
+      description: 'For competitive parity, use only the measured spreads on complete standings. Commissioner health requires get_league_health. ' +
         "Current standings for the league the user is asking about. Use when the question involves records, rank, who is winning, or playoff position. Returns a sentence saying so if no standings are stored.",
       parameters: { type: 'object', properties: {}, required: [] },
     },

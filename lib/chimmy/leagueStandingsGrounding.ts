@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { paritySummary } from './intelligence'
 import { prisma } from '@/lib/prisma'
 import { sanitizeUntrusted } from '@/lib/chimmy/sanitizeUntrusted'
 
@@ -121,9 +122,11 @@ export async function buildLeagueStandingsContext(
    * because the two diverge exactly when it matters most — a big league — and
    * the divergence used to be invisible.
    */
+  let verifiedSize = false
   let totalTeams = rows.length
   try {
     totalTeams = await prisma.redraftRoster.count({ where: { seasonId: season.id } })
+    verifiedSize = totalTeams === rows.length
   } catch {
     /* Keep rows.length, but then we must not claim it is the league size. */
     totalTeams = rows.length
@@ -204,6 +207,7 @@ export async function buildLeagueStandingsContext(
   }
 
   if (complete && sorted.length > 1) {
+    if (verifiedSize) lines.push(paritySummary(rows))
     const leader = sorted[0]!
     const topScorer = [...rows].sort((a, b) => b.pointsFor - a.pointsFor)[0]!
     const toughest = [...rows].sort((a, b) => b.pointsAgainst - a.pointsAgainst)[0]!

@@ -207,6 +207,7 @@ type ChatTurn = {
   portfolioState?: import("@/lib/chimmy/portfolio/types").PortfolioState | null
   followUps?: string[] | null
   /** What this answer did to the plan's included answers, when the caller's plan includes Chimmy. */
+  helpTopic?: string
   plan?: ChimmyPlanAllowanceView | null
   /**
    * Set only on a delivered answer — never on a refusal, a carried turn or an error — and it is
@@ -420,7 +421,21 @@ function PlayerChips({ players }: { players: ChimmyPlayerCard[] }) {
  * one of the two gets you half an evidence block and no way to tell that is
  * what happened.
  */
+function ChimmyHelpLinks({topic}: {topic: string}) {
+  const tabs = ['profile','security','connected','legacy','notifications','account','billing']
+  const storeRestricted = isInIosAppWithoutIapClient()
+  if (storeRestricted && (topic === 'billing' || topic === 'tokens')) return null
+  const href = topic === 'briefing' ? '/core/notifications' : tabs.includes(topic) ? '/settings?tab='+topic : topic === 'settings' ? '/settings'
+    : topic === 'career' ? '/core/career' : topic === 'tokens' ? '/tokens' : topic === 'support' ? '/support' : null
+  if (!href) return null
+  return <div className="af-cm-outofanswers-actions">
+    <a className="af-cm-outofanswers-btn" href={href}>Open {topic === 'briefing' ? 'notifications' : topic === 'connected' ? 'connected accounts' : topic}</a>
+    {(topic === 'tokens' || topic === 'billing') && <a className="af-cm-outofanswers-btn" href="/upgrade">Compare plans</a>}
+  </div>
+}
+
 type ChimmyEnvelope = {
+  helpTopic?: string
   analysisPreview?: unknown
   response?: string
   error?: string
@@ -831,7 +846,8 @@ export function ChimmyPanel({
           if (homeSignals) form.append('homeSignals', homeSignals)
           if (pageSurface) form.append('coreSurface', pageSurface)
           /* Page-only context (see the props). Neither is ever set by the drawer. */
-          if (source) form.append('source', source)
+          form.set('chimmyVisibility', publicMode ? 'public' : 'private')
+      if (source) form.append('source', source)
           if (sport && !scopeId) form.append('sport', sport)
           for (const [key, value] of Object.entries(linkContext ?? {})) {
             if (value !== null) form.append(key, String(value))
@@ -1045,6 +1061,7 @@ export function ChimmyPanel({
             id: newTurnId('chimmy'),
             role: 'chimmy',
             text: answer,
+            helpTopic: payload.helpTopic,
             isPublic: publicMode,
             handoff,
             /*
@@ -1350,6 +1367,7 @@ export function ChimmyPanel({
               ) : t.role === 'chimmy' ? (
                 <>
                   <ChimmyRichText text={t.text} className="af-cm-turn-text af-cm-rich" />
+                  {t.helpTopic && <ChimmyHelpLinks topic={t.helpTopic} />}
                   {readChimmyGif(t.gif) ? <ChimmyGif gif={readChimmyGif(t.gif)!} /> : null}
                   {readProUpsell(t.proUpsell).length > 0 ? <ChimmyProUpsell tools={readProUpsell(t.proUpsell)} /> : null}
                 </>
