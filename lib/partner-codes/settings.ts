@@ -37,7 +37,10 @@ export type PartnerSettings = {
   storeFeePercent: number
   /** Stop paying on a subscriber after this many months of their payments. null = no limit. */
   commissionCapMonths: number | null
-  /** Paid subscribers needed before cash commission starts. */
+  /**
+   * Paid subscribers needed before cash commission starts. 1 = from the first one, and their first
+   * payment counts (owner's decision 2026-12-31). See `cashFromFirstPayment` in meters.ts.
+   */
   cashThresholdPaidSubs: number
   /** Paid subscribers needed for free AF Supreme. */
   freeSupremePaidSubs: number
@@ -75,7 +78,7 @@ export const DEFAULT_PARTNER_SETTINGS: PartnerSettings = {
   commissionBasis: 'net',
   storeFeePercent: 15,
   commissionCapMonths: null,
-  cashThresholdPaidSubs: 10,
+  cashThresholdPaidSubs: 1,
   freeSupremePaidSubs: 10,
   freeCommissionerActiveUsers: 15,
   freeSupremeActiveUsers: 50,
@@ -84,7 +87,7 @@ export const DEFAULT_PARTNER_SETTINGS: PartnerSettings = {
   activeMinDays: 4,
   activeWindowDays: 28,
   paymentClearDays: 30,
-  minPayoutCents: 2500,
+  minPayoutCents: 1000,
   autoSendMaxCents: 0,
   maxCodeChangesPerYear: 2,
 }

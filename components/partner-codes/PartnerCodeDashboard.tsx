@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { PartnerDashboard } from '@/lib/partner-codes/dashboard'
+import { cashFromFirstPayment } from '@/lib/partner-codes/meters'
 import { SHARE_FORMATS, SHARE_LOOKS, shareMessage, type ShareFormatKey, type ShareLookKey } from '@/lib/partner-codes/shareLooks'
 import { LandingStoreBadges } from '@/components/core-app/screens/LandingStoreBadges'
 
@@ -42,7 +43,7 @@ export function PartnerCodeDashboard({ initial, demo, imageBase = '/api/partner-
               <Meters c={c} s={s} />
             </div>
             <Rewards c={c} s={s} />
-            <Earnings c={c} />
+            <Earnings c={c} s={s} />
             <div className="grid gap-6 lg:grid-cols-2">
               <Mix c={c} />
               <Statements c={c} s={s} demo={demo} />
@@ -60,11 +61,16 @@ type C = NonNullable<PartnerDashboard['code']>
 
 function Headline({ c, s }: { c: C; s: S }) {
   const toCash = Math.max(0, s.cashThresholdPaidSubs - c.paidSubs)
+  // Cash can be on before anyone counts on the meter: a payment takes 30 days to clear.
+  const payers = c.paidSubs + c.pendingPaid
+  const whoPays = payers === 1 ? 'your 1 paid subscriber pays' : payers > 1 ? `your ${n(payers)} paid subscribers pay` : 'your paid subscribers pay'
   const title = c.cashOn
     ? `You've earned ${money(c.earnings.thisMonthCents)} this month`
-    : `${n(toCash)} more paid ${toCash === 1 ? 'subscriber' : 'subscribers'} to start earning ${s.commissionPercent}% cash`
+    : cashFromFirstPayment(s)
+      ? `Earn ${s.commissionPercent}% cash from your first paid subscriber`
+      : `${n(toCash)} more paid ${toCash === 1 ? 'subscriber' : 'subscribers'} to start earning ${s.commissionPercent}% cash`
   const sub = c.cashOn
-    ? `${s.commissionPercent}% of what your ${n(c.paidSubs)} paid subscribers pay. Statements go out each month after review.`
+    ? `${s.commissionPercent}% of what ${whoPays}, after fees. Statements go out each month after review.`
     : c.freePlan !== 'none'
       ? `You already have ${c.freePlan === 'supreme' ? 'AF Supreme' : 'AF Commissioner'} free. Keep sharing your link.`
       : `Friends get ${s.discountPercent}% off their first ${s.discountMonths} months when they subscribe on the web with your code.`
@@ -138,7 +144,9 @@ function ClaimCode({ onClaimed, settings, demo }: { onClaimed: () => void; setti
   return (
     <section className={`${card} max-w-xl`} aria-labelledby="claim-h">
       <h1 id="claim-h" className="text-[28px] font-extrabold tracking-tight">Make your Partner Code</h1>
-      <p className="mt-1.5 text-[#c7cbe6]">Friends who join with it get {settings.discountPercent}% off their first {settings.discountMonths} months on the web. You unlock free plans, then {settings.commissionPercent}% cash, as your people join.</p>
+      <p className="mt-1.5 text-[#c7cbe6]">Friends who join with it get {settings.discountPercent}% off their first {settings.discountMonths} months on the web. {cashFromFirstPayment(settings)
+        ? <>You earn {settings.commissionPercent}% cash from your first paid subscriber, and free plans as more people join.</>
+        : <>You unlock free plans, then {settings.commissionPercent}% cash, as your people join.</>}</p>
       <label htmlFor="pc-code" className="mt-5 block text-sm font-bold">Your code</label>
       <input
         id="pc-code"
@@ -245,21 +253,33 @@ function Bar({ value, max, pending, labelText }: { value: number; max: number; p
 }
 
 function Meters({ c, s }: { c: C; s: S }) {
+  // When cash starts with the first payment there is no climb to it, so both bars show the next reward
+  // and the heading names it once.
+  const cashFirst = cashFromFirstPayment(s)
+  const paidBar = cashFirst ? s.freeSupremePaidSubs : s.cashThresholdPaidSubs
+  const paidNote = cashFirst
+    ? c.paidSubs >= paidBar ? '· reached' : `of ${n(paidBar)}`
+    : c.cashOn ? '· cash is on' : `of ${n(paidBar)} for cash`
+  const activeNote = c.activeUsers >= s.freeSupremeActiveUsers
+    ? cashFirst ? '· reached' : '· AF Supreme level'
+    : `of ${n(s.freeSupremeActiveUsers)}${cashFirst ? '' : ' for AF Supreme'}`
   return (
     <section className={`${card} flex flex-col gap-5`} aria-labelledby="meters-h">
-      <h2 id="meters-h" className={label}>Your two meters</h2>
+      <h2 id="meters-h" className={label}>{cashFirst ? 'Two ways to get AF Supreme free' : 'Your two meters'}</h2>
       <div className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between gap-2">
           <span className="font-bold">Paid subscribers</span>
-          <span className="text-[#c7cbe6]"><strong className="text-xl text-white">{n(c.paidSubs)}</strong> {c.cashOn ? '· cash is on' : `of ${n(s.cashThresholdPaidSubs)} for cash`}</span>
+          <span className="text-[#c7cbe6]"><strong className="text-xl text-white">{n(c.paidSubs)}</strong> {paidNote}</span>
         </div>
-        <Bar value={c.paidSubs} max={s.cashThresholdPaidSubs} pending={c.pendingPaid} labelText={`Paid subscribers toward ${s.cashThresholdPaidSubs}`} />
-        <p className="text-[13px] text-[#a3a8c9]">{c.pendingPaid ? `${n(c.pendingPaid)} more count once their first payment is 30 days old.` : 'A subscriber counts once their first payment is 30 days old.'}</p>
+        <Bar value={c.paidSubs} max={paidBar} pending={c.pendingPaid} labelText={`Paid subscribers toward ${paidBar}`} />
+        <p className="text-[13px] text-[#a3a8c9]">{cashFirst
+          ? `Cash starts with each person's first payment. They count here once it is 30 days old${c.pendingPaid ? ` (${n(c.pendingPaid)} waiting)` : ''}.`
+          : c.pendingPaid ? `${n(c.pendingPaid)} more ${c.pendingPaid === 1 ? 'counts' : 'count'} once their first payment is 30 days old.` : 'A subscriber counts once their first payment is 30 days old.'}</p>
       </div>
       <div className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between gap-2">
           <span className="font-bold">Active users</span>
-          <span className="text-[#c7cbe6]"><strong className="text-xl text-white">{n(c.activeUsers)}</strong> {c.activeUsers >= s.freeSupremeActiveUsers ? '· AF Supreme level' : `of ${n(s.freeSupremeActiveUsers)} for AF Supreme`}</span>
+          <span className="text-[#c7cbe6]"><strong className="text-xl text-white">{n(c.activeUsers)}</strong> {activeNote}</span>
         </div>
         <Bar value={c.activeUsers} max={s.freeSupremeActiveUsers} labelText={`Active users toward ${s.freeSupremeActiveUsers}`} />
         <p className="text-[13px] text-[#a3a8c9]">Free or paid, anyone who joined with your code and opens AllFantasy on 4+ days a month.</p>
@@ -269,11 +289,13 @@ function Meters({ c, s }: { c: C; s: S }) {
 }
 
 function Rewards({ c, s }: { c: C; s: S }) {
-  const rungs = [
+  const cash = { at: `${s.cashThresholdPaidSubs} paid`, title: `${s.commissionPercent}% cash every month`, on: c.cashOn, body: cashFromFirstPayment(s) ? 'From their first payment, after fees.' : 'Of what your subscribers pay, after fees.' }
+  const free = [
     { at: `${s.freeCommissionerActiveUsers} active`, title: 'AF Commissioner free', on: c.freePlan === 'commissioner' || c.freePlan === 'supreme', body: `Held for ${s.rewardHoldDays} days.` },
     { at: `${s.freeSupremeActiveUsers} active`, title: 'AF Supreme free', on: c.freePlan === 'supreme', body: `Or ${s.freeSupremePaidSubs} paid subscribers.` },
-    { at: `${s.cashThresholdPaidSubs} paid`, title: `${s.commissionPercent}% cash every month`, on: c.cashOn, body: 'Of what your subscribers pay, after fees.' },
   ]
+  // The closest one comes first.
+  const rungs = cashFromFirstPayment(s) ? [cash, ...free] : [...free, cash]
   return (
     <section className={`${card} flex flex-col gap-4`} aria-labelledby="rewards-h">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -296,11 +318,11 @@ function Rewards({ c, s }: { c: C; s: S }) {
   )
 }
 
-function Earnings({ c }: { c: C }) {
+function Earnings({ c, s }: { c: C; s: S }) {
   const stats = [
-    { k: 'This month', v: money(c.earnings.thisMonthCents), note: c.cashOn ? 'Before refunds' : 'Starts when cash unlocks' },
+    { k: 'This month', v: money(c.earnings.thisMonthCents), note: c.cashOn ? 'Before refunds' : cashFromFirstPayment(s) ? 'Starts with your first paid subscriber' : 'Starts when cash unlocks' },
     { k: 'Lifetime earned', v: money(c.earnings.lifetimeCents), note: 'All months' },
-    { k: 'Paid to you', v: money(c.earnings.paidOutCents), note: `${c.payouts.filter((p) => p.status === 'paid').length} payouts` },
+    { k: 'Paid to you', v: money(c.earnings.paidOutCents), note: ((k) => `${k} ${k === 1 ? 'payout' : 'payouts'}`)(c.payouts.filter((p) => p.status === 'paid').length) },
     { k: 'People who joined', v: n(c.signups), note: 'With your code' },
   ]
   return (
@@ -411,7 +433,7 @@ function Statements({ c, s, demo }: { c: C; s: S; demo: boolean }) {
         </div>
       ) : (
         <p className="mt-3 rounded-xl border border-dashed border-[#3b3f6e] bg-[#0a0e1a] p-4 text-[#c7cbe6]">
-          Statements start the month after cash unlocks. Balances under {money(s.minPayoutCents)} roll over.
+          {cashFromFirstPayment(s) ? 'Your first statement comes once a payment is 30 days old.' : 'Statements start the month after cash unlocks.'} Balances under {money(s.minPayoutCents)} roll over.
         </p>
       )}
     </section>

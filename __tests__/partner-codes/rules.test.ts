@@ -13,12 +13,14 @@ import {
   yearlyDiscountCents,
   type LedgerSlice,
 } from '@/lib/partner-codes/money'
-import { countMeters, paymentEarnsCommission, shouldUnlockCash, stepLevel, stepRewards, EMPTY_LEVEL } from '@/lib/partner-codes/meters'
+import { cashFromFirstPayment, countMeters, paymentEarnsCommission, shouldUnlockCash, stepLevel, stepRewards, EMPTY_LEVEL } from '@/lib/partner-codes/meters'
 import { checkCodeShape, normalizeCode } from '@/lib/partner-codes/code'
 import { flagReasons, refuseRedemption } from '@/lib/partner-codes/fraud'
 
 // The checks in the brief run on the GROSS basis with no fees.
 const GROSS: PartnerSettings = { ...DEFAULT_PARTNER_SETTINGS, commissionBasis: 'gross' }
+/** A program whose cash bar is a real climb, so the bar rules stay covered now that the default is one. */
+const BAR_10: PartnerSettings = { ...GROSS, cashThresholdPaidSubs: 10 }
 const PRO = 999
 const COMMISH = 1499
 const SUPREME = 1999
@@ -91,15 +93,22 @@ describe('commission amounts (gross basis, no fees)', () => {
 
 describe('when cash starts', () => {
   it('below the paid-subscriber bar → $0, at the bar → on', () => {
-    expect(shouldUnlockCash(null, GROSS.cashThresholdPaidSubs - 1, GROSS)).toBe(false)
-    expect(shouldUnlockCash(null, GROSS.cashThresholdPaidSubs, GROSS)).toBe(true)
-    expect(shouldUnlockCash(day('2026-10-01'), 50, GROSS)).toBe(false) // already on, stays on
+    expect(shouldUnlockCash(null, 9, BAR_10)).toBe(false)
+    expect(shouldUnlockCash(null, 10, BAR_10)).toBe(true)
+    expect(shouldUnlockCash(day('2026-10-01'), 50, BAR_10)).toBe(false) // already on, stays on
   })
-  it('only payments after the unlock moment earn — no back pay', () => {
+  it('with a bar above one, only payments after the unlock moment earn — no back pay', () => {
     const unlocked = day('2026-11-10')
-    expect(paymentEarnsCommission(day('2026-11-09'), unlocked)).toBe(false)
-    expect(paymentEarnsCommission(day('2026-11-10'), unlocked)).toBe(true)
-    expect(paymentEarnsCommission(day('2026-11-11'), null)).toBe(false)
+    expect(paymentEarnsCommission(day('2026-11-09'), unlocked, BAR_10)).toBe(false)
+    expect(paymentEarnsCommission(day('2026-11-10'), unlocked, BAR_10)).toBe(true)
+    expect(paymentEarnsCommission(day('2026-11-11'), null, BAR_10)).toBe(false)
+  })
+  it('by default cash starts with the first paid subscriber, and their first payment earns', () => {
+    expect(DEFAULT_PARTNER_SETTINGS.cashThresholdPaidSubs).toBe(1)
+    expect(cashFromFirstPayment(DEFAULT_PARTNER_SETTINGS)).toBe(true)
+    expect(cashFromFirstPayment(BAR_10)).toBe(false)
+    // Nobody has cleared 30 days yet, so cash has not been "unlocked" by the meter. It earns anyway.
+    expect(paymentEarnsCommission(day('2026-11-11'), null, DEFAULT_PARTNER_SETTINGS)).toBe(true)
   })
 })
 
@@ -139,7 +148,8 @@ describe('monthly statement', () => {
     expect(buildPayout({ entriesMillicents: [99_900_000], hasTaxForm: true, settings: GROSS })).toEqual({ kind: 'payout', totalCents: 99_900, status: 'pending_review', heldReason: null })
   })
   it('rolls over under the minimum, and a negative balance carries forward without a bill', () => {
-    expect(buildPayout({ entriesMillicents: [1_000_000], hasTaxForm: true, settings: GROSS })).toMatchObject({ kind: 'none', reason: 'below_minimum' })
+    expect(buildPayout({ entriesMillicents: [999_000], hasTaxForm: true, settings: GROSS })).toMatchObject({ kind: 'none', reason: 'below_minimum' })
+    expect(buildPayout({ entriesMillicents: [1_000_000], hasTaxForm: true, settings: GROSS })).toMatchObject({ kind: 'payout', totalCents: 1000 })
     expect(buildPayout({ entriesMillicents: [100_000, -5_000_000], hasTaxForm: true, settings: GROSS })).toMatchObject({ kind: 'none', reason: 'negative_balance' })
   })
   it('a run on Dec 1 closes November', () => {

@@ -29,8 +29,8 @@ export default function PartnerProgramTermsBody() {
         </p>
         <p>
           In short: you share your code, friends who subscribe on the web save 10% for their first 3
-          months, and as people join with your code you unlock free AllFantasy plans and then a 10% cash
-          commission on what your paid subscribers pay us.
+          months, you earn a 10% cash commission on what your paid subscribers pay us, starting with the
+          first one, and you unlock free AllFantasy plans as more people join with your code.
         </p>
       </section>
 
@@ -114,7 +114,7 @@ export default function PartnerProgramTermsBody() {
       <section id="partner-section-5">
         <h2>5. Cash commission</h2>
         <ul>
-          <li><strong>When it starts.</strong> Once you have 10 paid subscribers, you earn commission on payments those subscribers make from then on.</li>
+          <li><strong>When it starts.</strong> With the first person who joins with your code and pays for a subscription, starting with their first payment. You do not need a minimum number of subscribers.</li>
           <li>
             <strong>How much.</strong> 10% of what each of your subscribers pays us, after any discount and
             refund, and minus the fee to process the payment: the card processor&apos;s fee for web payments, or
@@ -134,7 +134,7 @@ export default function PartnerProgramTermsBody() {
       <section id="partner-section-6">
         <h2>6. Statements and payouts</h2>
         <ul>
-          <li>We prepare a statement each month for the month before. Balances under $25 roll over to the next month.</li>
+          <li>We prepare a statement each month for the month before. Balances under $10 roll over to the next month.</li>
           <li>
             To be paid, you set up a payout account through Stripe from your Partner Code page and give Stripe the
             bank and tax information it asks for. Until you do, your earnings are held, not lost.
@@ -177,7 +177,7 @@ export default function PartnerProgramTermsBody() {
           <li>We may suspend or end your participation, or your code, if you breach these Partner Terms or the Terms of Service, or for any reason with 30 days&apos; notice.</li>
           <li>
             If you leave, or we end your participation for a reason other than a breach, we pay cleared commission
-            you earned before the end date with the next statement, even if it is under $25. If we end it for a
+            you earned before the end date with the next statement, even if it is under $10. If we end it for a
             breach, we may withhold commission connected to the breach. Free plans end when your participation
             ends.
           </li>

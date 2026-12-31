@@ -41,7 +41,9 @@ export const LEGAL_LAST_UPDATED_BY_PAGE = {
   mission: "March 2026",
   noGamblingPolicy: "November 2026",
   // Commissioner Partner Program Terms (/commissioner-partners/terms), first published 2026-11-24.
-  partnerTerms: "November 24, 2026",
+  // Jan 1 2027: cash starts with the first paid subscriber and the minimum payout is $10 (owner's decision
+  // 2026-12-31). Both changes give commissioners more, so Section 9's 30-day notice does not apply.
+  partnerTerms: "January 1, 2027",
 } as const
 
 export type LegalPageKey = keyof typeof LEGAL_LAST_UPDATED_BY_PAGE

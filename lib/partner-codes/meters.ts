@@ -109,14 +109,30 @@ export function stepRewards(
 }
 
 /**
+ * A bar of one paid subscriber means cash starts WITH the first payment, not after it.
+ *
+ * 🛑 Without this, "from your first paid subscriber" would be a false promise: the meter only counts
+ * someone once their payment is 30 days old, and payments made before the unlock never earn. So the
+ * first person's first payment would pay nothing, and a yearly plan would pay nothing for a year.
+ */
+export function cashFromFirstPayment(s: Pick<PartnerSettings, 'cashThresholdPaidSubs'>): boolean {
+  return s.cashThresholdPaidSubs <= 1
+}
+
+/**
  * Cash turns on once, the first time the paid meter reaches the bar, and only
  * payments made after that moment earn (no back pay). It does not turn off when
  * the count dips — subscribers who leave simply stop earning.
+ *
+ * With a bar of one there is nothing to wait for: every payment earns, and the ledger turns cash on
+ * when it records the first (lib/partner-codes/ledger.ts). Nothing is paid out early either way: a
+ * statement only takes payments that are `paymentClearDays` old and not flagged or refunded.
  */
 export function shouldUnlockCash(cashUnlockedAt: Date | null, paidSubs: number, s: PartnerSettings): boolean {
   return cashUnlockedAt == null && paidSubs >= s.cashThresholdPaidSubs
 }
 
-export function paymentEarnsCommission(paidAt: Date, cashUnlockedAt: Date | null): boolean {
+export function paymentEarnsCommission(paidAt: Date, cashUnlockedAt: Date | null, s: Pick<PartnerSettings, 'cashThresholdPaidSubs'>): boolean {
+  if (cashFromFirstPayment(s)) return true
   return cashUnlockedAt != null && paidAt.getTime() >= cashUnlockedAt.getTime()
 }

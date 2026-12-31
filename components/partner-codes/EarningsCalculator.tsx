@@ -82,7 +82,7 @@ export function EarningsCalculator({ settings: s, prices }: { settings: PartnerS
           <span className="text-sm text-[#a3a8c9]">You'd earn each month</span>
           <span className="text-[44px] font-extrabold leading-tight text-white">{money(r.monthlyCommission)}</span>
           <span className={`text-sm font-semibold ${r.cashOn ? 'text-emerald-400' : 'text-purple-200'}`}>
-            {r.cashOn ? `${s.commissionPercent}% of about ${money(r.revenue)} a month, after fees` : `${s.cashThresholdPaidSubs - paid} more paid subscribers to start cash`}
+            {r.cashOn ? `${s.commissionPercent}% of about ${money(r.revenue)} a month, after fees` : s.cashThresholdPaidSubs <= 1 ? 'Starts with your first paid subscriber' : s.cashThresholdPaidSubs - paid === 1 ? '1 more paid subscriber to start cash' : `${s.cashThresholdPaidSubs - paid} more paid subscribers to start cash`}
           </span>
         </div>
         <div className="flex flex-col gap-1 rounded-2xl border border-[#2a2f5a] bg-[#0a0e1a] p-5">

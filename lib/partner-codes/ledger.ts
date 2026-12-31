@@ -3,6 +3,7 @@ import type Stripe from 'stripe'
 import { prisma } from '@/lib/prisma'
 import { invoiceSubscriptionId, resolveUserIdFromStripeCustomerId } from '@/lib/subscription/webhookHandlers'
 import { getMonetizationCatalog } from '@/lib/monetization/catalog'
+import { findStripeCustomerIdForUser } from '@/lib/monetization/stripeCustomerForUser'
 import { isPartnerCodesEnabled } from './flags'
 import { loadPartnerSettings } from './service'
 import {
@@ -13,7 +14,7 @@ import {
   withinCommissionCap,
   type LedgerSlice,
 } from './money'
-import { paymentEarnsCommission } from './meters'
+import { cashFromFirstPayment, paymentEarnsCommission } from './meters'
 import { flagReasons, SHARED_CARD_LIMIT } from './fraud'
 
 /**
@@ -65,6 +66,25 @@ async function chargeFactsForInvoice(stripe: Stripe, invoiceId: string): Promise
   return { chargeId: null, feeCents: 0, cardFingerprint: null }
 }
 
+/**
+ * Is this the code owner's own card? The Partner Terms (section 7) say we check, and with cash from the
+ * first paid subscriber a second account on your own card would otherwise pay you back 10% of your own
+ * bill. A match only FLAGS the sign-up for an admin. A Stripe problem answers "no" and never blocks the
+ * payment from being recorded.
+ */
+async function isOwnersCard(stripe: Stripe, ownerUserId: string, fingerprint: string | null): Promise<boolean> {
+  if (!fingerprint) return false
+  try {
+    const customer = await findStripeCustomerIdForUser(ownerUserId)
+    if (!customer) return false
+    const cards = await stripe.paymentMethods.list({ customer, type: 'card', limit: 100 })
+    return cards.data.some((m) => m.card?.fingerprint === fingerprint)
+  } catch (error) {
+    console.warn('[partner-codes] owner card check skipped', { message: (error as Error)?.message })
+    return false
+  }
+}
+
 async function invoiceIdForPaymentIntent(stripe: Stripe, paymentIntentId: string | null): Promise<string | null> {
   if (!paymentIntentId) return null
   const payments = await stripe.invoicePayments.list({
@@ -88,11 +108,18 @@ export async function recordPartnerInvoicePaid(stripe: Stripe, invoice: Stripe.I
   if (!userId) return 'no_user'
 
   // Cheap pre-checks before any extra Stripe calls.
-  const referral = await prisma.partnerReferral.findUnique({ where: { userId }, select: { seenPaymentRefs: true } })
+  const referral = await prisma.partnerReferral.findUnique({
+    where: { userId },
+    select: { seenPaymentRefs: true, cardFingerprint: true, partnerCode: { select: { ownerUserId: true } } },
+  })
   if (!referral) return 'not_referred'
   if (referral.seenPaymentRefs.includes(invoice.id!)) return 'duplicate'
 
   const facts = await chargeFactsForInvoice(stripe, invoice.id!)
+  // Once per subscriber, on the first card we see, like the shared-card check below.
+  const matchesOwnerCard = referral.cardFingerprint
+    ? false
+    : await isOwnersCard(stripe, referral.partnerCode.ownerUserId, facts.cardFingerprint)
   const line = invoice.lines?.data?.[0] as unknown as { pricing?: { price_details?: { price?: unknown } }; price?: unknown } | undefined
   const priceId = idOf(line?.pricing?.price_details?.price) ?? idOf(line?.price)
   const plan = priceId ? planForPrice(priceId) : undefined
@@ -108,6 +135,7 @@ export async function recordPartnerInvoicePaid(stripe: Stripe, invoice: Stripe.I
     platform: 'web',
     stripe: { customerId, subscriptionId },
     cardFingerprint: facts.cardFingerprint,
+    matchesOwnerCard,
   })
 }
 
@@ -132,11 +160,13 @@ export type PartnerPayment = {
   /** Apple original transaction id or the Google purchase-token hash: one subscription across renewals. */
   storeSubscriptionRef?: string
   cardFingerprint?: string | null
+  /** The card belongs to the person whose code this is. */
+  matchesOwnerCard?: boolean
 }
 
 /**
- * Count a subscriber's payment and, once their commissioner's cash is on, accrue
- * commission on it. Every platform comes through here, so refunds, the optional
+ * Count a subscriber's payment and, once their commissioner's cash is on (from the
+ * first payment when the bar is one), accrue commission on it. Every platform comes through here, so refunds, the optional
  * cap, flagging and the twice-delivered guard behave identically everywhere.
  */
 export async function recordPartnerPayment(p: PartnerPayment): Promise<string> {
@@ -156,7 +186,7 @@ export async function recordPartnerPayment(p: PartnerPayment): Promise<string> {
     const sameCardOnCode = await prisma.partnerReferral.count({
       where: { partnerCodeId: referral.partnerCodeId, cardFingerprint: p.cardFingerprint, NOT: { id: referral.id } },
     })
-    extraFlags = flagReasons({ sameCardOnCode: sameCardOnCode + 1 >= SHARED_CARD_LIMIT ? SHARED_CARD_LIMIT : 0, matchesOwnerCard: false, sameIpLast24h: 0, isDisposableEmail: false, matchesOwnerIp: false })
+    extraFlags = flagReasons({ sameCardOnCode: sameCardOnCode + 1 >= SHARED_CARD_LIMIT ? SHARED_CARD_LIMIT : 0, matchesOwnerCard: p.matchesOwnerCard ?? false, sameIpLast24h: 0, isDisposableEmail: false, matchesOwnerIp: false })
   }
   const flags = Array.from(new Set([...referral.flagReasons, ...extraFlags]))
   const nextStatus = flags.length && referral.status !== 'rejected' ? 'flagged' : referral.status === 'churned' ? 'pending' : referral.status
@@ -181,7 +211,7 @@ export async function recordPartnerPayment(p: PartnerPayment): Promise<string> {
   })
 
   if (referral.status === 'rejected') return 'rejected'
-  if (!paymentEarnsCommission(p.paidAt, referral.partnerCode.cashUnlockedAt)) return 'before_cash_unlocked'
+  if (!paymentEarnsCommission(p.paidAt, referral.partnerCode.cashUnlockedAt, settings)) return 'before_cash_unlocked'
   if (!withinCommissionCap(referral.commissionMonths, settings)) return 'past_cap'
 
   const basis = commissionBasisCents({ grossCents: p.grossCents, feeCents: p.feeCents, refundCents: 0 }, settings)
@@ -209,6 +239,14 @@ export async function recordPartnerPayment(p: PartnerPayment): Promise<string> {
     where: { id: referral.id },
     data: { commissionMonths: { increment: p.interval === 'year' ? 12 : 1 } },
   })
+  // First payment on a bar of one: say "cash is on" today, not when the daily job next runs. A flagged
+  // sign-up does not turn it on; the job does once an admin clears them.
+  if (cashFromFirstPayment(settings) && !referral.partnerCode.cashUnlockedAt && nextStatus !== 'flagged') {
+    await prisma.partnerCode.updateMany({
+      where: { id: referral.partnerCodeId, cashUnlockedAt: null },
+      data: { cashUnlockedAt: p.paidAt },
+    })
+  }
   return 'accrued'
 }
 
