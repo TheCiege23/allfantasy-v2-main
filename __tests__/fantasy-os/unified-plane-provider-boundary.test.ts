@@ -69,8 +69,13 @@ describe('5H-b — provider access is confined to gateway adapters (adapter puri
     }
     expect(offenders, `runtime modules with a provider URL: ${offenders.join(', ')}`).toEqual([])
   })
-  it('the three certified provider adapters exist and hold the provider URLs', () => {
-    for (const p of ['espn', 'sleeper', 'fantasycalc']) {
+  it('FantasyCalc has no adapter here: its terms allow one call, and lib/fantasycalc-fetch.ts makes it', () => {
+    // providers/fantasycalc.ts called their /players list, which needs permission we do not have. Nothing used it.
+    expect(fs.existsSync(path.join(root, 'lib/sports-data-gateway/providers/fantasycalc.ts'))).toBe(false)
+    expect(fs.existsSync(path.join(root, 'lib/fantasycalc-fetch.ts'))).toBe(true)
+  })
+  it('the two certified provider adapters exist and hold the provider URLs', () => {
+    for (const p of ['espn', 'sleeper']) {
       const f = path.join(root, `lib/sports-data-gateway/providers/${p}.ts`)
       expect(fs.existsSync(f), `${p} adapter missing`).toBe(true)
     }
