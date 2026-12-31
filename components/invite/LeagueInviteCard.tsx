@@ -77,8 +77,8 @@ export function LeagueInviteCard({ name, sport, card }: { name: string | null; s
           <div className="flex items-center gap-2" data-testid="league-invite-teams">
             <Users className="h-4 w-4 shrink-0" style={{ color: 'var(--accent)' }} aria-hidden />
             <p style={{ color: 'var(--text)' }}>
-              {card.teamsFilled} of {card.teamCount} teams filled
-              {open ? <span style={{ color: 'var(--muted)' }}> · {open} open</span> : null}
+              {card.teamsFilled} of {card.teamCount} teams {card.imported ? 'claimed on AllFantasy' : 'filled'}
+              {!card.imported && open ? <span style={{ color: 'var(--muted)' }}> · {open} open</span> : null}
             </p>
           </div>
         ) : null}

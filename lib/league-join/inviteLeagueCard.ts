@@ -8,7 +8,8 @@
  */
 import { prisma } from '@/lib/prisma'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
-import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
+import { isImportedPlatform } from '@/lib/league/isNativeLeague'
+import { countSeatsHeldByPeople } from '@/lib/league/leagueSeats'
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
 
 export type InviteDraftStatus = 'unscheduled' | 'scheduled' | 'live' | 'complete'
@@ -17,6 +18,7 @@ export type InviteLeagueCard = {
   format: string
   teamCount: number | null
   teamsFilled: number
+  imported?: boolean
   commissioner: string | null
   logoUrl: string | null
   draft: { status: InviteDraftStatus; at: string | null; type: string | null; rounds: number | null }
@@ -52,14 +54,19 @@ export function inviteDraftStatus(session: { status?: string | null } | null, at
   return at ? 'scheduled' : 'unscheduled'
 }
 
-export async function loadInviteLeagueCard(leagueId: string): Promise<InviteLeagueCard | null> {
+export async function loadInviteLeagueCard(leagueId: string, nativeMemberCount?: number): Promise<InviteLeagueCard | null> {
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { userId: true, leagueType: true, isDynasty: true, leagueSize: true, logoUrl: true, avatarUrl: true },
+    select: { platform: true, userId: true, leagueType: true, isDynasty: true, leagueSize: true, logoUrl: true, avatarUrl: true },
   })
   if (!league) return null
-  const [rosters, host, settings, session] = await Promise.all([
-    prisma.roster.findMany({ where: { leagueId }, select: { platformUserId: true } }),
+  const imported = isImportedPlatform(league.platform)
+  const [teamsFilled, size, host, settings, session] = await Promise.all([
+    // Imported rosters retain the provider owner ID even before an AllFantasy claim.
+    imported
+      ? prisma.leagueTeam.count({ where: { leagueId, claimedByUserId: { not: null } } })
+      : nativeMemberCount ?? countSeatsHeldByPeople(prisma, leagueId),
+    league.leagueSize ?? prisma.roster.count({ where: { leagueId } }),
     prisma.userProfile.findFirst({ where: { userId: league.userId }, select: { displayName: true } }),
     prisma.leagueSettings.findUnique({ where: { leagueId }, select: { draftDateUtc: true, draftType: true } }),
     prisma.draftSession.findFirst({
@@ -71,8 +78,9 @@ export async function loadInviteLeagueCard(leagueId: string): Promise<InviteLeag
   const draftType = String(session?.draftType ?? settings?.draftType ?? '').toLowerCase() || null
   return {
     format: inviteFormatLabel(league),
-    teamCount: league.leagueSize ?? (rosters.length || null),
-    teamsFilled: rosters.filter((r) => r.platformUserId && !isSeatPlaceholderUserId(r.platformUserId)).length,
+    teamCount: size || null,
+    teamsFilled,
+    imported,
     commissioner: host?.displayName ?? null,
     logoUrl: league.logoUrl ?? league.avatarUrl ?? null,
     draft: {
