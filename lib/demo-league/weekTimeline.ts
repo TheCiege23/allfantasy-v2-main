@@ -210,9 +210,13 @@ const PHASE_RANK: Record<GamePhase, number> = { scheduled: 0, in_progress: 1, fi
  * is keyed by its two clubs, takes the kickoff from the schedule, the furthest-along status any
  * source reports (a stale "scheduled" must not undo a "final"), and the score from the most
  * recently fetched row that has one.
+ *
+ * ⚠ A MOVED GAME HAS TWO KICKOFFS. Its old slot stays in the source that stopped updating (NFL week 16
+ * of 2026: Bengals at Colts, 7:00 PM in one source, played at 4:30 PM in the other), so the kickoff
+ * comes from the most recently fetched schedule row, not the first one read.
  */
 export function mergeFixtures(rows: ReadonlyArray<GameRow>): FrameGame[] {
-  type Acc = FrameGame & { scoreAt: number; typedKickoff: boolean }
+  type Acc = FrameGame & { scoreAt: number; kickoff: { typed: boolean; at: number } | null }
   const byClubs = new Map<string, Acc>()
   for (const g of rows) {
     const home = normalizeTeamAbbrev(g.homeTeam)
@@ -220,11 +224,18 @@ export function mergeFixtures(rows: ReadonlyArray<GameRow>): FrameGame[] {
     const phase = gamePhase(g.status)
     if (!home || !away || phase == null) continue
     const key = [home, away].sort().join('|')
-    const f: Acc = byClubs.get(key) ?? { home, away, startTime: null, status: 'scheduled', homeScore: null, awayScore: null, scoreAt: -1, typedKickoff: false }
+    const f: Acc = byClubs.get(key) ?? { home, away, startTime: null, status: 'scheduled', homeScore: null, awayScore: null, scoreAt: -1, kickoff: null }
     if (PHASE_RANK[phase] > PHASE_RANK[f.status]) f.status = phase
-    if (g.startTime && (g.seasonType === 'regular' ? !f.typedKickoff : f.startTime == null)) {
-      f.startTime = g.startTime.toISOString()
-      f.typedKickoff = f.typedKickoff || g.seasonType === 'regular'
+    if (g.startTime) {
+      // A schedule row beats an untyped one; then the newest; then the later time, so row order never decides.
+      const was = f.kickoff
+      const is = { typed: g.seasonType === 'regular', at: g.fetchedAt.getTime() }
+      const iso = g.startTime.toISOString()
+      const newer = !was || is.at > was.at || (is.at === was.at && iso > (f.startTime ?? ''))
+      if (!was || (is.typed !== was.typed ? is.typed : newer)) {
+        f.startTime = iso
+        f.kickoff = is
+      }
     }
     if (g.homeScore != null && g.awayScore != null && g.fetchedAt.getTime() > f.scoreAt) {
       // Take the clubs from the row the score came from, so each number stays with its own side.

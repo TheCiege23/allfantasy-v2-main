@@ -83,8 +83,26 @@
 .af-demo-replay-window[aria-pressed='true'] { border-color: var(--accent-line); background: var(--accent-soft); color: var(--text); font-weight: 600; }
 .af-demo-replay-range { width: 100%; min-height: 44px; margin: 0; accent-color: var(--accent); }
 .af-demo-replay-note { margin: 0; min-height: 20px; font-size: 13px; color: var(--text2); }
+/*
+ * On a phone the control must leave room for the scores under it: the sets of games are one row that
+ * scrolls sideways, not three rows, and the key moment always takes two lines, so the scoreboard does
+ * not jump up and down as the lines change length.
+ */
+@media (max-width: 640px), (max-height: 500px) {
+  .af-demo-replay { grid-template-columns: minmax(0, 1fr); }
+  .af-demo-replay-windows { position: relative; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .af-demo-replay-windows::-webkit-scrollbar { display: none; }
+  .af-demo-replay-window { flex: none; }
+  .af-demo-replay-note { min-height: 40px; line-height: 20px; }
+}
 @media (max-width: 480px) {
   .af-demo-replay-clock { margin-left: 0; flex-basis: 100%; }
+}
+/* A phone held sideways: two columns, so the control is two rows tall and a game fits under it. The banner already says "replay". */
+@media (max-height: 500px) and (min-width: 641px) {
+  .af-demo-replay { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 8px 16px; }
+  .af-demo-replay-row:only-child { grid-column: 1 / -1; }
+  .af-demo-replay-tag { display: none; }
 }
 
 /* The way out of the demo, in the top bar: a full touch target, not the 36px of an ordinary ghost button. */

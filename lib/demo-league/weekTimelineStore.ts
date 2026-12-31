@@ -23,6 +23,7 @@ import {
   gamePhase,
   isWeek,
   lastLeagueWeek,
+  mergeFixtures,
   momentToSnapshot,
   parseRecording,
   parseWeekFrame,
@@ -84,6 +85,16 @@ export async function loadWeekWindows(season: number, fromWeek = 1, toWeek = 30)
     }
   }
   return [...byWeek.values()].sort((a, b) => a.week - b.week)
+}
+
+/** Every kickoff of one week as the schedule has it now, one per game: a moved game counts at its new time. */
+export async function loadWeekKickoffs(season: number, week: number): Promise<number[]> {
+  const rows = await prisma.sportsGame.findMany({
+    where: { sport: 'NFL', season, week, OR: [{ seasonType: 'regular' }, { seasonType: null }] },
+    select: { homeTeam: true, awayTeam: true, homeScore: true, awayScore: true, status: true, startTime: true, seasonType: true, fetchedAt: true },
+    take: 500,
+  })
+  return mergeFixtures(rows).flatMap((g) => (g.startTime ? [Date.parse(g.startTime)] : []))
 }
 
 export type StartRecordingResult =

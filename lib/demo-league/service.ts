@@ -22,7 +22,7 @@ import 'server-only'
 import { getDemoSourceConfig, ensureTeamAliases } from './config'
 import { loadDemoSource, type SourceSnapshot } from './source'
 import { getFrozenDemo } from './frozenStore'
-import { readRecordedMoment, readRecordedWeek } from './weekTimelineStore'
+import { loadWeekKickoffs, readRecordedMoment, readRecordedWeek } from './weekTimelineStore'
 import { momentToSnapshot } from './weekTimeline'
 import { buildWeekReplay } from './weekReplay'
 import { clearStoredReplay, getStoredReplay, saveStoredReplay } from './replayStore'
@@ -143,18 +143,20 @@ export type PrepareReplayResult =
  * on a week (the admin route): freezing on a week that was recorded is what turns its replay on.
  *
  * Any replay stored before is dropped FIRST, so a week with no recording, or one this cannot build,
- * leaves the demo with no replay rather than with another week's.
+ * leaves the demo with no replay rather than with another week's. `keepCurrent` is for rebuilding the
+ * replay of the week already on screen (`refreshDemoReplay`): the one visitors have stays until the new
+ * one is stored, and stays for good when the new one cannot be built.
  *
  *   recorded week → the wall, on its last moment (aliases + the redactor that knows this league)
  *                 → buildWeekReplay (frames, public player names, seat numbers; no snapshot)
  *                 → demoJsonBody (scrub + leak assert on the final bytes, fails CLOSED)
  *                 → stored as exactly that text
  */
-export async function prepareDemoReplay(season: number, week: number, now = new Date()): Promise<PrepareReplayResult> {
+export async function prepareDemoReplay(season: number, week: number, now = new Date(), keepCurrent = false): Promise<PrepareReplayResult> {
   const cfg = await getDemoSourceConfig()
   if (!cfg) return { ok: false, reason: 'not_configured' }
   try {
-    await clearStoredReplay()
+    if (!keepCurrent) await clearStoredReplay()
     const recorded = await readRecordedWeek(cfg.leagueId, season, week)
     if (!recorded) return { ok: false, reason: 'not_recorded' }
 
@@ -163,7 +165,9 @@ export async function prepareDemoReplay(season: number, week: number, now = new 
     if (!('view' in ctx)) return { ok: false, reason: 'error' }
 
     const aliases = await ensureTeamAliases(cfg.leagueId, recorded.base.teams.map((t) => t.key))
-    const replay = buildWeekReplay({ season, week, frames: recorded.frames, players: recorded.players, seatOf: seatOfRoster(recorded.base, aliases) })
+    // A schedule that cannot be read costs the window names their accuracy, never the replay.
+    const kickoffs = await loadWeekKickoffs(season, week).catch((): number[] => [])
+    const replay = buildWeekReplay({ season, week, frames: recorded.frames, players: recorded.players, seatOf: seatOfRoster(recorded.base, aliases), kickoffs })
     if (!replay) return { ok: false, reason: 'too_short' }
 
     const body = demoJsonBody(ctx, replay)
@@ -174,6 +178,17 @@ export async function prepareDemoReplay(season: number, week: number, now = new 
     console.error('[demo-league] replay build failed', { name: error instanceof Error ? error.name : 'unknown' })
     return { ok: false, reason: 'error' }
   }
+}
+
+/**
+ * Build the replay of the week the demo is frozen on again, from the same recording, and touch nothing
+ * else. Freezing the week again would do it too, but it also saves TODAY's rosters beside that week's
+ * scores. Null when the demo is not frozen on a week of its current league.
+ */
+export async function refreshDemoReplay(now = new Date()): Promise<PrepareReplayResult | null> {
+  const [cfg, frozen] = await Promise.all([getDemoSourceConfig(), getFrozenDemo().catch(() => null)])
+  if (!cfg || !frozen || frozen.leagueId !== cfg.leagueId || frozen.season == null) return null
+  return prepareDemoReplay(frozen.season, frozen.week, now, true)
 }
 
 /** Drop the stored replay (the demo left its frozen week, or its source league changed). */

@@ -5,7 +5,7 @@ import { prisma } from '@/lib/prisma'
 import { getLeagueRole, isCommissionerRole } from '@/lib/league/permissions'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { clearDemoSourceConfig, getDemoSourceConfig, setDemoSourceConfig } from '@/lib/demo-league/config'
-import { describeDemoReplay, dropDemoReplay, prepareDemoReplay, resetDemoCache } from '@/lib/demo-league/service'
+import { describeDemoReplay, dropDemoReplay, prepareDemoReplay, refreshDemoReplay, resetDemoCache } from '@/lib/demo-league/service'
 import { clearFrozenDemo, freezeDemoAtWeek, getFrozenDemo, listFreezableWeeks } from '@/lib/demo-league/frozenStore'
 import { recordingOverview, startRecording, stopRecording } from '@/lib/demo-league/weekTimelineStore'
 
@@ -138,10 +138,11 @@ export async function PUT(req: Request) {
 }
 
 /**
- * Two switches, one set of gates (the same three as PUT):
+ * Two switches and one button, one set of gates (the same three as PUT):
  *
  *   `{ "week": 12 }` / `{ "week": null }`                       freeze the demo on a finished week, or go back to live
  *   `{ "record": { "fromWeek": 16, "toWeek": 17 } }` / `{ "record": null }`   record those weeks as they are played, or stop
+ *   `{ "replay": "refresh" }`                                    build the frozen week's replay again, and change nothing else
  *
  * Freezing changes what `/demo` shows. Recording changes nothing a visitor sees: it only keeps a
  * timeline of the source league for a later replay, and it switches itself off after `toWeek`.
@@ -150,11 +151,11 @@ export async function POST(req: Request) {
   const a = await requireAdmin()
   if (!a.ok) return a.res
 
-  let body: { week?: unknown; record?: unknown } = {}
+  let body: { week?: unknown; record?: unknown; replay?: unknown } = {}
   let readable = true
   try {
     const parsed: unknown = await req.json()
-    if (parsed && typeof parsed === 'object') body = parsed as { week?: unknown; record?: unknown }
+    if (parsed && typeof parsed === 'object') body = parsed as { week?: unknown; record?: unknown; replay?: unknown }
     else readable = false
   } catch {
     readable = false
@@ -179,6 +180,7 @@ export async function POST(req: Request) {
   }
 
   if (recording) return recordWeeks(cfg.leagueId, userId, body.record)
+  if ('replay' in body) return refreshReplay(userId, body.replay)
 
   if (week === null) {
     await clearFrozenDemo()
@@ -207,6 +209,20 @@ export async function POST(req: Request) {
   resetDemoCache()
   console.info('[admin/demo-league] demo frozen', { by: userId, week, replay: replay?.ok ? replay.steps : replay?.reason ?? 'none' })
   return NextResponse.json(await describe())
+}
+
+/** The replay button of POST. The caller has already passed every gate. */
+async function refreshReplay(userId: string, replay: unknown) {
+  if (replay !== 'refresh') return NextResponse.json({ error: 'Send { "replay": "refresh" } to build the replay again.' }, { status: 400 })
+  const built = await refreshDemoReplay().catch(() => ({ ok: false as const, reason: 'error' as const }))
+  console.info('[admin/demo-league] demo replay refreshed', { by: userId, replay: built?.ok ? built.steps : built?.reason ?? 'not_frozen' })
+  if (built?.ok) return NextResponse.json(await describe())
+  const error =
+    built == null ? 'The demo is not frozen on a week, so it has no replay to refresh.'
+    : built.reason === 'not_recorded' ? 'That week was not recorded, so it has no replay.'
+    : built.reason === 'too_short' ? 'Too little of that week was recorded to replay it.'
+    : 'The replay could not be built again. Visitors still have the one they had.'
+  return NextResponse.json({ error }, { status: 409 })
 }
 
 /** The recording half of POST. The caller has already passed every gate. */

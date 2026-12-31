@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { LeagueHome } from '@/components/core-app/screens/LeagueHome'
 import type { LeagueHomeData } from '@/lib/core-app/leagueHome'
 import type { LeagueSectionId } from '@/lib/league/leagueSections'
@@ -16,6 +16,9 @@ import {
   windowAt,
   windowStart,
 } from '@/lib/demo-league/replayPlayback'
+
+/** Room under the control for about three games and the phone's tab bar. With less, most scores would move out of sight. */
+const SCORES_ROOM_PX = 420
 
 /**
  * The demo home, with its frozen week replayable.
@@ -80,6 +83,30 @@ export function DemoReplayHome({
   const note = started && !finished ? noteAt(replay, at) : null
   const currentWindow = started ? windowAt(replay, at) : -1
 
+  /*
+   * The first press opens the control, which on a phone pushes the scoreboard below the screen: the
+   * visitor would be watching a clock. So bring the control to the top, under the pinned banner, once,
+   * and only when the scores do not already have room. After that the page is theirs to scroll.
+   */
+  const control = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const el = control.current
+    if (!started || !el || window.innerHeight - el.getBoundingClientRect().bottom >= SCORES_ROOM_PX) return
+    const banner = document.querySelector<HTMLElement>('[data-testid="demo-league-banner"]')
+    el.style.scrollMarginTop = `${(banner?.offsetHeight ?? 0) + 8}px`
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    el.scrollIntoView?.({ block: 'start', behavior: still ? 'auto' : 'smooth' })
+  }, [started])
+
+  // On a phone the sets of games are one row that scrolls sideways: keep the one being played in view.
+  // `scrollTo` on the row, never `scrollIntoView`, which would move the page as well.
+  const row = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = row.current
+    const chip = el?.children[currentWindow] as HTMLElement | undefined
+    if (el && chip) el.scrollTo?.({ left: chip.offsetLeft - (el.clientWidth - chip.offsetWidth) / 2 })
+  }, [currentWindow])
+
   const press = () => {
     if (playing) return setPlaying(false)
     if (!started || finished) setPos(0)
@@ -88,7 +115,7 @@ export function DemoReplayHome({
   const jump = (to: number) => setPos(clampPosition(replay, to))
 
   const lead = (
-    <section className="af-demo-replay" data-testid="demo-replay" aria-label={`Replay of week ${replay.week}`}>
+    <section ref={control} className="af-demo-replay" data-testid="demo-replay" aria-label={`Replay of week ${replay.week}`}>
       <div className="af-demo-replay-row">
         <button type="button" className="af-btn" onClick={press} data-testid="demo-replay-play">
           {playing ? 'Pause' : !started ? 'Watch the week play out' : finished ? 'Watch again' : 'Keep watching'}
@@ -117,7 +144,7 @@ export function DemoReplayHome({
       </div>
       {started ? (
         <>
-          <div className="af-demo-replay-windows" role="group" aria-label="Jump to a set of games">
+          <div ref={row} className="af-demo-replay-windows" role="group" aria-label="Jump to a set of games">
             {replay.windows.map((w, i) => (
               <button
                 key={`${w.label}-${w.from}`}

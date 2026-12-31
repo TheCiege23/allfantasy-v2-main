@@ -12,6 +12,7 @@
  * used to look things up and never written to the result. The caller still passes the
  * result through the demo's leak check before storing it (service.ts).
  */
+import { stepMsFor } from './replayPlayback'
 import type { DemoReplay, DemoReplayNote, DemoReplayStep, DemoReplayWindow } from './types'
 import { teamPointsInFrame, type PlayerDirectory, type WeekFrame } from './weekTimeline'
 
@@ -21,8 +22,16 @@ export const REPLAY_MAX_STEPS = 240
 export const REPLAY_MIN_STEPS = 12
 /** Kickoffs this close together open one window: the 4:05 and 4:25 games are both "Sun late". */
 const SAME_WINDOW_MS = 75 * 60_000
-/** One player adding this much between two steps is a play worth a line (a touchdown is 6). */
-const BIG_PLAY_POINTS = 6
+/**
+ * One player adding this much between two steps is a play worth a line. Measured on the first real
+ * week (NFL week 16, 2026): at 6, one touchdown, a week had 46 of them; at 10 it has 16.
+ */
+const BIG_PLAY_POINTS = 10
+/**
+ * How long a key moment stays up at normal speed before another may take its place. On that same week
+ * 36 of 59 lines were gone within a second, too fast to read.
+ */
+export const NOTE_HOLD_MS = 2_000
 /** A lead change names the player behind it when one of the new leader's starters added at least this. */
 const LEAD_CREDIT_POINTS = 4
 const GAME_TIME_ZONE = 'America/New_York'
@@ -37,6 +46,13 @@ export type ReplayInput = {
   players: PlayerDirectory
   /** The public seat a provider roster id sits in, or null for one the demo does not show. */
   seatOf: (rosterId: string) => number | null
+  /**
+   * The week's kickoffs as the schedule has them NOW. A frame keeps the kickoff it was recorded with,
+   * which for a game that was moved can be its old slot. Absent or empty: the last frame's own.
+   */
+  kickoffs?: readonly number[]
+  /** Overrides `NOTE_HOLD_MS`. 0 keeps every key moment. */
+  noteHoldMs?: number
 }
 
 function round1(n: number): number {
@@ -62,6 +78,28 @@ function pickEven<T>(items: readonly T[], count: number): T[] {
   const out: T[] = []
   for (let i = 1; i <= count; i += 1) out.push(items[Math.round((i * items.length) / count) - 1])
   return [...new Set(out)]
+}
+
+/**
+ * Drops key moments until each one left stays up for `holdMs` at the speed a replay of this length
+ * plays, the end of the week included (its own line takes over there).
+ *
+ * Lead changes are placed first, the LATEST of a cluster winning: when a lead changes hands twice in a
+ * second, the line that stays must name the team that kept it. Big plays then fill the room that is
+ * left, the biggest first.
+ */
+export function spaceNotes(steps: readonly DemoReplayStep[], holdMs: number): DemoReplayStep[] {
+  const gap = Math.ceil(holdMs / stepMsFor(steps.length))
+  if (gap <= 0) return [...steps]
+  const end = steps.length - 1
+  const candidates = steps.flatMap((s, i) => (s.note ? [{ i, note: s.note }] : []))
+  const order = [
+    ...candidates.filter((c) => c.note.kind === 'lead').sort((a, b) => b.i - a.i),
+    ...candidates.filter((c) => c.note.kind === 'play').sort((a, b) => (b.note.added ?? 0) - (a.note.added ?? 0) || a.i - b.i),
+  ]
+  const kept: number[] = []
+  for (const { i } of order) if (end - i >= gap && kept.every((k) => Math.abs(k - i) >= gap)) kept.push(i)
+  return steps.map((s, i) => (s.note && !kept.includes(i) ? { t: s.t, points: s.points } : s))
 }
 
 type Seat = { rosterId: string; slot: number }
@@ -115,7 +153,8 @@ export function buildWeekReplay(input: ReplayInput): DemoReplay | null {
   if (moments.length < REPLAY_MIN_STEPS) return null
 
   // Windows, from the kickoffs of the week. A moment belongs to the last window that had kicked off.
-  const kickoffs = [...new Set(last.frame.games.map((g) => (g.startTime ? Date.parse(g.startTime) : NaN)).filter((ms) => Number.isFinite(ms)))].sort((a, b) => a - b)
+  const listed = input.kickoffs?.length ? input.kickoffs : last.frame.games.map((g) => (g.startTime ? Date.parse(g.startTime) : NaN))
+  const kickoffs = [...new Set(listed.filter((ms) => Number.isFinite(ms)))].sort((a, b) => a - b)
   const opens: Array<{ at: number; label: string }> = []
   for (const k of kickoffs) {
     const label = windowLabel(k)
@@ -185,5 +224,5 @@ export function buildWeekReplay(input: ReplayInput): DemoReplay | null {
       before = m
     }
   })
-  return { v: 1, season: input.season, week: input.week, slots: seats.map((s) => s.slot), windows, steps }
+  return { v: 1, season: input.season, week: input.week, slots: seats.map((s) => s.slot), windows, steps: spaceNotes(steps, input.noteHoldMs ?? NOTE_HOLD_MS) }
 }
