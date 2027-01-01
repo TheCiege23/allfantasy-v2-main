@@ -107,6 +107,7 @@ export function LeagueActionCards({
   playerName,
   isTeam = false,
   proj,
+  value,
   footer,
 }: {
   cards: LeagueActionCard[]
@@ -115,6 +116,8 @@ export function LeagueActionCards({
   isTeam?: boolean
   /** This league's projection for him, preformatted ("14.2"), when the screen has one. */
   proj?: Record<string, string | null>
+  /** What he is worth in this league, for the card's line. */
+  value?: (leagueId: string) => ReactNode
   /** Under the cards: the "show the other managers' leagues" toggle and the not-checked note. */
   footer?: ReactNode
 }) {
@@ -147,6 +150,7 @@ export function LeagueActionCards({
               </span>
               {platformLabel(c.platform)}
               {c.idle ? ` · ${page.noGameHere(c.idle)}` : proj?.[c.leagueId] ? ` · ${proj[c.leagueId]} pts` : ''}
+              {value?.(c.leagueId)}
             </span>
             <Say card={c} isTeam={isTeam} />
             {c.primary ? (

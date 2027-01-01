@@ -21,7 +21,7 @@ import type { HelpTopic } from '../helpTopics'
  *   scoutCardLegend ............. standingsModel.ts computeZones + powerBasis; scout.ts ScoutStanding; Scout.tsx Form
  *   competitiveEdge ............. lib/competitive-edge/scoutEdgeLoader.ts; Scout.tsx EdgeLine (not on your own card)
  *   scoutEliminationStanding .... lib/core-app/railMatchups.ts standingIn, mostHavePlayed; field excludes chopped teams
- *   leagueTableColumns .......... playerImpact.ts afPoints; afEngineCarry.ts; playerDepth.ts loadLeagueValueMap; marketValueService.ts playerValueForLeague
+ *   leagueTableColumns .......... playerImpact.ts afPoints; afEngineCarry.ts; playerDepth.ts loadLeagueValueMap; playerBoardValues.ts; marketValueService.ts playerValueForLeague
  *   leagueStripLegend ........... components/core-app/player-finder/LeagueStrip.tsx; lib/core-app/leagueStrip.ts
  *   faabBid ..................... lib/core-app/freeAgentBids.ts (faabBidFor, 60% cap, percentile_cont 0.5 / 0.75)
  *   nextGameMarket .............. PlayerNextGames.tsx marketLine; gameOddsReads.ts TeamMarketContext; matchupOutlook.ts thirds
@@ -221,12 +221,12 @@ export const CAREER_TOPICS = {
   leagueTableColumns: {
     en: {
       title: 'League table columns',
-      body: 'Slot is where he sits on the roster in that league. On your own teams, Proj is the provider’s projected stats scored with that league’s rules, and AF is AllFantasy’s own projection carried into the same scoring — shown only where Proj is. Value is his trade-market value for that league’s format; * means the league’s scoring moved it.',
+      body: 'Slot is where he sits on the roster in that league. On your own teams, Proj is the provider’s projected stats scored with that league’s rules, and AF is AllFantasy’s own projection carried into the same scoring — shown only where Proj is. Value is his trade-market value for that league’s format; * means the league’s scoring moved it. Outside football, Value comes from that league’s own scoring, and the line under the table says what it counts.',
     },
     es: {
       title: 'Columnas de la tabla de ligas',
       // The column names are the table's Spanish headers (lib/core-app/playerFinderCopy.ts): Puesto, Proy., AF, Valor.
-      body: 'Puesto es dónde está en la plantilla de esa liga. En tus propios equipos, Proy. son las estadísticas proyectadas del proveedor puntuadas con las reglas de esa liga, y AF es la proyección propia de AllFantasy llevada a la misma puntuación; solo aparece donde hay Proy. Valor es su valor de mercado de intercambios para el formato de esa liga; * significa que la puntuación de la liga lo movió.',
+      body: 'Puesto es dónde está en la plantilla de esa liga. En tus propios equipos, Proy. son las estadísticas proyectadas del proveedor puntuadas con las reglas de esa liga, y AF es la proyección propia de AllFantasy llevada a la misma puntuación; solo aparece donde hay Proy. Valor es su valor de mercado de intercambios para el formato de esa liga; * significa que la puntuación de la liga lo movió. Fuera del fútbol americano, Valor sale de la puntuación propia de esa liga, y la línea bajo la tabla dice qué cuenta.',
     },
   },
   leagueStripLegend: {

@@ -108,6 +108,8 @@ import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
 import { getManagerPresence } from '@/lib/core-app/managerPresence'
 import { loadGameDayTriage } from '@/lib/core-app/gameDayTriageLoader'
 import { getPlayerDepth } from '@/lib/core-app/playerDepth'
+import { loadPlayerBoardValues } from '@/lib/core-app/playerBoardValues'
+import { isBoardValueSport } from '@/lib/sport-values/leagueValueBoard'
 import { loadFreeAgentBids } from '@/lib/core-app/freeAgentBids'
 import { loadDepthChartView } from '@/lib/core-app/depthChartBackups'
 import { loadWhoStartsHim } from '@/lib/core-app/whoStartsHimLoader'
@@ -3043,6 +3045,14 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
       ? await getPlayerDetail(vsRef, selectedLeagueId ? [selectedLeagueId] : finderLeagueIds, userId).catch(() => null)
       : null
   const playerDepth = await playerDepthRead
+  /*
+   * Outside football: his value on each league's own board, the one its trade grades use. Not awaited: a
+   * board can take a second or two, so the table draws and the number fills in. AF Pro, like the NFL values.
+   */
+  const playerBoardValues =
+    activeKey === 'players' && userId && playerDepthOpen && playerDetail?.leagues.available && isBoardValueSport(playerDetail.player.sport)
+      ? loadPlayerBoardValues(playerDetail.player, playerDetail.leagues.data).catch(() => ({}))
+      : null
   const freeAgentBids = await freeAgentBidsRead
   const playerLiveGame = await playerLiveGameRead
   const depthChart = await depthChartRead
@@ -5857,6 +5867,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
           depthChart={depthChart}
           whoStartsHim={whoStartsHim}
           valueTrend={valueTrend}
+          boardValues={playerBoardValues}
           matchupOutlook={afGate(matchupOutlook)}
           leagueView={afGate(playerLeagueView)}
           comparisonLeagueView={afGate(comparisonLeagueView)}

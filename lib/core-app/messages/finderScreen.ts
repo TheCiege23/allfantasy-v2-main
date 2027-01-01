@@ -112,6 +112,12 @@ export const finderScreenMessages = defineMessages<FinderCopy>({
     valueInline: (v) => `value ${v}`,
     valueBasis: (mode, superflex) => `${mode} · ${superflex ? 'superflex' : '1QB'}`,
     valueAdjusted: 'adjusted for this league’s scoring',
+    boardValueNote: (values) => {
+      const all = (unit: string) => values.every((v) => v.unit === unit)
+      const what = all('category score') ? 'category score' : all('fantasy points') ? 'fantasy points' : 'fantasy points (category score in category leagues)'
+      if (values.every((v) => v.dynasty)) return `Value: the ${what} he adds over a free agent, over several seasons. Later seasons count less.`
+      return `Value: the ${what} he adds over a free agent, ${values.some((v) => v.fullSeason) ? 'over a full season' : 'for the rest of this season'}.${values.some((v) => v.dynasty) ? ' Dynasty leagues add future seasons, which count less.' : ''}`
+    },
     slotUnconfirmed: 'slot unconfirmed',
     notChecked: (names, platforms) =>
       `Not checked: ${names.join(', ')} — we could not verify this player's roster status in ${names.length === 1 ? 'this' : 'these'} ${platforms} ${names.length === 1 ? 'league' : 'leagues'}.`,
@@ -225,6 +231,12 @@ export const finderScreenMessages = defineMessages<FinderCopy>({
     valueInline: (v) => `valor ${v}`,
     valueBasis: (mode, superflex) => `${mode === 'dynasty' ? 'dinastía' : 'redraft'} · ${superflex ? 'superflex' : '1QB'}`,
     valueAdjusted: 'ajustado a la puntuación de esta liga',
+    boardValueNote: (values) => {
+      const all = (unit: string) => values.every((v) => v.unit === unit)
+      const what = all('category score') ? 'el puntaje de categorías' : all('fantasy points') ? 'los puntos de fantasy' : 'los puntos de fantasy (o el puntaje, en ligas de categorías)'
+      if (values.every((v) => v.dynasty)) return `Valor: ${what} que suma frente a un agente libre en varias temporadas. Las más lejanas cuentan menos.`
+      return `Valor: ${what} que suma frente a un agente libre en ${values.some((v) => v.fullSeason) ? 'una temporada completa' : 'lo que queda de temporada'}.${values.some((v) => v.dynasty) ? ' Las ligas dinastía suman las próximas temporadas, que cuentan menos.' : ''}`
+    },
     slotUnconfirmed: 'puesto sin confirmar',
     notChecked: (names, platforms) =>
       `Sin comprobar: ${names.join(', ')}. No pudimos verificar si este jugador está en las plantillas de ${names.length === 1 ? 'esta liga' : 'estas ligas'} de ${platforms}.`,

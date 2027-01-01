@@ -28,6 +28,7 @@ import { StickyActionBar } from '@/components/core-app/player-finder/StickyActio
 import { TradeVisual } from '@/components/core-app/player-finder/TradeVisual'
 import { TradeWindow } from '@/components/core-app/player-finder/TradeWindow'
 import { TradeWindows } from '@/components/core-app/player-finder/TradeWindows'
+import { BoardValue, BoardValueNote } from '@/components/core-app/player-finder/BoardValue'
 import { HelpDot } from '@/components/core-app/player-finder/HelpDot'
 import { TopicTip } from '@/components/core-app/TopicTip'
 import { PlayerSearchBox } from '@/components/core-app/player-finder/PlayerSearchBox'
@@ -61,6 +62,7 @@ function asIso(v: Date | string | null | undefined): string | null {
 import type { LeagueImpact } from '@/lib/core-app/playerImpact'
 import { afEngineForLeague } from '@/lib/core-app/afEngineCarry'
 import type { LeagueSlot, PlayerDetail, PlayerMatch } from '@/lib/core-app/playerFinder'
+import type { PlayerBoardValues } from '@/lib/core-app/playerBoardValues'
 import type { PlayerLeagueView } from '@/lib/core-app/playerLeagueView'
 import type { PlayerTradeVisual } from '@/lib/core-app/playerTradeVisual'
 import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
@@ -276,6 +278,11 @@ export type PlayerFinderProps = {
   whoStartsHim?: WhoStartsHimData | null
   /** His market value over 30 days per book your leagues use; the nudge is AF Pro (valueTrendLoader.ts). */
   valueTrend?: ValueTrendData | null
+  /**
+   * NBA, NHL, MLB, college basketball and soccer: his value on each league's own board (playerBoardValues.ts), AF Pro.
+   * A promise, so the page never waits for it. Null for football, which has `depth.leagueValues`.
+   */
+  boardValues?: Promise<PlayerBoardValues> | null
   /** Where each upcoming opponent ranks for points allowed to his position (matchupOutlookLoader.ts). */
   matchupOutlook?: MatchupOutlook | null
   /**
@@ -551,6 +558,7 @@ export function PlayerFinder({
   depthChart = null,
   whoStartsHim = null,
   valueTrend = null,
+  boardValues = null,
   matchupOutlook = null,
   nowIso = new Date().toISOString(),
   liveGame = null,
@@ -1295,8 +1303,10 @@ export function PlayerFinder({
               playerName={detail.player.name}
               isTeam={isTeamDefense(detail.player.sport, detail.player.position)}
               proj={cardProj}
+              value={boardValues ? (id) => <BoardValue key={detailRef} values={boardValues} leagueId={id} inline lead="· " /> : undefined}
               footer={
                 <>
+                  {boardValues ? <BoardValueNote key={detailRef} values={boardValues} /> : null}
                   {foldOtherRows ? (
                     <button type="button" className="af-pf-rows-toggle" aria-expanded={showOtherRows} onClick={() => setShowOtherRows((v) => !v)}>
                       {showOtherRows ? t.hideOtherRows : t.showOtherRows(otherRowCount)}
@@ -1372,7 +1382,7 @@ export function PlayerFinder({
                         <th className="af-label af-pf-col-status">{t.colStatus}</th>
                         <th className="af-label af-pf-col-proj">{t.colProj}</th>
                         <th className="af-label af-pf-col-proj af-pf-col-af">AF</th>
-                        {leagueValues ? <th className="af-label af-pf-col-value">{t.colValue}</th> : null}
+                        {leagueValues || boardValues ? <th className="af-label af-pf-col-value">{t.colValue}</th> : null}
                         <th className="af-label" />
                       </tr>
                     </thead>
@@ -1402,6 +1412,8 @@ export function PlayerFinder({
                                 {/* The phone table has no room for a Value column; the number rides in the league cell there. */}
                                 {leagueValues?.[l.leagueId] ? (
                                   <span className="af-pf-value-inline af-num">{t.valueInline(leagueValues[l.leagueId]!.value.toLocaleString(getAppIntlLocale()))}</span>
+                                ) : boardValues ? (
+                                  <BoardValue key={detailRef} values={boardValues} leagueId={l.leagueId} inline />
                                 ) : null}
                               </span>
                             </td>
@@ -1472,6 +1484,10 @@ export function PlayerFinder({
                                   <span className="af-pf-nothing">—</span>
                                 )}
                               </td>
+                            ) : boardValues ? (
+                              <td className="af-pf-col-value">
+                                <BoardValue key={detailRef} values={boardValues} leagueId={l.leagueId} />
+                              </td>
                             ) : null}
                             <td className="af-pf-table-action">{rowAction(r, last, t, language)}</td>
                           </tr>
@@ -1484,6 +1500,7 @@ export function PlayerFinder({
                 <Unavailable reason={gatedReason(detail.leagues)} />
               )}
               {leagueValues && Object.values(leagueValues).some(Boolean) ? <FantasyCalcCredit /> : null}
+              {boardValues && shownRows.length > 0 ? <BoardValueNote key={detailRef} values={boardValues} /> : null}
               {signedIn && foldOtherRows ? (
                 <button
                   type="button"
