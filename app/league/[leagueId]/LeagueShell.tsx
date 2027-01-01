@@ -1943,7 +1943,8 @@ export function LeagueShell({
                 // A Guilly league has no rookie draft: the order button would only open to say so.
                 home={guillyTab === null && [defaultTab, tabDefs[0]?.id, 'native_home', 'home', 'league', 'dynasty', 'devy', 'c2c'].includes(activeTab)}
                 dynasty={isDynastyLeague(league)}
-                sleeperBoard={Boolean(league.isDynasty && league.platform?.toLowerCase() === 'sleeper' && String(league.sport ?? 'NFL').toUpperCase() === 'NFL')}
+                sleeperBoard={Boolean(league.platform?.toLowerCase() === 'sleeper' &&
+                  (isDynastyLeague(league) || homeRookieOrder(league.settings)))}
                 order={homeRookieOrder(league.settings)}
               />
             )

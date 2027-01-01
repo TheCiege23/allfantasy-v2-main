@@ -160,7 +160,8 @@ export async function refreshLiveRookieOrder(
   const result = computeRookieOrder({ ...loaded.input, config })
 
   const entitled = opts.entitled ?? (await isLeagueEntitledToLiveRookieOrder(league.userId))
-  const automationActive = !special && settings.enabled && (entitled || settings.enabledForSeason === loaded.season)
+  const awaitingTitle = league.platform==='sleeper' && loaded.sleeperComplete===false && result.phase==='final'
+  const automationActive = !special && !awaitingTitle && settings.enabled && (entitled || settings.enabledForSeason === loaded.season)
 
   let saved = settings
   const alreadySaved = settings.finalOrder?.basedOnSeason === loaded.season

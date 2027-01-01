@@ -69,7 +69,9 @@ export async function loadSleeperBoard(leagueId:string,userId:string,canManage:b
       users: users.map(u => ({...u, display_name: u.display_name ?? '', metadata: u.metadata ?? undefined})),
       history: { rosters: prior && hasStats(prior) ? prior : undefined, slots },
     })
-  const share=prepareSleeperShare(board,id,imported.settings,canManage)
+  const rookieDraft = isDynastyLeague(imported) || !!dynasty?.rookieDraftRounds || live.enabled ||
+    automaticRookieOrderSwitch(imported.settings)==='on'
+  const share=rookieDraft ? prepareSleeperShare(board,id,imported.settings,canManage) : null
   const version = share ? createHash('sha256').update(share.announcement).digest('hex') : ''
   return {...board,share:share ? {...share,version} : null}
 }
