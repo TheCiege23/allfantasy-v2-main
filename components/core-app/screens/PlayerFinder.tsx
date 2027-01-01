@@ -713,6 +713,7 @@ export function PlayerFinder({
   const otherRowCount = leagueRows.filter((r) => !r.slot.isYours && !r.held).length
   const foldOtherRows = !leagueMode && otherRowCount > OTHERS_FOLD_AFTER
   const shownRows = foldOtherRows && !showOtherRows ? leagueRows.filter((r) => r.slot.isYours || r.held) : leagueRows
+  const shownLeagueIds = shownRows.map((r) => r.slot.leagueId)
   /*
    * The phone's league cards (2026-10-08, leagueActions.ts): the same rows as the table plus every
    * league where he is free, each with its one-tap move. Cross-league view only — a held league
@@ -1303,10 +1304,10 @@ export function PlayerFinder({
               playerName={detail.player.name}
               isTeam={isTeamDefense(detail.player.sport, detail.player.position)}
               proj={cardProj}
-              value={boardValues ? (id) => <BoardValue key={detailRef} values={boardValues} leagueId={id} inline lead="· " /> : undefined}
+              value={boardValues ? (id) => <BoardValue key={detailRef} values={boardValues} leagueId={id} inline lead=" · " /> : undefined}
               footer={
                 <>
-                  {boardValues ? <BoardValueNote key={detailRef} values={boardValues} /> : null}
+                  {boardValues ? <BoardValueNote key={detailRef} values={boardValues} leagueIds={shownLeagueIds} /> : null}
                   {foldOtherRows ? (
                     <button type="button" className="af-pf-rows-toggle" aria-expanded={showOtherRows} onClick={() => setShowOtherRows((v) => !v)}>
                       {showOtherRows ? t.hideOtherRows : t.showOtherRows(otherRowCount)}
@@ -1500,7 +1501,7 @@ export function PlayerFinder({
                 <Unavailable reason={gatedReason(detail.leagues)} />
               )}
               {leagueValues && Object.values(leagueValues).some(Boolean) ? <FantasyCalcCredit /> : null}
-              {boardValues && shownRows.length > 0 ? <BoardValueNote key={detailRef} values={boardValues} /> : null}
+              {boardValues ? <BoardValueNote key={detailRef} values={boardValues} leagueIds={shownLeagueIds} /> : null}
               {signedIn && foldOtherRows ? (
                 <button
                   type="button"

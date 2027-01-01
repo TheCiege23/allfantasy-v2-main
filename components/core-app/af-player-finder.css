@@ -2989,6 +2989,18 @@
   display: none;
   color: var(--text2);
 }
+/* A laptop window with both side menus open leaves the table about 390px: the value rides in the league cell there too. */
+.af-core .af-pf-leagues {
+  container: leagues / inline-size;
+}
+@container leagues (max-width: 540px) {
+  .af-core .af-pf-table .af-pf-col-value {
+    display: none;
+  }
+  .af-core .af-pf-value-inline {
+    display: inline;
+  }
+}
 .af-core .af-pf-value-note {
   margin: 12px 0 0;
   font-size: 12px;
