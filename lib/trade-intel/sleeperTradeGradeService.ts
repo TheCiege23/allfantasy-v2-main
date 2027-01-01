@@ -933,6 +933,21 @@ export async function getTradeGrades(
   sleeperLeagueId: string,
   options?: { force?: boolean },
 ): Promise<TradeGradesPayload | null> {
+  const opened = await openTradeGrades(sleeperLeagueId, options)
+  return 'saved' in opened ? opened.saved : opened.rebuilding
+}
+
+/**
+ * The same read, but when nothing usable is saved it hands back the rebuild ALREADY RUNNING instead of waiting for it.
+ *
+ * For a screen that may not need the history at all (`getReconciledTradeGrades` with `recentSince`). The rebuild is
+ * finished and saved whether or not anyone waits, and other screens depend on that: career history, trade receipts,
+ * trade edge, the record book and the archive's pick results read the saved row and never build one.
+ */
+export async function openTradeGrades(
+  sleeperLeagueId: string,
+  options?: { force?: boolean },
+): Promise<{ saved: TradeGradesPayload } | { rebuilding: Promise<TradeGradesPayload | null> }> {
   const cacheKey = `${CACHE_PREFIX}${sleeperLeagueId}`
   const now = new Date()
   const cached = await prisma.sportsDataCache.findUnique({ where: { cacheKey } }).catch(() => null)
@@ -942,7 +957,7 @@ export async function getTradeGrades(
       : null
   const cachedPayload = stored && (await isWrongSportLedger(sleeperLeagueId, stored)) ? null : stored
   if (!options?.force && cachedPayload?.version === 2 && cached && cached.expiresAt > now) {
-    return cachedPayload
+    return { saved: cachedPayload }
   }
   if (
     !options?.force &&
@@ -951,18 +966,25 @@ export async function getTradeGrades(
     cached.expiresAt.getTime() + TRADE_GRADES_STALE_WHILE_REVALIDATE_MS > now.getTime()
   ) {
     void revalidateTradeGrades(sleeperLeagueId).catch(() => undefined)
-    return cachedPayload
+    return { saved: cachedPayload }
   }
 
   /*
    * ⚠ `force` NEVER JOINS AN IN-FLIGHT BACKGROUND REBUILD. That rebuild may have read Sleeper's
    * transactions before the trade that triggered `force` existed, and joining it would hand back a
    * payload without the very trade the caller came to grade.
+   *
+   * A first read does join one (2027-01-01). The league page no longer waits for it, so a reload or a second person
+   * lands while it is still running, and each would start a full rebuild of its own.
    */
-  const fresh = await rebuildTradeGrades(sleeperLeagueId)
-  if (fresh) return fresh
-  if (cachedPayload?.version === 2 && cached) {
-    return { ...cachedPayload, staleAsOf: cached.expiresAt.toISOString() }
+  const rebuild = options?.force ? rebuildTradeGrades(sleeperLeagueId) : revalidateTradeGrades(sleeperLeagueId)
+  return {
+    rebuilding: rebuild.then((fresh) => {
+      if (fresh) return fresh
+      if (cachedPayload?.version === 2 && cached) {
+        return { ...cachedPayload, staleAsOf: cached.expiresAt.toISOString() }
+      }
+      return null
+    }),
   }
-  return null
 }

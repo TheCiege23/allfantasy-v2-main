@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { lastSeasonWeek } from '@/lib/import-os/season'
 import type { SleeperTransaction } from '@/lib/sleeper-client'
 
 /**
@@ -108,11 +109,19 @@ type WireTrade = Partial<Pick<SleeperTransaction, 'adds' | 'drops' | 'draft_pick
  */
 export async function currentTradeIds(
   sleeperLeagueId: string,
-  options?: { requireComplete?: boolean; weeks?: ReadonlyArray<number> },
+  options?: {
+    requireComplete?: boolean
+    weeks?: ReadonlyArray<number>
+    /** The season's last week, for a sport that outlasts the NFL's 18 (`lastSeasonWeek`). */
+    lastWeek?: number
+    /** Called when a weekly list could not be read, so a caller can tell a short feed from a whole one. */
+    onUnread?: () => void
+  },
 ): Promise<FeedTrade[] | null> {
+  const lastWeek = options?.lastWeek ?? MAX_WEEKS
   const weekNumbers = options?.weeks
-    ? [...new Set(options.weeks)].filter((w) => Number.isInteger(w) && w >= 1 && w <= MAX_WEEKS).sort((a, b) => a - b)
-    : Array.from({ length: MAX_WEEKS }, (_, i) => i + 1)
+    ? [...new Set(options.weeks)].filter((w) => Number.isInteger(w) && w >= 1 && w <= lastWeek).sort((a, b) => a - b)
+    : Array.from({ length: lastWeek }, (_, i) => i + 1)
   if (weekNumbers.length === 0) return null
   const weeks = await Promise.all(
     weekNumbers.map((week) =>
@@ -121,6 +130,7 @@ export async function currentTradeIds(
       ),
     ),
   )
+  if (weeks.some((w) => w == null)) options?.onUnread?.()
   if (weeks.every((w) => w == null)) return null
   if (options?.requireComplete && weeks.some((w) => w == null)) return null
   const out: FeedTrade[] = []
@@ -139,6 +149,58 @@ export async function currentTradeIds(
     }
   }
   return out
+}
+
+/** Compared with the completion time, the same time the saved history dates a trade by. */
+function completedSince(feed: ReadonlyArray<FeedTrade>, since: Date): boolean {
+  // A completed trade with no time on it cannot be called old.
+  return feed.some((t) => t.status === 'complete' && (t.createdMs == null || t.createdMs >= since.getTime()))
+}
+
+/**
+ * True only when Sleeper's own weekly lists PROVE that no trade completed in this league since `since`.
+ *
+ * 🛑 FALSE MEANS "ONE DID" OR "COULD NOT TELL", and a caller must treat them alike. An unread list, an unread league
+ * or a trade with no date is never "no trades".
+ *
+ * ⚠ LAST SEASON'S LEAGUE IS READ TOO. Every Sleeper season is its own league with its own lists, and the saved history
+ * joins them, so a trade made just before the league moved to its new season is recent and is NOT in the new league's
+ * lists. Measured on production 2027-01-01 across 568 saved histories: 141 trades were made in the 14 days before the
+ * next season's league existed, and 5 after it did.
+ *
+ * ⚠ AND THE SEASON'S REAL LENGTH. `current` is the 18-week read callers already make; an NBA season runs to week 25,
+ * so its later weeks are read here.
+ */
+export async function provesNoTradeSince(args: {
+  sleeperLeagueId: string
+  since: Date
+  /** This season's feed, already being read by the caller. `unread`: at least one weekly list did not answer. */
+  current: Promise<{ feed: FeedTrade[] | null; unread: boolean }>
+}): Promise<boolean> {
+  const { sleeperLeagueId, since } = args
+  const quietWeeks = async (leagueId: string, from: number, to: number): Promise<boolean> => {
+    if (from > to) return true
+    let unread = false
+    const feed = await currentTradeIds(leagueId, {
+      weeks: Array.from({ length: to - from + 1 }, (_, i) => from + i),
+      lastWeek: to,
+      onUnread: () => { unread = true },
+    })
+    return feed != null && !unread && !completedSince(feed, since)
+  }
+  const thisSeason = args.current.then(({ feed, unread }) => feed != null && !unread && !completedSince(feed, since))
+  const beyondTheFeed = j<{ previous_league_id?: string | null; sport?: string | null }>(`/league/${sleeperLeagueId}`)
+    .then(async (league) => {
+      if (!league) return false
+      const lastWeek = lastSeasonWeek(league.sport)
+      const previous = league.previous_league_id && league.previous_league_id !== '0' ? league.previous_league_id : null
+      const [laterWeeks, lastSeason] = await Promise.all([
+        quietWeeks(sleeperLeagueId, MAX_WEEKS + 1, lastWeek),
+        previous ? quietWeeks(previous, 1, lastWeek) : true,
+      ])
+      return laterWeeks && lastSeason
+    })
+  return (await thisSeason) && (await beyondTheFeed)
 }
 
 /** Current rosters, for roster-need analysis. Null when unavailable. */
