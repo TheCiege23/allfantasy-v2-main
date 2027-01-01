@@ -6,6 +6,7 @@ import { ChimmyAnalysisPreview } from '@/components/chimmy/ChimmyAnalysisPreview
 import { BracketEvidenceCard } from '@/components/chimmy/BracketEvidenceCard'
 import { readBracketEvidence, type BracketEvidence } from '@/lib/chimmy/bracketEvidence'
 import { readDeepAnalysisPreview, type DeepAnalysisPreview } from '@/lib/chimmy/deepAnalysisPreview'
+import { ChimmyLocalTools } from './ChimmyLocalTools'
 import { ChimmyTrades } from './ChimmyTrades'
 import { LeagueScopePicker } from './LeagueScopePicker'
 import { readScreenshotPreview } from '@/lib/chimmy-chat/screenshotPreview'
@@ -1628,6 +1629,23 @@ export function ChimmyPanel({
           <button type="button" className="af-cm-quickbtn" onClick={() => setPendingScreenQuestion(null)}>{m.keepMine}</button>
         </aside>
       )}
+      {userId && !publicMode && conversationReady ? (
+        <ChimmyLocalTools
+          key={JSON.stringify([userId, threadKey(scopeId)])}
+          disabled={busy}
+          draft={draft}
+          attached={screenshot}
+          answer={turns.find(turn => turn.id === lastChimmyId)?.text ?? ''}
+          onInsert={(text, original) => {
+            setDraft(current => current.trim() ? current.trimEnd() + '\n\n' + text : text)
+            if (original && original === screenshot) {
+              setScreenshot(null)
+              if (screenshotRef.current) screenshotRef.current.value = ''
+            }
+            requestAnimationFrame(() => inputRef.current?.focus())
+          }}
+        />
+      ) : null}
       {emojiOpen ? <EmojiPicker onSelect={insertEmoji} onClose={() => setEmojiOpen(false)} /> : null}
       <form
         className="af-cm-composer"
