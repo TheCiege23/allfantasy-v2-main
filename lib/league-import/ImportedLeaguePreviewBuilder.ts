@@ -1,3 +1,4 @@
+import { upcomingDraftSeasons } from '@/lib/league-trade-engine/futurePickInventory'
 /**
  * Builds a user-facing import preview from NormalizedImportResult.
  * Aligns with AF Legacy league transfer preview expectations (managers, data quality, settings).
@@ -460,6 +461,18 @@ function finiteOrNull(v: unknown): number | null {
 }
 
 /** Pure projection of the normalized league onto the fields the review screen shows. */
+export function countTradedPicks(normalized: Pick<NormalizedImportResult, 'league' | 'source' | 'traded_picks'>) {
+  const picks = normalized.traded_picks ?? []
+  if (normalized.source.source_provider !== 'sleeper') return picks.filter(p => p.traded !== false).length
+  const years = upcomingDraftSeasons({ leagueSeason: Number(normalized.league.season), status: normalized.league.status })
+  const owners = new Map<string, boolean>()
+  for (const p of picks) {
+    if (!years.includes(p.season)) continue
+    owners.set([p.season, p.round, p.original_roster_id].join(':'), p.traded !== false && p.current_owner_roster_id !== p.original_roster_id)
+  }
+  return [...owners.values()].filter(Boolean).length
+}
+
 function buildImportReviewFacts(normalized: NormalizedImportResult): ImportReviewFacts {
   const l = normalized.league as NormalizedImportResult['league'] & Record<string, unknown>
   const rawType = l.league_type ?? l.sleeper_league_type
@@ -487,7 +500,7 @@ function buildImportReviewFacts(normalized: NormalizedImportResult): ImportRevie
       .map((r) => r.source_team_id),
     failedRosterTeamIds: normalized.rosters.filter((r) => r.fetch_status === 'failed').map((r) => r.source_team_id),
     // Fantrax lists untraded picks too (`traded: false`); only the moved ones are "traded picks".
-    tradedPickCount: (normalized.traded_picks ?? []).filter((p) => p.traded !== false).length,
+    tradedPickCount: countTradedPicks(normalized),
     standingsCount: normalized.standings?.length ?? 0,
     providerStatus: typeof l.status === 'string' ? l.status : null,
   }

@@ -1,3 +1,4 @@
+import { sleeperHostScoring } from '@/lib/nfl-scoring/sleeperHost'
 /**
  * UnifiedLeagueSettingsService.ts
  * High-level facade for league settings operations
@@ -48,7 +49,7 @@ export class UnifiedLeagueSettingsService {
   static async getLeagueSettings(leagueId: string): Promise<UnifiedLeagueSettings> {
     const league = await prisma.league.findUnique({
       where: { id: leagueId },
-      select: { settings: true, sport: true, leagueVariant: true, isDynasty: true },
+      select: { platform: true, season: true, name: true, settings: true, sport: true, leagueVariant: true, isDynasty: true },
     })
     if (!league) throw new Error(`League not found: ${leagueId}`)
     const raw = league.settings
@@ -56,7 +57,20 @@ export class UnifiedLeagueSettingsService {
       return raw as unknown as UnifiedLeagueSettings
     }
     const leagueType = resolveLeagueTypeFromVariant(league.leagueVariant, league.isDynasty)
-    return this.resolveDefaultLeagueSettings(league.sport as SupportedLeagueSport, leagueType)
+    const defaults = await this.resolveDefaultLeagueSettings(league.sport as SupportedLeagueSport, leagueType)
+    const host = sleeperHostScoring(league)
+    if (!host) return defaults
+    const s = raw as Record<string, unknown>
+    const reception = host.sourceRules.rec
+    const playoff = defaults.league.playoffSettings
+    return {
+      ...defaults,
+      league: { ...defaults.league, name: league.name ?? defaults.league.name, season: league.season ?? defaults.league.season,
+        scoringFormat: reception === 1 ? 'ppr' : reception === 0.5 ? 'half-ppr' : 'custom',
+        playoffSettings: { ...playoff, numberOfPlayoffTeams: Number(s.playoff_team_count) || playoff.numberOfPlayoffTeams,
+          playoffStartWeek: Number(s.playoff_start_week) || playoff.playoffStartWeek } },
+      scoring: { ...defaults.scoring, presetKey: 'custom', isCustom: true },
+    }
   }
 
   /**

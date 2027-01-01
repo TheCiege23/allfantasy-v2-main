@@ -55,5 +55,22 @@ export async function copyImportedHistory(tx: Prisma.TransactionClient, sourceLe
   })) })
   if (results.length) await tx.seasonResult.createMany({ data: results.map(({ id: _id, ...row }) => ({ ...row, leagueId: targetLeagueId, rosterId: rosterIds.get(row.rosterId) ?? row.rosterId })) })
   if (rosterSnapshots.length) await tx.rosterSnapshot.createMany({ data: rosterSnapshots.map(({ snapshotId: _id, rosterPlayers, lineupPlayers, benchPlayers, ...row }) => ({ ...row, leagueId: targetLeagueId, teamId: team(row.teamId), rosterPlayers: rosterPlayers as Prisma.InputJsonValue, lineupPlayers: lineupPlayers as Prisma.InputJsonValue, benchPlayers: benchPlayers as Prisma.InputJsonValue })) })
+  // Verify the actual destination before the caller commits the copy. An in-place
+  // switch keeps the same league ID and does not need a second archive.
+  if (dynastySeasons.some(row => row.provider === 'sleeper')) {
+    const [savedRosters, savedTrades] = await Promise.all([
+      tx.rosterSnapshot.findMany({ where: { leagueId: targetLeagueId } }),
+      tx.transactionFact.findMany({ where: { leagueId: targetLeagueId, type: 'trade' } }),
+    ])
+    const fingerprint = (r: typeof rosterSnapshots[number], id: string) =>
+      JSON.stringify([r.season, r.weekOrPeriod, id, r.rosterPlayers, r.lineupPlayers, r.benchPlayers])
+    const receipt = (r: typeof transactions[number]) =>
+      JSON.stringify([r.season, r.weekOrPeriod, record(r.payload).sleeperTransactionId])
+    const same = (a: string[], b: string[]) => a.length === b.length && JSON.stringify(a.sort()) === JSON.stringify(b.sort())
+    if (!same(rosterSnapshots.map(r => fingerprint(r, team(r.teamId))), savedRosters.map(r => fingerprint(r, r.teamId))) ||
+        !same(transactions.filter(r => r.type === 'trade').map(receipt), savedTrades.map(receipt))) {
+      throw new Error('Sleeper roster or trade history did not reconcile. The league copy was cancelled.')
+    }
+  }
   return { seasons: seasons.length + missingSeasons.length, matchups: matchups.length, drafts: drafts.length, transactions: transactions.length, standings: standings.length, dynastySeasons: dynastySeasons.length, rosterSnapshots: rosterSnapshots.length, results: results.length }
 }

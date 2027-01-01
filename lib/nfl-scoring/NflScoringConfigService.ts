@@ -1,3 +1,4 @@
+import { sleeperHostScoring } from '@/lib/nfl-scoring/sleeperHost'
 /**
  * [NEW] lib/nfl-scoring/NflScoringConfigService.ts
  * Read/write NFL scoring configuration from League.settings JSON.
@@ -24,15 +25,23 @@ export interface LeagueNflScoringConfig {
   importNotScored?: string[]
   /** Set by an import carry-over: rules several source rules fed with different values. */
   importApproximated?: string[]
+  sourceRules?: Record<string, unknown>
 }
 
 export async function getLeagueNflScoringConfig(leagueId: string): Promise<LeagueNflScoringConfig> {
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, sport: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, sport: true, platform: true } })
   if (!league || league.sport !== 'NFL') {
     const af = getNflScoringPreset('af_default')
     return { presetKey: 'af_default', presetLabel: af.label, source: 'AF_DEFAULT', rules: buildFullNflScoringConfig('af_default'), matchesPreset: true, premiumFeaturesUsed: false, lastUpdatedAt: null, lastUpdatedBy: null, warningFlags: [] }
   }
   const settings = (league.settings as Record<string, unknown>) ?? {}
+  const host = sleeperHostScoring(league)
+  if (host) return {
+    presetKey: 'custom', presetLabel: 'Sleeper', source: host.exact ? 'IMPORTED_EXACT' : 'IMPORTED_MAPPED',
+    rules: host.rules, sourceRules: host.sourceRules, matchesPreset: false, premiumFeaturesUsed: false,
+    lastUpdatedAt: null, lastUpdatedBy: null, warningFlags: host.exact ? [] : ['imported_rules_not_exact'],
+    importNotScored: host.notScored, importApproximated: host.approximated,
+  }
   const raw = settings[`${PREFIX}config`] as Record<string, unknown> | undefined
   if (!raw) {
     const af = getNflScoringPreset('af_default')

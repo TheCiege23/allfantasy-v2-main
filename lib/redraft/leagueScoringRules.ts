@@ -1,3 +1,4 @@
+import { sleeperHostScoring } from '@/lib/nfl-scoring/sleeperHost'
 /**
  * A league's scoring rules — the categories it scores and the per-category point values — resolved
  * from `League.settings` exactly once, for every scorer that has to agree.
@@ -110,6 +111,12 @@ export function resolveLeagueScoringRules(league: {
   if (!cfg) return null
   if (isHostScoredProLeague(league)) return hostProScoring(league, cfg.scoringCategories)
 
+  const host = sleeperHostScoring(league)
+  if (host?.exact) {
+    const settings = league.settings as Record<string, unknown>
+    league = { ...league, settings: { ...settings, nfl_scoring_config: { rules: host.rules },
+      sportConfig: { ...readSportConfig(league), categoryPoints: {}, enableTEPremium: host.enableTEPremium } } }
+  }
   const sc = readSportConfig(league)
   const toggles = togglesFromSportConfig(sc, leagueStartsDefenders(cfg.sport, league.settings))
   const expanded = expandSportConfigToggles(toggles)
