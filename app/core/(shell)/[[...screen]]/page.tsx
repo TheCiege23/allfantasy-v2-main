@@ -847,6 +847,13 @@ export default async function AfCorePage({
       email: (session?.user as { email?: string | null } | undefined)?.email ?? null,
     }).catch(() => null),
   )
+  /*
+   * The chat bubble's number, started here for the same reason: it needs only the account, and it is several
+   * reads in a row, so it was usually the last thing the shell waited for (8 of the 12 slow shells whose league
+   * order was already in memory, 2026-12-30 and 31). Awaited with the shell's reads below.
+   */
+  const chatBadgeRead = shellTimer.time('chatBadge', getChatBadge(userId))
+  chatBadgeRead.catch(() => undefined)
 
   /*
    * `rosterDetail: 'count'` — this page reads no roster off the list; every screen that needs a lineup
@@ -1388,7 +1395,7 @@ export default async function AfCorePage({
      * blink out the moment somebody navigated. Degrades to zeroes on failure
      * rather than failing the page. DMs, league chat and Chimmy's weekly checks (chatBadge.ts).
      */
-    timeShell('chatBadge', getChatBadge(userId)),
+    chatBadgeRead,
     /*
      * The plan chip and token meter. The handoff is explicit that the meter must be
      * visible BEFORE anything spends, and Chimmy is the only thing that spends — so

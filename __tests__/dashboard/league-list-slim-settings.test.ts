@@ -104,8 +104,10 @@ describe('dashboard league list — slim settings', () => {
       { id: 'free', settings: {} },
     ]
     await getDashboardLeagueListForUser(USER)
-    expect(db.rawCalls).toHaveLength(1)
-    const { sql, values } = db.rawCalls[0]
+    // The other raw read finds the leagues that name the viewer (league-list-fewer-waits.test.ts).
+    const slim = db.rawCalls.filter((c) => c.sql.includes('identity_mappings'))
+    expect(slim).toHaveLength(1)
+    const { sql, values } = slim[0]
     expect(sql).toMatch(/-\s*'identity_mappings'/)
     expect(sql).toMatch(/jsonb_typeof\(settings::jsonb\)\s*=\s*'object'/)
     expect(values).toEqual([['paid', 'free']])
@@ -148,16 +150,20 @@ describe('dashboard league list — rosterDetail', () => {
     })
   })
 
-  it("🛑 'count' selects roster ids only", async () => {
+  it("🛑 'count' selects roster ids only, in a read of their own", async () => {
     await getDashboardLeagueListForUser(USER, { rosterDetail: 'count' })
-    expect(membershipCall().args.select.rosters).toEqual({ select: { id: true } })
+    expect(membershipCall().args.select).not.toHaveProperty('rosters')
+    expect(db.calls.filter((c) => c.key === 'roster.findMany').map((c) => c.args)).toEqual([
+      { where: { leagueId: { in: ['paid', 'free'] } }, select: { id: true, leagueId: true } },
+    ])
   })
 
   it("'count' keeps the team-count fallback, which is the only thing the loader reads rosters for", async () => {
     db.answers['league.findMany'] = (args) =>
       args?.where?.id?.in
         ? []
-        : [{ ...leagueRow('sized'), leagueSize: null, rosters: [{ id: 'r1' }, { id: 'r2' }, { id: 'r3' }] }]
+        : [{ ...leagueRow('sized'), leagueSize: null }]
+    db.answers['roster.findMany'] = () => ['r1', 'r2', 'r3'].map((id) => ({ id, leagueId: 'sized' }))
     const { leagues } = (await getDashboardLeagueListForUser(USER, { rosterDetail: 'count' })) as { leagues: any[] }
     expect(leagues.find((l) => l.id === 'sized').teamCount).toBe(3)
   })

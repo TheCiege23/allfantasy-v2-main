@@ -205,6 +205,31 @@ describe('/core renders the shell first', () => {
   })
 
   /*
+   * 🛑 THE CHAT BUBBLE'S NUMBER STARTS WITH THE LEAGUE LIST, NOT AFTER IT. It needs only the account and is several
+   * reads in a row, so behind the list it was the last thing the shell waited for (8 of 12 slow shells, 2026-12-31).
+   */
+  it('asks for the chat bubble’s number before the league list has answered', { timeout: 180_000 }, async () => {
+    const AfCorePage = await loadPage()
+    const { getDashboardLeagueListForUser } = await import('@/lib/dashboard/get-dashboard-league-list')
+    const list = h.makeGate()
+    vi.mocked(getDashboardLeagueListForUser).mockImplementationOnce(async () => {
+      await list.promise
+      return { leagues: [LEAGUE], sleeperUserId: 's1' } as never
+    })
+    const pending = AfCorePage(pageArgs(['trades'], { league: 'L1' }))
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(shell.chatUnread, 'the chat bubble waited for the league list').toHaveBeenCalledTimes(1)
+    // The control: what does need the list has not started.
+    expect(shell.coreActivity).not.toHaveBeenCalled()
+
+    list.resolve()
+    h.gate.resolve()
+    await pending
+    expect(shell.chatUnread, 'it was asked for twice').toHaveBeenCalledTimes(1)
+  })
+
+  /*
    * 🛑 THE SELECTED LEAGUE'S ROW IS READ ONCE PER RENDER, AND NOTHING ELSE ENFORCES IT.
    * Two shell reads each used to fetch it — `resolveLeagueValueSurfaces` wanted
    * `{id, settings}` and the import-coverage summary wanted `{settings, platform}` — so one
