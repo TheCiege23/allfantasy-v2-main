@@ -18,7 +18,11 @@ name: Railway deploy (batched)
 #   2. checks out main and runs the league regressions without deploy credentials,
 #   3. waits for Railway to be idle and deploys only that tested commit, unless a push started the
 #      run and the site already serves that commit or a newer one that contains it,
-#   4. follows that deployment to the end — so a failed build is a red run here.
+#   4. follows that deployment to the end — so a failed build is a red run here,
+#   5. reads how long the new server took to warm up. About 1 release in 5 lands on a slow machine, where
+#      every page is slow until the next release. Then it releases the SAME commit again, at most twice,
+#      which usually lands on a quicker one. So two deployments of one commit can be this, not a mistake.
+#      Off switch: repository variable RAILWAY_SLOW_MACHINE_CHECK = off.
 #
 # 🛑 THIS FILE IS HALF THE CHANGE, AND IT IS INERT UNTIL BOTH HALVES ARE DONE. It runs only when the
 # repository variable RAILWAY_BATCHED_DEPLOY is `on`. Turn it on in the SAME sitting as switching
@@ -132,7 +136,8 @@ jobs:
     needs: regression
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.RAILWAY_BATCHED_DEPLOY == 'on'
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    # Up to 45 min waiting for Railway and 45 building, then at most two moves of about 20 each.
+    timeout-minutes: 140
     env:
       VERIFIED_SHA: ${{ needs.regression.outputs.sha }}
     steps:
@@ -169,4 +174,5 @@ jobs:
           # checkout cannot. A yes starts no build, so an older commit never replaces a newer one.
           GITHUB_TOKEN: ${{ github.token }}
           SKIP_IF_LIVE: ${{ github.event_name == 'push' && '1' || '0' }}
+          SLOW_MACHINE_CHECK: ${{ vars.RAILWAY_SLOW_MACHINE_CHECK == 'off' && '0' || '1' }}
         run: node scripts/railway-batched-deploy.mjs

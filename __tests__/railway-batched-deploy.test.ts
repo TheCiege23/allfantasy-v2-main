@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 
 import { audit } from '../scripts/railway-release-audit.mjs'
 import { servedContains } from '../scripts/deploy-verify-wait.mjs'
-import { DeployError, describeOutcome, runBatchedDeploy } from '../scripts/railway-batched-deploy.mjs'
+import { DeployError, describeMachine, describeOutcome, runBatchedDeploy, SLOW_WARM_UP_MS, slowestWarmUp } from '../scripts/railway-batched-deploy.mjs'
 
 const SHA = 'a'.repeat(40)
 const NEWER = 'b'.repeat(40)
@@ -358,6 +358,246 @@ describe('runBatchedDeploy', () => {
     const h = harness({ fetchImpl: fakeApi({ inFlight: [1, 0], statuses: ['BUILDING', 'SUCCESS'] }).fetchImpl })
     await runBatchedDeploy(h.opts)
     expect(h.logs.join('\n')).not.toContain(TOKEN)
+  })
+})
+
+describe('a release that landed on a slow machine', () => {
+  // 2027-01-01: e14537bb6 warmed up in 7162 ms and every home page took 8.6-13.7 s. The next release took 2365 ms.
+  const ready = (ms: number, step = '/core 200 4056ms') => `[startup-rehearsal] ready after ${ms}ms: ${step}, trade value history ok 561ms`
+  type Machine = { line?: string | null | (() => string | null); statuses?: string[] }
+
+  /** A Railway that gives each release the next machine, and serves the old release until the new one succeeds. */
+  function railway(machines: Machine[], hooks: { list?: (nodes: { id: string; status: string }[]) => unknown[]; refuse?: (call: Call) => boolean } = {}) {
+    const calls: Call[] = []
+    const releases: { id: string; status: string; left: string[]; line: Machine['line'] }[] = []
+    const live = () => releases.find((r) => r.status === 'SUCCESS')
+    const settle = (id: string, status: string) => {
+      const r = releases.find((x) => x.id === id)!
+      if (status === 'SUCCESS' && r.status !== 'SUCCESS') for (const old of releases) if (old.status === 'SUCCESS') old.status = 'REMOVED'
+      r.status = status
+      return r
+    }
+    const fetchImpl = async (_url: string, init: { body: string; headers: Record<string, string> }) => {
+      const { query, variables } = JSON.parse(init.body)
+      const call = { query, variables, headers: init.headers }
+      calls.push(call)
+      const reply = (body: unknown) => ({ ok: true, status: 200, json: async () => body })
+      if (hooks.refuse?.(call)) return reply({ data: null, errors: [{ message: 'Problem processing request' }] })
+      if (query.includes('serviceInstanceDeployV2')) {
+        const m = machines[releases.length]
+        if (!m) throw new Error('one release too many')
+        const id = `dep-${releases.length + 1}`
+        releases.unshift({ id, status: 'BUILDING', left: [...(m.statuses ?? ['BUILDING', 'DEPLOYING', 'SUCCESS'])], line: m.line })
+        return reply({ data: { serviceInstanceDeployV2: id } })
+      }
+      if (query.includes('deploymentCancel')) {
+        const r = settle(variables.id as string, 'REMOVED')
+        r.left = []
+        return reply({ data: { deploymentCancel: true } })
+      }
+      if (query.includes('deploymentLogs')) {
+        const line = releases.find((r) => r.id === variables.id)?.line
+        const message = typeof line === 'function' ? line() : line
+        return reply({ data: { deploymentLogs: message ? [{ message }] : [] } })
+      }
+      if (query.includes('deployments(')) {
+        const nodes = releases.map(({ id, status }) => ({ id, status }))
+        return reply({ data: { deployments: { edges: (hooks.list ? hooks.list(nodes) : nodes).map((node) => ({ node })) } } })
+      }
+      if (query.includes('deployment(id')) {
+        const r = releases.find((x) => x.id === variables.id)!
+        if (r.left.length) settle(r.id, r.left.length > 1 ? r.left.shift()! : r.left[0])
+        // A release that is replaced stays replaced, whatever its script says.
+        if (r.status === 'SUCCESS') r.left = []
+        return reply({ data: { deployment: { id: r.id, status: r.status } } })
+      }
+      throw new Error(`unexpected query ${query}`)
+    }
+    return { fetchImpl, calls, releases, live, deploys: () => calls.filter((c) => c.query.includes('serviceInstanceDeployV2')) }
+  }
+  const check = async (rw: ReturnType<typeof railway>, over: Record<string, unknown> = {}) => {
+    const h = harness({ fetchImpl: rw.fetchImpl, quietSeconds: 0, verifiedSha: SHA, slowMs: SLOW_WARM_UP_MS, ...over })
+    return { h, result: await runBatchedDeploy(h.opts) }
+  }
+
+  it('a quick machine: one release, and the summary says how quick', async () => {
+    const rw = railway([{ line: ready(2365) }])
+    const { result } = await check(rw)
+    expect(rw.deploys()).toHaveLength(1)
+    expect(result).toMatchObject({ outcome: 'live', deploymentId: 'dep-1', machine: { warmUps: [2365] } })
+    expect(describeMachine(result)).toBe('Machine warm-up 2.4 s. This machine is quick enough.')
+  })
+
+  it('a slow machine: releases the same commit again and reports the release that is live now', async () => {
+    const rw = railway([{ line: ready(7162) }, { line: ready(2365) }])
+    const { result, h } = await check(rw)
+    expect(rw.deploys().map((c) => c.variables)).toEqual([{ s: 'svc', e: 'env', c: SHA }, { s: 'svc', e: 'env', c: SHA }])
+    expect(result).toMatchObject({ outcome: 'live', sha: SHA, deploymentId: 'dep-2', machine: { warmUps: [7162, 2365] } })
+    expect(rw.live()?.id).toBe('dep-2')
+    expect(describeOutcome(result)).toContain('dep-2')
+    expect(describeMachine(result)).toBe('Machine warm-up 7.2 s → released again: 2.4 s. This machine is quick enough.')
+    expect(h.logs.join('\n')).not.toContain(TOKEN)
+  })
+
+  it('uses only the normal deploy: the restore audit flags a redeploy, restart or rollback as unreviewed', async () => {
+    const rw = railway([{ line: ready(7162) }, { line: ready(2365) }])
+    await check(rw)
+    const mutations = rw.calls.filter((c) => c.query.startsWith('mutation'))
+    expect(mutations).toHaveLength(2)
+    for (const m of mutations) expect(m.query).toContain('serviceInstanceDeployV2(')
+  })
+
+  it('moves at most twice, then stays and is still a green run', async () => {
+    const rw = railway([{ line: ready(6408) }, { line: ready(6766) }, { line: ready(5244) }])
+    const { result } = await check(rw)
+    expect(rw.deploys()).toHaveLength(3)
+    expect(result).toMatchObject({ outcome: 'live', deploymentId: 'dep-3', machine: { warmUps: [6408, 6766, 5244] } })
+    expect(describeMachine(result)).toMatch(/Still a slow machine after 2 moves/)
+  })
+
+  it('draws the line between the slowest quick release and the quickest slow one that were measured', async () => {
+    for (const [ms, releases] of [[4307, 1], [4499, 1], [4500, 2], [4590, 2]]) {
+      const rw = railway([{ line: ready(ms) }, { line: ready(2365) }])
+      await check(rw)
+      expect(rw.deploys(), `${ms} ms`).toHaveLength(releases)
+    }
+  })
+
+  it('a warm-up it cannot trust moves nothing: no line, a step that failed, a warm-up that gave up, no answer', async () => {
+    const unusable: Machine['line'][] = [
+      null,
+      ready(23_000, '/core failed (timed out) 20001ms'),
+      '[startup-rehearsal] gave up with 3 step(s) left after 46012ms: /core 200 41000ms',
+    ]
+    for (const line of unusable) {
+      const rw = railway([{ line }])
+      const { result } = await check(rw)
+      expect(rw.deploys()).toHaveLength(1)
+      expect(result).toMatchObject({ outcome: 'live', deploymentId: 'dep-1', machine: { warmUps: [] } })
+      expect(describeMachine(result)).toBeNull()
+    }
+    const silent = railway([{ line: ready(7162) }], { refuse: (c) => c.query.includes('deploymentLogs') })
+    const { result, h } = await check(silent)
+    expect(silent.deploys()).toHaveLength(1)
+    expect(result.outcome).toBe('live')
+    expect(h.logs.join('\n')).toMatch(/Could not read how fast this machine is/)
+  })
+
+  it('waits for a line that arrives late', async () => {
+    let asked = 0
+    const rw = railway([{ line: () => (++asked < 4 ? null : ready(2365)) }])
+    expect((await check(rw)).result).toMatchObject({ machine: { warmUps: [2365] } })
+    expect(asked).toBe(4)
+  })
+
+  it('never deploys over a deployment somebody else has started or finished', async () => {
+    const others: ((nodes: { id: string; status: string }[]) => unknown[])[] = [
+      (nodes) => (nodes.length ? [{ id: 'by-hand', status: 'BUILDING' }, ...nodes] : nodes),
+      (nodes) => (nodes.length ? [{ id: 'by-hand', status: 'SUCCESS' }, { ...nodes[0], status: 'REMOVED' }] : nodes),
+      () => [],
+    ]
+    for (const list of others) {
+      const rw = railway([{ line: ready(7162) }, { line: ready(2365) }], { list })
+      const { result } = await check(rw)
+      expect(rw.deploys()).toHaveLength(1)
+      expect(result).toMatchObject({ outcome: 'live', deploymentId: 'dep-1' })
+      expect(describeMachine(result)).toMatch(/Not moving/)
+    }
+  })
+
+  it('a move that fails leaves the first release live, and the run green', async () => {
+    for (const end of ['FAILED', 'CRASHED']) {
+      const rw = railway([{ line: ready(7162) }, { statuses: ['DEPLOYING', end] }])
+      const { result } = await check(rw)
+      expect(rw.deploys()).toHaveLength(2)
+      expect(rw.live()?.id).toBe('dep-1')
+      expect(result).toMatchObject({ outcome: 'live', deploymentId: 'dep-1' })
+      expect(describeMachine(result)).toMatch(new RegExp(`ended ${end}, so the release before it is still live`))
+    }
+  })
+
+  it('a move that fails AND takes the first release down is red', async () => {
+    const rw = railway([{ line: ready(7162) }, { statuses: ['DEPLOYING', 'SUCCESS', 'CRASHED'] }])
+    // The move was live for a moment, which removed the release before it, and then crashed.
+    const fetchImpl = async (url: string, init: { body: string; headers: Record<string, string> }) => {
+      const res = await rw.fetchImpl(url, init)
+      if (!init.body.includes('deployment(id') || !init.body.includes('dep-2')) return res
+      const body = (await res.json()) as { data: { deployment: { status: string } } }
+      if (body.data.deployment.status === 'SUCCESS') body.data.deployment.status = 'CRASHED'
+      return { ...res, json: async () => body }
+    }
+    await expect(check({ ...rw, fetchImpl } as typeof rw)).rejects.toThrow(/ended CRASHED, and release dep-1 is REMOVED/)
+  })
+
+  it('a move that turns into a full build is cancelled, so later merges do not wait 20 minutes for it', async () => {
+    const rw = railway([{ line: ready(7162) }, { statuses: ['BUILDING'] }])
+    const { result } = await check(rw)
+    const cancels = rw.calls.filter((c) => c.query.includes('deploymentCancel'))
+    expect(cancels.map((c) => c.variables)).toEqual([{ id: 'dep-2' }])
+    expect(rw.deploys()).toHaveLength(2)
+    expect(rw.live()?.id).toBe('dep-1')
+    expect(result).toMatchObject({ outcome: 'live', deploymentId: 'dep-1' })
+    expect(describeMachine(result)).toMatch(/needed a full build, so it was cancelled/)
+  })
+
+  it('a move past its build is never cancelled, and is left alone after 20 minutes', async () => {
+    const rw = railway([{ line: ready(7162) }, { statuses: ['DEPLOYING'] }])
+    const { result, h } = await check(rw)
+    expect(rw.calls.some((c) => c.query.includes('deploymentCancel'))).toBe(false)
+    expect(result).toMatchObject({ outcome: 'live', deploymentId: 'dep-1' })
+    expect(h.sleeps.reduce((a, b) => a + b, 0)).toBeLessThan(25 * 60_000)
+  })
+
+  it('Railway errors while it follows a move, or a refused release, do not turn the run red', async () => {
+    let n = 0
+    const flaky = railway([{ line: ready(7162) }, { line: ready(2365) }], {
+      refuse: (c) => c.query.includes('deployment(id') && c.variables.id === 'dep-2' && ++n % 2 === 1,
+    })
+    expect((await check(flaky)).result).toMatchObject({ outcome: 'live', deploymentId: 'dep-2' })
+    let deploys = 0
+    const refused = railway([{ line: ready(7162) }], { refuse: (c) => c.query.includes('serviceInstanceDeployV2') && ++deploys === 2 })
+    expect((await check(refused)).result).toMatchObject({ outcome: 'live', deploymentId: 'dep-1' })
+  })
+
+  it('is off unless asked for, and a run that deployed nothing checks nothing', async () => {
+    const off = railway([{ line: ready(9000) }])
+    const { result } = await check(off, { slowMs: undefined })
+    expect(result).toEqual({ outcome: 'live', sha: SHA, deploymentId: 'dep-1', minutes: expect.any(Number) })
+    expect(describeMachine(result)).toBeNull()
+    expect(off.calls.some((c) => c.query.includes('deploymentLogs'))).toBe(false)
+    const ended = railway([{ statuses: ['REMOVED'], line: ready(9000) }])
+    expect((await check(ended)).result.outcome).toBe('removed')
+    expect(ended.calls.some((c) => c.query.includes('deploymentLogs'))).toBe(false)
+  })
+
+  it('reads the line the server really writes', async () => {
+    const { createRehearsalGate } = await import('../lib/http/startupRehearsal')
+    const { vi } = await import('vitest')
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      const lineFor = async (run: () => Promise<number>) => {
+        log.mockClear()
+        await createRehearsalGate({ steps: [{ name: '/core', run }] }).ready()
+        return [{ message: String(log.mock.calls[0][0]) }]
+      }
+      const ms = slowestWarmUp(await lineFor(async () => 200))
+      expect(ms).toBeGreaterThanOrEqual(0)
+      expect(ms).toBeLessThan(5_000)
+      expect(slowestWarmUp(await lineFor(async () => Promise.reject(new Error('timed out'))))).toBeNull()
+    } finally {
+      log.mockRestore()
+    }
+    // Several servers: judged by the slowest one.
+    expect(slowestWarmUp([{ message: ready(2365) }, { message: ready(7162) }])).toBe(7162)
+    expect(slowestWarmUp(undefined)).toBeNull()
+  })
+
+  it('the workflow turns it on, can turn it off without a merge, and leaves a recovery alone', async () => {
+    const { readFileSync } = await import('node:fs')
+    const yml = readFileSync('.github/workflows/railway-deploy.yml', 'utf8')
+    expect(yml).toContain("SLOW_MACHINE_CHECK: ${{ vars.RAILWAY_SLOW_MACHINE_CHECK == 'off' && '0' || '1' }}")
+    expect(Number(/^    timeout-minutes: (\d+)$/m.exec(yml.split('  deploy:')[1])?.[1])).toBeGreaterThanOrEqual(45 + 45 + 2 * 20)
+    expect(readFileSync('scripts/railway-batched-deploy.mjs', 'utf8')).toContain("env.SLOW_MACHINE_CHECK === '1' && !env.RECOVERY_ID")
   })
 })
 
