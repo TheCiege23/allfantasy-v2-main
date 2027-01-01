@@ -143,23 +143,30 @@ export async function refreshLiveRookieOrder(
   if (!loaded) return null
 
   const settings = readLiveRookieOrderSettings(league.settings)
-  const dynasty = opts.viewerId || opts.standard
-    ? await prisma.dynastyLeagueConfig.findUnique({where:{leagueId},select:{rookiePickOrderMethod:true}})
+  const variant = league.platform==='sleeper' && league.leagueType==='devy'
+    ? await prisma.devyLeagueConfig.findUnique({where:{leagueId},select:{rookiePickOrderMethod:true}})
+    : league.platform==='sleeper' && league.leagueType==='c2c'
+    ? await prisma.c2CLeagueConfig.findUnique({where:{leagueId},select:{rookiePickOrderMethod:true}})
     : null
+  const dynasty = variant ?? (opts.viewerId || opts.standard || (league.platform==='sleeper' && !!league.leagueType)
+    ? await prisma.dynastyLeagueConfig.findUnique({where:{leagueId},select:{rookiePickOrderMethod:true}})
+    : null)
   const method = await automaticRookieOrderMethod(league,{configMethod:dynasty?.rookiePickOrderMethod})
-  const special = activeSpecialRookieOrder(league.settings) || ['weighted_lottery','lottery'].includes(dynasty?.rookiePickOrderMethod ?? '')
+  const special = activeSpecialRookieOrder(league.settings) || ['weighted_lottery','lottery'].includes(dynasty?.rookiePickOrderMethod ?? '') ||
+    (league.platform==='sleeper' && dynasty?.rookiePickOrderMethod==='commissioner')
   const standard = !special && !settings.enabled && !!method
   const baseline = standard && method ? engineConfigForMethod(method) : settings.config
   const config = opts.config ?? baseline
   const result = computeRookieOrder({ ...loaded.input, config })
 
   const entitled = opts.entitled ?? (await isLeagueEntitledToLiveRookieOrder(league.userId))
-  const automationActive = !special && settings.enabled && (entitled || settings.enabledForSeason === loaded.season)
+  const awaitingTitle = league.platform==='sleeper' && loaded.sleeperComplete===false && result.phase==='final'
+  const automationActive = !special && !awaitingTitle && settings.enabled && (entitled || settings.enabledForSeason === loaded.season)
 
   let saved = settings
   const alreadySaved = settings.finalOrder?.basedOnSeason === loaded.season
   const standardFinal = opts.standard && standard && result.phase==='final' &&
-    result.slots.some(s=>s.finish==='Champion') && !loaded.notes.some(note=>note.includes('Waiting for')) &&
+    (loaded.sleeperComplete ?? result.slots.some(s=>s.finish==='Champion')) && !loaded.notes.some(note=>note.includes('Waiting for')) &&
     (result.config.nonPlayoff!=='reverse_max_pf' || result.maxPfSource==='max_pf')
   if (!opts.readOnly && (automationActive || standardFinal) && result.phase === 'final' && !alreadySaved && !opts.config) {
     saved = {

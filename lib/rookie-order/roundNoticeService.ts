@@ -45,10 +45,13 @@ export async function runRookieOrderRoundNotices(opts?: { limit?: number; deadli
     WHERE (settings #>> '{rookie_draft_order,live,enabled}' = 'true'
       OR (settings #>> '{rookie_draft_order,live,enabled}' IS NULL
         AND COALESCE(settings #>> '{rookie_draft_order,enabled}', 'true') <> 'false'
-        AND ("isDynasty" OR "leagueType" IN ('dynasty','devy','c2c'))
+        AND ("isDynasty" OR lower("leagueType") IN ('dynasty','devy','c2c') OR
+          (platform='sleeper' AND (lower("leagueVariant") IN ('dynasty','devy','c2c','devy_dynasty','merged_devy_c2c','dynasty_idp')
+            OR settings #>> '{rookie_draft_order,enabled}'='true'
+            OR EXISTS (SELECT 1 FROM dynasty_league_configs c WHERE c."leagueId"=leagues.id AND c."rookieDraftRounds">0))))
         AND season BETWEEN EXTRACT(YEAR FROM CURRENT_DATE)::int - CASE WHEN EXTRACT(MONTH FROM CURRENT_DATE)<=3 THEN 1 ELSE 0 END
                        AND EXTRACT(YEAR FROM CURRENT_DATE)::int
-        AND (platform='manual' OR EXISTS (SELECT 1 FROM league_teams t WHERE t."leagueId"=leagues.id AND t."claimedByUserId" IS NOT NULL))))
+        AND (platform IN ('manual','sleeper') OR EXISTS (SELECT 1 FROM league_teams t WHERE t."leagueId"=leagues.id AND t."claimedByUserId" IS NOT NULL))))
       AND NOT (
         COALESCE(settings -> 'rookie_draft_order' -> 'live' -> 'lastRoundNotice' ->> 'phase', '') = 'final'
         AND COALESCE(settings -> 'rookie_draft_order' -> 'live' -> 'lastRoundNotice' ->> 'season', '') = season::text

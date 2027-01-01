@@ -47,6 +47,7 @@ export type LoadedRookieOrderInput = {
   input: Omit<RookieOrderInput, 'config'>
   providerTrades?: import('./pickReview').ReviewTrade[] | null
   providerRounds?: number
+  sleeperComplete?: boolean
   rosterIdForTeam: Map<string, string | null>
   notes: string[]
   /**
@@ -231,7 +232,7 @@ async function loadImported(league: {
   const season = league.season
   const teamByExternal = new Map(teamRows.map((t) => [t.externalId, t.id]))
   const resolveRosterId = buildRosterIdResolver(rosters, teamRows)
-  if (league.platform?.toLowerCase()==='sleeper' && league.sport==='NFL' && /^\d+$/.test(league.platformLeagueId)) {
+  if (league.platform?.toLowerCase()==='sleeper' && /^\d+$/.test(league.platformLeagueId)) {
     const { liveLeagueRosters, liveLeagueUsers, liveRookieFeed } = await import('@/lib/sleeper/liveLeagueFeed')
     const { sleeperSeason } = await import('./sleeperBoard')
     type Data = Parameters<typeof import('./sleeperBoard').sleeperBoard>[0]
@@ -240,12 +241,15 @@ async function loadImported(league: {
       liveRookieFeed<Data['league']>(id,'league'),liveLeagueRosters(id),liveLeagueUsers(id),
       liveRookieFeed<Data['games']>(id,'winners_bracket'),liveRookieFeed<Data['trades']>(id,'traded_picks'),
     ])
-    if (source && Number(source.season)===season && rows?.length && users && games?.length) {
+    if (source && Number(source.season)===season && rows?.length && users && games &&
+      (games.length || (source.settings.playoff_teams===0 && source.status==='complete'))) {
       try {
         const field = sleeperSeason(source, rows as Data['rosters'], users.map(u=>({...u,display_name:u.display_name??'',metadata:u.metadata??undefined})),games)
         const teams = field.teams.map(t=>({...t,teamId:teamByExternal.get(t.teamId)??''}))
         if (teams.every(t=>t.teamId) && teams.length===teamRows.length) return {
           source:'imported',season,notes:[],providerRounds:source.settings.draft_rounds,
+          sleeperComplete:source.settings.playoff_teams===0 ? source.status==='complete' :
+            games.some(g=>g.p===1 && !!g.w && (g.w===g.t1 || g.w===g.t2)),
           providerTrades:trades?.filter(t=>Number(t.season)===season+1).map(t=>({
             original:teamByExternal.get(String(t.roster_id))??'',owner:teamByExternal.get(String(t.owner_id))??'',round:t.round,
           })) ?? null,

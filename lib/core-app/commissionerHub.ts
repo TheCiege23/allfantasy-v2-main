@@ -2,6 +2,8 @@ import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import 'server-only'
 
 import { Prisma } from '@prisma/client'
+import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
+import { homeRookieOrder } from '@/lib/rookie-order/homeRookieOrder'
 import { prisma } from '@/lib/prisma'
 import { getLeagueRole, type LeagueRole } from '@/lib/league/permissions'
 import { primeCommissionerHealthSnapshot } from '@/lib/decision-os/commissioner-os'
@@ -1294,7 +1296,7 @@ export async function getCommissionerHub(input: {
       sport,
       season: league.season ?? null,
       native,
-      ...(platform === 'sleeper' && sport.toUpperCase() === 'NFL' && league.isDynasty
+      ...(platform === 'sleeper' && (isDynastyLeague(league) || homeRookieOrder(league.settings))
         ? { sleeperDraftId: leagueId } : {}),
       waiverBudget: {
         value: waiverBudgetOnFile({ platform: league.platform, waiverBudget: league.waiverBudget, settings: league.settings }),
