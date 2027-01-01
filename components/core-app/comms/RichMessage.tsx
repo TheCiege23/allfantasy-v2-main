@@ -27,6 +27,7 @@ import { TradeCardView } from './TradeCardView'
 import { readTradeCardGrade, type TradeCardGrade } from '@/lib/league-chat/tradeCardGradeView'
 import { readTradeOffer, readTradeOfferStatus } from '@/lib/chat-notifications/tradeOfferCard'
 import { ImageViewer } from './ImageViewer'
+import { PhotoMissing, usePhotoFailed } from './PhotoMissing'
 
 /*
  * The GIF parse lives beside the /messages renderer, so both surfaces read BOTH
@@ -205,6 +206,24 @@ function GifFigure({ gif }: { gif: SafeGif }) {
   )
 }
 
+/**
+ * A photo in a message: tap to see all of it, or plain words when it will not open.
+ *
+ * A button around the picture, not a bare <img>: tapping opens the whole frame. Sleeper's reviews
+ * complain that enlarging a chat image crops a quarter of it — the viewer fits the full picture
+ * instead. A photo that failed to load has nothing to enlarge, so it is not a button.
+ */
+function PhotoAttachment({ url, label, onOpen }: { url: string; label: string; onOpen: () => void }) {
+  const [failed, onError] = usePhotoFailed(url)
+  if (failed) return <PhotoMissing />
+  return (
+    <button type="button" className="af-cm-attach-btn" onClick={onOpen} aria-label={label}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className="af-cm-attach" src={url} alt="" loading="lazy" onError={onError} />
+    </button>
+  )
+}
+
 export function RichMessage({
   metadata,
   viewerUserId,
@@ -253,23 +272,7 @@ export function RichMessage({
 
       {attachments.map((a) => {
         if (a.type === 'image') {
-          /*
-           * A button around the picture, not a bare <img>: tapping opens the whole
-           * frame. Sleeper's reviews complain that enlarging a chat image crops a
-           * quarter of it — the viewer fits the full picture instead.
-           */
-          return (
-            <button
-              key={a.url}
-              type="button"
-              className="af-cm-attach-btn"
-              onClick={() => setViewing(a.url)}
-              aria-label={words.openImage}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img className="af-cm-attach" src={a.url} alt="" loading="lazy" />
-            </button>
-          )
+          return <PhotoAttachment key={a.url} url={a.url} label={words.openImage} onOpen={() => setViewing(a.url)} />
         }
         if (a.type === 'video') {
           return <video key={a.url} className="af-cm-attach" src={a.url} controls preload="metadata" />

@@ -5378,7 +5378,8 @@ html[data-mode='light'] .af-core.af-shell[data-dynasty-background=true] .af-cm[d
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
-.af-cm .af-cm-gif-missing {
+.af-cm .af-cm-gif-missing,
+.af-cm .af-cm-photo-missing {
   margin: 0;
   padding: 8px 12px;
   border: 1px dashed var(--line2);
@@ -5386,6 +5387,11 @@ html[data-mode='light'] .af-core.af-shell[data-dynasty-background=true] .af-cm[d
   color: var(--muted);
   font-size: 13px;
 }
+/* Under your own words to Chimmy: the gap the picture had, in the bubble's own ink. */
+.af-cm .af-cm-turn-text + .af-cm-photo-missing { margin-top: 10px; }
+.af-cm .af-cm-turn[data-role='you'] .af-cm-photo-missing { border-color: currentColor; color: var(--accent-ink); }
+/* Beside your own words in a chat, the same. Alone it sits on the page, not in a filled bubble, and stays muted. */
+.af-cm .af-cm-row[data-mine='true'] .af-cm-bubble:not(:has(> .af-cm-rich:only-child)) :is(.af-cm-gif-missing, .af-cm-photo-missing) { border-color: currentColor; color: inherit; }
 .af-cm .af-cm-bubble .af-cm-attach { border-radius: 16px; }
 @media (prefers-reduced-motion: no-preference) {
   .af-cm .af-cm-gif:not([data-loaded]) { animation: af-cm-breathe 1.4s ease-in-out infinite; }
