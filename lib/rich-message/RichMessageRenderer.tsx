@@ -5,6 +5,7 @@ import Image from "next/image"
 import type { PlatformChatMessage } from "@/types/platform-shared"
 import { getSafeMessageMediaUrl } from "./safeMedia"
 import { readSafeGif, type SafeGif, type RichMeta } from "./messageGif"
+import { PhotoMissing, usePhotoFailed } from "@/components/core-app/comms/PhotoMissing"
 
 export { readGif, readSafeGif } from "./messageGif"
 export type { SafeGif } from "./messageGif"
@@ -56,6 +57,25 @@ function GifFigure({ gif, onImageClick }: { gif: SafeGif; onImageClick?: (url: s
   )
 }
 
+/** A photo in a message, or plain words when it will not open. */
+function MessagePhoto({ url, alt, className, onImageClick }: { url: string; alt: string; className: string; onImageClick?: (url: string) => void }) {
+  const [failed, onError] = usePhotoFailed(url)
+  if (failed) return <PhotoMissing className="m-0 text-sm opacity-80" />
+  return (
+    <Image
+      src={url}
+      alt={alt}
+      width={800}
+      height={600}
+      unoptimized
+      className={className}
+      loading="lazy"
+      onClick={() => onImageClick?.(url)}
+      onError={onError}
+    />
+  )
+}
+
 /**
  * Renders a single chat message with support for text, image, gif, and file.
  * Safe rendering: only allow https or relative URLs for media, and only named
@@ -76,15 +96,11 @@ export function RichMessageRenderer({ message, onImageClick, className, style }:
       if (url) {
         return (
           <div className={className} style={style}>
-            <Image
-              src={url}
+            <MessagePhoto
+              url={url}
               alt={typeof payload?.caption === "string" ? payload.caption : "Media"}
-              width={800}
-              height={600}
-              unoptimized
               className="max-w-full max-h-[280px] rounded-lg object-contain cursor-pointer"
-              loading="lazy"
-              onClick={() => onImageClick?.(url)}
+              onImageClick={onImageClick}
             />
           </div>
         )
@@ -121,15 +137,11 @@ export function RichMessageRenderer({ message, onImageClick, className, style }:
     }
     return (
       <div className={className} style={style}>
-        <Image
-          src={url}
+        <MessagePhoto
+          url={url}
           alt={alt || "Image"}
-          width={800}
-          height={600}
-          unoptimized
           className="max-w-full max-h-[280px] rounded-lg object-contain cursor-pointer"
-          loading="lazy"
-          onClick={() => onImageClick?.(url)}
+          onImageClick={onImageClick}
         />
       </div>
     )
@@ -174,16 +186,12 @@ export function RichMessageRenderer({ message, onImageClick, className, style }:
         {showText ? <p className="mt-0.5 whitespace-pre-wrap break-words">{body}</p> : null}
         {metaGif ? <GifFigure gif={metaGif} onImageClick={onImageClick} /> : null}
         {images.map((url) => (
-          <Image
+          <MessagePhoto
             key={url}
-            src={url}
+            url={url}
             alt="Image"
-            width={800}
-            height={600}
-            unoptimized
             className="mt-1 max-w-full max-h-[280px] rounded-lg object-contain cursor-pointer"
-            loading="lazy"
-            onClick={() => onImageClick?.(url)}
+            onImageClick={onImageClick}
           />
         ))}
       </div>

@@ -2,7 +2,7 @@ import { defineMessages } from '@/lib/i18n/messages'
 
 /**
  * The conversation itself, shared by league chat, DMs, Huddles and the draft room: day lines, the
- * message actions, reactions, replies, "is typing", and what stands in for a GIF that will not load.
+ * message actions, reactions, replies, "is typing", and what stands in for a GIF or picture that will not load.
  * What people write is never touched.
  */
 export const chatListMessages = defineMessages({
@@ -23,6 +23,7 @@ export const chatListMessages = defineMessages({
     edited: 'edited',
     earlierMessage: 'Replying to an earlier message',
     gifMissing: 'GIF could not be loaded',
+    photoMissing: 'This picture can’t be opened right now',
     removePerson: (name: string) => `Remove ${name}`,
     moreLeagues: (first: string, more: number) => `${first} +${more} more`,
     openImage: 'Open image full size',
@@ -114,6 +115,7 @@ export const chatListMessages = defineMessages({
     edited: 'editado',
     earlierMessage: 'Respuesta a un mensaje anterior',
     gifMissing: 'No se pudo cargar el GIF',
+    photoMissing: 'Esta imagen no se puede abrir en este momento',
     removePerson: (name) => `Quitar a ${name}`,
     moreLeagues: (first, more) => `${first} y ${more} más`,
     openImage: 'Abrir la imagen en grande',
