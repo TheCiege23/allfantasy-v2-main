@@ -38,8 +38,13 @@ vi.mock('@/lib/cfbd-env', () => ({
 }))
 vi.mock('@/lib/cfb-player-data', () => ({
   getCFBDraftPicksResult: vi.fn(async () => ({ ok: true, data: [] })),
-  getCFBTeamRosterResult: vi.fn(async () => ({ ok: true, data: [] })),
+  getCFBTeamRosterResult: vi.fn(async (team: string, year: number) => publishedRoster(team, year)),
 }))
+
+/** 2026 rosters are published and 2027's are not, as CFBD answers in January. By default nobody tested is on one. */
+function publishedRoster(_team: string, year: number, players: unknown[] = []) {
+  return { ok: true, data: year === 2026 ? [{ fullName: 'Somebody Else', position: 'QB' }, ...players] : [] } as any
+}
 
 const CURRENT_YEAR = 2026
 
@@ -214,14 +219,14 @@ describe('classifyDraftStatus — what the writer actually persists', () => {
     }
   }
 
-  async function run(rows: unknown[], sleeper: Record<string, any> | null) {
+  async function run(rows: unknown[], sleeper: Record<string, any> | null, rosterYear = CURRENT_YEAR) {
     findMany.mockResolvedValue(rows)
     update.mockResolvedValue({})
     globalThis.fetch = vi.fn(async () =>
       sleeper ? ({ ok: true, json: async () => sleeper } as any) : ({ ok: false, status: 503, json: async () => ({}) } as any),
     ) as any
     const { classifyDraftStatus } = await load()
-    const p = classifyDraftStatus(CURRENT_YEAR)
+    const p = classifyDraftStatus(rosterYear)
     await vi.runAllTimersAsync()
     await p
     return new Map(update.mock.calls.map((c: any[]) => [c[0].where.id, c[0].data]))
@@ -264,8 +269,8 @@ describe('classifyDraftStatus — what the writer actually persists', () => {
 
   it('a stamped placeholder graduate on the current CFBD roster goes back to college', async () => {
     const cfb = await import('@/lib/cfb-player-data')
-    vi.mocked(cfb.getCFBTeamRosterResult).mockImplementation(async (team: string) =>
-      ({ ok: true, data: team === 'Miami' ? [{ fullName: 'Mark Fletcher Jr.', position: 'RB' }] : [] }) as any,
+    vi.mocked(cfb.getCFBTeamRosterResult).mockImplementation(async (team: string, year?: number) =>
+      publishedRoster(team, year!, team === 'Miami' ? [{ fullName: 'Mark Fletcher Jr.', position: 'RB' }] : []),
     )
     const stamped = row(FLETCHER, {
       normalizedName: 'mark fletcher', draftStatus: 'nfl_active', statusSource: 'sleeper', sleeperId: '13271',
@@ -277,8 +282,52 @@ describe('classifyDraftStatus — what the writer actually persists', () => {
         statusSource: 'cfbd_roster', graduatedToNFL: false, devyEligible: true, league: 'NCAA', sleeperId: null,
       })
     } finally {
-      vi.mocked(cfb.getCFBTeamRosterResult).mockImplementation(async () => ({ ok: true, data: [] }) as any)
+      vi.mocked(cfb.getCFBTeamRosterResult).mockImplementation(async (team: string, year?: number) => publishedRoster(team, year!))
     }
+  })
+
+  describe('in January, before the new rosters are published', () => {
+    beforeEach(() => {
+      vi.setSystemTime(new Date('2027-01-01T12:00:00Z'))
+    })
+
+    it('reads last season’s rosters: nobody on one has declared or graduated', async () => {
+      const cfb = await import('@/lib/cfb-player-data')
+      vi.mocked(cfb.getCFBTeamRosterResult).mockImplementation(async (team: string, year?: number) =>
+        publishedRoster(team, year!, [
+          ...(team === 'Miami' ? [{ fullName: 'Mark Fletcher Jr.', position: 'RB' }] : []),
+          ...(team === 'Texas' ? [{ fullName: 'Hollywood Smothers', position: 'RB' }] : []),
+        ]),
+      )
+      try {
+        const writes = await run(
+          [row(FLETCHER, { normalizedName: 'mark fletcher' }), row(SMOTHERS, { normalizedName: 'hollywood smothers' }), row(MJ)],
+          SLEEPER,
+          2027,
+        )
+        expect(writes.size).toBe(3)
+        for (const p of [FLETCHER, SMOTHERS, MJ]) {
+          expect(writes.get(`id-${p.name}`), p.name).toMatchObject({
+            draftStatus: 'college', graduatedToNFL: false, devyEligible: true, league: 'NCAA',
+          })
+        }
+      } finally {
+        vi.mocked(cfb.getCFBTeamRosterResult).mockImplementation(async (team: string, year?: number) => publishedRoster(team, year!))
+      }
+    })
+
+    it('writes nothing when every roster is empty, or when CFBD refuses the question', async () => {
+      const cfb = await import('@/lib/cfb-player-data')
+      try {
+        vi.mocked(cfb.getCFBTeamRosterResult).mockImplementation(async () => ({ ok: true, data: [] }) as any)
+        expect((await run([row(MJ)], SLEEPER, 2027)).size).toBe(0)
+        vi.mocked(cfb.getCFBTeamRosterResult).mockImplementation(async () =>
+          ({ ok: false, failure: { kind: 'http', status: 429, message: 'quota', path: '/roster' } }) as any)
+        expect((await run([row(MJ)], SLEEPER, 2027)).size).toBe(0)
+      } finally {
+        vi.mocked(cfb.getCFBTeamRosterResult).mockImplementation(async (team: string, year?: number) => publishedRoster(team, year!))
+      }
+    })
   })
 
   it('un-graduates a draft stamp from a different school and clears the stranger’s pick', async () => {
