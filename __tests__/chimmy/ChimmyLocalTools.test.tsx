@@ -32,6 +32,16 @@ async function connect() {
   expect(request.mock.calls[0][1].credentials).toBe('omit')
 }
 describe('Chimmy local tools',()=>{
+  it('uses Spanish for pairing and tool actions', async () => {
+    render(<ChimmyLocalTools {...props} spanish />)
+    click('Herramientas locales')
+    fireEvent.change(screen.getByLabelText('Código de conexión'), {target:{value:'abc'}})
+    click('Conectar')
+    await screen.findByText('Desconectar')
+    click('Nota de voz')
+    expect(screen.getByLabelText(/Audio en inglés/)).toBeTruthy()
+    click('Cerrar')
+  })
   it('finds league notes and inserts only reviewed text',async()=>{
     render(<ChimmyLocalTools {...props}/>)
     await connect()

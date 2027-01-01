@@ -1634,6 +1634,7 @@ export function ChimmyPanel({
           key={JSON.stringify([userId, threadKey(scopeId)])}
           disabled={busy}
           draft={draft}
+          spanish={language === 'es'}
           attached={screenshot}
           answer={turns.find(turn => turn.id === lastChimmyId)?.text ?? ''}
           onInsert={(text, original) => {
