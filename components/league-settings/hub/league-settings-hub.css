@@ -90,9 +90,9 @@
   --lsh-bad-bg: #2b0f14;
   --lsh-bad-soft: #2a0f12;
   --lsh-health-bad: #f87171;
-  --lsh-tag-bad: #ef4444;
+  --lsh-tag-bad: #f87171;
   --lsh-tag-warn: #f59e0b;
-  --lsh-tag-info: #3b82f6;
+  --lsh-tag-info: #60a5fa;
   --lsh-bad-edge: rgba(239, 68, 68, .4);
   --lsh-error-border: rgba(239, 68, 68, .45);
   --lsh-error-bg: rgba(239, 68, 68, .1);
@@ -905,3 +905,36 @@ html[data-mode="light"] .af-lsh-pos { color: color-mix(in srgb, var(--lsh-pos) 4
   .af-lsh label:has(input:is([type='checkbox'], [type='radio'])) { min-height: 44px; align-content: center; }
   .af-lsh.af-lsh .af-lsh-sheet-actions .af-lsh-btn.af-lsh-btn, .af-lsh.af-lsh .af-lsh-sheet-confirm .af-lsh-btn.af-lsh-btn { min-height: 48px; }
 }
+
+/*
+ * "What runs itself" (hub/RunsItself.tsx, 2026-12-31): what AllFantasy did this week, then every chore with its switch.
+ * Both commissioner screens draw it, so nothing here leans on the Hub page around it. Every target is 44px.
+ */
+.af-lsh-done { list-style: none; margin: 0; padding: 0 18px 10px; }
+.af-lsh-done li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 9px 0; font-size: 14px; line-height: 1.4; }
+.af-lsh-done li + li { border-top: 1px solid var(--lsh-rule); }
+.af-lsh-done-mark { color: var(--lsh-good); font-weight: 800; }
+.af-lsh-done time { font-size: 12px; color: var(--lsh-muted); white-space: nowrap; }
+.af-lsh-done-more { padding: 0 18px 14px; }
+.af-lsh-done-more .af-lsh-btn { min-height: 44px; }
+.af-lsh-done-log { margin: 0 18px 16px; }
+
+.af-lsh-chore-lead { padding: 16px 18px; border-bottom: 1px solid var(--lsh-rule); }
+.af-lsh-chore-lead .af-lsh-btn { min-height: 44px; padding: 8px 18px; font-weight: 750; white-space: normal; text-align: center; }
+.af-lsh-chore-lead > p { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--lsh-muted); }
+.af-lsh-chore-group { padding: 14px 18px 6px; }
+.af-lsh-chore-group + .af-lsh-chore-group { border-top: 1px solid var(--lsh-rule); }
+.af-lsh-chore-group > h3 { margin: 0 0 2px; font-size: 13px; font-weight: 750; color: var(--lsh-muted); }
+.af-lsh-chore-group > .af-lsh-btn { min-height: 44px; margin-bottom: 10px; text-decoration: none; }
+.af-lsh-chore { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 56px; padding: 8px 0; }
+.af-lsh-chore > .af-lsh-row-copy { flex: 1 1 auto; }
+.af-lsh-chore > .af-lsh-row-copy > span:first-child { font-size: 15px; }
+.af-lsh-chore > .af-lsh-row-copy > span + span { font-size: 13px; line-height: 1.4; }
+.af-lsh-chore-options { display: inline-flex; align-items: center; align-self: flex-start; min-height: 44px; margin: -4px 0 -8px; color: var(--lsh-accent-ink); font-size: 13px; font-weight: 700; text-decoration: none; }
+.af-lsh-chore-options:hover { text-decoration: underline; }
+.af-lsh .af-lsh-chore-error { margin: 6px 0 0; font-size: 13px; line-height: 1.4; color: var(--lsh-bad); }
+.af-lsh-chore-locked { margin: 4px 0 12px; font-size: 13px; line-height: 1.5; color: var(--lsh-muted); }
+
+/* Done or Hide on a to-do card, and the Undo it turns into (core-app/commissioner/TaskSettle.tsx). */
+.af-task-settle { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; }
+.af-task-settle > .af-lsh-task-more { min-height: 44px; padding: 0 4px; margin: 0 -4px; font-size: 13px; }

@@ -223,7 +223,7 @@ function hubData(over: Partial<CommissionerHubData> = {}): CommissionerHubData {
       score: { available: true, data: { score: 71, status: 'healthy', summary: 'Healthy league', confidencePct: 80 } },
       flags: [],
     },
-    tasks: { cards: [{ id: 'flag:dues', severity: 'warn', source: 'health', title: '2 teams still owe dues', detail: 'Owls, Hawks.', due: null, action: null }], overflow: [] },
+    league: { id: 'L1' }, tasks: { cards: [{ id: 'flag:dues', severity: 'warn', source: 'health', title: '2 teams still owe dues', detail: 'Owls, Hawks.', due: null, action: null }], overflow: [] },
     tasksEmptyReason: null,
     ...over,
   } as unknown as CommissionerHubData

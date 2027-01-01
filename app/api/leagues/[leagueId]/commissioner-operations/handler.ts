@@ -37,10 +37,6 @@ export async function GET(req: Request, ctx: Ctx) {
     const { readCommissionerRotoGrid } = await import('@/lib/core-app/commissioner/rotoGrid')
     return NextResponse.json(await readCommissionerRotoGrid(leagueId))
   }
-  if (panel === 'automationStatus') {
-    const { readCommissionerAutomationStatus } = await import('@/lib/core-app/commissioner/automationStatus')
-    return NextResponse.json(await readCommissionerAutomationStatus(leagueId))
-  }
   if (panel === 'connected') return NextResponse.json(await readConnectedWorkspace(leagueId, userId))
   if (panel === 'workbookPublication') {
     const { collegeProSheetStatus } = await import('@/lib/core-app/commissioner/collegeProSheetPublication')

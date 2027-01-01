@@ -20,7 +20,7 @@ const NOTICE_REFUSALS: Record<ChimmyMomentSkipReason, { status: number; error: s
   duplicate: { status: 409, error: 'That notice is already in league chat today.' },
   disabled: {
     status: 409,
-    error: 'Chimmy is switched off for this league. Turn on "Chimmy speaks up in league chat" under Automations to post notices.',
+    error: 'Chimmy is switched off for this league. Turn on "Chimmy speaks up in league chat" under What runs itself to post notices.',
   },
   daily_cap: { status: 429, error: 'League chat has had enough from Chimmy today. Try again tomorrow.' },
   invalid: { status: 400, error: 'That notice has nothing to post.' },

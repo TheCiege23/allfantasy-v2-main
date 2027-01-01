@@ -99,8 +99,6 @@ function Activity({ report, m }: { report: ProductivityReport; m: Copy }) {
   const number = new Intl.NumberFormat(m.locale, { maximumFractionDigits: 1 })
   const duration = (s: number) => Math.abs(s) >= 60
     ? number.format(Math.abs(s) / 60) + ' min' : number.format(Math.abs(s)) + ' s'
-  const states = { open: m.open, in_progress: m.in_progress,
-    waiting_on_manager: m.waiting_on_manager, waiting_on_league_vote: m.waiting_on_league_vote }
 
   return <>
     <div><strong>{report.name}</strong>
@@ -109,18 +107,9 @@ function Activity({ report, m }: { report: ProductivityReport; m: Copy }) {
     <dl className={styles.stats} aria-live="polite">
       <div><dt>{m.automated}</dt><dd>{report.receipts.length}</dd></div>
       <div><dt>{m.done}</dt><dd>{report.completed.length}</dd></div>
-      <div><dt>{m.pending}</dt><dd>{report.pending.length}</dd></div>
       <div><dt>{seconds !== null && seconds < 0 ? m.extra : m.saved}</dt>
         <dd>{seconds === null ? m.missing : duration(seconds)}</dd></div>
     </dl>
-    <section>
-      <div className={styles.bar}><h3>{m.pending}</h3><a href="#ch-queue">{m.tracker}</a></div>
-      <small>{m.checked} · {stamp(report.checked)} UTC</small>
-      {!report.pending.length && <p>{m.noOpen}</p>}
-      {report.pending.map((task, i) => <p key={i}>{task.title}
-        <small>{states[task.status as keyof typeof states]}{task.due && ` · ${m.due} ${stamp(task.due)} UTC`}</small>
-      </p>)}
-    </section>
     <section>
       <div className={styles.bar}><h3>{m.receipts}</h3>
         <a href={`/league/${encodeURIComponent(report.leagueId)}/log`}>{m.log}</a>

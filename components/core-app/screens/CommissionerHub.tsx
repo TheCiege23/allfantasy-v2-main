@@ -1,6 +1,5 @@
 import { LeagueFinder } from '@/components/core-app/LeagueFinder'
 import { SleeperRookieBoard } from '@/components/core-app/commissioner/SleeperRookieBoard'
-import CommissionerActionQueue from '@/components/core-app/CommissionerActionQueue'
 import CommissionerWeeklyPlan from '@/components/core-app/CommissionerWeeklyPlan'
 import { NativeAutoSubsCommissioner } from '@/components/core-app/NativeAutoSubsControls'
 import { InactiveManagerCommissioner } from '@/components/core-app/InactiveManagerCommissioner'
@@ -49,12 +48,12 @@ import {
 import { GuidedWorkflows } from '@/components/core-app/commissioner/GuidedWorkflows'
 import { FantraxTradeHistoryUpload } from '@/components/core-app/commissioner/FantraxTradeHistoryUpload'
 import { WaiverBudgetControl } from '@/components/core-app/commissioner/WaiverBudgetControl'
-import { AutomationRecipes } from '@/components/core-app/commissioner/AutomationRecipes'
 import { LineupIntegrity } from '@/components/core-app/commissioner/LineupIntegrity'
 import { EliminatedLineups } from '@/components/core-app/commissioner/EliminatedLineups'
 import { FillEmptyStarters } from '@/components/core-app/commissioner/FillEmptyStarters'
 import { CommissionerProductivity } from '@/components/core-app/commissioner/CommissionerProductivity'
-import { AutomationOverview } from '@/components/core-app/commissioner/AutomationOverview'
+import { RunsItselfPanel } from '@/components/core-app/commissioner/RunsItselfPanel'
+import { QueueRefresh } from '@/components/core-app/commissioner/TaskSettle'
 import { OffseasonCalendar } from '@/components/core-app/commissioner/OffseasonCalendar'
 import { IrAutoMove } from '@/components/core-app/commissioner/IrAutoMove'
 import { OrphanAuction } from '@/components/core-app/commissioner/OrphanAuction'
@@ -65,7 +64,6 @@ import { DeadlineAutopilot } from '@/components/core-app/commissioner/DeadlineAu
 import { StorylineStudio } from '@/components/core-app/commissioner/StorylineStudio'
 import { WeeklyRecapReview } from '@/components/core-app/commissioner/WeeklyRecapReview'
 import { AnnounceButton } from '@/components/core-app/commissioner/AnnounceButton'
-import { WeeklyChecklist } from '@/components/core-app/commissioner/WeeklyChecklist'
 import { RolloverWizard } from '@/components/core-app/commissioner/RolloverWizard'
 import { HubOperations } from '@/components/core-app/commissioner/HubOperations'
 import { FormatTemplateControl } from '@/components/core-app/commissioner/FormatTemplateControl'
@@ -242,6 +240,9 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
       ) : null}
 
       <TaskCards data={data} language={language} recommendations={<HubOperations key={league.id + ':parity'} leagueId={league.id} panel="parity" />} />
+      <QueueRefresh leagueId={league.id} />
+      {/* What AllFantasy did this week, and every chore it does here with its switch (owner, 2026-12-31). */}
+      <RunsItselfPanel key={'runs-' + league.id} leagueId={league.id} />
       <CommissionerAgenda events={commissionerAgendaData(data)} language={language} />
 
 
@@ -322,21 +323,10 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
       <section className="af-ch-grp" aria-labelledby="ch-group-weekly-work">
         <h2 className="af-ch-group" id="ch-group-weekly-work">{t('Weekly work')}</h2>
 
-        {/* The redraft weekly checklist, folded: its "to do" items are the ones "Needs you now" lists. */}
-        {league.native ? <WeeklyChecklist leagueId={league.id} language={language} folded /> : null}
-
-        {/*
-          The task tracker — the same findings as "Needs you now", with their review status (in progress,
-          waiting on a manager, archived). Folded 2026-11-23: open, it was a third to-do list on the page.
-        */}
+        {/* No weekly checklist and no task tracker here (2026-12-31): "Needs you now" is the one to-do list. */}
         {league.native && data.role === 'commissioner' ? (
           <HubFold id="ch-productivity" title={t('Commissioner productivity')}>
             <CommissionerProductivity key={league.id} leagueId={league.id} language={language} />
-          </HubFold>
-        ) : null}
-        {data.role === 'commissioner' ? (
-          <HubFold id="ch-queue" title={t('Task tracker')}>
-            <div id="ch-queue"><CommissionerActionQueue key={league.id} leagueId={league.id} /></div>
           </HubFold>
         ) : null}
 
@@ -597,7 +587,6 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
         */}
         {league.native && data.role === 'commissioner' ? (
           <HubFold id="ch-native-settings" title={t('Lineup and roster autopilot')}>
-            <AutomationOverview leagueId={league.id} />
             <OffseasonCalendar leagueId={league.id} />
             <NativeAutoSubsCommissioner leagueId={league.id} />
             <InactiveManagerCommissioner leagueId={league.id} />
@@ -637,15 +626,6 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
           {/* The owner's statement of how the league is really run, which no platform publishes. */}
           {data.formatTemplate ? <FormatTemplateControl leagueId={league.id} template={data.formatTemplate} /> : null}
         </HubSection>
-        </HubFold>
-
-        {/* ── 8 · Automations (item 8) ──────────────────────────────────── */}
-        <HubFold id="ch-recipes" title={t('Automations')}>
-          <HubDepthGate depth={depth} id="ch-recipes" what={t('Automations')} language={language}>
-            <HubSection id="ch-recipes" title={t('Automations')}>
-              <AutomationRecipes leagueId={league.id} recipes={data.recipes} />
-            </HubSection>
-          </HubDepthGate>
         </HubFold>
 
         {/* ── 4 · Calendar (item 3) ─────────────────────────────────────── */}
@@ -701,7 +681,6 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
         <Link className="af-btn af-ch-step-link" href={`/league/${encodeURIComponent(league.id)}?view=history`}>
           {t('View season recaps')}
         </Link>
-        {depthOpen && <HubOperations key={league.id + ':automationStatus'} leagueId={league.id} panel="automationStatus" />}
 
         {/* ── 7 · Charts (item 5) — large, so below the working sections ─── */}
         <HubFold id="ch-reports" title={t('League at a glance')}>

@@ -5,7 +5,7 @@
  * worst first, each with the one action that deals with it. Reports and tables
  * come after.
  *
- * Five inputs, merged rather than stacked:
+ * Six inputs, merged rather than stacked:
  *
  *   issues      the shell's outstanding issues for this league (draft soon,
  *               stale sync) — the same list the nav badge counts
@@ -13,6 +13,11 @@
  *   calendar    anything dated in the next seven days
  *   workspace   Commissioner Workspace findings the daily scan opened
  *   signals     review work the old all-leagues hub queued (./signals.ts)
+ *   checklist   this week's jobs in a league AllFantasy runs (lib/commissioner/weeklyChecklist)
+ *
+ * Since 2026-12-31 this is the ONLY list. The weekly checklist and the task tracker each drew their own beside
+ * it, so one trade could be on a commissioner's screen three times. Their findings are cards here now, one per
+ * problem: the scan's per-team rows are folded and worded by `./workspaceCards.ts`.
  *
  * ⚠ BOTH HUB VIEWS BUILD THEIR QUEUE HERE. The one-league screen passes all five;
  * the all-leagues screen passes what it can afford per league (issues, the
@@ -33,27 +38,22 @@ import type { HealthFlag } from './health'
 import { reviewSignalCards, TRADE_TASK_PREFIX, type LeagueReviewSignals } from './signals'
 import { issueText } from '@/lib/core-app/decisionQueueCopy'
 import { commissionerToolsMessages } from '@/lib/core-app/messages/commissionerTools'
+import { coreLang } from '@/lib/core-app/messages/coreLocale'
 import { messagesFor } from '@/lib/i18n/messages'
+import type { ChecklistItem } from '@/lib/commissioner/weeklyChecklist'
+import { WORKSPACE_DUES_PREFIX, WORKSPACE_LINEUP_KIND, workspaceCards, type WorkspaceCard, type WorkspaceRow } from './workspaceCards'
 
 export type TaskCard = {
   id: string
   severity: 'bad' | 'warn' | 'info'
-  source: 'issue' | 'health' | 'deadline' | 'workspace' | 'review'
+  source: 'issue' | 'health' | 'deadline' | 'workspace' | 'review' | 'checklist'
   title: string
   detail: string
   due: string | null
   comparison?: { amounts: Array<{ label: string; value: number }>; measuredAt: string }
   action: { label: string; href: string; external: boolean } | null
-}
-
-type WorkspaceFinding = {
-  id: string
-  sourceKey: string
-  title: string
-  description: string
-  priority: string
-  dueAt: Date | null
-  href: string | null
+  /** A stored finding a commissioner may take off the list by hand: their own note is Done, a measured one is Hidden. */
+  settle?: NonNullable<WorkspaceCard['settle']>
 }
 
 export type TaskCardsResult = {
@@ -87,11 +87,20 @@ function workspaceSeverity(priority: string): TaskCard['severity'] {
   return 'info'
 }
 
+/** Checklist jobs where the league is stopped until a person decides; the rest are due this week. */
+const CHECKLIST_URGENT: ReadonlySet<ChecklistItem['id']> = new Set(['chop', 'zombie_hold', 'pirate_review'])
+/** The one heads-up kept: the deadline, playoff and final-week ones are dates, and the calendar lists those. */
+const CHECKLIST_HEADS_UP: ReadonlySet<ChecklistItem['id']> = new Set(['zombie_big_drops'])
+
 export function buildTaskCards(input: {
   issues: CoreIssue[]
   flags: HealthFlag[]
   calendar: CalendarEvent[]
-  workspace: WorkspaceFinding[]
+  workspace: WorkspaceRow[]
+  /** This week's jobs (lib/commissioner/weeklyChecklistService). Null or absent: the league has no running week here. */
+  checklist?: readonly ChecklistItem[] | null
+  /** False when nobody sets a lineup right now (offseason, best ball): a stored lineup finding is then out of date. */
+  lineupsExpected?: boolean
   /**
    * This league's data is older than the activity checks can trust. The shell's
    * own stale-sync issue folds every stale league into ONE row with no league id
@@ -154,8 +163,12 @@ export function buildTaskCards(input: {
 
   const flagged = new Set<string>()
   const measured = new Set(input.flags.filter((f) => f.measured).map((f) => f.key))
+  const jobs = (input.checklist ?? []).filter((j) => j.status === 'todo' || (j.status === 'heads_up' && CHECKLIST_HEADS_UP.has(j.id)))
+  /** The checklist's lineup job names empty spots AND starters who cannot play, so it replaces the flag that counts only the first. */
+  const lineupJob = jobs.some((j) => j.id === 'lineups')
   for (const f of input.flags) {
     if (!f.measured || f.severity === 'good') continue
+    if (f.key === 'lineups' && lineupJob) continue
     if (f.key === 'votes' && f.count <= voteDeadlines) {
       flagged.add(f.key)
       continue
@@ -196,21 +209,47 @@ export function buildTaskCards(input: {
     }
   }
 
+  const tradesCounted = (input.signals?.values.tradesAwaitingReview ?? 0) > 0
+  const pick = coreLang(input.language)
+  for (const j of jobs) {
+    // Each of these is already a card above, from a read made for this page.
+    if (j.id === 'trades' && tradesCounted) continue
+    if (j.id === 'dues' && flagged.has('dues')) continue
+    if (j.id === 'waivers' && (input.signals?.values.overdueWaiverClaims ?? 0) > 0) continue
+    cards.push({
+      id: `checklist:${j.id}`,
+      severity: j.status === 'heads_up' ? 'info' : CHECKLIST_URGENT.has(j.id) ? 'bad' : 'warn',
+      source: 'checklist',
+      title: j.title[pick],
+      detail: j.detail[pick],
+      due: null,
+      action: { label: m.tasksOpen, href: j.href, external: false },
+      sortAt: far,
+    })
+  }
+  const jobIds = new Set(jobs.map((j) => j.id))
+
   const issueIds = new Set(input.issues.map((i) => i.id))
-  for (const w of input.workspace) {
-    if (input.suppressInactiveFindings && w.sourceKey === 'inactive-managers:v1') continue
+  const open = input.workspace.filter((w) => {
+    if (input.suppressInactiveFindings && w.sourceKey === 'inactive-managers:v1') return false
     // The review card above counts these same trades; one trade is one row.
-    if (w.sourceKey.startsWith(TRADE_TASK_PREFIX) && (input.signals?.values.tradesAwaitingReview ?? 0) > 0) continue
+    if (w.sourceKey.startsWith(TRADE_TASK_PREFIX) && (tradesCounted || jobIds.has('trades'))) return false
+    // The live lineup check is fresher than the scan's, whether it found holes or none (see COVERED_BY).
+    if (w.sourceKey.startsWith(WORKSPACE_LINEUP_KIND) && (measured.has('lineups') || jobIds.has('lineups') || input.lineupsExpected === false)) return false
+    if (w.sourceKey.startsWith(WORKSPACE_DUES_PREFIX) && (measured.has('dues') || jobIds.has('dues'))) return false
     const covered = COVERED_BY[w.sourceKey]
-    if (covered && covered({ flags: flagged, measured, issueIds, staleCard })) continue
+    return !(covered && covered({ flags: flagged, measured, issueIds, staleCard }))
+  })
+  for (const w of workspaceCards(open, input.language)) {
     cards.push({
       id: `workspace:${w.id}`,
       severity: workspaceSeverity(w.priority),
       source: 'workspace',
       title: w.title,
-      detail: w.description,
+      detail: w.detail,
       due: null,
       action: w.href ? { label: m.tasksOpen, href: w.href, external: false } : null,
+      ...(w.settle ? { settle: w.settle } : {}),
       sortAt: w.dueAt ? w.dueAt.getTime() : far,
     })
   }

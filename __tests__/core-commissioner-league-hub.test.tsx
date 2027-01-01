@@ -33,7 +33,6 @@ vi.mock('@/components/core-app/commissioner/HubReports', async (actual) => ({
 }))
 vi.mock('@/components/commish/BroadcastModal', () => ({ default: () => null }))
 vi.mock('@/components/core-app/commissioner/GuidedWorkflows', () => ({ GuidedWorkflows: () => null }))
-vi.mock('@/components/core-app/commissioner/AutomationRecipes', () => ({ AutomationRecipes: () => null }))
 vi.mock('@/components/core-app/PublishStandingsToggle', () => ({ PublishStandingsToggle: () => null }))
 
 import { CommissionerHub } from '@/components/core-app/screens/CommissionerHub'
@@ -244,7 +243,7 @@ describe('<CommissionerHub /> — commissioner depth paywall', () => {
   const LOCKED = decideCoreDepth('commissioner_depth', { live: true, startsAt: START, hasPlan: false })
   const PRELAUNCH = decideCoreDepth('commissioner_depth', { live: false, startsAt: START, hasPlan: false })
   const PAID = decideCoreDepth('commissioner_depth', { live: true, startsAt: START, hasPlan: true })
-  const LOCKS = ['Member activity', 'Waiver oversight', 'League charts', 'Automations', 'The full audit log']
+  const LOCKS = ['Member activity', 'Waiver oversight', 'League charts', 'The full audit log']
 
   it('locked: each depth section is a lock to AF Commissioner, holding its jump-link id', () => {
     render(<CommissionerHub data={hub({ depth: LOCKED })} />)
@@ -253,9 +252,11 @@ describe('<CommissionerHub /> — commissioner depth paywall', () => {
       // `back=` is the page the lock sits on (lib/monetization/lockReturn.ts, 2026-11-17) — jsdom's `/` here.
       expect(lock.querySelector('a')?.getAttribute('href')).toBe('/upgrade?plan=commissioner&lock=commissioner_depth&offer=monthly&from=lock_commissioner_depth&back=%2F')
     }
-    for (const id of ['ch-members', 'ch-waivers', 'ch-reports', 'ch-recipes', 'ch-timeline']) {
+    for (const id of ['ch-members', 'ch-waivers', 'ch-reports', 'ch-timeline']) {
       expect(document.getElementById(id)?.className).toBe('af-ch-depth-lock')
     }
+    // What runs itself is not one lock: each chore says whether it needs the plan, and the free ones keep their switch.
+    expect(document.getElementById('ch-recipes')?.className).not.toBe('af-ch-depth-lock')
     // The member list itself is not drawn — its basis line is the tell.
     expect(document.body.textContent).not.toContain('Judged by moves.')
   })
@@ -373,19 +374,19 @@ describe('<CommissionerHub /> — the answer up top, everything else folded', ()
       'Reports and history',
       'Help',
     ])
-    // No fold sits outside a group, and none is in two.
-    const all = [...container.querySelectorAll('details.af-ch-fold')]
+    // No fold sits outside a group, and none is in two. "What runs itself" belongs to the card above it, not to a group.
+    const all = [...container.querySelectorAll('details.af-ch-fold:not([data-fold="ch-recipes"])')]
     const grouped = groups.flatMap((g) => [...g.querySelectorAll(':scope > details.af-ch-fold')])
     expect(grouped.length).toBe(all.length)
     expect(new Set(grouped).size).toBe(all.length)
     const fold = (g: number) => [...groups[g].querySelectorAll(':scope > details')].map((d) => d.getAttribute('data-fold'))
-    expect(fold(0)).toContain('ch-queue')
     // League health leads the Managers group (2026-12-05): it is who needs you, not a report.
     expect(fold(1)[0]).toBe('ch-health')
     expect(fold(1)).toEqual(expect.arrayContaining(['ch-members', 'ch-access']))
     expect(fold(3)).toEqual(expect.arrayContaining(['ch-timeline']))
-    // The task tracker is no longer an open card under "Needs you now".
-    expect(screen.getByTestId('hub-fold-ch-queue').hasAttribute('open')).toBe(false)
+    // One to-do list (2026-12-31): no weekly checklist and no task tracker beside "Needs you now".
+    expect(screen.queryByTestId('hub-fold-ch-queue')).toBeNull()
+    expect(screen.queryByText('Task tracker')).toBeNull()
   })
 
   it('"Needs you now" stays open; every section below it is a closed fold whose summary names it', () => {
@@ -427,56 +428,23 @@ describe('the fold a jump link points into opens', () => {
   })
 })
 
-describe('weekly work across the Commissioner Hub', () => {
-  it('opens the tracker from productivity and refreshes the league report when a task is reviewed', async () => {
-    const at = '2026-12-15T15:00:00Z'
-    const task = { id: 'w', title: 'Review the vote', sourceKey: 'weekly:vote', updatedAt: at, relatedLinks: [] }
-    let done = false
-    const reply = (data: unknown) => new Response(JSON.stringify(data))
-    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = String(input)
-      if (url === '/api/core/commissioner-queue?league=L1') {
-        if (init?.method === 'PATCH') {
-          done = JSON.parse(String(init.body)).status === 'completed'
-          return reply({ updated: done })
-        }
-        return reply({ tasks: [{ ...task, status: done ? 'completed' : 'open' }] })
-      }
-      if (url === '/api/core/commissioner-productivity?league=L1&period=current') {
-        return reply({ leagueId: 'L1', scope: 'test', name: 'Sample', previous: false,
-          start: '2026-12-14T00:00:00Z', end: at, checked: at, receipts: [],
-          pending: done ? [] : [{ ...task, status: 'open' }], completed: done ? [{ ...task, at }] : [] })
-      }
-      return new Response('{}', { status: 403 })
-    })
-    try {
-      render(<CommissionerHub data={hub({
-        league: { id: 'L1', name: 'Sample', platform: 'allfantasy', season: 2026, native: true } as CommissionerHubData['league'],
-      })} />)
-      const fold = screen.getByTestId('hub-fold-ch-productivity') as HTMLDetailsElement
-      fold.open = true
-      fireEvent(fold, new Event('toggle'))
-      const report = within(fold)
-      expect((await report.findByText('League log')).getAttribute('href')).toBe('/league/L1/log')
-      const tracker = screen.getByTestId('hub-fold-ch-queue') as HTMLDetailsElement
-      fireEvent.click(report.getByText('Open task tracker'))
-      expect(tracker.open).toBe(true)
-      fireEvent.click(await within(tracker).findByText('Mark reviewed'))
-      await report.findByText('No open tasks in the tracker.')
-      expect(report.getByText('Review the vote')).toBeTruthy()
-    } finally {
-      request.mockRestore()
-    }
+describe('what AllFantasy did, and every chore it does', () => {
+  it('sits right under the to-do list, with the switches in a closed fold the "What runs itself" chip opens', () => {
+    const { container } = render(<CommissionerHub data={hub()} />)
+    const done = document.getElementById('ch-done')!
+    expect(done.textContent).toContain('What AllFantasy did this week')
+    expect(document.getElementById('ch-tasks')!.compareDocumentPosition(done) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const groups = container.querySelector('.af-ch-grp')!
+    expect(done.compareDocumentPosition(groups) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const fold = screen.getByTestId('hub-fold-ch-recipes') as HTMLDetailsElement
+    expect(fold.open).toBe(false)
+    fireEvent.click(screen.getByRole('link', { name: 'What runs itself' }))
+    expect(fold.open).toBe(true)
   })
 })
 
 describe('said once', () => {
   const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
-  it('the action queue intro is one line, in both languages', () => {
-    const q = read('components/core-app/CommissionerActionQueue.tsx')
-    expect(q).toContain("t('Each task clears itself when the problem is fixed. Reviewing one never changes a roster.','Cada tarea se cierra sola")
-    expect(q).not.toContain('Everything waiting on you: lineup gaps')
-  })
   it('no second "Commissioner OS" heading inside the intelligence fold', () => {
     expect(read('components/league-hub/CommissionerOsActionsSummary.tsx')).not.toContain('<h2 className="af-ch-os-title">Commissioner OS</h2>')
   })

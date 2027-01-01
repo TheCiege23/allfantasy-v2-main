@@ -124,7 +124,6 @@ import { ActiveTeamSwitcher } from '@/components/league/ActiveTeamSwitcher'
 import type { LeagueRailData } from '@/components/league/native/LeagueRail'
 import { HubSetupDecisions } from '@/components/league-settings/home/HubSetupDecisions'
 import { CommissionerOsRow, ImportedHostCard, ImportedLeagueHealth, ImportedSwitchSlot, NativeCommissionerExtras, NativeLeagueHealth } from '@/components/league-settings/hub/CommissionerHubExtras'
-import { WeeklyJobs } from '@/components/league-settings/hub/WeeklyJobs'
 import type { HubDirectEditor, HubTabId } from '@/components/league-settings/hub/LeagueSettingsHubView'
 import { hubTabForSubPage } from '@/components/league-settings/hub/hubEditorRouting'
 import { SUB_PAGE_TITLES } from '@/components/league-settings/home/LeagueSettingsSubPageTitles'
@@ -3304,7 +3303,6 @@ function LeagueTabRouter({
                 }
               : {
                   nativeUndo: <NativeCommissionerExtras leagueId={leagueId} />,
-                  weeklyJobs: <WeeklyJobs leagueId={leagueId} currentWeek={selectedLeague?.currentWeek ?? null} />,
                   ...(isOwner ? { commissionerOs: <CommissionerOsRow leagueId={leagueId} /> } : {}),
                   leagueHealth: (
                     <NativeLeagueHealth

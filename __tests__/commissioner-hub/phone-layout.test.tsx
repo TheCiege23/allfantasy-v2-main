@@ -32,7 +32,7 @@ function card(i: number) {
 }
 function hub(cards: number, overflow: number) {
   return {
-    tasks: {
+    league: { id: 'L1' }, tasks: {
       cards: Array.from({ length: cards }, (_, i) => card(i + 1)),
       overflow: Array.from({ length: overflow }, (_, i) => card(cards + i + 1)),
     },

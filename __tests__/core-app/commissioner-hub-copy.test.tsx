@@ -52,7 +52,6 @@ const FILES = [
   'components/core-app/commissioner/HubSections.tsx',
   'components/core-app/commissioner/HubReports.tsx',
   'components/core-app/commissioner/AnnounceButton.tsx',
-  'components/core-app/commissioner/AutomationRecipes.tsx',
   'components/core-app/commissioner/CalendarExportButton.tsx',
   'components/core-app/commissioner/CommissionerChimmy.tsx',
   'components/core-app/commissioner/FantraxTradeHistoryUpload.tsx',

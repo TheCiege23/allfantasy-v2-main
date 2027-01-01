@@ -2,16 +2,14 @@ import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LeagueSettingsHubView, type HubCallbacks, type HubViewData } from '@/components/league-settings/hub/LeagueSettingsHubView'
-import { AutomationRecipes } from '@/components/core-app/commissioner/AutomationRecipes'
+import { previewRunsItself } from '@/app/e2e/league-settings-hub/runsItselfFixture'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
-import { hubCopy } from '@/lib/core-app/commissionerHubCopy'
 import { buildDraftGroups, buildGeneralGroups, buildNotificationGroups, buildTypeRuleGroups, buildWaiverGroups } from '@/lib/league-settings-hub/hubModel'
 import type { TaskCard } from '@/lib/core-app/commissioner/tasks'
-import type { LeagueOpsData } from '@/lib/league-settings-home/leagueOpsViews'
 
 /**
  * The Commissioner Hub in the shape of the approved simplify Phase 3 mockup (2026-12-05): "N things this week" leads,
- * League health's "who needs you" is its first row, and everything else sits behind four sections — Automations · N on,
+ * League health's "who needs you" is its first row, and everything else sits behind four sections — What runs itself · N on,
  * Managers and who can run the league, Rules and settings, Reports and history.
  */
 
@@ -27,21 +25,6 @@ afterEach(() => {
 const task = (id: string, severity: TaskCard['severity'], title: string): TaskCard => ({
   id, severity, source: 'review', title, detail: `${title} detail`, due: null, action: { label: 'Review', href: `/x/${id}`, external: false },
 })
-
-const recipes: NonNullable<LeagueOpsData['recipes']> = {
-  values: { lineupReminder: true, weeklyRecap: true, inactivityWarning: false, votingDeadline: true, playoffAnnouncement: false },
-  saved: true,
-  updatedAt: null,
-  sendEnabled: true,
-  chimmySpeaksUp: false,
-  catalog: [
-    { key: 'lineupReminder', label: 'Lineup reminders', description: 'A morning post naming teams with an empty slot.', cadence: 'Game days', unavailable: null },
-    { key: 'weeklyRecap', label: 'Weekly recap', description: 'Results and the week’s awards.', cadence: 'Tuesdays', unavailable: null },
-    { key: 'inactivityWarning', label: 'Nudge quiet managers', description: 'A weekly check-in.', cadence: 'Once a week at most', unavailable: null },
-    { key: 'votingDeadline', label: 'Voting deadline', description: 'A reminder before a poll closes.', cadence: 'The day before', unavailable: 'Needs league chat polls.' },
-    { key: 'playoffAnnouncement', label: 'Playoff announcement', description: 'The seeds.', cadence: 'Once a season', unavailable: null },
-  ],
-}
 
 function makeData(extra: Partial<HubViewData> = {}): HubViewData {
   const p = {
@@ -122,18 +105,11 @@ describe('"Needs you now" leads, with the managers who need you as its first row
 describe('the four sections', () => {
   beforeEach(() => stubHealth({ phase: 'in_season', managersRead: true, managers: [] }))
 
-  it('come after the list, closed, in the mockup’s order; Automations only once the switches are loaded', async () => {
+  it('come after the list, closed, in the mockup’s order; What runs itself only once there is something to show', async () => {
     const { unmount } = render(<LeagueSettingsHubView data={makeData()} cb={cb()} initialTab="hub" slots={{ leagueHealth: health }} />)
     expect(doorIds()).toEqual(['managers', 'rules', 'reports'])
     unmount()
-    render(
-      <LeagueSettingsHubView
-        data={makeData({ opsData: { recipes, publicStandings: null, formatTemplate: null, waiverBudget: null, depth: null } })}
-        cb={cb()}
-        initialTab="hub"
-        slots={{ leagueHealth: health }}
-      />,
-    )
+    render(<LeagueSettingsHubView data={makeData({ runsItself: previewRunsItself({ host: null }) })} cb={cb()} initialTab="hub" slots={{ leagueHealth: health }} />)
     expect(doorIds()).toEqual(['automations', 'managers', 'rules', 'reports'])
     for (const id of doorIds()) expect(isOpen(id!)).toBe(false)
     const list = document.getElementById('af-lsh-needs')!
@@ -143,15 +119,28 @@ describe('the four sections', () => {
     expect(screen.getByText('Reports and history')).toBeTruthy()
   })
 
-  it('Automations says how many are on: two recipes (the one that cannot run is not counted), Chimmy off', async () => {
-    render(
-      <LeagueSettingsHubView
-        data={makeData({ opsData: { recipes, publicStandings: null, formatTemplate: null, waiverBudget: null, depth: null } })}
-        cb={cb()}
-        initialTab="hub"
-      />,
-    )
-    await screen.findByText('Automations · 2 on')
+  it('what AllFantasy did this week is its own card, open, between the to-do list and the sections', () => {
+    render(<LeagueSettingsHubView data={makeData({ runsItself: previewRunsItself({ host: null }) })} cb={cb()} initialTab="hub" slots={{ leagueHealth: health }} />)
+    const done = document.getElementById('af-lsh-done')!
+    const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(done.closest('[data-door]')).toBeNull()
+    expect(done.textContent).toContain('What AllFantasy did this week')
+    expect(follows(document.getElementById('af-lsh-needs')!, done)).toBe(true)
+    expect(follows(done, document.querySelector('[data-door]')!)).toBe(true)
+  })
+
+  it('the section’s name carries how many run, the ones with no switch included', () => {
+    const runsItself = previewRunsItself({ host: null })
+    render(<LeagueSettingsHubView data={makeData({ runsItself })} cb={cb()} initialTab="hub" />)
+    expect(document.querySelector('[data-door="automations"] > summary')?.textContent).toBe(`What runs itself · ${runsItself.on} on`)
+    expect(runsItself.on).toBeGreaterThan(3)
+  })
+
+  it('"More choices" on a lineup switch opens the autopilot tools on this page, in the section that holds them', async () => {
+    render(<LeagueSettingsHubView data={makeData({ runsItself: previewRunsItself({ host: null }) })} cb={cb()} initialTab="hub" slots={{ leagueHealth: health }} />)
+    fireEvent.click(screen.getByRole('link', { name: 'Auto-subs: More choices' }))
+    await waitFor(() => expect(isOpen('managers')).toBe(true))
+    expect(screen.getByTestId('hub-ops-autopilot').getAttribute('aria-expanded')).toBe('true')
   })
 
   it('a card behind a section is where its old link lands: the hash opens the section', async () => {
@@ -210,22 +199,6 @@ describe('the four sections', () => {
   })
 })
 
-describe('Automations are plain switches on the Hub', () => {
-  it('a name and one line each, no cadence line; one that cannot run still says why', () => {
-    const counts: number[] = []
-    render(<AutomationRecipes leagueId="L1" recipes={recipes} plain onOnCount={(n) => counts.push(n)} />)
-    expect(document.querySelectorAll('.af-ch-recipe-meta')).toHaveLength(1)
-    expect(document.querySelector('.af-ch-recipe-meta')?.textContent).toBe('Needs league chat polls.')
-    expect(screen.getByText('The weekly awards and a take on every trade, in league chat.')).toBeTruthy()
-    expect(counts.at(-1)).toBe(2)
-  })
-
-  it('elsewhere they keep the cadence lines', () => {
-    render(<AutomationRecipes leagueId="L1" recipes={recipes} />)
-    expect(document.querySelectorAll('.af-ch-recipe-meta').length).toBe(6)
-  })
-})
-
 describe('Spanish', () => {
   it('the new copy', () => {
     expect(hubText('es', 'This week')).toBe('Esta semana')
@@ -237,17 +210,14 @@ describe('Spanish', () => {
     expect(hubText('es', 'and')).toBe('y')
     expect(hubText('es', 'more')).toBe('más')
     for (const s of [
-      'Things AllFantasy does for you each week. Turn any of them off.',
       'Autopilot and open seats',
       'Step in for quiet managers, and list open seats so new ones find the league.',
       'Reminders and next season',
-      'What runs each week',
       'Recaps, disputes and activity',
       'Deadline reminders, lineup checks, public standings and rolling the league over.',
       'The weekly recap, disputes, and everything that changed in the league.',
     ]) {
       expect(hubText('es', s)).not.toBe(s)
     }
-    expect(hubCopy('The weekly awards and a take on every trade, in league chat.', 'es')).not.toBe('The weekly awards and a take on every trade, in league chat.')
   })
 })

@@ -57,6 +57,7 @@ import { leaguePositionLimits } from '@/lib/league/positionLimits'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
 import { scoringFormatText } from '@/lib/league-settings-hub/scoringFormatText'
 import { pastSeasonsFor, weeklyHighScores, type CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
+import { useFreshQueue } from '@/components/core-app/commissioner/TaskSettle'
 import { MyDraftMusicPanel, MyLineupHelpPanel } from './MyLeaguePreferences'
 import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
 import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings } from '@/lib/waivers/dailyWaiverSchedule'
@@ -157,7 +158,7 @@ export function LeagueSettingsHub({
   onOpenTab,
 }: {
   /** Slots the league page supplies (imported extras, the native undo card); merged into the hub's own. */
-  extraSlots?: Pick<HubSlots, 'importedCommish' | 'importedHost' | 'commissionerOs' | 'weeklyJobs' | 'nativeUndo' | 'leagueHealth'>
+  extraSlots?: Pick<HubSlots, 'importedCommish' | 'importedHost' | 'commissionerOs' | 'nativeUndo' | 'leagueHealth'>
   /** Switch the league page to one of its tabs (an imported league's League tools rows). */
   onOpenTab?: (tab: string) => void
   /** Redraft's Sleeper layout (see the view). */
@@ -272,6 +273,9 @@ export function LeagueSettingsHub({
     } else setCoOwners(null)
     return () => { live = false }
   }, [payload, canEdit, native, leagueId, myTeam?.externalId])
+
+  // The stored findings are checked once as the screen opens; the list is read again only if that changed something.
+  useFreshQueue(canUseCommissionerHub ? leagueId : null, () => setQueueRefresh((value) => value + 1))
 
   // Use the workspace's confirmed role so this read does not wait on the separate league settings request.
   // The Hub endpoint checks league permissions again before it reads the queue.
@@ -647,7 +651,6 @@ export function LeagueSettingsHub({
       ...(canUseCommissionerHub && !native && extraSlots?.importedCommish ? { importedCommish: extraSlots.importedCommish } : {}),
       ...(canUseCommissionerHub && !native && extraSlots?.importedHost ? { importedHost: extraSlots.importedHost } : {}),
       ...(canUseCommissionerHub && native && extraSlots?.nativeUndo ? { nativeUndo: extraSlots.nativeUndo } : {}),
-      ...(canUseCommissionerHub && native && extraSlots?.weeklyJobs ? { weeklyJobs: extraSlots.weeklyJobs } : {}),
       // Native or imported: the same meter, and Commissioner OS for the owner (2026-12-02, one layout).
       ...(canUseCommissionerHub && extraSlots?.leagueHealth ? { leagueHealth: extraSlots.leagueHealth } : {}),
       ...(canUseCommissionerHub && extraSlots?.commissionerOs ? { commissionerOs: extraSlots.commissionerOs } : {}),

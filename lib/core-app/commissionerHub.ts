@@ -43,6 +43,7 @@ import {
 import { buildIcs, buildLeagueCalendar, nextDeadline, type LeagueCalendar } from './commissioner/calendar'
 import { absoluteCalendarTime } from './weeklyCalendar'
 import { buildTaskCards, type TaskCardsResult } from './commissioner/tasks'
+import { readWeeklyChecklist } from '@/lib/commissioner/weeklyChecklistService'
 import {
   buildCommunities,
   buildLeagueAreas,
@@ -690,6 +691,7 @@ export async function getCommissionerHub(input: {
     history,
     dynastyRollover,
     eliminated,
+    weeklyChecklist,
   ] = await Promise.all([
     teamsRead,
     prisma.leagueWaiverSettings
@@ -741,7 +743,10 @@ export async function getCommissionerHub(input: {
       .findMany({
         where: { leagueId, status: { in: [...UNRESOLVED_TASK] } },
         select: { id: true, sourceKey: true, title: true, description: true, priority: true, dueAt: true, relatedLinks: true },
-        take: 20,
+        // One row per team for some findings, folded into one card (commissioner/workspaceCards.ts): a cap of 20
+        // filled up with those rows and dropped whatever else was stored.
+        orderBy: { createdAt: 'asc' },
+        take: 200,
       })
       .catch(() => []),
     prisma.discordLeagueChannel
@@ -767,6 +772,8 @@ export async function getCommissionerHub(input: {
       ? readDynastyRolloverView(leagueId, userId).catch((): DynastyRolloverView | null => null)
       : Promise.resolve<DynastyRolloverView | null>(null),
     readEliminatedTeams(leagueId).catch(() => null),
+    // This week's jobs, for a league AllFantasy runs: cards on the one to-do list below, not a list of their own.
+    native ? readWeeklyChecklist(leagueId, now).catch(() => null) : Promise.resolve(null),
   ])
   const playingTeams = eliminated ? teams.filter((t) => !(eliminated.teamIds?.has(t.id) ?? false)) : []
   /* A Fantrax row is AllFantasy's bootstrap defaults, never the league's rules (waiverRowMeta.ts). */
@@ -1085,6 +1092,8 @@ export async function getCommissionerHub(input: {
       : null,
     calendar: calendar.events,
     signals: { leagueId, values: reviewSignals },
+    checklist: weeklyChecklist?.applies ? weeklyChecklist.items : null,
+    lineupsExpected: rules.lineupsExpected,
     workspace: workspaceTasks.map((w) => {
       const links = Array.isArray(w.relatedLinks) ? (w.relatedLinks as Array<Record<string, unknown>>) : []
       const href = links.map((l) => (typeof l?.href === 'string' ? l.href : null)).find((h) => h && h.startsWith('/')) ?? null

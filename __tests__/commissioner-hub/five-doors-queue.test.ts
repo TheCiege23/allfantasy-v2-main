@@ -57,9 +57,9 @@ describe('review signal cards', () => {
       signals: { leagueId: 'L1', values: { ...NO_REVIEW_SIGNALS, tradesAwaitingReview } },
     } as Parameters<typeof buildTaskCards>[0]).cards)
     expect(rows(1)).toContain('1 trade awaiting your review')
-    expect(rows(1)).not.toContain('Review a trade')
+    expect(rows(1)).not.toContain('waiting on your review')
     expect(rows(1)).toContain('Weekly review')
-    expect(rows(0)).toContain('Review a trade')
+    expect(rows(0)).toContain('1 trade is waiting on your review')
   })
 
   it('joins the same queue the one-league screen ranks, worst first', () => {
