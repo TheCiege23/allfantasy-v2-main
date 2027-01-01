@@ -128,7 +128,7 @@ export function ChimmyLocalTools({ draft, answer, attached, disabled, onInsert }
       <div className={styles.row}><strong>Chimmy · Local tools</strong>
         <button type="button" onClick={() => dialog.current?.close()}>Close</button></div>
       {!paired ? <>
-        <p>On this PC, open <b>AllFantasy-Chimmy.cmd</b> from G:\AI. Keep the window open and enter its code below.</p>
+        <p>Local tools require the Windows companion on this computer. Open <b>AllFantasy-Chimmy.cmd</b> and enter the code shown in its window.</p>
         <label>Pairing code<input type="password" autoComplete="off" maxLength={64} value={code}
           onChange={e => setCode(e.target.value)} disabled={busy} /></label>
       </> : <>
