@@ -2612,6 +2612,11 @@ in flight. A burst of merges becomes at most two builds.
   design, not a stuck pipeline. A red "Railway deploy (batched)" run IS a failed deploy.
 - **To deploy now:** Actions → "Railway deploy (batched)" → Run workflow (quiet window 0).
 - **Docs- and test-only merges do not deploy** (`paths-ignore`); the next real merge carries them.
+- **Two deployments of one commit can be the slow-machine check, not a mistake** (2027-01-01). About 1
+  release in 5 lands on a slow Railway machine and every page is slow until the next release. The
+  workflow reads the `[startup-rehearsal] ready after N ms` line, and at 4.5 s or more it releases the
+  same commit again, at most twice. Compare that number before crediting or blaming code for a speed
+  change. Off switch: repository variable `RAILWAY_SLOW_MACHINE_CHECK` = `off`.
 - 🛑 **Never re-enable Railway autodeploy without setting the repo variable
   `RAILWAY_BATCHED_DEPLOY` off** — with both on, every merge builds twice.
 
