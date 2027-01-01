@@ -87,6 +87,29 @@ export default function DemoLeagueAdminClient() {
     }
   }
 
+  /** Builds the frozen week's replay again. The frozen week, its scores and its rosters stay as they are. */
+  const refreshReplay = async () => {
+    setBusy(true)
+    setMessage(null)
+    try {
+      const res = await fetch('/api/admin/demo-league', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ replay: 'refresh' }),
+      })
+      const json = await res.json().catch(() => null)
+      if (!res.ok) {
+        setMessage((json as { error?: string } | null)?.error ?? `Failed (${res.status})`)
+        return
+      }
+      setState(json as State)
+      setMessage('Replay refreshed. The frozen week did not change.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   /** `range` null stops the recording. What was already recorded is kept either way. */
   const record = async (range: { fromWeek: number; toWeek: number } | null) => {
     setBusy(true)
@@ -185,6 +208,16 @@ export default function DemoLeagueAdminClient() {
                 ? `Replay on: visitors can watch Week ${state.replay.week} play out in about ${secondsFor(state.replay.steps)} seconds.`
                 : 'No replay for this week. A week gets one when it was recorded while it was played.'}
             </p>
+          ) : null}
+          {frozen && state.replay ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void refreshReplay()}
+              className="mt-2 min-h-11 rounded-xl border border-white/20 px-4 text-sm font-semibold text-white/85 disabled:opacity-50"
+            >
+              Refresh the replay
+            </button>
           ) : null}
           {finishedWeeks.length === 0 ? (
             <p className="mt-3 text-sm text-white/60">No finished weeks to freeze yet.</p>

@@ -115,11 +115,12 @@ vi.mock('@/lib/league/commissionerAccess', () => ({ canCommissionerAct }))
 import { buildDemoLeagueView, seatOfRoster } from '@/lib/demo-league/view'
 import { freezeSnapshotAtWeek } from '@/lib/demo-league/freezeWeek'
 import { demoLeagueHome } from '@/lib/demo-league/coreHome'
-import { REPLAY_MAX_STEPS, REPLAY_MIN_STEPS, buildWeekReplay, windowLabel, type RecordedFrame } from '@/lib/demo-league/weekReplay'
+import { NOTE_HOLD_MS, REPLAY_MAX_STEPS, REPLAY_MIN_STEPS, buildWeekReplay, spaceNotes, type RecordedFrame, windowLabel } from '@/lib/demo-league/weekReplay'
 import {
   clampPosition,
   noteAt,
   noteText,
+  stepMsFor,
   parseDemoReplay,
   replayClock,
   replaySeconds,
@@ -201,8 +202,9 @@ const RIDS: [string, string, string, string] = ['RID-ALPHA', 'RID-BRAVO', 'RID-C
 /** Seats deliberately out of roster order: ALPHA sits in seat 3, BRAVO 1, CHARLIE 4, DELTA 2. */
 const SEATS: Record<string, number> = { 'RID-ALPHA': 3, 'RID-BRAVO': 1, 'RID-CHARLIE': 4, 'RID-DELTA': 2 }
 const seatOf = (rosterId: string): number | null => SEATS[rosterId] ?? null
+/** Keeps every key moment (`noteHoldMs: 0`), so a test about what a moment SAYS is not about which ones are kept. */
 const build = (plays: Play[] = PLAYS, over: Partial<Parameters<typeof buildWeekReplay>[0]> = {}) =>
-  buildWeekReplay({ season: 2026, week: 4, frames: framesOf(teamsOf(RIDS), plays), players: directory(), seatOf, ...over })
+  buildWeekReplay({ season: 2026, week: 4, frames: framesOf(teamsOf(RIDS), plays), players: directory(), seatOf, noteHoldMs: 0, ...over })
 
 /** Plays that each move one team by a little: `count` score changes starting at `from`, five seconds apart. */
 const manyPlays = (from: string, count: number, playerId: string): Play[] =>
@@ -404,13 +406,13 @@ describe('a replay, built from a recorded week', () => {
   it('gives one big play a line, and nothing to a small gain or to the first moment', () => {
     const plays: Play[] = [
       ['2026-10-02T00:30:00.000Z', 'p11', 9],   // the first moment: nothing to compare it with
-      ['2026-10-02T00:40:00.000Z', 'p12', 6],   // a touchdown: a line
-      ['2026-10-02T00:50:00.000Z', 'p12', 5.9], // just short of one: none
+      ['2026-10-02T00:40:00.000Z', 'p12', 10],  // a long touchdown: a line
+      ['2026-10-02T00:50:00.000Z', 'p12', 9.9], // just short of that: none
       ...manyPlays('2026-10-02T01:00:00.000Z', 10, 'p31'),
     ]
     const notes = build(plays)!.steps.map((s) => s.note ?? null)
     expect(notes[0]).toBeNull()
-    expect(notes[1]).toEqual({ kind: 'play', slot: 3, player: 'Player p12', added: 6 })
+    expect(notes[1]).toEqual({ kind: 'play', slot: 3, player: 'Player p12', added: 10 })
     expect(notes[2]).toBeNull()
     expect(notes.slice(3).every((n) => n === null)).toBe(true)
   })
@@ -419,8 +421,21 @@ describe('a replay, built from a recorded week', () => {
     const { p22: _gone, p12: _alsoGone, ...known } = directory()
     const notes = build(PLAYS, { players: known })!.steps.map((s) => s.note ?? null)
     expect(notes[2]).toEqual({ kind: 'lead', slot: 1, up: 2.5 })
-    const plays: Play[] = [['2026-10-02T00:30:00.000Z', 'p31', 1], ['2026-10-02T00:40:00.000Z', 'p12', 8], ...manyPlays('2026-10-02T01:00:00.000Z', 10, 'p31')]
+    const plays: Play[] = [['2026-10-02T00:30:00.000Z', 'p31', 1], ['2026-10-02T00:40:00.000Z', 'p12', 12], ...manyPlays('2026-10-02T01:00:00.000Z', 10, 'p31')]
+    // CONTROL: with his name known, the same play has a line.
+    expect(build(plays)!.steps[1]!.note).toMatchObject({ kind: 'play', player: 'Player p12' })
     expect(build(plays, { players: known })!.steps[1]!.note).toBeUndefined()
+  })
+
+  it('names its windows by the kickoffs it is given: a game that was moved is not under its old slot', () => {
+    // The frames were recorded with Monday's game at its old kickoff, Saturday night.
+    const recorded = framesOf(teamsOf(RIDS), PLAYS, ['2026-10-02T00:15:00.000Z', '2026-10-04T00:00:00.000Z', '2026-10-04T17:00:00.000Z', '2026-10-04T20:25:00.000Z'])
+    const now = ['2026-10-02T00:15:00.000Z', '2026-10-04T17:00:00.000Z', '2026-10-04T20:25:00.000Z', '2026-10-06T00:15:00.000Z'].map((k) => Date.parse(k))
+    const labels = (kickoffs?: number[]) => build(PLAYS, { frames: recorded, kickoffs })!.windows.map((w) => w.label)
+    expect(labels(now)).toEqual(['Thu night', 'Sun early', 'Sun late', 'Mon night'])
+    // CONTROL: on the recorded kickoffs, Monday's scores sit under "Sun late". So they do when the schedule has nothing to say.
+    expect(labels()).toEqual(['Thu night', 'Sun early', 'Sun late'])
+    expect(labels([])).toEqual(labels())
   })
 
   it('holds seats, scores, times and player names: no roster id, player id or matchup number', () => {
@@ -433,6 +448,51 @@ describe('a replay, built from a recorded week', () => {
     for (const id of PLAYER_IDS) expect(text.replaceAll(`Player ${id}`, ''), id).not.toContain(id)
     // CONTROL: the frames it was built from are full of them.
     expect(JSON.stringify(framesOf(teamsOf(RIDS), PLAYS))).toContain('RID-ALPHA')
+  })
+})
+
+describe('key moments a visitor has time to read', () => {
+  type Step = DemoReplay['steps'][number]
+  /** 240 steps play at 313 ms each, so two seconds is seven of them. */
+  const STEPS = 240
+  const GAP = 7
+  const steps = (notes: Record<number, Step['note']>): Step[] =>
+    Array.from({ length: STEPS }, (_, i) => (notes[i] ? { t: i, points: [i, 0], note: notes[i] } : { t: i, points: [i, 0] }))
+  const lead = (up: number): Step['note'] => ({ kind: 'lead', slot: 1, up })
+  const play = (added: number): Step['note'] => ({ kind: 'play', slot: 2, player: 'Player p11', added })
+  const keptAt = (notes: Record<number, Step['note']>) => spaceNotes(steps(notes), NOTE_HOLD_MS).flatMap((s, i) => (s.note ? [i] : []))
+
+  it('leaves two seconds between any two, and before the end of the week', () => {
+    expect(Math.ceil(NOTE_HOLD_MS / stepMsFor(STEPS))).toBe(GAP)
+    // A crowded week: a moment on every other step.
+    const crowded = Object.fromEntries(Array.from({ length: STEPS / 2 }, (_, k) => [k * 2, k % 5 === 0 ? lead(k) : play(10 + (k % 9))]))
+    const kept = keptAt(crowded)
+    expect(kept.length).toBeGreaterThan(20)
+    kept.forEach((at, k) => expect((kept[k + 1] ?? STEPS - 1) - at, `moment at ${at}`).toBeGreaterThanOrEqual(GAP))
+  })
+
+  it('keeps a lead change over a bigger play beside it, and the last of two lead changes', () => {
+    expect(keptAt({ 50: lead(1), 53: play(30) })).toEqual([50])
+    expect(keptAt({ 50: lead(9), 53: lead(1) })).toEqual([53])
+    expect(keptAt({ 50: lead(9), 57: lead(1) })).toEqual([50, 57])
+  })
+
+  it('keeps the biggest of the plays that crowd each other', () => {
+    expect(keptAt({ 50: play(11), 53: play(21), 56: play(12), 90: play(10) })).toEqual([53, 90])
+  })
+
+  it('drops only the line: every score is still there', () => {
+    const before = steps({ 50: play(11), 53: play(21) })
+    const after = spaceNotes(before, NOTE_HOLD_MS)
+    expect(after.map((s) => [s.t, s.points])).toEqual(before.map((s) => [s.t, s.points]))
+    expect(Object.keys(after[50]!).sort()).toEqual(['points', 't'])
+  })
+
+  it('is what the builder does unless told otherwise', () => {
+    const at = (r: DemoReplay | null) => r!.steps.flatMap((s, i) => (s.note ? [i] : []))
+    // Fourteen steps at 600 ms: four steps hold a line for two seconds.
+    expect(at(build(PLAYS, { noteHoldMs: undefined }))).toEqual([4, 8])
+    expect(at(build())).toEqual([2, 4, 5, 8, 11, 12])
   })
 })
 
@@ -609,7 +669,7 @@ describe('preparing the replay of a recorded week', () => {
 
     const text = storedText()!
     for (const real of REAL) expect(text, real).not.toContain(real)
-    expect(text).toContain('Player p22')
+    expect(text).toContain('Player p31')
     const envelope = JSON.parse(text) as Record<string, unknown>
     // The envelope names the league it was prepared for by its AllFantasy id, which is never served.
     expect(Object.keys(envelope).sort()).toEqual(['builtAt', 'leagueId', 'replay', 'v'])
@@ -631,19 +691,19 @@ describe('preparing the replay of a recorded week', () => {
     if (!('view' in ctx)) throw new Error(`unavailable: ${ctx.reason}`)
     const bySeat = Object.fromEntries(ctx.view.matchups.flatMap((m) => [m.home, ...(m.away ? [m.away] : [])]).map((s) => [s.slot, s.points]))
     expect(replay.slots.map((slot) => bySeat[slot])).toEqual(replay.steps.at(-1)!.points)
-    // A key moment names the same seat: team 2 took the lead on play 12.
-    expect(replay.steps[11]!.note).toEqual({ kind: 'lead', slot: 1, up: 4.4, player: 'Player p22', added: 12 })
+    // A key moment names the same seat: team 3 took the lead on play 9.
+    expect(replay.steps[8]!.note).toEqual({ kind: 'lead', slot: 4, up: 3.1, player: 'Player p31', added: 6 })
   })
 
   it('stores the text the leak check passed: a player who shares a manager’s name is not stored under it', async () => {
     setSource()
-    await record(PLAYS, { players: directory({ p22: 'Marcus Delacroix' }) })
+    await record(PLAYS, { players: directory({ p31: 'Marcus Delacroix' }) })
     const { prepareDemoReplay } = await service()
     expect(await prepareDemoReplay(2026, 4, NOW)).toMatchObject({ ok: true })
     expect(storedText()!).not.toContain('Marcus Delacroix')
     // The key moment is still there, under the name the demo shows for that manager.
-    const note = (await storedReplay())!.steps[2]!.note
-    expect(note).toMatchObject({ kind: 'lead', up: 2.5, added: 6.5 })
+    const note = (await storedReplay())!.steps[8]!.note
+    expect(note).toMatchObject({ kind: 'lead', up: 3.1, added: 6 })
     expect(typeof (note as { player?: string }).player).toBe('string')
   })
 
@@ -850,6 +910,85 @@ describe('/api/admin/demo-league — the replay turns on with the freeze', () =>
 
 // ── who may import what ─────────────────────────────────────────────────────────────────────
 
+describe('/api/admin/demo-league — refreshing the replay without freezing the week again', () => {
+  const post = async (body: unknown) =>
+    (await import('@/app/api/admin/demo-league/route')).POST(
+      new Request('http://localhost/api/admin/demo-league', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
+    )
+  const LATER = T('2026-10-13T15:00:00.000Z')
+
+  /** Frozen on week 4 with its replay; a week later the league has other rosters. */
+  const frozenAWeekAgo = async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+    setSource()
+    await record()
+    expect((await post({ week: 4 })).status).toBe(200)
+    vi.setSystemTime(LATER)
+    const today = source('lg-1', FINAL)
+    today.rosters[0]!.starters = [player('new', 'Picked Up Since')]
+    state.live['lg-1'] = today
+    return { frozen: config.get(FROZEN_KEY)!, replay: storedText()! }
+  }
+
+  it('builds the replay again and leaves the frozen week exactly as it was', async () => {
+    const before = await frozenAWeekAgo()
+    const res = await post({ replay: 'refresh' })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ frozen: { week: 4 }, replay: { week: 4, steps: PLAYS.length } })
+    expect(config.get(FROZEN_KEY)).toBe(before.frozen)
+    expect(JSON.parse(storedText()!)).toMatchObject({ builtAt: LATER.toISOString() })
+    expect(JSON.parse(before.replay)).toMatchObject({ builtAt: NOW.toISOString() })
+
+    // CONTROL: freezing the week again is NOT the same. It takes today's rosters.
+    expect((await post({ week: 4 })).status).toBe(200)
+    expect(config.get(FROZEN_KEY)).toContain('Picked Up Since')
+    expect(before.frozen).not.toContain('Picked Up Since')
+  })
+
+  it('keeps the replay visitors have when the new one cannot be built', async () => {
+    const before = await frozenAWeekAgo()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    state.frameReadError = new Error('down')
+    const res = await post({ replay: 'refresh' })
+    expect(res.status).toBe(409)
+    expect(((await res.json()) as { error: string }).error).toBe('The replay could not be built again. Visitors still have the one they had.')
+    expect(storedText()).toBe(before.replay)
+  })
+
+  it('names the windows from today’s schedule, and still builds when the schedule cannot be read', async () => {
+    await frozenAWeekAgo()
+    const labels = async () => (await storedReplay())!.windows.map((w) => w.label)
+    const recorded = await labels()
+    prisma.sportsGame.findMany.mockResolvedValueOnce([
+      { homeTeam: 'KC', awayTeam: 'DAL', homeScore: null, awayScore: null, status: 'final', startTime: T('2026-10-03T20:30:00.000Z'), seasonType: 'regular', fetchedAt: LATER },
+    ] as never)
+    // The freeze's own list of finished weeks reads the schedule too, so take the replay read alone.
+    const { refreshDemoReplay } = await service()
+    expect(await refreshDemoReplay(LATER)).toMatchObject({ ok: true })
+    expect(await labels()).toEqual(['Sat late'])
+
+    prisma.sportsGame.findMany.mockRejectedValueOnce(new Error('down'))
+    expect(await refreshDemoReplay(LATER)).toMatchObject({ ok: true })
+    expect(await labels()).toEqual(recorded)
+  })
+
+  it('refuses when nothing is frozen, when asked for anything else, and for anyone who may not freeze', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+    setSource()
+    await record()
+    expect((await post({ replay: 'refresh' })).status).toBe(409)
+    expect(storedText()).toBeNull()
+    const before = await frozenAWeekAgo()
+    expect((await post({ replay: 'delete' })).status).toBe(400)
+    state.role = 'member'
+    expect((await post({ replay: 'refresh' })).status).toBe(403)
+    state.role = 'commissioner'
+    state.admin = { status: 'none', user: {} }
+    expect((await post({ replay: 'refresh' })).status).toBeGreaterThanOrEqual(401)
+    expect(storedText()).toBe(before.replay)
+  })
+})
+
 describe('where the replay may come from', () => {
   const root = process.cwd()
   const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8')
@@ -920,7 +1059,8 @@ describe('where the replay may come from', () => {
 
   it('the builder is handed frames, names and seats, never the league', () => {
     // Its imports are the check: without `./source` or `./view` it has no league, team or manager type to hold.
-    expect(importsOf('lib/demo-league/weekReplay.ts').sort()).toEqual(['./types', './weekTimeline'])
+    // `./replayPlayback` is the pure speed of a replay, which decides how far apart its key moments must be.
+    expect(importsOf('lib/demo-league/weekReplay.ts').sort()).toEqual(['./replayPlayback', './types', './weekTimeline'])
   })
 
   it('the service checks the replay before it stores it, and stores the checked text', () => {

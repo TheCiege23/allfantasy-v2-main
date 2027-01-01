@@ -314,6 +314,24 @@ describe('one NFL game, merged from every source that describes it', () => {
     expect(kc).toMatchObject({ home: 'DAL', away: 'KC', homeScore: 17, awayScore: 24, startTime: '2026-10-02T00:15:00.000Z' })
   })
 
+  it('takes a moved game’s kickoff from the schedule row that kept updating, whatever order the rows come in', () => {
+    // NFL week 16 of 2026: one source stopped at Saturday 7:00 PM, the other moved the game to 4:30 PM.
+    const row = (startTime: string, status: string, fetchedAt: string, seasonType: string | null = 'regular') => ({
+      homeTeam: 'IND', awayTeam: 'CIN', homeScore: null, awayScore: null, status, seasonType, startTime: new Date(startTime), fetchedAt: new Date(fetchedAt),
+    })
+    const old = row('2026-12-27T00:00:00.000Z', 'scheduled', '2026-12-08T07:01:50.000Z')
+    const moved = row('2026-12-26T21:30:00.000Z', 'final', '2026-12-31T04:47:08.000Z')
+    const cancelled = row('2026-12-28T01:00:00.000Z', 'cancelled', '2026-12-31T04:47:08.000Z')
+    const untyped = row('2026-12-26T21:31:00.000Z', 'final', '2026-12-31T09:00:00.000Z', null)
+    for (const order of [[old, moved, cancelled, untyped], [untyped, cancelled, moved, old], [moved, untyped, old, cancelled]]) {
+      const games = mergeFixtures(order)
+      expect(games).toHaveLength(1)
+      expect(games[0]).toMatchObject({ startTime: '2026-12-26T21:30:00.000Z', status: 'final' })
+    }
+    // With no schedule row at all, the untyped one is all there is.
+    expect(mergeFixtures([untyped])[0]!.startTime).toBe('2026-12-26T21:31:00.000Z')
+  })
+
   it('has no score for a game no source has scored', () => {
     expect(mergeFixtures(schedule().filter((g) => g.week === 5)).every((g) => g.homeScore === null && g.status === 'scheduled')).toBe(true)
   })
