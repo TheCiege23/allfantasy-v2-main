@@ -2,9 +2,9 @@
  * Saves computed projections, a batch of players at a time.
  *
  * The nightly job used to save one player per call. Production, 2026-12-02 to 12-31: the database spent 0.12 ms on
- * each save and the job waited about 6.4 ms for it (16 to 22 ms on the slow night of 2027-01-01, with the database no
- * slower). The rest is the trips to the database and the work repeated for every call. College football saves 17,212
- * players, so on a slow night the two college sports did not both fit in the time.
+ * each save and the job waited about 6.4 ms for it. On the slow night of 2027-01-01 it waited 16 to 22 ms, and the
+ * database still spent under 0.2. The rest is the trips to the database and the work repeated for every call. College
+ * football saves 17,212 players, so on a slow night the two college sports did not both fit in the time.
  *
  * One batch is ONE statement on ONE connection. The worker's pool holds five (lib/env/database-pool.ts) and other
  * jobs need them, so do not "speed this up" by saving rows side by side.
