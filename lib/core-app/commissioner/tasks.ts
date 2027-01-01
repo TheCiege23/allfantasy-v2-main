@@ -41,7 +41,7 @@ import { commissionerToolsMessages } from '@/lib/core-app/messages/commissionerT
 import { coreLang } from '@/lib/core-app/messages/coreLocale'
 import { messagesFor } from '@/lib/i18n/messages'
 import type { ChecklistItem } from '@/lib/commissioner/weeklyChecklist'
-import { WORKSPACE_DUES_PREFIX, WORKSPACE_LINEUP_KIND, workspaceCards, type WorkspaceCard, type WorkspaceRow } from './workspaceCards'
+import { WORKSPACE_ALERT_PREFIX, WORKSPACE_DUES_PREFIX, WORKSPACE_FLAG_PREFIX, WORKSPACE_LINEUP_KIND, workspaceCards, type WorkspaceCard, type WorkspaceRow } from './workspaceCards'
 
 export type TaskCard = {
   id: string
@@ -97,6 +97,8 @@ export function buildTaskCards(input: {
   flags: HealthFlag[]
   calendar: CalendarEvent[]
   workspace: WorkspaceRow[]
+  /** The fair play flags still open right now. Null or absent: not read, so the stored rows are taken at their word. */
+  openFlagIds?: ReadonlySet<string> | null
   /** This week's jobs (lib/commissioner/weeklyChecklistService). Null or absent: the league has no running week here. */
   checklist?: readonly ChecklistItem[] | null
   /** False when nobody sets a lineup right now (offseason, best ball): a stored lineup finding is then out of date. */
@@ -229,11 +231,19 @@ export function buildTaskCards(input: {
   }
   const jobIds = new Set(jobs.map((j) => j.id))
 
+  const namedFlags = new Set((input.signals?.values.tradeFlags ?? []).map((f) => f.id))
   const issueIds = new Set(input.issues.map((i) => i.id))
   const open = input.workspace.filter((w) => {
     if (input.suppressInactiveFindings && w.sourceKey === 'inactive-managers:v1') return false
     // The review card above counts these same trades; one trade is one row.
     if (w.sourceKey.startsWith(TRADE_TASK_PREFIX) && (tradesCounted || jobIds.has('trades'))) return false
+    // A flagged trade has a card of its own above, naming both teams. One settled since the scan is nobody's job: without
+    // the second test its stored copy would come back as a new card the moment the named one went.
+    if (w.sourceKey.startsWith(WORKSPACE_FLAG_PREFIX)) {
+      const flagId = w.sourceKey.slice(WORKSPACE_FLAG_PREFIX.length).split(':')[0]
+      if (namedFlags.has(flagId) || (input.openFlagIds && !input.openFlagIds.has(flagId))) return false
+    }
+    if (w.sourceKey.startsWith(WORKSPACE_ALERT_PREFIX) && (input.signals?.values.integrityAlerts ?? 0) > 0) return false
     // The live lineup check is fresher than the scan's, whether it found holes or none (see COVERED_BY).
     if (w.sourceKey.startsWith(WORKSPACE_LINEUP_KIND) && (measured.has('lineups') || jobIds.has('lineups') || input.lineupsExpected === false)) return false
     if (w.sourceKey.startsWith(WORKSPACE_DUES_PREFIX) && (measured.has('dues') || jobIds.has('dues'))) return false

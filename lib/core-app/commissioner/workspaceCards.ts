@@ -47,6 +47,9 @@ const names = (list: readonly string[], more: (n: number) => string): string => 
   return `${shown.join(', ')}${rest > 0 ? ` ${more(rest)}` : ''}`
 }
 
+/** One row per open fair play flag: `operational:integrity:<flag id>:v1` (lib/commissioner-workspace/inboxTasks.ts). */
+export const WORKSPACE_FLAG_PREFIX = 'operational:integrity:'
+
 /**
  * The kinds stored once per team, trade or flag. `who` reads the team a row is about out of the sentence its
  * own detector wrote ("Team: 7 of 9 required starting slots are filled."); null when a kind names nobody.
@@ -64,7 +67,7 @@ const KINDS: Array<{
     detail: (m, _n, who) => m.lineupDetail(who),
   },
   { prefix: 'operational:lineup-integrity:', who: null, title: (m, n) => m.noScoreTitle(n), detail: (m) => m.noScoreDetail },
-  { prefix: 'operational:integrity:', who: null, title: (m, n) => m.fairPlayTitle(n), detail: (m, n) => m.fairPlayDetail(n) },
+  { prefix: WORKSPACE_FLAG_PREFIX, who: null, title: (m, n) => m.fairPlayTitle(n), detail: (m, n) => m.fairPlayDetail(n) },
   { prefix: 'operational:trade:', who: null, title: (m, n) => m.tradeTitle(n), detail: (m) => m.tradeDetail },
 ]
 
@@ -125,5 +128,7 @@ export function workspaceCards(rows: readonly WorkspaceRow[], language: string =
 
 /** The kind the live lineup check answers, so a stored copy from an older scan can step aside. */
 export const WORKSPACE_LINEUP_KIND = 'operational:lineup:'
+/** One row per open Chimmy alert, which the alert count answers. */
+export const WORKSPACE_ALERT_PREFIX = 'operational:alert:'
 /** One row per league, answered by the dues flag and the weekly checklist. */
 export const WORKSPACE_DUES_PREFIX = 'operational:dues:'
