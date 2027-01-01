@@ -9,8 +9,13 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
 import { IMPORT_REVIEW } from '@/lib/analytics/eventNames'
 import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
+import { intlLocaleOrBrowserDefault } from '@/lib/i18n/bilingual'
+import { importReviewPanel, importReviewTerm, reviewText } from '@/lib/i18n/import-review-copy'
+import { importCopy, isSpanish } from '@/lib/i18n/importMessages'
 import { resolveOutstandingWarnings } from '@/lib/league-import/review/buildImportReview'
 import type {
   ImportReview,
@@ -39,7 +44,6 @@ interface ImportReviewPanelProps {
    * "did not come across" list, and reports its state through `onReviewStateChange` instead.
    */
   embedded?: boolean
-  guidance?: { checkDetails: string; checksClear: string; refreshPreview: string }
   onReviewStateChange?: (state: ImportReviewState) => void
 }
 
@@ -50,8 +54,6 @@ export interface ImportReviewState {
   /** Call when the host commits, so analytics records a confirmation rather than an abandonment. */
   markConfirmed: () => void
 }
-
-const SLOT_LABEL: Record<string, string> = { starter: 'Starter', bench: 'Bench', ir: 'IR', taxi: 'Taxi' }
 
 function trimmedMap(m: Record<string, string>): Record<string, string> | undefined {
   const out = Object.fromEntries(Object.entries(m).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]))
@@ -72,6 +74,9 @@ function buildOverridesFromEdits(edits: {
 
 export function ImportReviewPanel(props: ImportReviewPanelProps) {
   const { review, provider } = props
+  const { language } = useOptionalLanguage()
+  const m = useMessages(importReviewPanel)
+  const shared = importCopy(isSpanish(language))
   const [teamNames, setTeamNames] = useState<Record<string, string>>({})
   const [ownerNames, setOwnerNames] = useState<Record<string, string>>({})
   const [playerMatches, setPlayerMatches] = useState<Record<string, PlayerPick>>({})
@@ -142,33 +147,33 @@ export function ImportReviewPanel(props: ImportReviewPanelProps) {
 
   const teamById = useMemo(() => new Map(review.teams.map((t) => [t.teamId, t])), [review])
   const playerById = useMemo(() => {
-    const m = new Map<string, { name: string; position: string; team: string; teamName: string }>()
-    for (const t of review.teams) for (const p of t.players) m.set(p.id, { ...p, teamName: t.teamName || t.ownerName })
-    return m
-  }, [review])
+    const byId = new Map<string, { name: string; position: string; team: string; teamName: string }>()
+    for (const t of review.teams) for (const p of t.players) byId.set(p.id, { ...reviewText(p, language), teamName: t.teamName || t.ownerName })
+    return byId
+  }, [review, language])
 
   const L = review.league
 
   return (
     <div className="af-ir" data-testid="import-review">
       <header className="af-ir-head">
-        <p className="af-label">Review your import</p>
+        <p className="af-label">{m.title}</p>
         {props.embedded ? null : <h2 className="af-ir-title">{L.name}</h2>}
         <dl className="af-ir-facts">
-          <Fact label="Platform" value={L.platform} />
-          <Fact label="Season" value={L.season ? String(L.season) : 'Not reported'} />
-          <Fact label="League type" value={L.leagueTypeLabel} />
+          <Fact label={m.platform} value={L.platform} />
+          <Fact label={m.season} value={L.season ? String(L.season) : m.notReported} />
+          <Fact label={m.leagueType} value={importReviewTerm(L.leagueTypeLabel, language)} />
           <Fact
-            label="Teams"
+            label={m.teams}
             value={
               L.declaredTeamCount && L.declaredTeamCount !== L.importedTeamCount
-                ? `${L.importedTeamCount} of ${L.declaredTeamCount}`
+                ? m.outOf(L.importedTeamCount, L.declaredTeamCount)
                 : String(L.importedTeamCount)
             }
           />
         </dl>
         <p className="af-im-field-help">
-          {props.guidance?.checkDetails ?? 'Check your teams, scoring and playoff settings before you import.'}
+          {shared.checkDetails}
         </p>
       </header>
 
@@ -176,9 +181,9 @@ export function ImportReviewPanel(props: ImportReviewPanelProps) {
       {review.warnings.length > 0 ? (
         <section className="af-ir-section" aria-labelledby="af-ir-warnings" data-testid="import-review-warnings">
           <h3 id="af-ir-warnings" className="af-ir-h3">
-            Needs a look{' '}
+            {m.needsLook}{' '}
             <span className="af-ir-count">
-              {outstanding.length} open{fixedCount > 0 ? ` · ${fixedCount} fixed` : ''}
+              {m.open(outstanding.length)}{fixedCount > 0 ? ` · ${m.fixedCount(fixedCount)}` : ''}
             </span>
           </h3>
           <ul className="af-ir-warnings">
@@ -215,7 +220,7 @@ export function ImportReviewPanel(props: ImportReviewPanelProps) {
         </section>
       ) : (
         <p className="af-ir-allclear" data-testid="import-review-clear">
-          {props.guidance?.checksClear ?? 'Our checks found no issues.'}
+          {shared.checksClear}
         </p>
       )}
 
@@ -224,7 +229,7 @@ export function ImportReviewPanel(props: ImportReviewPanelProps) {
 
       {/* ── Teams ───────────────────────────────────────────────────────────────────────── */}
       <details className="af-ir-section af-import-rosters" open={!props.embedded || review.teams.some(t => t.ownerMissing || t.rosterFetchFailed)}>
-        <summary className="af-ir-h3">Teams <span className="af-ir-count">{review.teams.length}</span></summary>
+        <summary className="af-ir-h3">{m.teams} <span className="af-ir-count">{review.teams.length}</span></summary>
         <ul className="af-ir-teams">
           {review.teams.map((t) => {
             const reserves = t.players.filter(p => p.slot === 'ir' || p.slot === 'taxi').length
@@ -233,24 +238,24 @@ export function ImportReviewPanel(props: ImportReviewPanelProps) {
               <li key={t.teamId} className="af-ir-team" data-testid={`import-review-team-${t.teamId}`}>
                 <div className="af-ir-team-row">
                   <label className="af-ir-inline">
-                    <span className="af-ir-inline-label">Team</span>
+                    <span className="af-ir-inline-label">{m.team}</span>
                     <input
                       className="af-ir-input"
                       value={teamNames[t.teamId] ?? t.teamName}
-                      placeholder={t.ownerName || 'Team name'}
+                      placeholder={t.ownerName || m.teamName}
                       onChange={(e) => setTeamNames((p) => ({ ...p, [t.teamId]: e.target.value }))}
-                      aria-label={`Team name for ${t.teamName || t.ownerName || 'team'}`}
+                      aria-label={m.teamNameFor(t.teamName || t.ownerName)}
                       maxLength={80}
                     />
                   </label>
                   <label className="af-ir-inline">
-                    <span className="af-ir-inline-label">Owner</span>
+                    <span className="af-ir-inline-label">{m.owner}</span>
                     <input
                       className={`af-ir-input${t.ownerMissing && !ownerNames[t.teamId]?.trim() ? ' af-ir-input--warn' : ''}`}
                       value={ownerNames[t.teamId] ?? t.ownerName}
-                      placeholder={t.ownerMissing ? 'No owner — open team' : 'Owner'}
+                      placeholder={t.ownerMissing ? m.noOwner : m.owner}
                       onChange={(e) => setOwnerNames((p) => ({ ...p, [t.teamId]: e.target.value }))}
-                      aria-label={`Owner for ${t.teamName || 'team'}`}
+                      aria-label={m.ownerFor(t.teamName)}
                       maxLength={80}
                     />
                   </label>
@@ -260,7 +265,7 @@ export function ImportReviewPanel(props: ImportReviewPanelProps) {
                     aria-expanded={open}
                     onClick={() => setOpenTeams((p) => ({ ...p, [t.teamId]: !open }))}
                   >
-                    {t.rosterFetchFailed ? 'Roster not read' : `${t.rosterCount} players${reserves ? ` · ${t.rosterCount - reserves} active` : ''}`} {open ? '▴' : '▾'}
+                    {t.rosterFetchFailed ? m.rosterNotRead : `${m.players(t.rosterCount)}${reserves ? ` · ${m.active(t.rosterCount - reserves)}` : ''}`} {open ? '▴' : '▾'}
                   </button>
                 </div>
                 {open ? <RosterTable team={t} /> : null}
@@ -271,39 +276,37 @@ export function ImportReviewPanel(props: ImportReviewPanelProps) {
       </details>
 
       <div className="af-ir-grid">
-        <SettingsSection title="Scoring" rows={review.scoring} />
+        <SettingsSection title={m.scoring} rows={review.scoring} />
         <section className="af-ir-section" aria-labelledby="af-ir-slots">
-          <h3 id="af-ir-slots" className="af-ir-h3">Roster slots</h3>
+          <h3 id="af-ir-slots" className="af-ir-h3">{m.rosterSlots}</h3>
           {review.rosterSlots.length > 0 ? (
             <ul className="af-ir-chips">
               {review.rosterSlots.map((s) => (
                 <li key={s.slot} className="af-ir-chip">
                   {s.count > 1 ? `${s.count}× ` : ''}
-                  {s.slot}
+                  {importReviewTerm(s.slot, language)}
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="af-im-field-help">Not reported — AF’s standard lineup will be used.</p>
+            <p className="af-im-field-help">{m.noRosterSlots}</p>
           )}
         </section>
-        <SettingsSection title="Schedule & playoffs" rows={review.schedule} />
-        <SettingsSection title="Draft, keepers & waivers" rows={review.draft} />
+        <SettingsSection title={m.schedule} rows={review.schedule} />
+        <SettingsSection title={m.draft} rows={review.draft} />
       </div>
 
       {review.notImported.length > 0 && !props.embedded ? (
         <section className="af-ir-section af-ir-missing" aria-labelledby="af-ir-missing" data-testid="import-review-not-imported">
-          <h3 id="af-ir-missing" className="af-ir-h3">Did not come across</h3>
+          <h3 id="af-ir-missing" className="af-ir-h3">{m.notImported}</h3>
           <ul className="af-ir-chips">
             {review.notImported.map((n) => (
               <li key={n.key} className={`af-ir-chip af-ir-chip--${n.state}`}>
-                {n.label} · {n.state === 'missing' ? 'not available' : 'partial'}
+                {n.label} · {n.state === 'missing' ? m.notImportedMissing : m.notImportedPartial}
               </li>
             ))}
           </ul>
-          <p className="af-im-field-help">
-            These are not shared by {L.platform}, or only partly. Everything else above will be imported.
-          </p>
+          <p className="af-im-field-help">{m.notImportedHelp(L.platform)}</p>
         </section>
       ) : null}
 
@@ -316,10 +319,7 @@ export function ImportReviewPanel(props: ImportReviewPanelProps) {
       {needsAck && !props.blockedReason ? (
         <label className="af-ir-ack" data-testid="import-review-ack">
           <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
-          <span>
-            I’ve reviewed the {outstanding.filter((w) => w.severity === 'warning').length === 1 ? 'warning' : 'warnings'} above
-            and want to import anyway. I can fix the rest in League Settings.
-          </span>
+          <span>{m.acknowledge(outstanding.filter((w) => w.severity === 'warning').length)}</span>
         </label>
       ) : null}
 
@@ -332,7 +332,7 @@ export function ImportReviewPanel(props: ImportReviewPanelProps) {
             data-testid="import-commit"
             onClick={confirm}
           >
-            {props.busy ? 'Importing…' : 'Confirm and import'}
+            {props.busy ? m.importing : m.confirm}
           </button>
         )}
         <button
@@ -347,19 +347,17 @@ export function ImportReviewPanel(props: ImportReviewPanelProps) {
             props.onRerun()
           }}
         >
-          {props.guidance?.refreshPreview ?? 'Re-run import'}
+          {shared.refreshPreview}
         </button>
         {props.embedded || !props.onBack ? null : (
           <button type="button" className="af-btn af-btn--ghost" disabled={props.busy} onClick={props.onBack}>
-            Back
+            {m.back}
           </button>
         )}
       </div>
       {!canConfirm && !props.busy && !props.blockedReason ? (
         <p className="af-im-field-help" role="status">
-          {blocking.length > 0
-            ? 'Fix the problem marked “must fix” above, or re-run the import.'
-            : 'Tick the box above to confirm you’ve read the warnings.'}
+          {blocking.length > 0 ? m.fixFirst : m.tickFirst}
         </p>
       ) : null}
     </div>
@@ -376,22 +374,24 @@ function Fact({ label, value }: { label: string; value: string }) {
 }
 
 function SettingsSection({ title, rows }: { title: string; rows: ImportReviewSettingRow[] }) {
+  const { language } = useOptionalLanguage()
   return (
     <section className="af-ir-section">
       <h3 className="af-ir-h3">{title}</h3>
       <dl className="af-ir-rows">
-        {rows.map((r) => (
-          <div key={r.label} className="af-ir-row">
-            <dt>{r.label}</dt>
-            <dd>{r.value}</dd>
-          </div>
-        ))}
+        {rows.map((r) => {
+          const { label, value } = reviewText(r, language)
+          return (
+            <div key={r.label} className="af-ir-row">
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          )
+        })}
       </dl>
     </section>
   )
 }
-
-const SEVERITY_LABEL = { blocking: 'Must fix', warning: 'Warning', info: 'FYI' } as const
 
 function WarningRow(props: {
   warning: ImportReviewWarning
@@ -404,23 +404,26 @@ function WarningRow(props: {
   children?: React.ReactNode
 }) {
   const w = props.warning
+  const { language } = useOptionalLanguage()
+  const m = useMessages(importReviewPanel)
+  const { title, detail } = reviewText(w, language)
   return (
     <li
       className={`af-ir-warning af-ir-warning--${w.severity}${props.fixed ? ' af-ir-warning--fixed' : ''}`}
       data-testid={`import-review-warning-${w.code}`}
     >
       <div className="af-ir-warning-head">
-        <span className="af-ir-badge">{props.fixed ? 'Fixed' : SEVERITY_LABEL[w.severity]}</span>
-        <p className="af-ir-warning-title">{w.title}</p>
+        <span className="af-ir-badge">{props.fixed ? m.fixed : m[w.severity]}</span>
+        <p className="af-ir-warning-title">{title}</p>
       </div>
-      <p className="af-im-field-help">{w.detail}</p>
+      <p className="af-im-field-help">{detail}</p>
       {w.fix === 'owner' && props.team ? (
         <input
           className="af-ir-input"
           value={props.ownerName}
           onChange={(e) => props.onOwnerName(e.target.value)}
-          placeholder="Owner name (optional)"
-          aria-label={`Owner name for ${props.team.teamName || 'team'}`}
+          placeholder={m.ownerNameOptional}
+          aria-label={m.ownerNameFor(props.team.teamName)}
           maxLength={80}
         />
       ) : null}
@@ -429,8 +432,8 @@ function WarningRow(props: {
           className="af-ir-input"
           value={props.teamName}
           onChange={(e) => props.onTeamName(e.target.value)}
-          placeholder="Team name"
-          aria-label="Team name"
+          placeholder={m.teamName}
+          aria-label={m.teamName}
           maxLength={80}
         />
       ) : null}
@@ -446,6 +449,7 @@ function UnmatchedPlayers(props: {
   picks: Record<string, PlayerPick>
   onPick: (id: string, pick: PlayerPick | null) => void
 }) {
+  const m = useMessages(importReviewPanel)
   const [showAll, setShowAll] = useState(false)
   const ids = showAll ? props.ids : props.ids.slice(0, 8)
   return (
@@ -465,12 +469,12 @@ function UnmatchedPlayers(props: {
               {pick ? (
                 <div className="af-ir-picked">
                   <span>
-                    Matched to <strong>{pick.name}</strong>
+                    {m.matchedTo} <strong>{pick.name}</strong>
                     {pick.position ? ` · ${pick.position}` : ''}
                     {pick.team ? ` · ${pick.team}` : ''}
                   </span>
                   <button type="button" className="af-ir-link" onClick={() => props.onPick(id, null)}>
-                    Undo
+                    {m.undo}
                   </button>
                 </div>
               ) : (
@@ -482,7 +486,7 @@ function UnmatchedPlayers(props: {
       </ul>
       {props.ids.length > 8 ? (
         <button type="button" className="af-ir-link" onClick={() => setShowAll((v) => !v)}>
-          {showAll ? 'Show fewer' : `Show all ${props.ids.length}`}
+          {showAll ? m.showFewer : m.showAll(props.ids.length)}
         </button>
       ) : null}
     </div>
@@ -492,10 +496,11 @@ function UnmatchedPlayers(props: {
 type SearchHit = { afPlayerId: string; name: string; position: string | null; team: string | null }
 
 function PlayerSearch(props: { sport: string; initial: string; onPick: (p: PlayerPick) => void }) {
+  const m = useMessages(importReviewPanel)
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<SearchHit[] | null>(null)
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<'searchTooFast' | 'searchDown' | null>(null)
 
   useEffect(() => {
     const term = q.trim()
@@ -513,7 +518,7 @@ function PlayerSearch(props: { sport: string; initial: string; onPick: (p: Playe
           { signal: ctrl.signal, credentials: 'include' },
         )
         if (!res.ok) {
-          setError(res.status === 429 ? 'Searching too fast — wait a moment.' : 'Search is unavailable right now.')
+          setError(res.status === 429 ? 'searchTooFast' : 'searchDown')
           setHits([])
           return
         }
@@ -521,7 +526,7 @@ function PlayerSearch(props: { sport: string; initial: string; onPick: (p: Playe
         setError(null)
         setHits(json.players ?? [])
       } catch (e) {
-        if ((e as Error)?.name !== 'AbortError') setError('Search is unavailable right now.')
+        if ((e as Error)?.name !== 'AbortError') setError('searchDown')
       } finally {
         setLoading(false)
       }
@@ -538,14 +543,14 @@ function PlayerSearch(props: { sport: string; initial: string; onPick: (p: Playe
         className="af-ir-input"
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder={props.initial ? `Search for ${props.initial}` : 'Search AF players'}
-        aria-label={`Search AF players${props.initial ? ` for ${props.initial}` : ''}`}
+        placeholder={m.searchFor(props.initial)}
+        aria-label={m.searchLabel(props.initial)}
       />
-      {loading ? <p className="af-im-field-help">Searching…</p> : null}
-      {error ? <p className="af-im-field-help" role="status">{error}</p> : null}
-      {hits && hits.length === 0 && !error && !loading ? <p className="af-im-field-help">No players found.</p> : null}
+      {loading ? <p className="af-im-field-help">{m.searching}</p> : null}
+      {error ? <p className="af-im-field-help" role="status">{m[error]}</p> : null}
+      {hits && hits.length === 0 && !error && !loading ? <p className="af-im-field-help">{m.noPlayersFound}</p> : null}
       {hits && hits.length > 0 ? (
-        <ul className="af-ir-hits" role="listbox" aria-label="Matching players">
+        <ul className="af-ir-hits" role="listbox" aria-label={m.matchingPlayers}>
           {hits.map((h) => (
             <li key={h.afPlayerId}>
               <button
@@ -566,18 +571,20 @@ function PlayerSearch(props: { sport: string; initial: string; onPick: (p: Playe
 }
 
 function RosterTable({ team }: { team: ImportReviewTeam }) {
+  const { language } = useOptionalLanguage()
+  const m = useMessages(importReviewPanel)
   if (team.players.length === 0) {
-    return <p className="af-im-field-help af-ir-roster-empty">No players on this roster.</p>
+    return <p className="af-im-field-help af-ir-roster-empty">{m.emptyRoster}</p>
   }
   return (
     <table className="af-ir-roster">
       <thead>
         <tr>
-          <th scope="col">Player</th>
-          <th scope="col">Pos</th>
-          <th scope="col">Slot</th>
+          <th scope="col">{m.player}</th>
+          <th scope="col">{m.position}</th>
+          <th scope="col">{m.slot}</th>
           <th scope="col">
-            <span className="af-ir-sr">Matched</span>
+            <span className="af-ir-sr">{m.matched}</span>
           </th>
         </tr>
       </thead>
@@ -585,14 +592,14 @@ function RosterTable({ team }: { team: ImportReviewTeam }) {
         {team.players.map((p) => (
           <tr key={p.id}>
             <td>
-              {p.name}
+              {reviewText(p, language).name}
               {p.team ? <span className="af-ir-muted"> {p.team}</span> : null}
             </td>
             <td>{p.position || '—'}</td>
-            <td>{SLOT_LABEL[p.slot]}</td>
+            <td>{m[p.slot]}</td>
             <td>
               {p.matched === false ? (
-                <span className="af-ir-flag" title="Not matched to AF’s player database">Unmatched</span>
+                <span className="af-ir-flag" title={m.unmatchedHelp}>{m.unmatched}</span>
               ) : null}
             </td>
           </tr>
@@ -603,35 +610,37 @@ function RosterTable({ team }: { team: ImportReviewTeam }) {
 }
 
 function ChangesSection({ changes }: { changes: NonNullable<ImportReview['changes']> }) {
+  const { language } = useOptionalLanguage()
+  const m = useMessages(importReviewPanel)
   const [open, setOpen] = useState(false)
   const none = changes.items.length === 0
-  const when = changes.lastImportedAt ? new Date(changes.lastImportedAt).toLocaleDateString() : null
+  const when = changes.lastImportedAt ? new Date(changes.lastImportedAt).toLocaleDateString(intlLocaleOrBrowserDefault(language)) : null
   return (
     <section className="af-ir-section af-ir-changes" aria-labelledby="af-ir-changes" data-testid="import-review-changes">
       <h3 id="af-ir-changes" className="af-ir-h3">
-        Changes since your last import{when ? ` (${when})` : ''}
+        {m.changes(when)}
       </h3>
       {none ? (
-        <p className="af-im-field-help">Nothing has changed — confirming will refresh the same data.</p>
+        <p className="af-im-field-help">{m.noChanges}</p>
       ) : (
         <>
           <p className="af-im-field-help">
             {[
-              changes.playersAdded ? `${changes.playersAdded} players added` : null,
-              changes.playersRemoved ? `${changes.playersRemoved} dropped` : null,
-              changes.teamsChanged ? `${changes.teamsChanged} team changes` : null,
-              changes.settingsChanged ? `${changes.settingsChanged} settings changed` : null,
+              changes.playersAdded ? m.playersAdded(changes.playersAdded) : null,
+              changes.playersRemoved ? m.playersDropped(changes.playersRemoved) : null,
+              changes.teamsChanged ? m.teamChanges(changes.teamsChanged) : null,
+              changes.settingsChanged ? m.settingsChanged(changes.settingsChanged) : null,
             ]
               .filter(Boolean)
               .join(' · ')}
-            . Nothing is overwritten until you confirm.
+            . {m.nothingOverwritten}
           </p>
           <button type="button" className="af-ir-link" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-            {open ? 'Hide details' : 'Show details'}
+            {open ? m.hideDetails : m.showDetails}
           </button>
           {open ? (
             <ul className="af-ir-change-list">
-              {changes.items.map((c, i) => (
+              {changes.items.map((c) => reviewText(c, language)).map((c, i) => (
                 <li key={`${c.scope}-${c.label}-${i}`} className={`af-ir-change af-ir-change--${c.kind}`}>
                   <span className="af-ir-change-kind">{c.kind === 'added' ? '+' : c.kind === 'removed' ? '−' : '~'}</span>
                   <span>

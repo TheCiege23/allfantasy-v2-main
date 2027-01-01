@@ -17,6 +17,8 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { espnTeamCode } from '@/lib/i18n/import-review-step-copy'
 
 import '@/components/core-app/af-core.css'
 import '@/components/core-app/af-espn.css'
@@ -24,12 +26,14 @@ import '@/components/core-app/af-espn.css'
 type CodeState =
   | { k: 'loading' }
   | { k: 'ready'; code: string }
-  | { k: 'unavailable'; message: string }
+  | { k: 'unavailable' }
 
 type CheckState =
   | { k: 'idle' }
   | { k: 'checking' }
-  | { k: 'missing'; message: string }
+  /** `message` is the server's own sentence; null means the code is not on a team yet. */
+  | { k: 'missing'; message: string | null }
+  | { k: 'failed' }
   | { k: 'private' }
   | { k: 'found'; teamName: string | null }
 
@@ -51,7 +55,7 @@ async function postTeamCode(leagueInput: string, check: boolean): Promise<TeamCo
   })
   const data = (await res.json().catch(() => null)) as TeamCodeResponse | null
   if (!res.ok || !data || data.ok !== true) {
-    return { ok: false, error: data?.error || 'Could not reach AllFantasy. Check your connection and try again.' }
+    return { ok: false, error: data?.error }
   }
   return data
 }
@@ -65,6 +69,7 @@ export function EspnTeamCodeVerify({
   /** The code is on their team: re-run the preview so the gate can see it. */
   onVerified: () => void
 }) {
+  const m = useMessages(espnTeamCode)
   const [codeState, setCodeState] = useState<CodeState>({ k: 'loading' })
   const [check, setCheck] = useState<CheckState>({ k: 'idle' })
 
@@ -75,7 +80,7 @@ export function EspnTeamCodeVerify({
     void postTeamCode(leagueInput, false).then((data) => {
       if (!live) return
       if (data.ok && data.code) setCodeState({ k: 'ready', code: data.code })
-      else setCodeState({ k: 'unavailable', message: data.error || 'Team codes are not available right now.' })
+      else setCodeState({ k: 'unavailable' })
     })
     return () => {
       live = false
@@ -87,7 +92,7 @@ export function EspnTeamCodeVerify({
     setCheck({ k: 'checking' })
     const data = await postTeamCode(leagueInput, true)
     if (!data.ok) {
-      setCheck({ k: 'missing', message: data.error || 'Could not check right now. Try again in a moment.' })
+      setCheck(data.error ? { k: 'missing', message: data.error } : { k: 'failed' })
       return
     }
     if (data.found) {
@@ -99,10 +104,7 @@ export function EspnTeamCodeVerify({
       setCheck({ k: 'private' })
       return
     }
-    setCheck({
-      k: 'missing',
-      message: `We don't see ${codeState.code} on any team in this league yet. ESPN can take a minute to update. Make sure you saved it, then check again.`,
-    })
+    setCheck({ k: 'missing', message: null })
   }, [codeState, leagueInput, onVerified])
 
   if (codeState.k === 'unavailable') return null
@@ -110,18 +112,18 @@ export function EspnTeamCodeVerify({
   return (
     <div className="af-espn-code" data-testid="espn-team-code" data-check={check.k}>
       <p className="af-espn-code-lead">
-        <strong>On your phone?</strong> Confirm your team with a code instead. No cookies needed.
+        <strong>{m.onYourPhone}</strong> {m.lead}
       </p>
       <ol className="af-espn-code-steps">
-        <li>In the ESPN Fantasy app or on espn.com, open your team and edit its team info.</li>
+        <li>{m.stepOpen}</li>
         <li>
-          Change your team&rsquo;s abbreviation to{' '}
+          {m.stepChange}{' '}
           <span className="af-espn-code-value" data-testid="espn-team-code-value">
             {codeState.k === 'ready' ? codeState.code : '····'}
           </span>{' '}
-          and save.
+          {m.stepSave}
         </li>
-        <li>Come back here and tap Check. After your league is imported, you can change it back.</li>
+        <li>{m.stepReturn}</li>
       </ol>
       <button
         type="button"
@@ -130,33 +132,36 @@ export function EspnTeamCodeVerify({
         disabled={codeState.k !== 'ready' || check.k === 'checking' || check.k === 'found'}
         data-testid="espn-team-code-check"
       >
-        {check.k === 'checking' ? 'Checking…' : check.k === 'found' ? 'Found it' : 'I set it — check'}
+        {check.k === 'checking' ? m.checking : check.k === 'found' ? m.found : m.check}
       </button>
-      {check.k === 'missing' ? (
+      {check.k === 'missing' && codeState.k === 'ready' ? (
         <p className="af-espn-code-msg" role="status">
-          {check.message}
+          {check.message ?? m.notThere(codeState.code)}
+        </p>
+      ) : null}
+      {check.k === 'failed' ? (
+        <p className="af-espn-code-msg" role="status">
+          {m.unreachable}
         </p>
       ) : null}
       {check.k === 'private' ? (
         <div className="af-espn-code-private" role="status" data-testid="espn-team-code-private">
           <p className="af-espn-code-msg">
-            <strong>Your league is private,</strong> so ESPN won&rsquo;t show it to us from a phone. Make it
-            public, then check again:
+            <strong>{m.leaguePrivate}</strong> {m.leaguePrivateHelp}
           </p>
           <ol className="af-espn-code-steps">
-            <li>On espn.com, open your league and go to LM Tools &rarr; League Settings &rarr; Basic Settings.</li>
-            <li>Set &ldquo;Make League Viewable to Public&rdquo; to Yes and save.</li>
-            <li>Tap Check again.</li>
+            <li>{m.publicOpen}</li>
+            <li>{m.publicSet}</li>
+            <li>{m.publicCheck}</li>
           </ol>
           <p className="af-espn-code-note">
-            Keep it public. If it goes back to private, scores and rosters stop updating here until someone
-            connects ESPN from a computer. Rather keep it private? Connect ESPN from a computer instead.
+            {m.keepPublic}
           </p>
         </div>
       ) : null}
       {check.k === 'found' ? (
         <p className="af-espn-code-msg" data-ok="true" role="status">
-          Confirmed{check.teamName ? `: ${check.teamName}` : ''}. Loading your league&hellip;
+          {m.confirmed(check.teamName)}
         </p>
       ) : null}
     </div>

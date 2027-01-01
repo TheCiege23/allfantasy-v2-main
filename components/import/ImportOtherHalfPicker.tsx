@@ -10,6 +10,8 @@
  */
 
 import { useEffect, useState } from 'react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { importReviewStep } from '@/lib/i18n/import-review-step-copy'
 import { platformLabel, type OtherHalfChoice } from '@/lib/league-import/otherHalf'
 
 type Candidate = { leagueId: string; name: string; platform: string; sport: string; season: number | null }
@@ -30,6 +32,7 @@ export function ImportOtherHalfPicker(props: {
   load?: (sport: string) => Promise<Loaded | null>
 }) {
   const { sport, preferLeagueId, value, onChange, load } = props
+  const m = useMessages(importReviewStep)
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [failed, setFailed] = useState(false)
 
@@ -74,21 +77,21 @@ export function ImportOtherHalfPicker(props: {
 
   return (
     <fieldset className="af-im-other-half" data-testid="import-other-half">
-      <legend className="af-label">Where’s the {half} half?</legend>
+      <legend className="af-label">{m.whereIsHalf(half)}</legend>
       <p className="af-im-field-help">
-        Link the two leagues and every manager sees one league, with both rosters and both scores.
+        {m.halfHelp}
       </p>
       {!loaded && !failed ? (
         <p className="af-im-field-help" data-testid="import-other-half-loading">
-          Looking for your leagues…
+          {m.halfLoading}
         </p>
       ) : null}
       {failed ? (
         <p className="af-im-field-help" data-testid="import-other-half-failed">
-          We couldn’t load your leagues. You can still link them later from Connect leagues.
+          {m.halfFailed}
         </p>
       ) : null}
-      <div className="af-im-other-half-list" role="radiogroup" aria-label={`The ${half} half`}>
+      <div className="af-im-other-half-list" role="radiogroup" aria-label={m.halfLabel(half)}>
         {loaded?.candidates.map((c) => (
           <label key={c.leagueId} className="af-im-other-half-option" data-selected={selected === `link:${c.leagueId}` ? 'true' : undefined}>
             <input
@@ -108,20 +111,20 @@ export function ImportOtherHalfPicker(props: {
         ))}
         {loaded && loaded.candidates.length === 0 ? (
           <p className="af-im-field-help" data-testid="import-other-half-empty">
-            None of your {half} leagues on AllFantasy are free to link.
+            {m.halfEmpty(half)}
           </p>
         ) : null}
         <label className="af-im-other-half-option" data-selected={selected === 'later' ? 'true' : undefined}>
           <input type="radio" name="import-other-half" value="later" checked={selected === 'later'} onChange={() => pick({ kind: 'later' })} />
           <span className="af-im-other-half-text">
-            <span className="af-im-other-half-name">It’s not on AllFantasy yet</span>
-            <span className="af-im-other-half-meta">Import it next, from any platform. We’ll link the two.</span>
+            <span className="af-im-other-half-name">{m.halfLater}</span>
+            <span className="af-im-other-half-meta">{m.halfLaterHelp}</span>
           </span>
         </label>
         <label className="af-im-other-half-option" data-selected={selected === 'none' ? 'true' : undefined}>
           <input type="radio" name="import-other-half" value="none" checked={selected === 'none'} onChange={() => pick({ kind: 'none' })} />
           <span className="af-im-other-half-text">
-            <span className="af-im-other-half-name">There’s no other half</span>
+            <span className="af-im-other-half-name">{m.halfNone}</span>
           </span>
         </label>
       </div>

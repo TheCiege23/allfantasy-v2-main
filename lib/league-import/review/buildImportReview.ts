@@ -9,6 +9,7 @@
 
 import { diffImportAgainstPrevious } from './importReviewDiff'
 import { rookieDraftStateFromPlatform } from '@/lib/dynasty-core/rookieDraftDone'
+import { inBothLanguages, type ReviewScoringKind } from '@/lib/i18n/import-review-copy'
 import type {
   ImportReview,
   ImportReviewCanonicalInput,
@@ -115,21 +116,16 @@ function isTeamUnit(position: string | undefined): boolean {
   return TEAM_UNIT_POSITIONS.has(String(position ?? '').toUpperCase())
 }
 
-function scoringLabel(format: string | null | undefined, ppr: boolean | undefined): string {
+function scoringKind(format: string | null | undefined, ppr: boolean | undefined): ReviewScoringKind {
   const f = String(format ?? '').toLowerCase()
-  if (f === 'ppr' || f === 'full_ppr') return 'Full PPR (1 point per catch)'
-  if (f === 'half' || f === 'half_ppr' || f === '0.5') return 'Half PPR (0.5 points per catch)'
-  if (f === 'standard' || f === 'std' || f === 'non_ppr') return 'Standard (no points per catch)'
-  if (f === 'points') return 'Points'
-  if (f.includes('cat') || f === 'roto') return 'Categories'
-  if (ppr === true) return 'PPR'
-  if (ppr === false) return 'Standard (no points per catch)'
-  return 'Not reported by the platform'
-}
-
-function yesNo(v: boolean | undefined): string {
-  if (v === undefined) return 'Unknown'
-  return v ? 'Yes' : 'No'
+  if (f === 'ppr' || f === 'full_ppr') return 'full'
+  if (f === 'half' || f === 'half_ppr' || f === '0.5') return 'half'
+  if (f === 'standard' || f === 'std' || f === 'non_ppr') return 'standard'
+  if (f === 'points') return 'points'
+  if (f.includes('cat') || f === 'roto') return 'categories'
+  if (ppr === true) return 'ppr'
+  if (ppr === false) return 'standard'
+  return 'unknown'
 }
 
 /**
@@ -157,10 +153,6 @@ function activeRosterSpots(positions: string[]): number {
   return seats(positions).filter((p) => !['IR', 'RES', 'TAXI'].includes(String(p).toUpperCase())).length
 }
 
-function pluralize(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`
-}
-
 export function buildImportReview(input: BuildImportReviewInput): ImportReview {
   const { preview, canonical, playerMatches, previous } = input
   const facts = preview.reviewFacts ?? {}
@@ -181,7 +173,7 @@ export function buildImportReview(input: BuildImportReviewInput): ImportReview {
       if (playerMatches) matched = isTeamUnit(position) ? true : playerMatches[id] === true
       return {
         id,
-        name: info?.name?.trim() || `Unknown player (${id})`,
+        ...(info?.name?.trim() ? { name: info.name.trim() } : inBothLanguages((w) => ({ name: w.unknownPlayer(id) }))),
         position,
         team: info?.team ?? '',
         slot: slotFor(id, m),
@@ -205,15 +197,13 @@ export function buildImportReview(input: BuildImportReviewInput): ImportReview {
     warnings.push({
       code: 'no_teams',
       severity: 'blocking',
-      title: 'No teams came across',
-      detail: `${platformLabel} did not return any teams for this league. Re-run the import; if it still shows no teams, check that the league has been set up on ${platformLabel}.`,
+      ...inBothLanguages((w) => w.noTeams(platformLabel)),
     })
   } else if (declared > 0 && teams.length < declared) {
     warnings.push({
       code: 'fewer_teams_than_declared',
       severity: 'warning',
-      title: `${pluralize(teams.length, 'team')} imported, but ${platformLabel} says the league has ${declared}`,
-      detail: `${pluralize(declared - teams.length, 'team is', 'teams are')} missing — usually seats nobody has joined yet. AF will create the league with ${teams.length} teams; you can invite more managers afterwards.`,
+      ...inBothLanguages((w) => w.fewerTeams(teams.length, declared, platformLabel)),
       count: declared - teams.length,
     })
   }
@@ -223,8 +213,7 @@ export function buildImportReview(input: BuildImportReviewInput): ImportReview {
       warnings.push({
         code: 'team_no_owner',
         severity: 'warning',
-        title: `${t.teamName || 'A team'} has no owner`,
-        detail: 'Nobody is managing this team on the source platform. AF will import it as an open team you can invite someone to claim. Add an owner name now if you know who it is.',
+        ...inBothLanguages((w) => w.noOwner(t.teamName)),
         fix: 'owner',
         teamId: t.teamId,
       })
@@ -233,8 +222,7 @@ export function buildImportReview(input: BuildImportReviewInput): ImportReview {
       warnings.push({
         code: 'team_name_missing',
         severity: 'info',
-        title: 'A team has no name',
-        detail: 'AF will show the owner’s name instead. Type a team name if you want one.',
+        ...inBothLanguages((w) => w.noTeamName()),
         fix: 'team_name',
         teamId: t.teamId,
       })
@@ -243,8 +231,7 @@ export function buildImportReview(input: BuildImportReviewInput): ImportReview {
       warnings.push({
         code: 'roster_fetch_failed',
         severity: 'warning',
-        title: `We could not read ${t.teamName || 'one team'}’s roster`,
-        detail: `${platformLabel} did not answer for this roster. Re-run the import to try again — if AF already has this league, the roster it has now is kept rather than emptied.`,
+        ...inBothLanguages((w) => w.rosterNotRead(t.teamName, platformLabel)),
         teamId: t.teamId,
       })
     }
@@ -263,22 +250,20 @@ export function buildImportReview(input: BuildImportReviewInput): ImportReview {
         warnings.push({
           code: 'roster_size_mismatch',
           severity: 'warning',
-          title: `${t.teamName || t.ownerName || 'A team'} has ${active} active players; the league allows ${expected}`,
-          detail: 'IR and taxi players are excluded from this limit. All players are included in the copy. Check the roster settings before making moves.',
+          ...inBothLanguages((w) => w.rosterOver(t.teamName || t.ownerName, active, expected)),
           teamId: t.teamId,
           count: active - expected,
         })
       } else if (active < expected && preview.draftPickCount > 0) {
         // Never a raw source id: "2 has fewer than 4 players" reads as a number, not a team.
-        short.push(t.teamName || t.ownerName || 'An unnamed team')
+        short.push(t.teamName || t.ownerName)
       }
     }
     if (short.length > 0) {
       warnings.push({
         code: 'roster_size_mismatch',
         severity: 'info',
-        title: `${pluralize(short.length, 'team has', 'teams have')} open roster spots`,
-        detail: `${short.slice(0, 4).join(', ')}${short.length > 4 ? ` and ${short.length - 4} more` : ''} ${short.length === 1 ? 'has' : 'have'} fewer than ${expected} active players, excluding IR and taxi slots. That is normal after drops; it only matters if a roster should be full.`,
+        ...inBothLanguages((w) => w.rosterOpen(short.length, short.slice(0, 4), short.length - 4, expected)),
         count: short.length,
       })
     }
@@ -292,15 +277,13 @@ export function buildImportReview(input: BuildImportReviewInput): ImportReview {
     warnings.push({
       code: 'player_matching_unchecked',
       severity: 'info',
-      title: 'Player matching was not checked',
-      detail: 'AF could not confirm every player against its database this time. The import still works; re-run it to check again.',
+      ...inBothLanguages((w) => w.matchingUnchecked()),
     })
   } else if (unmatched.length > 0) {
     warnings.push({
       code: 'players_unmatched',
       severity: 'warning',
-      title: `${pluralize(unmatched.length, 'player')} could not be matched to AF’s player database`,
-      detail: 'They will still appear on rosters, but without projections, values or news until they are matched. Search for the right player below, or leave them for now.',
+      ...inBothLanguages((w) => w.playersUnmatched(unmatched.length)),
       fix: 'player_match',
       playerIds: [...new Set(unmatched.map((p) => p.id))],
       count: unmatched.length,
@@ -308,94 +291,82 @@ export function buildImportReview(input: BuildImportReviewInput): ImportReview {
   }
 
   // ── Unsupported settings ─────────────────────────────────────────────────────────────────
+  const formatLabel = preview.formatSummary?.detectedFormat ?? leagueType.label
   const unsupportedSlots = [...new Set((preview.formatSummary?.unsupportedPositions ?? []).map(labelRosterSlot))]
   if (unsupportedSlots.length > 0) {
     warnings.push({
       code: 'unsupported_roster_slots',
       severity: 'warning',
-      title: `AF does not support ${unsupportedSlots.length === 1 ? 'this lineup spot' : 'these lineup spots'} yet: ${unsupportedSlots.join(', ')}`,
-      detail: `AF will use its standard ${preview.formatSummary?.detectedFormat ?? leagueType.label} lineup for ${unsupportedSlots.length === 1 ? 'that spot' : 'those spots'}. You can adjust lineup spots in League Settings after the import.`,
+      ...inBothLanguages((w, term) => w.unsupportedSlots(unsupportedSlots.map(term), term(formatLabel))),
     })
   }
   for (const w of canonical?.warnings ?? []) {
     if (w.code === 'concept_unmapped') {
-      const raw = String(w.metadata?.rawConcept ?? 'this format')
+      const concept = String(w.metadata?.rawConcept ?? '')
       warnings.push({
         code: 'unsupported_concept',
         severity: 'warning',
-        title: `AF does not run “${raw}” leagues yet`,
-        detail: 'AF will run it as a standard redraft league. Your teams, rosters and scoring still come across; change the league type in League Settings if a closer one exists.',
+        ...inBothLanguages((words) => words.unsupportedConcept(concept)),
       })
     } else if (w.code === 'specialty_partial') {
       warnings.push({
         code: 'specialty_format_partial',
         severity: 'info',
-        title: `${leagueType.label} rules may not all come across`,
-        detail: `${platformLabel} does not share every ${leagueType.label} rule. Teams and rosters import normally; check the format rules in League Settings after the import.`,
+        ...inBothLanguages((words, term) => words.specialtyPartial(term(leagueType.label), platformLabel)),
       })
     } else if (w.code === 'scoring_preset_inferred') {
       warnings.push({
         code: 'scoring_preset_assumed',
         severity: 'warning',
-        title: 'AF could not read the scoring type',
-        detail: 'AF will use Half PPR (0.5 points per catch) until you change it in League Settings. Check it before your first matchup.',
+        ...inBothLanguages((words) => words.scoringAssumed()),
       })
     } else if (w.code === 'scoring_rule_collision') {
       const keys = Array.isArray(w.metadata?.statKeys) ? (w.metadata?.statKeys as string[]) : []
       warnings.push({
         code: 'scoring_rule_collision',
         severity: 'warning',
-        title: 'Some scoring rules had two different values',
-        detail: `AF kept the last value${keys.length ? ` for ${keys.slice(0, 5).join(', ')}` : ''}. Confirm ${keys.length === 1 ? 'it' : 'them'} in League Settings.`,
+        ...inBothLanguages((words) => words.scoringCollision(keys)),
       })
     }
   }
 
   // ── Settings summaries ───────────────────────────────────────────────────────────────────
+  const { scoringRuleCount, regularSeasonLength, playoffStartWeek, tradeDeadlineWeek, tradedPickCount } = facts
   const scoring: ImportReviewSettingRow[] = [
-    { label: 'Format', value: preview.formatSummary?.detectedFormat ?? leagueType.label },
-    { label: 'Points per catch', value: scoringLabel(facts.scoringFormat, preview.league.settings?.ppr) },
-    { label: 'Superflex', value: yesNo(preview.league.settings?.superflex) },
-    { label: 'TE premium', value: yesNo(preview.league.settings?.tep) },
+    inBothLanguages((w, term) => ({ label: w.format, value: term(formatLabel) })),
+    inBothLanguages((w) => ({ label: w.pointsPerCatch, value: w.scoring[scoringKind(facts.scoringFormat, preview.league.settings?.ppr)] })),
+    inBothLanguages((w) => ({ label: w.superflex, value: w.yesNo(preview.league.settings?.superflex) })),
+    inBothLanguages((w) => ({ label: w.tePremium, value: w.yesNo(preview.league.settings?.tep) })),
   ]
-  if (typeof facts.scoringRuleCount === 'number') {
-    scoring.push({
-      label: 'Scoring rules imported',
-      value: facts.scoringRuleCount > 0 ? String(facts.scoringRuleCount) : 'None — AF defaults will be used',
-    })
+  if (typeof scoringRuleCount === 'number') {
+    scoring.push(
+      inBothLanguages((w) => ({ label: w.scoringRules, value: scoringRuleCount > 0 ? String(scoringRuleCount) : w.noScoringRules })),
+    )
   }
 
   const schedule: ImportReviewSettingRow[] = []
-  if (facts.regularSeasonLength) schedule.push({ label: 'Regular season', value: pluralize(facts.regularSeasonLength, 'week') })
-  schedule.push({
-    label: 'Matchup weeks imported',
-    value: preview.matchupWeeks > 0 ? String(preview.matchupWeeks) : 'None yet',
-  })
+  if (regularSeasonLength) schedule.push(inBothLanguages((w) => ({ label: w.regularSeason, value: w.weeks(regularSeasonLength) })))
+  schedule.push(inBothLanguages((w) => ({ label: w.matchupWeeks, value: preview.matchupWeeks > 0 ? String(preview.matchupWeeks) : w.noneYet })))
   const playoffTeams = facts.playoffTeamCount ?? preview.league.playoffTeams
-  schedule.push({ label: 'Playoff teams', value: playoffTeams ? String(playoffTeams) : 'Not reported — AF default will be used' })
-  if (facts.playoffStartWeek) schedule.push({ label: 'Playoffs start', value: `Week ${facts.playoffStartWeek}` })
-  if (facts.tradeDeadlineWeek) schedule.push({ label: 'Trade deadline', value: `Week ${facts.tradeDeadlineWeek}` })
+  schedule.push(inBothLanguages((w) => ({ label: w.playoffTeams, value: playoffTeams ? String(playoffTeams) : w.playoffTeamsUnknown })))
+  if (playoffStartWeek) schedule.push(inBothLanguages((w) => ({ label: w.playoffsStart, value: w.week(playoffStartWeek) })))
+  if (tradeDeadlineWeek) schedule.push(inBothLanguages((w) => ({ label: w.tradeDeadline, value: w.week(tradeDeadlineWeek) })))
 
   const draft: ImportReviewSettingRow[] = [
-    { label: 'Draft picks imported', value: preview.draftPickCount > 0 ? String(preview.draftPickCount) : 'None' },
+    inBothLanguages((w) => ({ label: w.draftPicks, value: preview.draftPickCount > 0 ? String(preview.draftPickCount) : w.none })),
   ]
-  if (typeof facts.tradedPickCount === 'number' && facts.tradedPickCount > 0) {
-    draft.push({ label: 'Traded future picks', value: String(facts.tradedPickCount) })
+  if (typeof tradedPickCount === 'number' && tradedPickCount > 0) {
+    draft.push(inBothLanguages((w) => ({ label: w.tradedPicks, value: String(tradedPickCount) })))
   }
   if (leagueType.id === 'keeper' || facts.isKeeper) {
-    draft.push({
-      label: 'Keepers per team',
-      value: facts.maxKeepers ? String(facts.maxKeepers) : 'Not reported — set it in League Settings',
-    })
+    draft.push(inBothLanguages((w) => ({ label: w.keepersPerTeam, value: facts.maxKeepers ? String(facts.maxKeepers) : w.keepersUnknown })))
   }
   if (facts.waiverType) {
-    const faab = String(facts.waiverType).toLowerCase().includes('faab') || (facts.faabBudget ?? 0) > 0
-    draft.push({
-      label: 'Waivers',
-      value: faab ? `FAAB${facts.faabBudget ? ` ($${facts.faabBudget} budget)` : ''}` : String(facts.waiverType).replace(/_/g, ' '),
-    })
+    const waiverType = String(facts.waiverType)
+    const faab = waiverType.toLowerCase().includes('faab') || (facts.faabBudget ?? 0) > 0
+    draft.push(inBothLanguages((w) => ({ label: w.waivers, value: faab ? w.faab(facts.faabBudget) : w.waiverType(waiverType) })))
   }
-  if (facts.taxiSlots) draft.push({ label: 'Taxi spots', value: String(facts.taxiSlots) })
+  if (facts.taxiSlots) draft.push(inBothLanguages((w) => ({ label: w.taxiSpots, value: String(facts.taxiSlots) })))
 
   const notImported = (preview.dataQuality?.coverageSummary ?? [])
     .filter((c) => c.state === 'partial' || c.state === 'missing')

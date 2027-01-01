@@ -3,6 +3,7 @@
 import { PlatformMark } from '../import/PlatformMark'
 import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { importCopy, isSpanish, resultCount, unconfirmedImport } from '@/lib/i18n/importMessages'
+import { importBlockedReasons, importReviewStep } from '@/lib/i18n/import-review-step-copy'
 
 import Image from 'next/image'
 import { ImportOverview, LeagueFilters } from '@/components/core-app/import/ImportOverview'
@@ -91,8 +92,9 @@ import { readImportReview } from '@/lib/league-import/review/readImportReview'
 import type { ImportReview, ImportReviewOverrides } from '@/lib/league-import/review/types'
 import { ImportVerifyGate } from '@/components/core-app/import/ImportVerifyGate'
 import { BrandShield } from '@/components/brand/BrandShield'
-import { defineMessages, messagesFor } from '@/lib/i18n/messages'
+import { defineMessages, messagesFor, translateKnown } from '@/lib/i18n/messages'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
 
 /**
  * Import & connect — the "landing, auth & import" handoff, wired to the real job.
@@ -297,23 +299,11 @@ interface PreviewTeam {
 /** "Who's the commissioner of this league on ESPN?" — see `espnPublicMemberImport.ts`. */
 type EspnRunBy = 'espn' | 'member' | 'me'
 
-const ESPN_RUN_BY_OPTIONS: ReadonlyArray<{ value: EspnRunBy; label: string; help: string }> = [
-  {
-    value: 'espn',
-    label: 'ESPN runs it',
-    help: 'A public league you joined on ESPN. Pick your team — no ESPN sign-in needed.',
-  },
-  {
-    value: 'member',
-    label: 'Someone else in the league',
-    help: 'Pick your team — no ESPN sign-in needed. Your commissioner can connect later.',
-  },
-  {
-    value: 'me',
-    label: "I'm the commissioner",
-    help: 'Connect ESPN once so we can confirm it. That unlocks invites and assigning teams.',
-  },
-]
+const ESPN_RUN_BY_OPTIONS = [
+  { value: 'espn', label: 'runByEspn', help: 'runByEspnHelp' },
+  { value: 'member', label: 'runByMember', help: 'runByMemberHelp' },
+  { value: 'me', label: 'runByMe', help: 'runByMeHelp' },
+] as const
 
 /**
  * Providers whose preview must ask "which team is yours?" before importing.
@@ -354,12 +344,14 @@ function previewImportState(
 function importButtonLabel(
   provider: ImportProvider,
   phase: Parameters<typeof previewImportState>[1],
+  language: string,
 ): string {
   const st = previewImportState(provider, phase)
-  if (st.espnAsk && phase.espnRunBy === null) return 'Answer the question first'
-  if (st.espnAsk && phase.espnRunBy === 'me') return 'Connect ESPN first'
-  if (st.needsPick) return 'Pick your team first'
-  return 'Import this league'
+  const step = messagesFor(importReviewStep, language)
+  if (st.espnAsk && phase.espnRunBy === null) return step.answerFirst
+  if (st.espnAsk && phase.espnRunBy === 'me') return step.connectEspnFirst
+  if (st.needsPick) return step.pickTeamFirst
+  return messagesFor(importMessages, language).importLeague
 }
 
 /** Read `managers` off a preview defensively — it crossed a network. */
@@ -382,17 +374,10 @@ function readPreviewTeams(raw: unknown): PreviewTeam[] {
 }
 
 interface PreviewCoverageRow {
-  key: string
+  key: ImportCoverageKey
   label: string
   state: 'full' | 'partial' | 'missing' | 'pending'
   count: number | null
-}
-
-const COVERAGE_STATE_TEXT: Record<PreviewCoverageRow['state'], string> = {
-  pending: 'Loads after import',
-  full: 'Included',
-  partial: 'Partial',
-  missing: 'Not included',
 }
 
 /**
@@ -413,7 +398,7 @@ function readPreviewCoverageRows(raw: unknown): PreviewCoverageRow[] {
       : r.state === 'full' || r.state === 'partial' || r.state === 'missing' ? r.state : null
     if (!state) continue
     const count = typeof r.count === 'number' && Number.isFinite(r.count) ? r.count : null
-    out.push({ key, label: noun.charAt(0).toUpperCase() + noun.slice(1), state, count })
+    out.push({ key: key as ImportCoverageKey, label: noun.charAt(0).toUpperCase() + noun.slice(1), state, count })
   }
   return out
 }
@@ -876,24 +861,22 @@ const FIELD_HEADLINE_KEYS: Partial<Record<ImportProvider, { title: HeadlineKey<'
  * competitor's integration CAN do, which is what makes the left column mean anything.
  */
 function ReadOnlyPromise() {
+  const m = useMessages(importReviewStep)
   return (
     <div className="af-im-trust">
       <div className="af-im-trust-col">
         <span className="af-label af-im-trust-read">
-          What we read
-          <Hint label="What we read from your league">
-            Everything AllFantasy shows you is built from these. We re-read them on a schedule so
-            your numbers stay current — and we read nothing else.
-          </Hint>
+          {m.whatWeRead}
+          <Hint label={m.whatWeReadLabel}>{m.whatWeReadHelp}</Hint>
         </span>
         <p className="af-im-trust-body">
-          Teams · rosters · matchups · scoring settings · past seasons
+          {m.whatWeReadList}
         </p>
       </div>
       <div className="af-im-trust-col">
-        <span className="af-label af-im-trust-never">What we never do</span>
+        <span className="af-label af-im-trust-never">{m.whatWeNeverDo}</span>
         <p className="af-im-trust-body">
-          Set lineups · make trades · post in chat · ask for your platform password
+          {m.whatWeNeverDoList}
         </p>
       </div>
     </div>
@@ -1060,6 +1043,7 @@ export function ImportV4({
 }: ImportV4Props) {
   const language = useOptionalLanguage().language
   const copy = messagesFor(importMessages, language)
+  const reviewCopy = messagesFor(importReviewStep, language)
   const [provider, setProvider] = useState<ImportProvider>(defaultProvider ?? 'sleeper')
   const headline = provider === 'fantrax' && fantraxPaused
     ? { title: 'fantraxPausedTitle' as const, sub: 'fantraxPausedSub' as const }
@@ -3800,7 +3784,7 @@ export function ImportV4({
           <header className="af-im-preview-head">
             <PlatformMark provider={provider} className="af-provider-compact" />
             <h2 className="af-label">
-              {previewImportState(provider, phase).blocked ? 'Preview only' : 'Ready to import'}
+              {previewImportState(provider, phase).blocked ? reviewCopy.previewOnly : reviewCopy.ready}
             </h2>
           </header>
           <h2 className="af-im-league-name af-im-preview-name">{phase.leagueName}</h2>
@@ -3810,7 +3794,6 @@ export function ImportV4({
           {phase.review ? (
             <ImportReviewPanel
               embedded
-              guidance={importCopy(es)}
               review={phase.review}
               provider={provider}
               blockedReason={phase.importBlockedReason}
@@ -3861,18 +3844,20 @@ export function ImportV4({
           {phase.coverage ? (
             <div className="af-im-coverage" data-testid="import-preview-coverage">
               {phase.coverage.sentence ? (
-                <p className="af-im-field-help af-im-coverage-sentence">{phase.coverage.sentence}</p>
+                <p className="af-im-field-help af-im-coverage-sentence">
+                  {reviewCopy.coverageSentence(phase.coverage.sentence, phase.coverage.missing, phase.coverage.partial, providerLabel)}
+                </p>
               ) : null}
               {phase.coverage.missing.length > 0 ? (
                 <p className="af-im-field-help">
-                  <strong>Not available:</strong>{' '}
-                  {labelCoverageKeys(phase.coverage.missing)}
+                  <strong>{reviewCopy.notAvailable}</strong>{' '}
+                  {reviewCopy.coverageNames(phase.coverage.missing, labelCoverageKeys(phase.coverage.missing))}
                 </p>
               ) : null}
               {phase.coverage.partial.length > 0 ? (
                 <p className="af-im-field-help">
-                  <strong>Partial:</strong>{' '}
-                  {labelCoverageKeys(phase.coverage.partial)}
+                  <strong>{reviewCopy.partial}</strong>{' '}
+                  {reviewCopy.coverageNames(phase.coverage.partial, labelCoverageKeys(phase.coverage.partial))}
                 </p>
               ) : null}
             </div>
@@ -3884,15 +3869,15 @@ export function ImportV4({
           {phase.coverageRows.length > 0 ? (
             <p className="af-im-coverage-tally af-num" aria-hidden>
               {[
-                `${phase.coverageRows.filter((r) => r.state === 'full').length} included`,
+                reviewCopy.tallyIncluded(phase.coverageRows.filter((r) => r.state === 'full').length),
                 phase.coverageRows.some((r) => r.state === 'pending')
-                  ? `${phase.coverageRows.filter((r) => r.state === 'pending').length} after import`
+                  ? reviewCopy.tallyPending(phase.coverageRows.filter((r) => r.state === 'pending').length)
                   : null,
                 phase.coverageRows.some((r) => r.state === 'partial')
-                  ? `${phase.coverageRows.filter((r) => r.state === 'partial').length} partial`
+                  ? reviewCopy.tallyPartial(phase.coverageRows.filter((r) => r.state === 'partial').length)
                   : null,
                 phase.coverageRows.some((r) => r.state === 'missing')
-                  ? `${phase.coverageRows.filter((r) => r.state === 'missing').length} not available`
+                  ? reviewCopy.tallyMissing(phase.coverageRows.filter((r) => r.state === 'missing').length)
                   : null,
               ]
                 .filter(Boolean)
@@ -3902,14 +3887,14 @@ export function ImportV4({
           {phase.coverageRows.length > 0 ? (
             <ul
               className="af-im-coverage-list"
-              aria-label="What this import brings across"
+              aria-label={reviewCopy.coverageList}
               data-testid="import-preview-coverage-list"
             >
               {phase.coverageRows.map((row) => (
                 <li key={row.key} className="af-im-field-help" data-state={row.state}>
-                  <strong>{row.label}</strong>: {COVERAGE_STATE_TEXT[row.state]}
+                  <strong>{reviewCopy.coverageName(row.key, row.label)}</strong>: {reviewCopy.coverageState(row.state, row.key)}
                   {row.state === 'pending' && row.count != null
-                    ? row.key === 'tradeHistory' ? ` (${row.count} this season)` : ` (${row.count} prior seasons)`
+                    ? ` (${row.key === 'tradeHistory' ? reviewCopy.thisSeason(row.count) : reviewCopy.priorSeasons(row.count)})`
                     : row.count != null && row.state !== 'missing' ? ` (${row.count})` : ''}
                 </li>
               ))}
@@ -3928,7 +3913,7 @@ export function ImportV4({
           */}
           {previewImportState(provider, phase).espnAsk && espnJoinProof !== phase.sourceId ? (
             <fieldset className="af-im-runby" data-testid="import-espn-run-by">
-              <legend className="af-label">Who&rsquo;s the commissioner of this league on ESPN?</legend>
+              <legend className="af-label">{reviewCopy.whoRunsIt}</legend>
               {ESPN_RUN_BY_OPTIONS.map((o) => (
                 <label
                   key={o.value}
@@ -3948,8 +3933,8 @@ export function ImportV4({
                     }
                   />
                   <span className="af-im-runby-text">
-                    <strong>{o.label}</strong>
-                    <span className="af-im-field-help">{o.help}</span>
+                    <strong>{reviewCopy[o.label]}</strong>
+                    <span className="af-im-field-help">{reviewCopy[o.help]}</span>
                   </span>
                 </label>
               ))}
@@ -3957,19 +3942,9 @@ export function ImportV4({
           ) : null}
           {phase.teams && previewImportState(provider, phase).showPicker ? (
             <div data-testid="import-preview-team-pick">
-              <h3 className="af-label">Which team is yours?</h3>
+              <h3 className="af-label">{reviewCopy.whichTeam}</h3>
               <p className="af-im-field-help">
-                {previewImportState(provider, phase).espnMember ? (
-                  <>
-                    Pick yours and it shows up as yours on AllFantasy. If someone already claimed it,
-                    connecting ESPN proves it&rsquo;s yours and moves it to you.
-                  </>
-                ) : (
-                  <>
-                    {providerLabel} doesn&rsquo;t tell us which team you manage. Pick yours so this
-                    league shows up as yours on AllFantasy.
-                  </>
-                )}
+                {previewImportState(provider, phase).espnMember ? reviewCopy.pickEspnTeam : reviewCopy.pickTeam(providerLabel)}
               </p>
               {phase.teams.length >= IMPORT_SEARCH_MIN_ROWS ? (
                 <div className="af-im-field af-im-list-search">
@@ -3979,15 +3954,15 @@ export function ImportV4({
                     enterKeyHint="search"
                     value={teamSearch}
                     onChange={(e) => setTeamSearch(e.target.value)}
-                    placeholder="Search by team or manager name"
-                    aria-label="Search teams"
+                    placeholder={reviewCopy.searchTeamsHint}
+                    aria-label={reviewCopy.searchTeams}
                     data-testid="import-preview-team-search"
                   />
                 </div>
               ) : null}
               {teamSearch.trim() && !phase.teams.some((t) => matchesImportSearch(teamSearch, [t.teamName, t.ownerName])) ? (
                 <p className="af-im-field-help" role="status" data-testid="import-preview-team-search-empty">
-                  No team matches &ldquo;{teamSearch.trim()}&rdquo;. Try the manager&rsquo;s name, or clear the search.
+                  {reviewCopy.noTeamMatches(teamSearch.trim())}
                 </p>
               ) : null}
               <ul className="af-im-league-list">
@@ -4007,7 +3982,7 @@ export function ImportV4({
                         className="af-btn af-btn--ghost af-im-league-btn"
                         aria-pressed={picked}
                         disabled={locked}
-                        title={locked ? 'Commissioner team: connect ESPN to claim it' : undefined}
+                        title={locked ? reviewCopy.commissionerTeamHelp : undefined}
                         data-testid={`import-preview-team-${t.teamId}`}
                         onClick={() =>
                           setPhase((prev) =>
@@ -4015,7 +3990,7 @@ export function ImportV4({
                           )
                         }
                       >
-                        {locked ? 'Commissioner — connect ESPN' : picked ? 'Your team' : 'This is my team'}
+                        {locked ? reviewCopy.commissionerTeam : picked ? reviewCopy.yourTeam : reviewCopy.thisIsMyTeam}
                       </button>
                     </li>
                   )
@@ -4025,15 +4000,13 @@ export function ImportV4({
           ) : null}
           {phase.importBlockedReason && !previewImportState(provider, phase).espnAsk ? (
             <p className="af-im-field-help" role="status" data-testid="import-preview-blocked">
-              {phase.importBlockedReason}
+              {translateKnown(importBlockedReasons, phase.importBlockedReason, language)}
             </p>
           ) : null}
           {previewImportState(provider, phase).espnAsk && phase.espnRunBy === 'me' ? (
             <>
               <p className="af-im-field-help" role="status" data-testid="import-preview-blocked">
-                Connect ESPN above so we can confirm you run this league &mdash; it takes about two
-                minutes on a computer. Then press Import: you&rsquo;ll get invites, team assignments and
-                the commissioner tools.
+                {reviewCopy.connectEspnAbove}
               </p>
               {/*
                 The phone path (2026-11-15). A commissioner on Android sat on the cookie step polling
@@ -4050,8 +4023,7 @@ export function ImportV4({
           {previewImportState(provider, phase).espnAsk && espnJoinProof === phase.sourceId ? (
             <div data-testid="import-espn-join-proof">
               <p className="af-im-field-help" role="status">
-                <strong>Your commissioner already set this league up on AllFantasy.</strong> Confirm which
-                team is yours and you&rsquo;ll join their league on your own team.
+                <strong>{reviewCopy.alreadySetUp}</strong> {reviewCopy.confirmToJoin}
               </p>
               <EspnTeamCodeVerify
                 leagueInput={phase.sourceId}
@@ -4074,8 +4046,7 @@ export function ImportV4({
                   setPhase((prev) => (prev.k === 'preview' ? { ...prev, attested } : prev))
                 }}
               />{' '}
-              I&rsquo;m the commissioner of this league on {providerLabel}. You&rsquo;ll get the
-              commissioner tools here.
+              {reviewCopy.imTheCommissioner(providerLabel)}
             </label>
           ) : null}
           <div className="af-im-actions">
@@ -4103,15 +4074,15 @@ export function ImportV4({
               }}
             >
               {previewImportState(provider, phase).espnAsk && espnJoinProof === phase.sourceId
-                ? 'Confirm your team first'
-                : importButtonLabel(provider, phase)}
+                ? reviewCopy.confirmTeamFirst
+                : importButtonLabel(provider, phase, language)}
             </button>
             <button
               type="button"
               className="af-btn af-btn--ghost"
               onClick={leagues.length > 0 ? backToList : reset}
             >
-              Back
+              {reviewCopy.back}
             </button>
           </div>
           <ReadOnlyPromise />

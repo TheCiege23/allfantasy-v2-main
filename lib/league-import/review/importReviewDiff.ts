@@ -6,6 +6,7 @@
  * is stable across seasons on every provider we import; names are not.
  */
 
+import { inBothLanguages } from '@/lib/i18n/import-review-copy'
 import type {
   ImportReviewChange,
   ImportReviewChanges,
@@ -23,12 +24,6 @@ function sameList(a: string[] = [], b: string[] = []): boolean {
   return sa.every((v, i) => v === sb[i])
 }
 
-function show(v: unknown): string {
-  if (v === null || v === undefined || v === '') return 'not set'
-  if (typeof v === 'boolean') return v ? 'yes' : 'no'
-  return String(v)
-}
-
 export function diffImportAgainstPrevious(
   next: ImportReviewPreviewInput,
   previous: PreviousImportSnapshot,
@@ -37,27 +32,31 @@ export function diffImportAgainstPrevious(
   const facts = next.reviewFacts ?? {}
 
   // ── Settings ────────────────────────────────────────────────────────────────────────────
-  const settingChecks: Array<[string, unknown, unknown, ((a: unknown, b: unknown) => boolean)?]> = [
-    ['League size', previous.settings.teamCount, next.league.teamCount],
-    ['Scoring type', previous.settings.scoringFormat, facts.leagueScoring],
-    ['Playoff teams', previous.settings.playoffTeamCount, facts.playoffTeamCount ?? next.league.playoffTeams],
-    ['Regular season weeks', previous.settings.regularSeasonLength, facts.regularSeasonLength],
-    ['Dynasty', previous.settings.isDynasty, facts.isDynasty],
+  const settingChecks: Array<['leagueSize' | 'scoringType' | 'playoffTeams' | 'regularSeasonWeeks' | 'dynasty', unknown, unknown]> = [
+    ['leagueSize', previous.settings.teamCount, next.league.teamCount],
+    ['scoringType', previous.settings.scoringFormat, facts.leagueScoring],
+    ['playoffTeams', previous.settings.playoffTeamCount, facts.playoffTeamCount ?? next.league.playoffTeams],
+    ['regularSeasonWeeks', previous.settings.regularSeasonLength, facts.regularSeasonLength],
+    ['dynasty', previous.settings.isDynasty, facts.isDynasty],
   ]
   for (const [label, before, after] of settingChecks) {
     // A value the new payload does not carry is "not reported", not "removed".
     if (after === undefined || after === null) continue
     if (before === undefined || before === null) continue
     if (String(before).toLowerCase() !== String(after).toLowerCase()) {
-      items.push({ kind: 'changed', scope: 'setting', label, detail: `${show(before)} → ${show(after)}` })
+      items.push({
+        kind: 'changed',
+        scope: 'setting',
+        ...inBothLanguages((w) => ({ label: w[label], detail: `${w.settingValue(before)} → ${w.settingValue(after)}` })),
+      })
     }
   }
-  if (previous.settings.rosterPositions && next.rosterPositions.length > 0 && !sameList(previous.settings.rosterPositions, next.rosterPositions)) {
+  const spotsBefore = previous.settings.rosterPositions
+  if (spotsBefore && next.rosterPositions.length > 0 && !sameList(spotsBefore, next.rosterPositions)) {
     items.push({
       kind: 'changed',
       scope: 'setting',
-      label: 'Lineup spots',
-      detail: `${previous.settings.rosterPositions.length} → ${next.rosterPositions.length} spots`,
+      ...inBothLanguages((w) => ({ label: w.lineupSpots, detail: w.spots(spotsBefore.length, next.rosterPositions.length) })),
     })
   }
   const settingsChanged = items.length
@@ -70,23 +69,23 @@ export function diffImportAgainstPrevious(
     const before = prevTeams.get(m.rosterId)
     const name = m.teamName || m.displayName || m.rosterId
     if (!before) {
-      items.push({ kind: 'added', scope: 'team', label: name, detail: 'New team' })
+      items.push({ kind: 'added', scope: 'team', label: name, ...inBothLanguages((w) => ({ detail: w.newTeam })) })
       teamsChanged++
       continue
     }
     if (before.teamName && m.teamName && before.teamName !== m.teamName) {
-      items.push({ kind: 'changed', scope: 'team', label: name, detail: `Renamed from “${before.teamName}”` })
+      items.push({ kind: 'changed', scope: 'team', label: name, ...inBothLanguages((w) => ({ detail: w.renamedFrom(before.teamName) })) })
       teamsChanged++
     }
     const ownerNow = m.displayName || m.username || ''
     if (before.ownerName && ownerNow && before.ownerName !== ownerNow) {
-      items.push({ kind: 'changed', scope: 'team', label: name, detail: `Owner changed from ${before.ownerName} to ${ownerNow}` })
+      items.push({ kind: 'changed', scope: 'team', label: name, ...inBothLanguages((w) => ({ detail: w.ownerChanged(before.ownerName, ownerNow) })) })
       teamsChanged++
     }
   }
   for (const t of previous.teams) {
     if (!nextTeams.has(t.teamId)) {
-      items.push({ kind: 'removed', scope: 'team', label: t.teamName || t.ownerName || t.teamId, detail: 'No longer in the source league — AF will archive it, not delete it' })
+      items.push({ kind: 'removed', scope: 'team', label: t.teamName || t.ownerName || t.teamId, ...inBothLanguages((w) => ({ detail: w.teamGone })) })
       teamsChanged++
     }
   }
@@ -95,8 +94,10 @@ export function diffImportAgainstPrevious(
   let playersAdded = 0
   let playersRemoved = 0
   const playerItems: ImportReviewChange[] = []
-  const nameOf = (id: string) =>
-    next.playerMap[id]?.name ?? previous.playerNames?.[id] ?? `Player ${id}`
+  const move = (id: string, detail: 'addedTo' | 'droppedFrom', team: string) => {
+    const name = next.playerMap[id]?.name ?? previous.playerNames?.[id]
+    return inBothLanguages((w) => ({ label: name ?? w.player(id), detail: w[detail](team) }))
+  }
   for (const m of next.managers) {
     const prevRoster = previous.rosters[m.rosterId]
     if (!prevRoster) continue // a brand-new team is already reported above
@@ -106,13 +107,13 @@ export function diffImportAgainstPrevious(
     for (const id of after) {
       if (!before.has(id)) {
         playersAdded++
-        playerItems.push({ kind: 'added', scope: 'player', label: nameOf(id), detail: `Added to ${teamLabel}` })
+        playerItems.push({ kind: 'added', scope: 'player', ...move(id, 'addedTo', teamLabel) })
       }
     }
     for (const id of before) {
       if (!after.has(id)) {
         playersRemoved++
-        playerItems.push({ kind: 'removed', scope: 'player', label: nameOf(id), detail: `Dropped from ${teamLabel}` })
+        playerItems.push({ kind: 'removed', scope: 'player', ...move(id, 'droppedFrom', teamLabel) })
       }
     }
   }
