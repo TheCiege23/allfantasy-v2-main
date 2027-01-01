@@ -220,3 +220,13 @@ describe('imported and offseason roster safety', () => {
     }
   })
 })
+
+it('keeps released prospects off their former team despite stale flat slot mirrors', () => {
+  const data = {
+    players: ['vet'], devy: ['released'], taxi: ['cut'], reserve: ['gone'],
+    lineup_sections: { starters: [], bench: ['vet'], ir: [], taxi: [], devy: [] },
+  }
+  const after = addFollowUpDraftPlayers(data, [{ playerId: 'new', playerName: 'New', position: 'RB' }], null)
+  expect(after.players).toEqual(['vet', 'new'])
+  expect((after.lineup_sections as { devy: unknown[] }).devy).toEqual([])
+})

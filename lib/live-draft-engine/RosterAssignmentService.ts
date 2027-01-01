@@ -390,11 +390,14 @@ export function addFollowUpDraftPlayers(
     starters: take(raw.starters), ir: take(raw.ir), taxi: take(raw.taxi),
     devy: take(raw.devy), bench: take(raw.bench),
   }
-  sections.starters.push(...take(playerData.starters))
-  sections.ir.push(...take(playerData.reserve))
-  sections.taxi.push(...take(playerData.taxi))
-  sections.devy.push(...take(playerData.devy))
-  sections.bench.push(...take(playerData.bench), ...take(playerData.players))
+  // A drop updates structured sections and players. Flat slot mirrors may still
+  // name the former owner’s prospect, so only use them for absent sections.
+  if (!Array.isArray(raw.starters)) sections.starters.push(...take(playerData.starters))
+  if (!Array.isArray(raw.ir)) sections.ir.push(...take(playerData.reserve))
+  if (!Array.isArray(raw.taxi)) sections.taxi.push(...take(playerData.taxi))
+  if (!Array.isArray(raw.devy)) sections.devy.push(...take(playerData.devy))
+  if (!Array.isArray(raw.bench)) sections.bench.push(...take(playerData.bench))
+  sections.bench.push(...take(playerData.players))
   if (listed.size || (!rosterTemplate && Array.isArray(playerData.players))) {
     const bench = sections.bench
     // A live snapshot may already contain the pick before completion; it still needs a lineup slot.
