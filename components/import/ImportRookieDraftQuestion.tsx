@@ -9,6 +9,9 @@
  * The rule that uses the answer is lib/dynasty-core/rookieDraftDone.ts.
  */
 
+import { useMessages } from '@/components/i18n/useMessages'
+import { importReviewStep } from '@/lib/i18n/import-review-step-copy'
+
 export function ImportRookieDraftQuestion(props: {
   season: number | null
   /** What the platform reported, or null when it does not say. */
@@ -17,14 +20,14 @@ export function ImportRookieDraftQuestion(props: {
   value: boolean | null
   onChange: (next: boolean | null) => void
 }) {
-  const draft = props.season ? `${props.season} rookie draft` : 'rookie draft'
+  const m = useMessages(importReviewStep)
 
   if (props.fromPlatform) {
     return (
       <p className="af-im-field-help af-im-rookie-known" data-testid="import-rookie-draft-known">
         {props.fromPlatform === 'done'
-          ? `${props.platformLabel} says your ${draft} is done.`
-          : `${props.platformLabel} says your ${draft} hasn’t happened yet, so this year’s picks stay on the board.`}
+          ? m.rookieDone(props.platformLabel, props.season)
+          : m.rookieNotDone(props.platformLabel, props.season)}
       </p>
     )
   }
@@ -44,18 +47,18 @@ export function ImportRookieDraftQuestion(props: {
   return (
     <div className="af-im-rookie" role="group" aria-labelledby="import-rookie-draft-q" data-testid="import-rookie-draft">
       <p className="af-label" id="import-rookie-draft-q">
-        Have you had your {draft}?
+        {m.rookieQuestion(props.season)}
       </p>
       <div className="af-im-rookie-choices">
-        {choice(true, 'Yes, it’s done')}
-        {choice(false, 'Not yet')}
+        {choice(true, m.rookieYes)}
+        {choice(false, m.rookieNo)}
       </div>
       <p className="af-im-field-help">
         {props.value === true
-          ? 'This year’s picks are marked used. Your picks start with next year’s draft.'
+          ? m.rookieYesHelp
           : props.value === false
-            ? 'This year’s picks stay on the board until the draft.'
-            : `${props.platformLabel} doesn’t say. Your answer decides whether this year’s picks are still on the board.`}
+            ? m.rookieNoHelp
+            : m.rookieAskHelp(props.platformLabel)}
       </p>
     </div>
   )

@@ -33,6 +33,8 @@ export interface ImportReviewWarning {
   title: string
   /** What it means and what AF will do about it. */
   detail: string
+  /** The same two sentences in Spanish. Read them with `reviewText`; an older server omits them. */
+  es?: { title: string; detail: string }
   fix?: ImportReviewFixKind
   /** The team the warning is about, when it is about one team. */
   teamId?: string
@@ -51,6 +53,8 @@ export interface ImportReviewPlayer {
   slot: ImportReviewSlot
   /** true = found in AF's player database; false = not found; null = not checked. */
   matched: boolean | null
+  /** Only for a player the platform did not name, whose `name` is our own words. */
+  es?: { name: string }
 }
 
 export interface ImportReviewTeam {
@@ -66,6 +70,7 @@ export interface ImportReviewTeam {
 export interface ImportReviewSettingRow {
   label: string
   value: string
+  es?: { label: string; value: string }
 }
 
 interface ImportReviewNotImported {
@@ -83,6 +88,8 @@ export interface ImportReviewChange {
   label: string
   /** For players: the team they moved on/off. For settings: from → to. */
   detail?: string
+  /** What of the above is our own words, in Spanish. A team's or player's name is not translated. */
+  es?: { label?: string; detail?: string }
 }
 
 export interface ImportReviewChanges {

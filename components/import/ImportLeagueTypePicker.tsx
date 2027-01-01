@@ -9,6 +9,10 @@
  * saved as a confirmed type (lib/career/leagueTypeConfirmation.ts) so a re-sync cannot undo it.
  */
 
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { importReviewTerm, reviewText } from '@/lib/i18n/import-review-copy'
+import { importReviewStep } from '@/lib/i18n/import-review-step-copy'
+import { messagesFor } from '@/lib/i18n/messages'
 import type { ImportReview } from '@/lib/league-import/review/types'
 import { LEAGUE_CONCEPT_OPTIONS } from '@/lib/league/leagueConceptOptions'
 
@@ -22,39 +26,42 @@ export function ImportLeagueTypePicker(props: {
   value: string | null
   onChange: (next: string | null) => void
 }) {
+  const { language } = useOptionalLanguage()
+  const m = messagesFor(importReviewStep, language)
+  const name = (label: string) => importReviewTerm(label, language)
   const detected = IMPORT_LEAGUE_TYPE_OPTIONS.find((o) => o.id === props.detectedId)
   const review = props.review
-  const scoring = review?.scoring.find(row => row.label === 'Points per catch')?.value
+  // Rows are found by their English label, which the server always sends, and shown in the reader's language.
+  const catches = review?.scoring.find(row => row.label === 'Points per catch')
+  const scoring = catches && reviewText(catches, language).value
   const playoffTeams = review?.schedule.find(row => row.label === 'Playoff teams')?.value
   const summary = [
-    review && (review.league.declaredTeamCount || review.league.importedTeamCount) + ' teams',
+    review && m.teamCount(review.league.declaredTeamCount || review.league.importedTeamCount),
     review?.scoring.some(row => row.label === 'Superflex' && row.value === 'Yes') && 'Superflex',
     scoring?.split(' (')[0],
-    IMPORT_LEAGUE_TYPE_OPTIONS.find(o => o.id === props.value)?.label ?? props.detectedLabel,
-    playoffTeams && /^\d+$/.test(playoffTeams) && playoffTeams + ' playoff teams',
+    name(IMPORT_LEAGUE_TYPE_OPTIONS.find(o => o.id === props.value)?.label ?? props.detectedLabel),
+    playoffTeams && /^\d+$/.test(playoffTeams) && m.playoffTeamCount(playoffTeams),
   ].filter(Boolean).join(' · ')
   return (
     <div className="af-im-league-type" data-testid="import-league-type">
       {review && <p aria-live="polite" className="af-im-field-help" data-testid="import-rule-summary">{summary}</p>}
       <label className="af-label" htmlFor="import-league-type-select">
-        League type
+        {m.leagueType}
       </label>
       <select
         id="import-league-type-select"
         value={props.value ?? ''}
         onChange={(e) => props.onChange(e.target.value || null)}
       >
-        <option value="">Detected: {detected?.label ?? props.detectedLabel}</option>
+        <option value="">{m.detected(name(detected?.label ?? props.detectedLabel))}</option>
         {IMPORT_LEAGUE_TYPE_OPTIONS.filter((o) => o.id !== props.detectedId).map((o) => (
           <option key={o.id} value={o.id}>
-            {o.label}
+            {name(o.label)}
           </option>
         ))}
       </select>
       <p className="af-im-field-help">
-        {props.value
-          ? 'We’ll set the league up as this type.'
-          : 'Read from the platform and the league’s name. Wrong? Pick the right one — Sleeper can’t mark a league as devy or Campus to Canton.'}
+        {props.value ? m.typeChosen : m.typeHelp}
       </p>
     </div>
   )
