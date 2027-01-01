@@ -2,10 +2,11 @@ import 'server-only'
 
 import {
   getTradeGrades,
+  openTradeGrades,
   type GradedTrade,
   type TradeGradesPayload,
 } from '@/lib/trade-intel/sleeperTradeGradeService'
-import { currentTradeIds } from '@/lib/trade-intel/sleeperTradeSync'
+import { currentTradeIds, provesNoTradeSince } from '@/lib/trade-intel/sleeperTradeSync'
 import { archiveCompletedFeedTrades } from '@/lib/import-os/collector/archiveFeedTrades'
 import { loadTradeExpectation, tradeExpectationShared } from '@/lib/trade-intel/tradeExpectationLoader'
 import { hasNoSignal } from '@/lib/trade-intel/tradeGradeEmail'
@@ -106,6 +107,11 @@ export type ReconciledTradeGrades = {
   feedAvailable: boolean
   incomplete: boolean
   refreshed: boolean
+  /**
+   * Only with `recentSince`: Sleeper's lists prove no trade completed since then, so the history was not waited for
+   * and `grades` is null. An older saved copy must not be read in its place: it was not checked.
+   */
+  noneRecent?: true
 }
 
 /**
@@ -116,14 +122,36 @@ export type ReconciledTradeGrades = {
  * cached ledger with the same live transaction ids and repair the cache when a
  * completed id is missing. This is shared by desktop, mobile, and the legacy
  * league tab so none can remain days behind the notification path.
+ *
+ * ⚠ `recentSince` IS FOR A SCREEN THAT SHOWS ONLY RECENT TRADES (2027-01-01). With no usable saved history the read
+ * rebuilds every season the league has played, and the league page waited for all of it to list the last 14 days.
+ * That was most leagues: 1,110 of this season's 1,195 had none, and 23 of those had a trade in the window. When
+ * Sleeper's own lists prove there was none, the answer is known and the rebuild finishes behind it. Anything less than
+ * proof waits for the rebuild exactly as before, and the rebuild finishing first wins, so this is never the slower way.
  */
 export async function getReconciledTradeGrades(
   leagueId: string,
+  options: { recentSince?: Date } = {},
 ): Promise<ReconciledTradeGrades> {
-  const [initial, feed] = await Promise.all([
-    getTradeGrades(leagueId),
-    currentTradeIds(leagueId),
-  ])
+  let unread = false
+  const feedRead = currentTradeIds(leagueId, { onUnread: () => { unread = true } })
+  let initialRead: Promise<TradeGradesPayload | null>
+  if (options.recentSince) {
+    const opened = await openTradeGrades(leagueId)
+    if ('rebuilding' in opened) {
+      const noneRecent = await Promise.race([
+        provesNoTradeSince({ sleeperLeagueId: leagueId, since: options.recentSince, current: feedRead.then((feed) => ({ feed, unread })) }),
+        opened.rebuilding.then(() => false),
+      ])
+      if (noneRecent) return { grades: null, feedAvailable: true, incomplete: false, refreshed: false, noneRecent }
+      initialRead = opened.rebuilding
+    } else {
+      initialRead = Promise.resolve(opened.saved)
+    }
+  } else {
+    initialRead = getTradeGrades(leagueId)
+  }
+  const [initial, feed] = await Promise.all([initialRead, feedRead])
   const known = new Set(initial?.trades.map((t) => t.id.split(':').pop()) ?? [])
   const missingCompleted = feed?.some((t) => t.status === 'complete' && !known.has(t.id)) ?? false
   /*

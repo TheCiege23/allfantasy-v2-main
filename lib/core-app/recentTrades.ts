@@ -672,23 +672,23 @@ async function loadRecentTrades(
 
   if (live?.reconcileLive) {
     const liveRows: { cacheKey: string; data: unknown }[] = []
+    /** Leagues Sleeper just answered for. What was saved for them earlier is dropped, trades or none. */
+    const answered = new Set<string>()
     const ids = [...byPlatformId.keys()]
     await timing.read('reconcile', async () => {
       // A pool of four, not lockstep batches (see `grading` below): measured 2.7–3.9s on league trade reads.
       // Results are taken in league order, as the batches gave them.
       const settled = await mapWithConcurrency(ids, 4, async (id) => ({
         id,
-        result: await getReconciledTradeGrades(id).catch(() => null),
+        result: await getReconciledTradeGrades(id, { recentSince: new Date(cutoff) }).catch(() => null),
       }))
       for (const item of settled) {
         if (!item.result || item.result.incomplete) reportIncomplete(live, 'league-scan-unanswered')
         if (item.result?.grades) liveRows.push({ cacheKey: `${CACHE_PREFIX}${item.id}`, data: item.result.grades })
+        if (item.result?.grades || item.result?.noneRecent) answered.add(`${CACHE_PREFIX}${item.id}`)
       }
     })
-    if (liveRows.length > 0) {
-      const liveKeys = new Set(liveRows.map((r) => r.cacheKey))
-      rows = [...liveRows, ...rows.filter((r) => !liveKeys.has(r.cacheKey))]
-    }
+    rows = [...liveRows, ...rows.filter((r) => !answered.has(r.cacheKey))]
   }
 
   const out: RecentTrade[] = [...nativeRecent]
