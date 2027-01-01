@@ -38,6 +38,7 @@ import type { HealthFlag } from './health'
 import { reviewSignalCards, TRADE_TASK_PREFIX, type LeagueReviewSignals } from './signals'
 import { issueText } from '@/lib/core-app/decisionQueueCopy'
 import { commissionerToolsMessages } from '@/lib/core-app/messages/commissionerTools'
+import { coreLang } from '@/lib/core-app/messages/coreLocale'
 import { messagesFor } from '@/lib/i18n/messages'
 import type { ChecklistItem } from '@/lib/commissioner/weeklyChecklist'
 import { WORKSPACE_DUES_PREFIX, WORKSPACE_LINEUP_KIND, workspaceCards, type WorkspaceCard, type WorkspaceRow } from './workspaceCards'
@@ -209,7 +210,7 @@ export function buildTaskCards(input: {
   }
 
   const tradesCounted = (input.signals?.values.tradesAwaitingReview ?? 0) > 0
-  const es = (input.language ?? 'en').startsWith('es')
+  const pick = coreLang(input.language)
   for (const j of jobs) {
     // Each of these is already a card above, from a read made for this page.
     if (j.id === 'trades' && tradesCounted) continue
@@ -219,8 +220,8 @@ export function buildTaskCards(input: {
       id: `checklist:${j.id}`,
       severity: j.status === 'heads_up' ? 'info' : CHECKLIST_URGENT.has(j.id) ? 'bad' : 'warn',
       source: 'checklist',
-      title: es ? j.title.es : j.title.en,
-      detail: es ? j.detail.es : j.detail.en,
+      title: j.title[pick],
+      detail: j.detail[pick],
       due: null,
       action: { label: m.tasksOpen, href: j.href, external: false },
       sortAt: far,
