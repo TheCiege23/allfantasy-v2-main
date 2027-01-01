@@ -34,14 +34,14 @@ const prismaMock = vi.hoisted(() => ({
   /*
    * The data window. `buildKpis` labels its rolling-window KPIs "(last 90d)", and that suffix
    * only appears when `readAnalyticsDataWindow` resolves — which needs `league.findFirst` (the
-   * league's provider identity) and these two reads. Without them the window came back null, the
+   * league's provider identity) and this read. Without them the window came back null, the
    * suffix vanished, and this suite asserted a label the source could not produce.
    *
    * ⚠ THE SUFFIX IS THE ASSERTION, NOT DECORATION. "0 of 7 managers active" without it reads as a
    * statement about the league; with it, as a statement about a 90-day window. A mock that
    * silently drops it would let that distinction be deleted from the product under a green suite.
    */
-  decisionOsImportedActivity: { findFirst: vi.fn(), groupBy: vi.fn() },
+  decisionOsImportedActivity: { groupBy: vi.fn() },
   roster: { findMany: vi.fn() },
 }))
 vi.mock("@/lib/prisma", () => ({ prisma: prismaMock }))
@@ -80,10 +80,9 @@ function withActiveLeague(leagueId = "lg-1") {
   prismaMock.league.findMany.mockResolvedValue([{ id: leagueId, status: "active" }])
   prismaMock.league.findFirst.mockResolvedValue({ platform: "sleeper", platformLeagueId: "111" })
   // Recent activity, so the window resolves and the KPI labels carry their "(last 90d)" scope.
-  prismaMock.decisionOsImportedActivity.findFirst.mockResolvedValue({ occurredAt: new Date() })
   prismaMock.decisionOsImportedActivity.groupBy.mockResolvedValue([
-    { activityType: "trade", _count: { _all: 3 } },
-    { activityType: "waiver", _count: { _all: 12 } },
+    { activityType: "trade", _count: { _all: 3 }, _max: { occurredAt: new Date() } },
+    { activityType: "waiver", _count: { _all: 12 }, _max: { occurredAt: new Date() } },
   ])
 }
 
@@ -249,7 +248,6 @@ describe("League Analytics live.ts — getSnapshot builds real kpis/trends, hone
     callDecisionOSMock.mockImplementation(() => Promise.resolve({ data: null, error: transportError }))
     // No imported activity at all, so every warehouse panel is genuinely empty.
     prismaMock.decisionOsImportedActivity.groupBy.mockResolvedValue([])
-    prismaMock.decisionOsImportedActivity.findFirst.mockResolvedValue(null)
 
     const result = await liveAnalyticsClient.getSnapshot()
     // Degrading is for partial data. With nothing on either side there is no snapshot to render,
