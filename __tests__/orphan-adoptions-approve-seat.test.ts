@@ -67,3 +67,13 @@ describe('approving an orphan adoption', () => {
     expect(((await res.json()) as { error: string }).error).toBe('Requester already manages a team in this league.')
   })
 })
+
+it('does not invite a second approval after a committed seat change if notification fails', async () => {
+  const { createPlatformNotification } = await import('@/lib/platform/notification-service')
+  vi.mocked(createPlatformNotification).mockRejectedValueOnce(new Error('delivery unavailable'))
+  h.assignLeagueSeat.mockResolvedValue({ ok: true, rosterId: 'roster-1', teamNumber: 3, alreadyHeld: false })
+  const res = await patch({ requestId: 'req-1', decision: 'approve' })
+  expect(res.status).toBe(200)
+  expect(await res.json()).toMatchObject({ ok: true, notificationFailed: true })
+  expect(h.assignLeagueSeat).toHaveBeenCalledOnce()
+})

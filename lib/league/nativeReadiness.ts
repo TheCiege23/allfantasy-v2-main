@@ -1,3 +1,6 @@
+import { convertibleSleeperNba } from '@/lib/redraft/importedProScoring'
+import { NBA_CONFIG } from '@/lib/sportConfig/configs/nba'
+import { gamesCountTablesExist } from '@/lib/redraft/gamesCountStore'
 import type { Prisma } from '@prisma/client'
 import { importedPlatformLabel, isNativePlatform } from '@/lib/dashboard/platform-label'
 import { canMoveToAllFantasy, cannotMoveCopy } from '@/lib/league/platformMovePolicy'
@@ -123,7 +126,7 @@ function refusalMessage(error: unknown): string | null {
 export async function checkNativeReadiness(db: Db, leagueId: string, now: Date = new Date()): Promise<NativeReadinessReport | null> {
   const league = await db.league.findUnique({
     where: { id: leagueId },
-    select: { id: true, platform: true, platformLeagueId: true, season: true, sport: true, status: true, lifecycleState: true, lastSyncedAt: true, leagueType: true, settings: true, taxiSlots: true, irSlots: true },
+    select: { id: true, platform: true, platformLeagueId: true, season: true, sport: true, status: true, lifecycleState: true, lastSyncedAt: true, isDynasty: true, leagueType: true, settings: true, taxiSlots: true, irSlots: true },
   })
   if (!league) return null
   const checkedAt = now.toISOString()
@@ -201,20 +204,27 @@ export async function checkNativeReadiness(db: Db, leagueId: string, now: Date =
       action: `Set your roster spots in Settings → Roster, then check again. ${roster.reason}`,
     })
   }
+  const dynasty = league.isDynasty || String(league.leagueType).toLowerCase() === 'dynasty'
+  const sleeperBasketball = dynasty && platform === 'sleeper' && sport === 'NBA'
+  if (sleeperBasketball && !(await gamesCountTablesExist(db))) {
+    items.push({ code: 'scoring_unconvertible', severity: 'blocker', title: 'Lock-In scoring is unavailable',
+      action: 'Wait for per-game scoring storage before moving this league.' })
+  }
   if (sourceCheck && !savedInAllFantasy(sportScoringStore(league.settings, sport))) {
-    const carried = sport === 'NFL' ? sourceCheck.nflScoring : sport === 'MLB' ? sourceCheck.mlbScoring : null
+    const carried = sport === 'NFL' ? sourceCheck.nflScoring : sport === 'MLB' ? sourceCheck.mlbScoring :
+      sleeperBasketball ? convertibleSleeperNba(league.settings, NBA_CONFIG.scoringCategories) : null
     if (!carried) {
       items.push({
-        code: 'scoring_not_carried', severity: 'heads_up',
+        code: 'scoring_not_carried', severity: dynasty ? 'blocker' : 'heads_up',
         title: `Your ${label} scoring rules won't carry over`,
-        action: `The league will use AllFantasy's standard ${sport} scoring. Set your own in Settings → Scoring, before or after switching.`,
+        action: dynasty ? 'Save and confirm the league scoring in Settings → Scoring before switching.' : `The league will use AllFantasy's standard ${sport} scoring. Set your own in Settings → Scoring, before or after switching.`,
       })
     } else if (sport === 'NFL' && sourceCheck.nflScoring && (sourceCheck.nflScoring.notScored.length || sourceCheck.nflScoring.approximated.length)) {
       const nfl = sourceCheck.nflScoring
       items.push({
-        code: 'scoring_inexact', severity: 'heads_up',
+        code: 'scoring_inexact', severity: dynasty ? 'blocker' : 'heads_up',
         title: `${plural(nfl.notScored.length + nfl.approximated.length, 'scoring rule')} won't match ${label} exactly`,
-        action: 'Review them in Settings → Scoring after switching.',
+        action: dynasty ? 'Confirm the differences before switching.' : 'Review them in Settings → Scoring after switching.',
         ...capped([...nfl.notScored, ...nfl.approximated].map(String)),
       })
     }

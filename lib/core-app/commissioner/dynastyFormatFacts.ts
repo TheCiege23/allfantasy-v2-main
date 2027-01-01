@@ -1,3 +1,4 @@
+import { resolveNativePickYears } from '@/lib/league-trade-engine/nativePickYears'
 import { prisma } from '@/lib/prisma'
 import { resolveDynastyRolloverSeasons } from '@/lib/season-rollover/dynastyRolloverService'
 import type { DynastyFormatFacts } from './formatCards'
@@ -33,7 +34,7 @@ export function toDynastyFormatFacts(rows: DynastyFormatRows): DynastyFormatFact
     devySlots: devy?.devySlots ?? null,
     rookieDraftRounds: config?.rookieDraftRounds ?? null,
     rookieDraftType: config?.rookieDraftType ?? null,
-    futurePicksYearsOut: config?.futurePicksYearsOut ?? null,
+    futurePicksYearsOut: config ? resolveNativePickYears(config.futurePicksYearsOut) : null,
     rollover,
   }
 }

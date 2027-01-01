@@ -316,9 +316,10 @@ export function describeFullSeason(label: string, input: FullSeasonSimInput, opt
       expect(picture.seeds.map((s) => s.rosterId)).toEqual(sim.bracket.generated.state.seeds.map((s) => s.rosterId))
     })
 
-    it('seats the playoff field the size rule names (4 under ten teams, 6 from ten), from the top of the standings', () => {
-      const want = Math.min(derivePlayoffTeams(n), n)
-      expect(want).toBe(n >= 10 ? 6 : 4)
+    it('seats the configured playoff field or the league size default from the top of the standings', () => {
+      const defaultField = Math.min(derivePlayoffTeams(n), n)
+      expect(defaultField).toBe(n >= 10 ? 6 : 4)
+      const want = input.playoffTeams ?? defaultField
       expect(sim.shape.playoffTeams).toBe(want)
       const seeds = sim.bracket.generated.state.seeds
       expect(seeds).toHaveLength(want)
@@ -568,6 +569,7 @@ export function describeFullSeason(label: string, input: FullSeasonSimInput, opt
       const firstPlayoff = order.slots.findIndex((s) => s.isPlayoffTeam)
       expect(order.slots.slice(firstPlayoff).every((s) => s.isPlayoffTeam)).toBe(true)
       // The team that won the final picks last.
+      if (!sim.finalized.ok) throw new Error('Rookie order requires a finalized champion')
       expect(seats.at(-1)!.id).toBe(sim.finalized.championRosterId)
     })
 

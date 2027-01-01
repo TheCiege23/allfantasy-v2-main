@@ -375,17 +375,28 @@ export function addFollowUpDraftPlayers(
   const college = (annualCombined ? players : added).filter(collegePick)
   const next: Record<string, unknown> = { ...playerData, draftPicks }
 
-  if (hasExistingLineup(playerData)) {
-    const raw = playerData.lineup_sections
-    const sections =
-      raw && typeof raw === 'object' && !Array.isArray(raw)
-        ? (raw as Record<string, Array<Record<string, unknown>>>)
-        : {}
-    const listed = new Set(Array.isArray(playerData.players) ? (playerData.players as unknown[]).map(String) : [])
-    for (const entries of Object.values(sections)) {
-      if (Array.isArray(entries)) for (const entry of entries) if (entry?.id) listed.add(String(entry.id))
-    }
-    const bench = [...(sections.bench ?? [])]
+  // A cleared starting lineup is still an owned roster. Keep explicit sections
+  // first, then recover legacy slots and unsectioned waiver acquisitions.
+  const raw = (playerData.lineup_sections ?? {}) as Record<string, unknown>
+  const listed = new Set<string>()
+  const take = (rows: unknown) => (Array.isArray(rows) ? rows : []).flatMap(value => {
+    const row = value && typeof value === 'object' ? value : { id: value }
+    const id = String(row.id ?? row.player_id ?? row.playerId ?? '').trim()
+    if (!id || id === '0' || listed.has(id)) return []
+    listed.add(id)
+    return [{ ...row, id }]
+  })
+  const sections = {
+    starters: take(raw.starters), ir: take(raw.ir), taxi: take(raw.taxi),
+    devy: take(raw.devy), bench: take(raw.bench),
+  }
+  sections.starters.push(...take(playerData.starters))
+  sections.ir.push(...take(playerData.reserve))
+  sections.taxi.push(...take(playerData.taxi))
+  sections.devy.push(...take(playerData.devy))
+  sections.bench.push(...take(playerData.bench), ...take(playerData.players))
+  if (listed.size || (!rosterTemplate && Array.isArray(playerData.players))) {
+    const bench = sections.bench
     // A live snapshot may already contain the pick before completion; it still needs a lineup slot.
     for (const p of players.filter(p => !collegePick(p))) {
       const id = String(p.playerId ?? '').trim()
@@ -393,7 +404,7 @@ export function addFollowUpDraftPlayers(
       bench.push({ id, name: p.playerName, position: String(p.position || 'UTIL').toUpperCase(), team: p.team ?? null })
       listed.add(id)
     }
-    return mergeDraftCollegePlayers({
+    const merged = mergeDraftCollegePlayers({
       ...buildPlayerDataFromSections(next, {
         starters: sections.starters ?? [],
         bench,
@@ -403,6 +414,11 @@ export function addFollowUpDraftPlayers(
       }),
       draftPicks,
     }, college)
+    const saved = new Set(Array.isArray(merged.players) ? merged.players.map(String) : [])
+    for (const id of listed) {
+      if (!saved.has(id)) throw new Error('Follow-up draft would remove an owned player')
+    }
+    return merged
   }
 
   if (rosterTemplate) {

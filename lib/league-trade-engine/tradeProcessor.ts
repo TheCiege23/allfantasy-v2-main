@@ -1,3 +1,4 @@
+import { exceedsPickHorizon } from '@/lib/league-trade-engine/nativePickYears'
 import { seasonSetupBlocked } from '@/lib/tournament/seasonNativeContract'
 /**
  * Applies AF league trade items to `Roster.playerData` / `faabRemaining` in a transaction.
@@ -153,6 +154,9 @@ export async function applyTradeAssetsInTransaction(
         continue
       }
       // A native dynasty league's future pick lives in `future_draft_picks`, not in `playerData`.
+      if (exceedsPickHorizon(tournamentLeague?.season, parseInventoryPickId(ref)?.season)) {
+        throw new CodedTradeError('PICK_HORIZON', 'Picks can only be traded three seasons ahead.')
+      }
       if (parseInventoryPickId(ref)) {
         await transferNativeFuturePick(tx, {
           leagueId: input.leagueId,
@@ -171,6 +175,10 @@ export async function applyTradeAssetsInTransaction(
       if (!pickObj) throw new Error('Pick not found on roster')
       // An offer made before the redraft rule, or by any path that skipped validation, still cannot
       // move a future pick in a redraft league.
+      const storedPick = asRecord(pickObj)
+      if (!redraftLeague && exceedsPickHorizon(tournamentLeague?.season, storedPick?.season ?? storedPick?.year ?? storedPick?.pickYear)) {
+        throw new CodedTradeError('PICK_HORIZON', 'Picks can only be traded three seasons ahead.')
+      }
       if (redraftLeague) {
         const season = Number((asRecord(pickObj) ?? {}).season ?? (asRecord(pickObj) ?? {}).year)
         const check = checkRedraftPickAsset(a, {

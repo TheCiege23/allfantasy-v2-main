@@ -101,15 +101,15 @@ describe('Draft Pick Settings', () => {
     const select = (await screen.findByTestId('pick-years-select')) as HTMLSelectElement
     await waitFor(() => expect(select.disabled).toBe(false))
     expect(select.value).toBe('3')
-    expect([...select.options].map((o) => o.value)).toEqual(['1', '2', '3', '4', '5'])
+    expect([...select.options].map((o) => o.value)).toEqual(['1', '2', '3'])
     const save = screen.getByTestId('pick-years-save') as HTMLButtonElement
     expect(save.disabled).toBe(true) // nothing changed yet
-    fireEvent.change(select, { target: { value: '5' } })
+    fireEvent.change(select, { target: { value: '2' } })
     fireEvent.click(save)
     await screen.findByText(TABS_COPY.pickYearsSaved.en)
     const [url, init] = fetchMock.mock.calls.at(-1)!
     expect(url).toBe('/api/leagues/L1/dynasty-settings')
-    expect(init).toMatchObject({ method: 'PUT', body: JSON.stringify({ futurePicksYearsOut: 5 }) })
+    expect(init).toMatchObject({ method: 'PUT', body: JSON.stringify({ futurePicksYearsOut: 2 }) })
     expect(screen.getByTestId('pick-terms')).toBeTruthy()
   })
 
@@ -118,7 +118,7 @@ describe('Draft Pick Settings', () => {
     render(<DraftPicksTab leagueId="L1" nativeDynasty canEdit />)
     const select = (await screen.findByTestId('pick-years-select')) as HTMLSelectElement
     await waitFor(() => expect(select.value).toBe('2'))
-    fireEvent.change(select, { target: { value: '4' } })
+    fireEvent.change(select, { target: { value: '3' } })
     fireEvent.click(screen.getByTestId('pick-years-save'))
     await screen.findByText('nope')
   })
@@ -127,7 +127,7 @@ describe('Draft Pick Settings', () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ effective: { futurePicksYearsOut: 4 } })))
     const { unmount } = render(<DraftPicksTab leagueId="L1" nativeDynasty canEdit={false} />)
     const select = (await screen.findByTestId('pick-years-select')) as HTMLSelectElement
-    await waitFor(() => expect(select.value).toBe('4'))
+    await waitFor(() => expect(select.value).toBe('3'))
     expect(select.disabled).toBe(true)
     expect(screen.queryByTestId('pick-years-save')).toBeNull()
     unmount()

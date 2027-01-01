@@ -1,3 +1,7 @@
+import { convertibleSleeperNba } from '@/lib/redraft/importedProScoring'
+import { NBA_CONFIG } from '@/lib/sportConfig/configs/nba'
+import { gamesCountTablesExist } from '@/lib/redraft/gamesCountStore'
+import { savedInAllFantasy, sportScoringStore } from '@/lib/league/nativeScaffolding'
 import type { Prisma } from '@prisma/client'
 import { importedGamesPerWeekSettings, importedMlbLeagueColumns, importedMlbSettings, importedNflSettings, writeImportedMlbScoringTables } from './importedScoringSettings'
 import { copyImportedHistory } from './copyImportedHistory'
@@ -62,6 +66,9 @@ async function carryOverImportedFuturePicks(tx: Tx, args: {
   const result: CarriedFuturePicks = { copied: 0, skippedUnmapped: 0, skippedNotTraded: 0, skippedPastSeason: 0 }
   if (!rows.length) return result
   const horizonStart = await loadNativePickHorizonStart(tx, args.targetLeagueId, target.season ?? null)
+  if (horizonStart == null && rows.some(row => row.originalRosterId !== row.currentOwnerId)) {
+    refuse('Set the draft season before carrying over traded picks.')
+  }
   const data: Prisma.FutureDraftPickCreateManyInput[] = []
   for (const row of rows) {
     const verdict = classifyImportedFuturePick(row, args.rosterIdByExternalId, horizonStart)
@@ -88,7 +95,18 @@ async function carryOverImportedFuturePicks(tx: Tx, args: {
   }
   if (data.length) {
     const written = await tx.futureDraftPick.createMany({ data, skipDuplicates: true })
-    result.copied = written?.count ?? data.length
+    if (written.count !== data.length) {
+      // A retry is safe only if the persisted holder agrees on every pick.
+      const saved = await tx.futureDraftPick.findMany({
+        where: { leagueId: args.targetLeagueId, status: 'active' },
+        select: { pickSeason: true, round: true, originalRosterId: true, currentOwnerId: true },
+      })
+      if (data.some(p => !saved.some(s => s.pickSeason === p.pickSeason && s.round === p.round &&
+          s.originalRosterId === p.originalRosterId && s.currentOwnerId === p.currentOwnerId))) {
+        refuse('A traded pick has a conflicting owner. Reconcile picks before switching.')
+      }
+    }
+    result.copied = data.length
   }
   return result
 }
@@ -104,13 +122,23 @@ export async function carryOverImportedLeague(tx: Tx, args: {
 }): Promise<number> {
   const [read, target, slots, session] = await Promise.all([
     readImportedSource(tx, args.sourceLeagueId),
-    tx.league.findUnique({ where: { id: args.targetLeagueId }, select: { settings: true, season: true } }),
+    tx.league.findUnique({ where: { id: args.targetLeagueId }, select: { settings: true, season: true, isDynasty: true, leagueType: true } }),
     tx.leagueEntrySlot.findMany({ where: { leagueId: args.targetLeagueId }, orderBy: { slotNumber: 'asc' }, select: { slotNumber: true, rosterId: true } }),
     tx.draftSession.findFirst({ where: { leagueId: args.targetLeagueId }, select: { id: true } }),
   ])
   const { teams, rosters } = read
   if (!target) refuse('The imported league sport must match the standalone league.')
   const { source, mlbScoring, mlbRoster, nflScoring } = checkImportedSource(read.source, { sport: args.sport, acceptWeeklyLineups: args.acceptWeeklyLineups })
+  const dynasty = target.isDynasty || String(target.leagueType).toLowerCase() === 'dynasty'
+  const nba = dynasty && source.platform === 'sleeper' && args.sport === 'NBA'
+  const keepScoring = dynasty && savedInAllFantasy(sportScoringStore(target.settings, args.sport))
+  const weights = nba && !keepScoring ? convertibleSleeperNba(source.settings, NBA_CONFIG.scoringCategories) : null
+  if (nba && !(await gamesCountTablesExist(tx))) refuse('Lock-In storage must be available before switching.')
+  if (dynasty && !mlbScoring && !weights &&
+      (!nflScoring || nflScoring.notScored.length || nflScoring.approximated.length) &&
+      !keepScoring) {
+    refuse('Review and confirm scoring on the imported league before switching to AllFantasy.')
+  }
   if (teams.length !== args.teamCount || slots.length !== args.teamCount || !session) {
     refuse('Team count must match the imported league exactly to carry over every roster.')
   }
@@ -136,8 +164,9 @@ export async function carryOverImportedLeague(tx: Tx, args: {
     if (!targetRoster) refuse('A target roster is missing.')
     const claimedUserId = i === 0 ? args.creatorUserId : team.claimedByUserId
     const platformUserId = claimedUserId ?? targetRoster.platformUserId
-    await tx.roster.update({
+    const savedRoster = await tx.roster.update({
       where: { id: targetRoster.id },
+      select: { faabRemaining: true, waiverPriority: true },
       data: {
         platformUserId,
         playerData: translateImportedRosterData(sourceRoster.playerData, idMap, args.sourceLeagueId) as Prisma.InputJsonValue,
@@ -146,6 +175,10 @@ export async function carryOverImportedLeague(tx: Tx, args: {
         settings: { openSlot: !claimedUserId, commissioner: i === 0 },
       },
     })
+    if (savedRoster.faabRemaining !== sourceRoster.faabRemaining ||
+        savedRoster.waiverPriority !== sourceRoster.waiverPriority) {
+      refuse('The FAAB balance or waiver order did not match the imported team.')
+    }
     const nativeTeam = await tx.leagueTeam.update({
       where: { leagueId_externalId: { leagueId: args.targetLeagueId, externalId: targetRoster.id } },
       data: {
@@ -210,10 +243,14 @@ export async function carryOverImportedLeague(tx: Tx, args: {
     settings: {
       ...asRecord(target.settings),
       ...(mlbScoring ? importedMlbSettings(asRecord(target.settings), mlbScoring, mlbRoster, args.creatorUserId) : {}),
-      ...(nflScoring ? importedNflSettings(asRecord(target.settings), nflScoring, args.creatorUserId) : {}),
+      ...(nflScoring && !keepScoring ? importedNflSettings(asRecord(target.settings), nflScoring, args.creatorUserId) : {}),
       ...importedGamesPerWeekSettings(source.settings),
+      ...(nba ? {
+        sportConfig: { ...asRecord(asRecord(target.settings).sportConfig), ...(weights ? { categoryPoints: {} } : {}), gamesCountMode: 'lock_in' },
+        ...(weights ? { sleeperNbaConversionWeights: weights } : {}),
+      } : {}),
       importCarryover: { sourceLeagueId: args.sourceLeagueId, sourceSeason: source.season, history, teamCount: teams.length, playerCount: picks.length,
-        ...(nflScoring ? { scoring: { convertedCount: nflScoring.convertedCount, notScored: nflScoring.notScored, approximated: nflScoring.approximated } } : {}),
+        ...(nflScoring && !keepScoring ? { scoring: { convertedCount: nflScoring.convertedCount, notScored: nflScoring.notScored, approximated: nflScoring.approximated } } : {}),
         ...(futurePicks ? { futurePickCount: futurePicks.copied, futurePicksSkipped: futurePicks.skippedUnmapped + futurePicks.skippedNotTraded + futurePicks.skippedPastSeason } : {}),
         copiedAt: new Date().toISOString() },
     } as Prisma.InputJsonValue,

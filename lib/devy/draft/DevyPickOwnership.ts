@@ -235,7 +235,7 @@ export async function validatePickYearsOut(
 ): Promise<PickTradeValidationResult> {
   const config = await getDevyConfig(leagueId)
   // Default: 3 years out per schema default
-  const maxYearsOut: number = (config as { futurePicksYearsOut?: number } | null)?.futurePicksYearsOut ?? 3
+  const maxYearsOut: number = Math.min(3, (config as { futurePicksYearsOut?: number } | null)?.futurePicksYearsOut ?? 3)
   const yearsOut = pickYear - currentYear
   if (yearsOut < 0) {
     return { valid: false, reason: 'Cannot trade picks from past seasons.' }

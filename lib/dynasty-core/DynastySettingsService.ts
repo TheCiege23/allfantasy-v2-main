@@ -1,3 +1,4 @@
+import { resolveNativePickYears } from '@/lib/league-trade-engine/nativePickYears'
 import { eligibilityYearsFromLeagueTaxiRules } from '@/lib/taxi/taxiEligibilitySync'
 import { readRookieAuctionSettings } from '@/lib/live-draft-engine/auction/rookieAuctionSettings'
 import { normalizeRookieOrderMethod } from '@/lib/draft-lottery/rookieOrderMethod'
@@ -148,7 +149,7 @@ export async function getEffectiveDynastySettings(
     // while trades closed at the league's week, and a week typed here closed nothing (owner's test, 2026-12-01).
     tradeDeadlineWeek: league.tradeDeadlineWeek ?? null,
     waiverTypeRecommended: config?.waiverTypeRecommended ?? 'faab',
-    futurePicksYearsOut: config?.futurePicksYearsOut ?? 3,
+    futurePicksYearsOut: resolveNativePickYears(config?.futurePicksYearsOut ?? 3),
     rosterSummary,
     scoringPresetName,
     taxiSlots: config?.taxiSlots ?? 4,
@@ -240,7 +241,7 @@ export async function upsertDynastyConfig(
     // `null` clears it: `??` kept the old week, so "no deadline" could never be saved.
     tradeDeadlineWeek: payload.tradeDeadlineWeek !== undefined ? payload.tradeDeadlineWeek : existing?.tradeDeadlineWeek ?? undefined,
     waiverTypeRecommended: payload.waiverTypeRecommended ?? existing?.waiverTypeRecommended ?? 'faab',
-    futurePicksYearsOut: payload.futurePicksYearsOut ?? existing?.futurePicksYearsOut ?? 3,
+    futurePicksYearsOut: resolveNativePickYears(payload.futurePicksYearsOut ?? existing?.futurePicksYearsOut ?? 3),
     taxiSlots: payload.taxiSlots ?? existing?.taxiSlots ?? 4,
     taxiEligibilityYears: payload.taxiEligibilityYears ?? existing?.taxiEligibilityYears ?? 1,
     taxiLockBehavior: payload.taxiLockBehavior ?? existing?.taxiLockBehavior ?? 'once_promoted_no_return',
@@ -268,7 +269,7 @@ export async function upsertDynastyConfig(
     divisionsEnabled: config.divisionsEnabled,
     tradeDeadlineWeek: config.tradeDeadlineWeek,
     waiverTypeRecommended: config.waiverTypeRecommended,
-    futurePicksYearsOut: config.futurePicksYearsOut,
+    futurePicksYearsOut: resolveNativePickYears(config.futurePicksYearsOut),
     taxiSlots: config.taxiSlots,
     taxiEligibilityYears: config.taxiEligibilityYears,
     taxiLockBehavior: config.taxiLockBehavior,

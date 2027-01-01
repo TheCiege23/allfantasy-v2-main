@@ -58,10 +58,12 @@ function teamsFor(count: number): NflRedraftPlayoffTeamInput[] {
   })) as NflRedraftPlayoffTeamInput[]
 }
 
-function playToChampion(leagueTeams: number, playoffTeams: number) {
+function playToChampion(leagueTeams: number, playoffTeams: number, dynasty = false) {
+  const rules = rulesFor(leagueTeams, playoffTeams)
+  if (dynasty) rules.general.format = 'dynasty'
   let state: NflRedraftPlayoffRuntimeState = buildNflRedraftPlayoffRuntimeState({
     leagueId: 'league-big', seasonId: 'season-big', season: 2026, week: 14,
-    rules: rulesFor(leagueTeams, playoffTeams), teams: teamsFor(leagueTeams), now: new Date('2026-07-02T12:00:00.000Z'),
+    rules, teams: teamsFor(leagueTeams), now: new Date('2026-07-02T12:00:00.000Z'),
   })
   const settings = state.settings
   const seeds = state.seeds.map((seed) => seed.rosterId)
@@ -130,5 +132,34 @@ describe('playoff fields: odd sizes and up to 32 teams', () => {
     // Seed 1 sits out; 2v7, 3v6, 4v5.
     expect(run.byeRosterIds).toEqual(['t001'])
     expect(run.firstRoundGames.map((g) => g.join('-')).sort()).toEqual(['t002-t007', 't003-t006', 't004-t005'])
+  })
+})
+
+describe('13-manager dynasty', () => {
+  it.each([[5,3,3],[7,1,3],[9,7,4]])('finishes a %i-team bracket with %i byes', (field, byes, rounds) => {
+    const run = playToChampion(13, field, true)
+    expect(run.byeRosterIds.sort()).toEqual(run.seeds.slice(0, byes).sort())
+    expect(run.roundsPlayed).toBe(rounds)
+    expect(run.championRosterId).toBe(run.seeds[0])
+  })
+
+  it('pairs the first seed with the seventh after an upset over the second seed', () => {
+    const rules = rulesFor(13, 7)
+    rules.general.format = 'dynasty'
+    const state = buildNflRedraftPlayoffRuntimeState({
+      leagueId: 'league-big', seasonId: 'season-big', season: 2026, week: 14,
+      rules, teams: teamsFor(13), now: new Date('2026-07-02T12:00:00.000Z'),
+    })
+    const { bracket } = generateNflRedraftPlayoffBracket({ state, actorUserId: 'c', lockBracket: true })
+    for (const matchup of bracket.rounds[0]!.matchups) {
+      if (matchup.bye) continue
+      matchup.homeScore = 100
+      matchup.awayScore = matchup.awayRosterId === 't007' ? 110 : 90
+      matchup.status = 'final'
+    }
+    const result = advanceNflRedraftPlayoffRound({ state: { ...state, bracket }, actorUserId: 'c' })
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.state.bracket.rounds[1]!.matchups.map(m => [m.homeRosterId, m.awayRosterId].sort()))
+      .toContainEqual(['t001','t007'])
   })
 })
