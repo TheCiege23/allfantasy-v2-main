@@ -55,7 +55,7 @@ In order of preference:
 
 ### If you fold sports (or any variant) into one handler
 
-Two properties are easy to lose and both matter:
+Three properties are easy to lose and all matter:
 
 - **Failure isolation.** Separate cron entries had it for free: one sport's
   provider being down could not stop the other. A merged handler must catch per
@@ -63,6 +63,18 @@ Two properties are easy to lose and both matter:
 - **Per-variant gating and reporting.** The rate-limit gate and the
   "zero rows written is a failure" check are per sport. Collapsing them into one
   aggregate hides a variant that silently writes nothing.
+- **A turn for every variant.** They share one time budget, so put the quick ones
+  first and leave a row for each one the run did not reach. The NBA takes six
+  seconds and was missed on 12 of 29 nights behind college football
+  (`lib/af-projections/projectionSportOrder.ts`). To see the nightly projection
+  misses:
+
+  ```sql
+  SELECT started_at, job_scope, status, metadata->'reachedFirst'
+  FROM sync_job_runs
+  WHERE job_name = 'cron-compute-projections' AND metadata->>'notReached' = 'true'
+  ORDER BY started_at DESC;
+  ```
 
 Run them **sequentially**, not concurrently — these routes exist partly to be
 gentle with rate-limited providers, and firing every variant at once undoes that.

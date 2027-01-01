@@ -24,9 +24,7 @@ import { requireCronAuth } from '@/app/api/cron/_auth'
 import {
   createRunBudget,
   CRON_HARD_RESPONSE_MS,
-  CRON_RUN_BUDGET_MS,
   respondBeforeEdge,
-  rotateForFairness,
 } from '@/lib/cron/runBudget'
 import { SUPPORTED_SPORTS } from '@/lib/sport-scope'
 import {
@@ -35,7 +33,7 @@ import {
 } from '@/lib/af-projections/writeAfProjectionSnapshots'
 import type { ScoringFormat } from '@/lib/af-projections/types'
 import { withSyncJobRun } from '@/lib/production-health/syncJobRunTelemetry'
-import { projectionSportOrder } from '@/lib/af-projections/projectionSportOrder'
+import { projectionSportInSeason, projectionSportOrder } from '@/lib/af-projections/projectionSportOrder'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -115,6 +113,9 @@ export function assess(r: WriteSnapshotsResult) {
   return { refusalRate, zeroRows, tooManyRefusals, noSourceSeasonYet, failed }
 }
 
+const isDryRun = (url: URL): boolean =>
+  ['1', 'true', 'yes'].includes((url.searchParams.get('dryRun') ?? '').toLowerCase())
+
 /**
  * Compute and persist projections for ONE sport.
  *
@@ -134,7 +135,7 @@ async function runOneSport(
     ? (formatParam as ScoringFormat)
     : 'ppr'
   const idpPreset = url.searchParams.get('idpPreset') ?? 'balanced'
-  const dryRun = ['1', 'true', 'yes'].includes((url.searchParams.get('dryRun') ?? '').toLowerCase())
+  const dryRun = isDryRun(url)
 
   const num = (key: string): number | undefined => {
     const raw = url.searchParams.get(key)
@@ -348,6 +349,28 @@ async function runOneSport(
 }
 
 /**
+ * Leave a `sync_job_runs` row for a sport the run never reached.
+ *
+ * It used to show only as `deferredForBudget` in the HTTP answer, which nobody keeps, so the NBA could sit days
+ * old in mid-season with nothing in the table to say why. In season a miss is `partial`: it shows amber, and two
+ * in a row alert (`heartbeatState`, scripts/cron-freshness-check.mjs). Out of season it is `waiting`, a normal hold.
+ */
+async function recordNotReached(sport: string, reached: readonly string[], elapsedMs: number): Promise<void> {
+  const inSeason = projectionSportInSeason(sport, new Date())
+  await withSyncJobRun(
+    { jobName: JOB, trigger: 'cron', sport },
+    async () => undefined,
+    () => ({
+      status: inSeason ? 'partial' : 'waiting',
+      warnings: [
+        `${sport} was not refreshed this run: the time went to ${reached.join(', ')} first. Its projections are from an earlier run.`,
+      ],
+      metadata: { notReached: true, inSeason, reachedFirst: [...reached], elapsedMs },
+    }),
+  )
+}
+
+/**
  * ⚠ OMITTING `sport` NOW RUNS EVERY SPORT.
  *
  * This route projected NFL and nothing else, so `AFProjectionSnapshot` held rows for exactly two
@@ -356,35 +379,6 @@ async function runOneSport(
  * An explicit `?sport=` still runs exactly that one and returns the original single-sport
  * response, because admin and manual callers pass it.
  */
-/**
- * Extra rotation slots for sports too large to finish unless they lead.
- *
- * 🛑 THE PROBLEM THIS FIXES, MEASURED ON 2026-09-03 AGAINST A BRANCH OF PRODUCTION.
- * `AFProjectionSnapshot` held 10,189 NCAAF rows against NFL's 3,154 — and **every** NCAAF row was
- * written 2026-08-31, its previous turn at the front of a 7-sport rotation, exactly 7 days earlier.
- * Every other sport had written within two days:
- *
- *     NCAAF  10,186 rows @ 2026-08-31   0 with rest-of-season
- *     NCAAB   4,497 rows @ 2026-09-02   4,490 with rest-of-season
- *     NFL     3,152 rows @ 2026-09-03   3,152 with rest-of-season
- *
- * ⚠ NOTHING WAS BROKEN, WHICH IS WHY IT WENT UNNOTICED. Plain rotation is fair by COUNT and unfair
- * by COST: it hands every sport the lead once per cycle, and a sport big enough to consume the
- * whole 240s budget only ever completes on the day it leads. So the largest sport got the slowest
- * refresh. The one NCAAF row written after its turn (2026-09-02) DOES carry a rest-of-season value,
- * which is what proves the conversion itself was never the fault.
- *
- * The cost of that cadence was concrete: the value engine reads `rosProjection` only, so 10,186
- * college players priced at nothing for six days out of every seven.
- *
- * ⚠ THE WEIGHT IS 2, NOT 3, THOUGH THE ROW RATIO IS ~3.2×. Two slots move NCAAF from leading once
- * per 7 days to twice per 8 (~every 4) and improve its average position on the other days too.
- * Three would give it a third of all lead days and push five smaller sports further down for a
- * refresh they do not need — the tail starvation `rotateForFairness` exists to prevent, re-created
- * from the other direction. Revisit if the row counts move, and re-measure rather than re-guess.
- */
-const SPORT_LEAD_SHARE: ReadonlyMap<string, number> = new Map([['NCAAF', 2]])
-
 async function handle(req: NextRequest) {
   const url = new URL(req.url)
   const explicit = url.searchParams.get('sport')
@@ -395,40 +389,37 @@ async function handle(req: NextRequest) {
   }
 
   /*
-   * Rotated and budgeted for the same reason every other multi-sport cron here is: the loop is
-   * sequential, each sport reads its whole stat-line base, and a fixed order against a platform
-   * ceiling means the tail is never reached rather than merely late.
+   * Budgeted for the same reason every other multi-sport cron here is: the loop is sequential, and each sport
+   * reads its whole stat-line base. `projectionSportOrder` decides who goes first, and so who can be missed.
    */
   const results: Array<{ body: Record<string, unknown>; failed: boolean }> = []
   const deferred: string[] = []
-
-  // In the NFL season NFL always goes first, so the budget can never run out before it
-  // (`lib/af-projections/projectionSportOrder.ts`); the others keep their rotation behind it.
-  const sports = projectionSportOrder(
-    rotateForFairness(
-      SUPPORTED_SPORTS.map((s) => String(s)),
-      undefined,
-      undefined,
-      SPORT_LEAD_SHARE,
-    ),
-  )
+  const reached: string[] = []
+  const sports = projectionSportOrder(SUPPORTED_SPORTS.map((s) => String(s)))
+  const dryRun = isDryRun(url)
 
   /*
-   * The budget is checked between sports, so a large one admitted just before 240s ran past the 300s
-   * edge limit and the fire answered 502 (2026-12-22, 12-26 and 12-29). The guard bounds the response.
+   * The budget is checked between sports, so a large one admitted late ran past the 300s edge limit
+   * and the fire answered 502 (2026-12-22, 12-26 and 12-29). The guard bounds the response.
    * The sport in progress still runs to its end and records its own sync_job_runs row; no further
-   * sport starts, because the budget reads as spent once the guard has fired.
+   * sport starts, because the budget reads as spent once the guard has fired. The sports behind it are
+   * recorded as not reached here, inside the guard, so writing those rows can never hold up the answer.
    */
   const { overran } = await respondBeforeEdge(
     async (signal) => {
-      const budget = createRunBudget(CRON_RUN_BUDGET_MS, undefined, signal)
+      // Starts are allowed right up to the answer, not the usual 240s. The last sport is a college one, which
+      // outlives the answer from either point, and those 30s are often what lets it start at all.
+      const budget = createRunBudget(CRON_HARD_RESPONSE_MS, undefined, signal)
+      const startedAt = Date.now()
       for (const sport of sports) {
-        // After the response has gone, `deferred` is already reported: just stop.
-        if (signal.aborted) return
         if (budget.exhausted()) {
-          deferred.push(sport)
+          // After the response has gone, `deferred` is already reported.
+          if (!signal.aborted) deferred.push(sport)
+          // A dry run records nothing, for the reason given at the heartbeat above.
+          if (!dryRun) await recordNotReached(sport, reached, Date.now() - startedAt)
           continue
         }
+        reached.push(sport)
         results.push(await runOneSport(url, sport, false))
       }
     },
