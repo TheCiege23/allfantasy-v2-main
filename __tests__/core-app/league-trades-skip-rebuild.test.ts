@@ -34,7 +34,11 @@ vi.mock('@/lib/prisma', () => ({
     $queryRaw: async () => h.slice,
     sportsDataCache: {
       findUnique: async () => h.row,
-      upsert: async (args: { create: { data: Record<string, unknown> } }) => { h.written.push(args.create.data); return {} },
+      // Only a saved history counts: the weekly lists the page read are saved here too, as `transactions:` rows.
+      upsert: async (args: { create: { cacheKey: string; data: Record<string, unknown> } }) => {
+        if (args.create.cacheKey.startsWith('trade-grades:')) h.written.push(args.create.data)
+        return {}
+      },
     },
     league: { findFirst: async () => ({ sport: 'NFL' }) },
     sportsPlayer: { findMany: async () => [] },

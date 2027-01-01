@@ -680,7 +680,7 @@ async function loadRecentTrades(
       // Results are taken in league order, as the batches gave them.
       const settled = await mapWithConcurrency(ids, 4, async (id) => ({
         id,
-        result: await getReconciledTradeGrades(id, { recentSince: new Date(cutoff) }).catch(() => null),
+        result: await getReconciledTradeGrades(id, { recentSince: new Date(cutoff), keepLists: true }).catch(() => null),
       }))
       for (const item of settled) {
         if (!item.result || item.result.incomplete) reportIncomplete(live, 'league-scan-unanswered')

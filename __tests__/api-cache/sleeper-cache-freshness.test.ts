@@ -179,6 +179,42 @@ describe('maxAgeMs is ONE reader asking for fresher data', () => {
   })
 })
 
+describe('keepLeagueTransactions: lists another read just brought back', () => {
+  const list = (id: string) => [{ week: 5, rows: [{ transaction_id: id }] }]
+  const idOf = (rows: Array<Record<string, unknown>>) => (rows[0] as { transaction_id: string }).transaction_id
+
+  it('🛑 are as old as the moment Sleeper was asked, not the moment they were handed over', async () => {
+    const { getLeagueTransactions, keepLeagueTransactions } = await layer()
+    keepLeagueTransactions('L1', list('kept'), T0 - 40_000)
+    expect(idOf(await getLeagueTransactions('L1', 5, { maxAgeMs: 45_000 }))).toBe('kept')
+    expect(fetchMock).not.toHaveBeenCalled()
+    vi.setSystemTime(T0 + 5_000)
+    expect(idOf(await getLeagueTransactions('L1', 5, { maxAgeMs: 45_000 }))).toBe('tx1')
+  })
+
+  it('never replace a copy read after them', async () => {
+    const { getLeagueTransactions, keepLeagueTransactions } = await layer()
+    await getLeagueTransactions('L1', 5)
+    keepLeagueTransactions('L1', list('older'), T0 - 1_000)
+    expect(idOf(await getLeagueTransactions('L1', 5))).toBe('tx1')
+  })
+
+  it('refresh the saved row once per five minutes, not on every open', async () => {
+    const { prisma } = await import('@/lib/prisma')
+    const { keepLeagueTransactions } = await layer()
+    const savedAfter = async (id: string, readAt: number) => {
+      vi.setSystemTime(readAt)
+      keepLeagueTransactions('L1', list(id), readAt)
+      await Promise.resolve()
+      return vi.mocked(prisma.sportsDataCache.upsert).mock.calls.length
+    }
+    expect(await savedAfter('first', T0)).toBe(1)
+    expect(h.rows.get('transactions:L1:5')).toEqual({ data: [{ transaction_id: 'first' }], expiresAt: new Date(T0 + FIVE_MIN) })
+    expect(await savedAfter('again', T0 + 60_000)).toBe(1)
+    expect(await savedAfter('later', T0 + 60_000 + FIVE_MIN)).toBe(2)
+  })
+})
+
 describe('getSleeperState', () => {
   it('reads /state/<sport> for NFL and NBA, cached', async () => {
     answerWith(() => ({ week: 4, leg: 4, season_type: 'regular' }))

@@ -103,20 +103,7 @@ async function cachedFetch<T>(
     try {
       const data = await fetchFn()
       // Persist to DB
-      await prisma.sportsDataCache?.upsert?.({
-        where: { cacheKey },
-        create: {
-          cacheKey,
-          data: data as object,
-          expiresAt: new Date(Date.now() + ttlMs),
-        },
-        update: {
-          data: data as object,
-          expiresAt: new Date(Date.now() + ttlMs),
-        },
-        // Keep RETURNING to the key: `players:all` is 15 MB and was echoed back on every write.
-        select: { cacheKey: true },
-      }).catch(() => {})
+      await saveToDb(cacheKey, data, new Date(Date.now() + ttlMs))
 
       // Persist to memory
       setMemoryCache(cacheKey, data, ttlMs)
@@ -137,6 +124,16 @@ async function cachedFetch<T>(
   } finally {
     if (inflightRequests.get(inflightKey) === promise) inflightRequests.delete(inflightKey)
   }
+}
+
+async function saveToDb(cacheKey: string, data: unknown, expiresAt: Date): Promise<void> {
+  await prisma.sportsDataCache?.upsert?.({
+    where: { cacheKey },
+    create: { cacheKey, data: data as object, expiresAt },
+    update: { data: data as object, expiresAt },
+    // Keep RETURNING to the key: `players:all` is 15 MB and was echoed back on every write.
+    select: { cacheKey: true },
+  }).catch(() => {})
 }
 
 /** Exported only as a test seam for the eviction order; callers go through cachedFetch. */
@@ -283,6 +280,40 @@ export async function getLeagueTransactions(
     () => sleeperGet<Array<Record<string, unknown>>>(`/league/${leagueId}/transactions/${week}`),
     opts,
   )
+}
+
+/**
+ * Keep weekly lists that another read has JUST brought back from Sleeper, so the next reader here does not ask again.
+ *
+ * The league page reads all 18 weeks live to check its trade history, then scans the same 18 for offers (2027-01-01).
+ * Left here, they go through every rule a read of this layer already has: too old for the reader and it is asked
+ * again, missing and it is asked again.
+ *
+ * 🛑 `readAt` IS WHEN SLEEPER WAS ASKED, NOT NOW. The current weeks are good for 45 seconds, because a new offer lands
+ * in them, and a history rebuild can run longer than that between the two reads. Dated "now", a list from before the
+ * rebuild would hide an offer made during it.
+ *
+ * 🛑 HAND OVER ONLY LISTS THAT ANSWERED, WHOLE. An unread week passed as `[]` becomes "no offers that week", and a
+ * list already narrowed to some statuses loses the offers it dropped.
+ */
+export function keepLeagueTransactions(
+  leagueId: string,
+  lists: ReadonlyArray<{ week: number; rows: Array<Record<string, unknown>> }>,
+  readAt: number,
+): void {
+  const unsaved: Array<{ cacheKey: string; rows: unknown }> = []
+  for (const { week, rows } of lists) {
+    const cacheKey = `transactions:${leagueId}:${week}`
+    const held = memoryCache.get(cacheKey)
+    if (held && held.fetchedAt >= readAt) continue
+    setMemoryCache(cacheKey, rows, TTL.transactions, readAt)
+    // The saved copy is what a failed read falls back to, so it is still refreshed: once per window, as a read would.
+    if (!held || readAt - held.fetchedAt >= TTL.transactions) unsaved.push({ cacheKey, rows })
+  }
+  // Behind the caller, one at a time: nobody waits for it and it never takes more than one database connection.
+  void (async () => {
+    for (const { cacheKey, rows } of unsaved) await saveToDb(cacheKey, rows, new Date(readAt + TTL.transactions))
+  })().catch(() => undefined)
 }
 
 /** Sleeper's season clock for one sport: which week (`leg`) new transactions are filed under. */

@@ -116,6 +116,11 @@ export async function currentTradeIds(
     lastWeek?: number
     /** Called when a weekly list could not be read, so a caller can tell a short feed from a whole one. */
     onUnread?: () => void
+    /**
+     * Called with the weekly lists that ANSWERED, exactly as Sleeper sent them, and when they were asked for. Whole: the
+     * return value keeps two trade statuses, and the offer scan accepts more. A list that could not be read is left out.
+     */
+    onLists?: (lists: Array<{ week: number; rows: Array<Record<string, unknown>> }>, readAt: number) => void
   },
 ): Promise<FeedTrade[] | null> {
   const lastWeek = options?.lastWeek ?? MAX_WEEKS
@@ -123,6 +128,7 @@ export async function currentTradeIds(
     ? [...new Set(options.weeks)].filter((w) => Number.isInteger(w) && w >= 1 && w <= lastWeek).sort((a, b) => a - b)
     : Array.from({ length: lastWeek }, (_, i) => i + 1)
   if (weekNumbers.length === 0) return null
+  const readAt = Date.now()
   const weeks = await Promise.all(
     weekNumbers.map((week) =>
       j<WireTrade[]>(
@@ -131,6 +137,10 @@ export async function currentTradeIds(
     ),
   )
   if (weeks.some((w) => w == null)) options?.onUnread?.()
+  options?.onLists?.(
+    weeks.flatMap((rows, i) => (Array.isArray(rows) ? [{ week: weekNumbers[i]!, rows: rows as Array<Record<string, unknown>> }] : [])),
+    readAt,
+  )
   if (weeks.every((w) => w == null)) return null
   if (options?.requireComplete && weeks.some((w) => w == null)) return null
   const out: FeedTrade[] = []
