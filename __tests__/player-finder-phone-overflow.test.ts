@@ -100,3 +100,36 @@ describe('Player Finder — trade-value names', () => {
     }
   })
 })
+
+/**
+ * 2027-01-01, on the live page: a 1,024px window with both side menus open leaves the league table 390px. Its six
+ * columns needed 440 to 481px, so "Trade for ..." sat past the edge. Spanish needed 568px. Measured at 330 to 632px of table after the fix.
+ */
+describe('Player Finder — the action stays on screen in a narrow laptop table', () => {
+  const narrow = () => {
+    let found: AtRule | undefined
+    root.walkAtRules('container', (at) => {
+      const outer = at.parent?.type === 'atrule' ? (at.parent as AtRule) : null
+      if (outer?.name === 'media' && outer.params === '(min-width: 721px)' && at.params.startsWith('leagues')) found = at
+    })
+    return found
+  }
+  const decl = (selector: string, prop: string) => {
+    let value: string | undefined
+    narrow()?.walkRules((rule) => {
+      if (rule.selector.split(',').some((x) => x.trim() === selector)) rule.walkDecls(prop, (d) => { value = d.value })
+    })
+    return value
+  }
+
+  it('is measured on the table itself, and leaves the phone layout alone', () => {
+    expect(effective('.af-core .af-pf-leagues', 'container', 1024)).toBe('leagues / inline-size')
+    expect(narrow()?.params).toBe('leagues (max-width: 600px)')
+  })
+
+  it("puts the action on the league name's line, in a column that can shrink", () => {
+    expect(decl('.af-core .af-pf-table tr', 'grid-template-columns')).toMatch(/^minmax\(0, 1fr\) /)
+    expect(decl('.af-core .af-pf-table tr', 'grid-template-areas')).toContain('league action')
+    expect(decl('.af-core .af-pf-table td.af-pf-table-action', 'grid-area')).toBe('action')
+  })
+})
