@@ -46,15 +46,15 @@ afterEach(() => vi.useRealTimers())
 describe('projectionSportOrder', () => {
   const rotated = ['NCAAF', 'NBA', 'NFL', 'NHL']
 
-  it('puts NFL first from preseason through the Super Bowl, the rest in their rotation', () => {
+  it('puts NFL first from preseason through the Super Bowl, and college football behind the quick sports', () => {
     for (const day of ['2026-08-01', '2026-10-19', '2027-01-03', '2027-02-14']) {
-      expect(projectionSportOrder(rotated, new Date(`${day}T07:50:00Z`))).toEqual(['NFL', 'NCAAF', 'NBA', 'NHL'])
+      expect(projectionSportOrder(rotated, new Date(`${day}T07:50:00Z`))).toEqual(['NFL', 'NBA', 'NHL', 'NCAAF'])
     }
   })
 
-  it('leaves the rotation alone in the NFL offseason', () => {
-    for (const day of ['2026-02-16', '2026-05-01', '2026-07-31']) {
-      expect(projectionSportOrder(rotated, new Date(`${day}T07:50:00Z`))).toEqual(rotated)
+  it('puts NFL behind the sports being played in its own offseason', () => {
+    for (const day of ['2026-02-16', '2026-05-01']) {
+      expect(projectionSportOrder(rotated, new Date(`${day}T07:50:00Z`))).toEqual(['NBA', 'NHL', 'NFL', 'NCAAF'])
     }
   })
 
@@ -68,12 +68,12 @@ describe('the nightly run', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-19T07:50:00Z') })
     const body = await (await GET(new Request('https://example.test/api/cron/compute-projections') as never)).json()
     expect(sportsWritten()).toEqual(['NFL'])
-    expect(body.deferredForBudget).toEqual(['NCAAF', 'NBA'])
+    expect(body.deferredForBudget).toEqual(['NBA', 'NCAAF'])
   })
 
-  it('keeps the plain rotation out of season', async () => {
+  it('gives the first slot to a sport being played once NFL is over', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-05-01T07:50:00Z') })
     await GET(new Request('https://example.test/api/cron/compute-projections') as never)
-    expect(sportsWritten()).toEqual(['NCAAF'])
+    expect(sportsWritten()).toEqual(['NBA'])
   })
 })
