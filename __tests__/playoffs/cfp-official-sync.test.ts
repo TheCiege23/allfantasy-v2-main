@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-const mocks = vi.hoisted(() => ({ prior: vi.fn(), save: vi.fn(), sweep: vi.fn(), pools: vi.fn(), series: vi.fn(), update: vi.fn(), upsert: vi.fn(), previousSchedule: vi.fn(), results: vi.fn() }))
-vi.mock("@/lib/prisma", () => ({ prisma: { playoffBracketChallenge: { findMany: mocks.pools }, playoffBracketSeries: { findMany: mocks.series }, $transaction: async (fn: any) => fn({ playoffBracketSeries: { updateMany: mocks.update }, sportsDataCache: { create: mocks.upsert } }) } }))
+const mocks = vi.hoisted(() => ({ prior: vi.fn(), save: vi.fn(), sweep: vi.fn(), pools: vi.fn(), series: vi.fn(), update: vi.fn(), upsert: vi.fn(), previousSchedule: vi.fn(), results: vi.fn(), scheduleUpdate: vi.fn() }))
+vi.mock("@/lib/prisma", () => ({ prisma: { playoffBracketChallenge: { findMany: mocks.pools }, playoffBracketSeries: { findMany: mocks.series }, $transaction: async (fn: any) => fn({ playoffBracketSeries: { updateMany: mocks.update }, sportsDataCache: { create: mocks.upsert, updateMany: mocks.scheduleUpdate } }) } }))
 vi.mock("@/lib/playoffs/cfpSeedAdmin", () => ({ saveCfpSeedsAndApply: mocks.save }))
 vi.mock("@/lib/playoffs/playoffSeeding", () => ({ applyPlayoffSeedsToChallenges: mocks.sweep }))
 vi.mock("@/lib/playoffs/cfpSeeds", async (load) => ({ ...(await load<typeof import("@/lib/playoffs/cfpSeeds")>()), readCfpSeeds: mocks.prior }))
@@ -32,6 +32,7 @@ beforeEach(() => {
   mocks.series.mockResolvedValue([])
   mocks.previousSchedule.mockResolvedValue(null)
   mocks.sweep.mockResolvedValue({ errors: [] })
+  mocks.scheduleUpdate.mockResolvedValue({ count: 1 })
   mocks.results.mockResolvedValue({ published: 0, failures: 0 })
   vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response(JSON.stringify(field), { status: 200 })))
 })
@@ -99,5 +100,75 @@ describe("official CFP field sync", () => {
     mocks.previousSchedule.mockResolvedValue({ games: [{ startsAt: "2098-12-31T00:00:00.000Z" }], enteredByUserId: "admin" })
     expect(await syncCfpOfficialField({ season: 2024, apply: true })).toMatchObject({ status: "schedule-conflict", ok: false })
     expect(mocks.upsert).not.toHaveBeenCalled()
+  })
+
+  // 2027-01-01: rain moved the Rose Bowl from Friday evening to Saturday afternoon.
+  describe("when a game is postponed", () => {
+    const ROSE = 7, OLD = "2024-12-22T01:00:00.000Z", NEW = "2024-12-22T21:00:00.000Z"
+    /** Games 1-4 were played two days ago; the quarterfinals and later rounds are still to come. */
+    const kickoff = (id: number) => id <= 4 ? "2024-12-20T01:00:00.000Z" : id === ROSE ? OLD : "2024-12-31T01:00:00.000Z"
+    const payload = (times: Record<number, string>) => ({ ...field, status: "in_progress", rounds: field.rounds.map(round => ({
+      ...round, matchups: round.matchups.map(row => ({ ...row, startDate: times[row.id] ?? kickoff(row.id) })) })) })
+    const published = (enteredByUserId: string | null = null) => ({ sport: "ncaaf", season: 2024, enteredAt: "2024-12-08T18:00:00.000Z", enteredByUserId,
+      games: Array.from({ length: 11 }, (_, i) => ({ seriesNumber: i + 1, startsAt: kickoff(i + 1), label: `CFP game ${i + 1}`, venue: "Venue TBA", location: "Location TBA" })) })
+    const roseRow = (over = {}) => ({ seriesNumber: ROSE, startsAt: new Date(OLD), status: "scheduled", homeTeamName: teams[1], awayTeamName: "", ...over })
+    const providerSays = (times: Record<number, string> = {}) =>
+      vi.mocked(fetch).mockImplementation(async () => new Response(JSON.stringify(payload(times))))
+
+    beforeEach(() => {
+      vi.setSystemTime(new Date("2024-12-21T19:15:00Z"))
+      vi.spyOn(console, "info").mockImplementation(() => {})
+      mocks.prior.mockResolvedValue({ seeds: teams })
+      mocks.previousSchedule.mockResolvedValue(published())
+      mocks.series.mockResolvedValue([roseRow()])
+    })
+    afterEach(() => { vi.mocked(console.info).mockRestore() })
+
+    const expectRefused = async () => {
+      const result = await syncCfpOfficialField({ season: 2024, apply: true })
+      expect(result).toMatchObject({ status: "schedule-conflict", ok: false })
+      expect(mocks.scheduleUpdate).not.toHaveBeenCalled()
+      expect(mocks.update).not.toHaveBeenCalled()
+      return result
+    }
+
+    it("moves the kickoff in the schedule and every pool, and still publishes the other results", async () => {
+      providerSays({ [ROSE]: NEW })
+      expect(await syncCfpOfficialField({ season: 2024, apply: true })).toMatchObject({ status: "current", ok: true })
+      const saved = mocks.scheduleUpdate.mock.calls[0][0].data.data.games
+      expect(saved.find((row: any) => row.seriesNumber === ROSE).startsAt).toBe(NEW)
+      expect(saved.filter((row: any) => row.startsAt !== kickoff(row.seriesNumber))).toHaveLength(1)
+      expect(mocks.update).toHaveBeenCalledWith({ where: { challengeId: { in: ["one"] }, seriesNumber: ROSE, startsAt: new Date(OLD) }, data: { startsAt: new Date(NEW) } })
+      expect(mocks.results).toHaveBeenCalledTimes(1)
+    })
+    it("leaves the schedule alone when no kickoff moved", async () => {
+      providerSays()
+      expect(await syncCfpOfficialField({ season: 2024, apply: true })).toMatchObject({ status: "current", ok: true })
+      expect(mocks.scheduleUpdate).not.toHaveBeenCalled()
+    })
+    it("keeps an admin's schedule, and says which game moved", async () => {
+      mocks.previousSchedule.mockResolvedValue(published("admin"))
+      providerSays({ [ROSE]: NEW })
+      expect(await expectRefused()).toMatchObject({ moved: [{ seriesNumber: ROSE, from: OLD, to: NEW }] })
+    })
+    it("refuses a move that would reopen picks after the first kickoff", async () => {
+      const later = "2024-12-23T01:00:00.000Z"
+      providerSays({ 1: later, 2: later, 3: later, 4: later })
+      await expectRefused()
+    })
+    it("refuses a move of more than a week", async () => {
+      providerSays({ [ROSE]: "2025-01-20T01:00:00.000Z" })
+      await expectRefused()
+    })
+    it("refuses to move a game that already has a final into the future", async () => {
+      mocks.series.mockResolvedValue([roseRow({ status: "final" })])
+      providerSays({ [ROSE]: NEW })
+      await expectRefused()
+    })
+    it("refuses when a pool holds a third kickoff time", async () => {
+      mocks.series.mockResolvedValue([roseRow({ startsAt: new Date("2024-12-22T05:00:00.000Z") })])
+      providerSays({ [ROSE]: NEW })
+      await expectRefused()
+    })
   })
 })

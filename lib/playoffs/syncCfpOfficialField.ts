@@ -22,6 +22,9 @@ export function parseOfficialCfpField(payload: unknown, season: number): string[
   return checked.ok ? checked.seeds : null
 }
 
+/** A postponed game moves by hours or days. Anything further is more likely bad provider data. */
+const MAX_KICKOFF_MOVE_MS = 7 * 24 * 60 * 60 * 1000
+
 export async function syncCfpOfficialField(input: { season: number; apply: boolean; now?: Date }) {
   const now = input.now ?? new Date()
   // The selection is in December. Avoid polling the paid feed throughout the regular season.
@@ -60,8 +63,21 @@ export async function syncCfpOfficialField(input: { season: number; apply: boole
   }
   if (!input.apply) return { status: "verified-preview" as const, ok: true }
   const previousSchedule = await readSingleGameSchedule("ncaaf", input.season)
-  if (previousSchedule && previousSchedule.games.some((row, i) => row.startsAt !== checkedSchedule.games[i]?.startsAt)) {
-    return { status: "schedule-conflict" as const, ok: false }
+  // A postponed game keeps its teams and its place in the bracket and only changes its kickoff,
+  // so follow the provider for a schedule this job published itself. Refusing would also stop
+  // every other game's result below. An admin's schedule is never changed.
+  const moved = (previousSchedule?.games ?? []).flatMap((row, i) => {
+    const to = checkedSchedule.games[i]?.startsAt ?? ""
+    return row.startsAt === to ? [] : [{ seriesNumber: row.seriesNumber, from: row.startsAt, to }]
+  })
+  if (previousSchedule && moved.length) {
+    const firstKickoffPassed = (rows: Array<{ startsAt: string }>) => Math.min(...rows.map(row => Date.parse(row.startsAt))) <= Date.now()
+    // Picks lock at the first kickoff. A move may never reopen them, or lock them on its own.
+    const changesLock = firstKickoffPassed(previousSchedule.games) !== firstKickoffPassed(checkedSchedule.games)
+    const tooFar = moved.some(game => Math.abs(Date.parse(game.to) - Date.parse(game.from)) > MAX_KICKOFF_MOVE_MS)
+    if (previousSchedule.enteredByUserId !== null || changesLock || tooFar) {
+      return { status: "schedule-conflict" as const, ok: false, moved }
+    }
   }
   const pools = await prisma.playoffBracketChallenge.findMany({ where: { sport: "ncaaf", seasonYear: input.season, isTestMode: false }, select: { id: true } })
   const poolIds = pools.map(pool => pool.id)
@@ -74,7 +90,9 @@ export async function syncCfpOfficialField(input: { season: number; apply: boole
     const game = checkedSchedule.games.find(item => item.seriesNumber === row.seriesNumber)
     const fixed = fixedSeeds[row.seriesNumber]
     if (fixed && (!matchesSeed(row.homeTeamName, fixed[0]) || (fixed[1] && !matchesSeed(row.awayTeamName, fixed[1])))) return true
-    return !game || (row.startsAt && row.startsAt.toISOString() !== game.startsAt) ||
+    const move = moved.find(item => item.seriesNumber === row.seriesNumber)
+    if (move && row.status === "final" && Date.parse(move.to) > Date.now()) return true
+    return !game || (row.startsAt && row.startsAt.toISOString() !== game.startsAt && row.startsAt.toISOString() !== move?.from) ||
       (!previousSchedule && (row.status !== "scheduled" || (row.startsAt && row.startsAt.getTime() <= Date.now())))
   })) return { status: "schedule-conflict" as const, ok: false }
   if (!previousSchedule && checkedSchedule.games.some(game => Date.parse(game.startsAt) <= Date.now())) {
@@ -86,8 +104,9 @@ export async function syncCfpOfficialField(input: { season: number; apply: boole
       // Create-only: never replace an admin's concurrently published schedule.
       await tx.sportsDataCache.create({ data: { cacheKey: scheduleCacheKey("ncaaf", input.season), data: record, expiresAt: new Date(Date.UTC(input.season + 3, 0, 1)) } })
     } else if (previousSchedule.enteredByUserId === null) {
-      // Keep provider bowl and venue details current without replacing an admin's schedule.
+      // Keep provider kickoff, bowl and venue details current without replacing an admin's schedule.
       const merged = previousSchedule.games.map((old, i) => ({ ...old,
+        startsAt: checkedSchedule.games[i].startsAt,
         label: checkedSchedule.games[i].label || old.label,
         venue: checkedSchedule.games[i].venue === "Venue TBA" ? old.venue : checkedSchedule.games[i].venue,
       }))
@@ -104,10 +123,14 @@ export async function syncCfpOfficialField(input: { season: number; apply: boole
       const record = { season: input.season, seeds, enteredAt: new Date().toISOString(), enteredByUserId: null }
       await tx.sportsDataCache.create({ data: { cacheKey: cfpSeedsCacheKey(input.season), data: record, expiresAt: new Date(Date.UTC(input.season + 3, 0, 1)) } })
     }
+    for (const game of moved) {
+      await tx.playoffBracketSeries.updateMany({ where: { challengeId: { in: poolIds }, seriesNumber: game.seriesNumber, startsAt: new Date(game.from) }, data: { startsAt: new Date(game.to) } })
+    }
     for (const game of checkedSchedule.games) {
       await tx.playoffBracketSeries.updateMany({ where: { challengeId: { in: poolIds }, seriesNumber: game.seriesNumber, startsAt: null, status: "scheduled" }, data: { startsAt: new Date(game.startsAt) } })
     }
   })
+  if (moved.length) console.info("[cfp-schedule] followed the provider's new kickoff", JSON.stringify(moved))
   // Retry any pools missed by a previous partial sweep; already seeded pools are idempotent.
   const sweep = await applyPlayoffSeedsToChallenges(poolIds)
   if (sweep.errors.length) return { status: "publish-failed" as const, ok: false }
