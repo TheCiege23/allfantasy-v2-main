@@ -228,7 +228,7 @@ describe('classifyDraftStatus — what the writer actually persists', () => {
   }
 
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] })
     vi.setSystemTime(new Date('2026-10-12T12:00:00Z'))
     findMany.mockReset()
     update.mockReset()
