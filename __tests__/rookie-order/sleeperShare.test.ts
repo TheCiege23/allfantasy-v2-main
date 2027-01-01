@@ -53,7 +53,7 @@ describe('Sleeper final sharing',()=>{
     h.load.mockResolvedValue({...board,share})
     h.send.mockResolvedValue({delivered:1,failed:0})
     expect(await runSleeperShareNotices(Infinity)).toEqual({sent:1,failures:[]})
-    expect(h.send).toHaveBeenCalledWith(expect.objectContaining({userIds:['commish'],actionHref:'/rookie-share/L',
+    expect(h.send).toHaveBeenCalledWith(expect.objectContaining({userIds:['commish'],actionHref:'/league/L/rookie-share',
       dedupePrefix:'rookie-sleeper-share:L:2026:ready',skipChannels:{email:true,sms:true,push:true}}))
     h.find.mockResolvedValue({...league,settings:{sleeperRookieShare:{season:2026,sharedAt:'ok'}}})
     expect(await runSleeperShareNotices(Infinity)).toEqual({sent:0,failures:[]})

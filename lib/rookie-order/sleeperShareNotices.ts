@@ -41,7 +41,7 @@ export async function runSleeperShareNotices(deadline:number) {
         title, body:board.leagueName+' · '+(season+1)+' — '+(es
           ? 'Copia el anuncio o la imagen y marca el orden como compartido después de publicarlo.'
           : 'Copy the announcement or image. After posting in Sleeper, mark it shared to stop reminders.'),
-        actionHref:'/rookie-share/'+encodeURIComponent(id),actionLabel:es?'Ver anuncio':'Review announcement',
+        actionHref:'/league/'+encodeURIComponent(id)+'/rookie-share',actionLabel:es?'Ver anuncio':'Review announcement',
         severity:'low',skipChannels:{email:true,sms:true,push:true},
         dedupePrefix:'rookie-sleeper-share:'+id+':'+season+':'+(prior??'ready'),
         meta:{season,reminder:!!prior},
