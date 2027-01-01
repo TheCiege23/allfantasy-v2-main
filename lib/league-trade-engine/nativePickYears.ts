@@ -6,13 +6,13 @@
 
 /** Seasons ahead a native pick can be traded when the league has not set one — the three-year horizon imported leagues use. */
 export const NATIVE_PICK_YEARS = 3
-/** Bounds on the commissioner's `futurePicksYearsOut`; past five years a pick has no market to speak of. */
+/** Bounds on the commissioner's `futurePicksYearsOut`. */
 export const NATIVE_PICK_YEARS_MIN = 1
-export const NATIVE_PICK_YEARS_MAX = 5
+export const NATIVE_PICK_YEARS_MAX = 3
 
 /**
  * The league's tradeable-pick horizon in seasons: `DynastyLeagueConfig.futurePicksYearsOut`, clamped
- * to [1, 5], or 3 when unset or not a number. It used to be a flat 3 whatever the commissioner chose.
+ * to [1, 3], or 3 when unset or not a number. It used to be a flat 3 whatever the commissioner chose.
  *
  * Shrinking it never loses a pick: a stored trade for a season now beyond the horizon stays in
  * `future_draft_picks` and is still applied when that season's draft is created
@@ -23,4 +23,9 @@ export function resolveNativePickYears(configured: number | null | undefined): n
   const n = Number(configured)
   if (configured == null || !Number.isFinite(n)) return NATIVE_PICK_YEARS
   return Math.min(Math.max(NATIVE_PICK_YEARS_MIN, Math.floor(n)), NATIVE_PICK_YEARS_MAX)
+}
+
+// Apply the absolute ceiling even when a next-season draft already exists.
+export function exceedsPickHorizon(season: unknown, pick: unknown): boolean {
+  return Number(season) > 0 && Number(pick) > Number(season) + NATIVE_PICK_YEARS_MAX
 }

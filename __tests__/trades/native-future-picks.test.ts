@@ -297,21 +297,21 @@ describe('the draft that uses it', () => {
  * 🛑 THE HORIZON WAS A FLAT THREE SEASONS whatever the commissioner set in `futurePicksYearsOut`.
  */
 describe('the tradeable horizon follows the league setting', () => {
-  it('clamps to 1..5 and defaults to 3', () => {
+  it('clamps to 1..3 and defaults to 3', () => {
     expect(resolveNativePickYears(undefined)).toBe(3)
     expect(resolveNativePickYears(null)).toBe(3)
     expect(resolveNativePickYears(Number.NaN)).toBe(3)
     expect(resolveNativePickYears(0)).toBe(1)
     expect(resolveNativePickYears(-2)).toBe(1)
     expect(resolveNativePickYears(2)).toBe(2)
-    expect(resolveNativePickYears(4.7)).toBe(4)
-    expect(resolveNativePickYears(5)).toBe(5)
-    expect(resolveNativePickYears(40)).toBe(5)
+    expect(resolveNativePickYears(4.7)).toBe(3)
+    expect(resolveNativePickYears(5)).toBe(3)
+    expect(resolveNativePickYears(40)).toBe(3)
   })
 
   it.each([
     [1, [2027]],
-    [5, [2027, 2028, 2029, 2030, 2031]],
+    [5, [2027, 2028, 2029]],
     [null, [2027, 2028, 2029]],
   ])('futurePicksYearsOut %s lists seasons %j', async (years, seasons) => {
     const { db } = fakeDb({ futurePicksYearsOut: years })
@@ -367,4 +367,10 @@ describe('a forfeited pick at draft time', () => {
     // Another season's forfeit is left for that season's draft.
     expect(rows.find((r) => r.id === 'row-x')!.usedInDraftSessionId).toBeUndefined()
   })
+})
+
+it('an open next-year draft cannot extend the absolute limit', async () => {
+  const { db } = fakeDb({ newest: { season: 2027, status: 'setup' }, openDraft: true, futurePicksYearsOut: 5 })
+  const inventory = await loadNativeFuturePicks('L1', db as never)
+  expect(inventory?.seasons).toEqual([2028, 2029])
 })

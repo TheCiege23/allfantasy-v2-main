@@ -87,7 +87,7 @@ export function upcomingDraftSeasons(args: {
 }): number[] {
   const open = args.status === 'pre_draft' || args.status === 'drafting'
   const start = open ? args.leagueSeason : args.leagueSeason + 1
-  const years = args.years && args.years > 0 ? args.years : 3
+  const years = args.years && args.years > 0 ? Math.min(3, args.years) : 3
   return Array.from({ length: years }, (_, i) => start + i)
 }
 

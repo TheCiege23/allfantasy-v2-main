@@ -5,7 +5,7 @@
  *
  *   - the popup states it, beside pick trading, only for a dynasty league playing on AllFantasy
  *   - the dynasty settings save publishes a "What changed" card for it, in English and Spanish
- *   - the save refuses anything the engine would clamp (outside 1-5, or not a whole number)
+ *   - the save refuses anything the engine would clamp (outside 1-3, or not a whole number)
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -84,8 +84,8 @@ beforeEach(() => {
 
 describe('the rules popup states the pick-trade horizon', () => {
   it('reads the dynasty config the trade engine reads, clamped the same way', () => {
-    expect(dynastyRulesFromConfig({ futurePicksYearsOut: 5 }).pickTradeYears).toBe(5)
-    expect(dynastyRulesFromConfig({ futurePicksYearsOut: 9 }).pickTradeYears).toBe(5)
+    expect(dynastyRulesFromConfig({ futurePicksYearsOut: 5 }).pickTradeYears).toBe(3)
+    expect(dynastyRulesFromConfig({ futurePicksYearsOut: 9 }).pickTradeYears).toBe(3)
     expect(dynastyRulesFromConfig(null).pickTradeYears).toBe(3)
   })
 
@@ -111,12 +111,12 @@ describe('the rules popup states the pick-trade horizon', () => {
 
 describe('the dynasty settings save', () => {
   it('stores the horizon and publishes a card', async () => {
-    expect((await put({ futurePicksYearsOut: 5 })).status).toBe(200)
-    expect(m.upsert).toHaveBeenCalledWith('L1', { futurePicksYearsOut: 5 })
+    expect((await put({ futurePicksYearsOut: 2 })).status).toBe(200)
+    expect(m.upsert).toHaveBeenCalledWith('L1', { futurePicksYearsOut: 2 })
     const changes = published()
-    expect(changes).toEqual([{ key: 'pickTradeYears', before: 3, after: 5 }])
-    expect(card(changes, 'en')).toContain('Picks can be traded up to 5 seasons ahead.')
-    expect(card(changes, 'es')).toContain('hasta con 5 temporadas de antelación')
+    expect(changes).toEqual([{ key: 'pickTradeYears', before: 3, after: 2 }])
+    expect(card(changes, 'en')).toContain('Picks can be traded up to 2 seasons ahead.')
+    expect(card(changes, 'es')).toContain('hasta con 2 temporadas de antelación')
   })
 
   it('an unchanged horizon publishes nothing about it', async () => {
@@ -124,7 +124,7 @@ describe('the dynasty settings save', () => {
     expect(published()).toEqual([])
   })
 
-  it.each([0, 6, 2.5, '4', true, -1])('refuses %j without saving', async (v) => {
+  it.each([0, 4, 5, 6, 2.5, '4', true, -1])('refuses %j without saving', async (v) => {
     const res = await put({ futurePicksYearsOut: v })
     expect(res.status).toBe(400)
     expect(m.upsert).not.toHaveBeenCalled()

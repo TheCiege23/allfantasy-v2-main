@@ -1,3 +1,4 @@
+import { resolveNativePickYears } from '@/lib/league-trade-engine/nativePickYears'
 import { randomInt } from 'node:crypto'
 import { pirateBaseFromSetup, PIRATE_TEAM_COUNT_OPTIONS } from '@/lib/pirate/creation'
 import { isKothCreateConcept, kothStartingBonus } from '@/lib/king-of-the-hill/creation'
@@ -1246,7 +1247,7 @@ export async function createCanonicalLeagueInTransaction(
         rookieDraftRounds: num(ds.rookieDraftRounds, dynastyFallbackRookieRounds),
         rookieDraftType: str(ds.rookieDraftType, dynastyFallbackRookieDraftType),
         divisionsEnabled: num(ds.divisionCount, 0) > 0,
-        futurePicksYearsOut: num(ds.futurePicksYearsOut, 3),
+        futurePicksYearsOut: resolveNativePickYears(num(ds.futurePicksYearsOut, 3)),
         waiverTypeRecommended: str(ds.waiverTypeRecommended, 'faab'),
         taxiSlots: taxiSlotsForCreate,
         taxiEligibilityYears: num(ds.taxiEligibilityYears, 1),
@@ -1262,7 +1263,7 @@ export async function createCanonicalLeagueInTransaction(
         rookieDraftRounds: num(ds.rookieDraftRounds, dynastyFallbackRookieRounds),
         rookieDraftType: str(ds.rookieDraftType, dynastyFallbackRookieDraftType),
         divisionsEnabled: num(ds.divisionCount, 0) > 0,
-        futurePicksYearsOut: num(ds.futurePicksYearsOut, 3),
+        futurePicksYearsOut: resolveNativePickYears(num(ds.futurePicksYearsOut, 3)),
         waiverTypeRecommended: str(ds.waiverTypeRecommended, 'faab'),
         taxiSlots: taxiSlotsForCreate,
         taxiEligibilityYears: num(ds.taxiEligibilityYears, 1),

@@ -140,22 +140,28 @@ export async function PATCH(req: NextRequest, props: { params: Promise<{ leagueI
       return resolvedRequest
     })
 
-    if (result.status === "approved") {
-      await trackDiscoveryOrphanAdoption(
-        { leagueId: params.leagueId, rosterId: result.rosterId, userId: result.userId },
-        { commissionerId, source: "orphan_adoptions_route" }
-      )
+    // The seat and listing have committed. A delivery outage must not prompt
+    // the commissioner to repeat a successful adoption.
+    const delivery = await Promise.allSettled([
+      result.status === 'approved'
+        ? trackDiscoveryOrphanAdoption(
+            { leagueId: params.leagueId, rosterId: result.rosterId, userId: result.userId },
+            { commissionerId, source: 'orphan_adoptions_route' }
+          )
+        : undefined,
+      createPlatformNotification({
+        userId: result.userId,
+        leagueId: params.leagueId,
+        type: 'orphan_team_request_resolved',
+        title: result.status === 'approved' ? 'Your open team request was approved' : 'Your open team request was declined',
+        sourceKey: 'orphan-team-resolved:' + result.id,
+        meta: { actionHref: result.status === 'approved' ? '/league/' + encodeURIComponent(params.leagueId) : '/find-league?view=open-teams' },
+      }),
+    ])
+    for (const [index, item] of delivery.entries()) {
+      if (item.status === 'rejected') console.warn('[orphan-adoption] committed but follow-up failed', index === 0 ? 'analytics' : 'notification')
     }
-
-    await createPlatformNotification({
-      userId: result.userId,
-      leagueId: params.leagueId,
-      type: 'orphan_team_request_resolved',
-      title: result.status === 'approved' ? 'Your open team request was approved' : 'Your open team request was declined',
-      sourceKey: `orphan-team-resolved:${result.id}`,
-      meta: { actionHref: result.status === 'approved' ? `/league/${encodeURIComponent(params.leagueId)}` : '/find-league?view=open-teams' },
-    })
-    return NextResponse.json({ ok: true, request: result })
+    return NextResponse.json({ ok: true, request: result, notificationFailed: delivery[1].status === 'rejected' })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to review orphan adoption request."
     const status = /not found|no longer exists/i.test(message) ? 404 : /already|no longer open|already manages|league changed/i.test(message) ? 409 : 400

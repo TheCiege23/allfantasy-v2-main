@@ -33,7 +33,7 @@ export function transaction() {
     roster: {
       findMany: vi.fn().mockResolvedValue(rosters),
       findUnique: vi.fn().mockImplementation(({ where }: { where: { id: string } }) => ({ id: where.id, platformUserId: where.id })),
-      update: vi.fn(),
+      update: vi.fn().mockImplementation(({ data }) => ({ faabRemaining: data.faabRemaining, waiverPriority: data.waiverPriority })),
     },
     leagueEntrySlot: {
       findMany: vi.fn().mockResolvedValue([{ slotNumber: 1, rosterId: 'native-roster-1' }, { slotNumber: 2, rosterId: 'native-roster-2' }]),
@@ -219,7 +219,7 @@ describe('standalone carryover of traded future picks', () => {
     const tx = transaction() as ReturnType<typeof transaction> & Record<string, any>
     const store: PickRow[] = sourceRows.map((row) => ({ ...row }))
     tx.league.findUnique.mockImplementation(({ where }: { where: { id: string } }) =>
-      where.id === 'source' ? { platform: 'sleeper', sport: 'NFL', season: 2026 } : { ...target, season: 2026, settings: { existing: true } })
+      where.id === 'source' ? { platform: 'sleeper', sport: 'NFL', season: 2026, settings: { scoringSettings: { format: 'points', rules: { rec: 1, pass_td: 4 } } } } : { ...target, season: 2026, settings: { existing: true } })
     // The carried draft is completed by the time the horizon is read, so no draft is open.
     tx.draftSession.findFirst.mockImplementation((args: { where?: { status?: unknown } }) => args?.where?.status ? null : { id: 'native-draft' })
     tx.redraftSeason = { findFirst: vi.fn().mockResolvedValue(null) }
@@ -237,6 +237,22 @@ describe('standalone carryover of traded future picks', () => {
     return { tx, store }
   }
   const carry = (tx: unknown) => carryOverImportedLeague(tx as never, { sourceLeagueId: 'source', targetLeagueId: 'native', creatorUserId: 'creator', sport: 'NFL', teamCount: 2 })
+
+  it('refuses an unreviewed dynasty import without scoring', async () => {
+    const tx = transaction()
+    tx.league.findUnique.mockImplementation(({ where }) => where.id === 'source'
+      ? { platform: 'sleeper', sport: 'NFL' }
+      : { settings: {}, isDynasty: true })
+    await expect(carry(tx)).rejects.toThrow(/Review and confirm scoring/)
+    expect(tx.roster.update).not.toHaveBeenCalled()
+  })
+
+  it('refuses a mismatched FAAB readback before writing picks', async () => {
+    const { tx } = withPicks({ platform: 'manual', leagueType: 'dynasty', isDynasty: true })
+    tx.roster.update.mockResolvedValueOnce({ faabRemaining: 0, waiverPriority: 1 })
+    await expect(carry(tx)).rejects.toThrow(/FAAB balance/)
+    expect(tx.futureDraftPick.createMany).not.toHaveBeenCalled()
+  })
 
   it('copies traded picks into the native league with roster ids remapped', async () => {
     const { tx } = withPicks({ platform: 'manual', leagueType: 'dynasty', isDynasty: true })

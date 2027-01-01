@@ -29,3 +29,8 @@ describeFullSeason('NBA dynasty full season — 10 teams (6-team bracket, two by
 describeFullSeason('NHL dynasty full season — 12 teams', { sport: 'NHL', teamCount: 12, dynasty: true }, { timeoutMs: 600_000 })
 describeFullSeason('MLB dynasty full season — 12 teams', { sport: 'MLB', teamCount: 12, dynasty: true }, { timeoutMs: 600_000 })
 describeFullSeason('MLB dynasty full season — 9 teams (odd: bye + league median)', { sport: 'MLB', teamCount: 9, dynasty: true })
+
+describeFullSeason('NFL dynasty — 13 managers, seven playoff teams', { sport: 'NFL', teamCount: 13, playoffTeams: 7, dynasty: true }, { timeoutMs: 600_000 })
+describeFullSeason('NCAAF dynasty rollover', { sport: 'NCAAF', teamCount: 8, dynasty: true }, { timeoutMs: 600_000 })
+describeFullSeason('NCAAB dynasty rollover', { sport: 'NCAAB', teamCount: 8, dynasty: true }, { timeoutMs: 600_000 })
+describeFullSeason('Soccer dynasty rollover', { sport: 'SOCCER', teamCount: 8, dynasty: true }, { timeoutMs: 600_000 })

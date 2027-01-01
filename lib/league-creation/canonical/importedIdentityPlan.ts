@@ -311,14 +311,14 @@ export async function translateImportedPlayerIds(tx: Tx, args: { leagueId?: stri
     return { supported: false, idMap, playerDetails, ambiguous, unresolved: [...sourceIds], collisions: [] }
   }
   const identities = columns.length ? await tx.playerIdentityMap.findMany({
-    where: { sport, OR: columns.map(({ column, ids }) => ({ [column]: { in: ids } }) as Prisma.PlayerIdentityMapWhereInput) },
-    select: { sleeperId: true, espnId: true, mflId: true, fleaflickerId: true, fantraxId: true, rollingInsightsId: true, cfbdId: true,
+    where: { sport, OR: columns.map(({ column, ids }) => ({ [sport === 'NBA' && column === 'sleeperId' ? 'sleeperNbaId' : column]: { in: ids } }) as Prisma.PlayerIdentityMapWhereInput) },
+    select: { sleeperNbaId: true, sleeperId: true, espnId: true, mflId: true, fleaflickerId: true, fantraxId: true, rollingInsightsId: true, cfbdId: true,
       canonicalName: true, position: true, currentTeam: true },
   }) : []
   for (const lookup of columns) {
     const requested = new Set(lookup.ids)
     for (const identity of identities) {
-      const value = identity[lookup.column]
+      const value = sport === 'NBA' && lookup.column === 'sleeperId' ? identity.sleeperNbaId : identity[lookup.column]
       if (!value || !requested.has(value)) continue
       const sourceId = rosterIdOfValue(lookup, value)
       const nativeId = nativePlayerIdFor(sport, identity)

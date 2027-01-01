@@ -107,6 +107,12 @@ export function importedProScoring(
   sport: string, rawSettings: unknown, allCategories: readonly ScoringCategory[], platform?: string | null,
 ): { categories: ScoringCategory[]; overrides: Record<string, number>; leftOut: string[] } | null {
   const settings = record(rawSettings)
+  // Preserve the reviewed, complete weight vector across the host change.
+  if (sport === 'NBA' && (settings.nativeConversion || settings.importCarryover) && settings.sleeperNbaConversionWeights) {
+    const overrides = record(settings.sleeperNbaConversionWeights) as Record<string, number>
+    const categories = [...allCategories, ...IMPORTED_NBA_CATEGORIES].filter(c => Number.isFinite(overrides[c.key]))
+    if (categories.length) return { categories, overrides, leftOut: [] }
+  }
   if (sport !== 'NBA' || hostOf(settings, platform) !== 'sleeper') return null
   // A league that moved onto AllFantasy keeps its import stamp but is scored by AllFantasy's rules from then on.
   if (settings.nativeConversion || isOfficialOnAllFantasy(settings)) return null
@@ -115,4 +121,13 @@ export function importedProScoring(
   if (!weights) return null
   const categories = [...allCategories, ...IMPORTED_NBA_CATEGORIES].filter(({ key }) => weights[key] !== undefined)
   return { categories, overrides: weights, leftOut: leftOut ?? [] }
+}
+
+/** Only carry a rulebook when every nonzero source key has a scorer. */
+export function convertibleSleeperNba(settings: unknown, categories: readonly ScoringCategory[]) {
+  const result = importedProScoring('NBA', settings, categories, 'sleeper')
+  if (!result || result.leftOut.length || !result.categories.length) return null
+  const keys = new Set(result.categories.map(c => c.key))
+  return Object.entries(result.overrides).every(([key, points]) =>
+    Number.isFinite(points) && (points === 0 || keys.has(key))) ? result.overrides : null
 }

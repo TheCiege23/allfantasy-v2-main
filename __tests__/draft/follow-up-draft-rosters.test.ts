@@ -200,3 +200,33 @@ describe('college picks join the devy section, in any sport', () => {
     expect(out.lineup_sections.devy).toEqual([])
   })
 })
+
+describe('imported and offseason roster safety', () => {
+  it.each([null, template])('keeps flat and benched rosters on retry with %j', layout => {
+    const rookies = [{playerId: 'rk', playerName: 'Rookie', position: 'RB'}]
+    for (const roster of [
+      { players: ['vet','ir','taxi','waiver'], starters: ['vet','0'], reserve: ['ir'], taxi: ['taxi'] },
+      { players: ['vet','ir','taxi','waiver'], starters: [], lineup_sections: { starters: [], bench: ['vet'], ir: [{id:'ir'}], taxi: ['taxi'] } },
+    ]) {
+      const once = addFollowUpDraftPlayers(roster, rookies, layout as never)
+      const twice = addFollowUpDraftPlayers(once, rookies, layout as never)
+      for (const state of [once, twice]) {
+        expect((state.players as string[]).slice().sort()).toEqual(['ir','rk','taxi','vet','waiver'])
+        expect(state.starters).toEqual(roster.starters.length ? ['vet'] : [])
+        expect(state.reserve).toEqual(['ir'])
+        expect(state.taxi).toEqual(['taxi'])
+        expect(state.draftPicks).toHaveLength(1)
+      }
+    }
+  })
+})
+
+it('keeps released prospects off their former team despite stale flat slot mirrors', () => {
+  const data = {
+    players: ['vet'], devy: ['released'], taxi: ['cut'], reserve: ['gone'],
+    lineup_sections: { starters: [], bench: ['vet'], ir: [], taxi: [], devy: [] },
+  }
+  const after = addFollowUpDraftPlayers(data, [{ playerId: 'new', playerName: 'New', position: 'RB' }], null)
+  expect(after.players).toEqual(['vet', 'new'])
+  expect((after.lineup_sections as { devy: unknown[] }).devy).toEqual([])
+})

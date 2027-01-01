@@ -156,7 +156,7 @@ async function wholeStoredInventory(args: {
 }): Promise<{ inventory: InventoryPick[]; rounds: number | null; complete: boolean } | 'none' | 'failed'> {
   const stored = await prisma.futureDraftPick
     .findMany({
-      where: { leagueId: args.leagueId, status: 'active', pickSeason: { gte: args.leagueSeason } },
+      where: { leagueId: args.leagueId, status: 'active', pickSeason: { gte: args.leagueSeason, lte: args.leagueSeason + 3 } },
       select: { pickSeason: true, round: true, originalRosterId: true, currentOwnerId: true },
     })
     .catch(() => null)

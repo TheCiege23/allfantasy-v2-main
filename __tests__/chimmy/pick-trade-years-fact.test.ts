@@ -42,14 +42,14 @@ beforeEach(() => {
 describe('the pick-trade horizon fact', () => {
   it('states the commissioner’s horizon as league-reported', async () => {
     const [fact] = await facts(snapshot())
-    expect(fact).toMatchObject({ value: 5, citation: { basis: 'provider_reported' } })
+    expect(fact).toMatchObject({ value: 3, citation: { basis: 'provider_reported' } })
   })
 
   it('no stored value is the engine’s default of 3, marked inferred; an out-of-range value is clamped like the engine', async () => {
     m.dynasty.mockResolvedValueOnce(null)
     expect((await facts(snapshot()))[0]).toMatchObject({ value: 3, citation: { basis: 'inferred' } })
     m.dynasty.mockResolvedValueOnce({ futurePicksYearsOut: 9 })
-    expect((await facts(snapshot()))[0]!.value).toBe(5)
+    expect((await facts(snapshot()))[0]!.value).toBe(3)
   })
 
   it('says nothing for an import, a redraft league, a league with pick trading off, or a failed read', async () => {

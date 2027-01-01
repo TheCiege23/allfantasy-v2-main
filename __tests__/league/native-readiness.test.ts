@@ -8,6 +8,7 @@ import { planImportedPlayerIdentity, translateImportedPlayerIds } from '@/lib/le
 const NOW = new Date('2027-02-01T12:00:00Z')
 
 type Opts = {
+  isDynasty?: boolean
   platform?: string
   sport?: string
   status?: string | null
@@ -40,7 +41,7 @@ function db(o: Opts = {}) {
   const platform = o.platform ?? 'sleeper'
   const sport = o.sport ?? 'NFL'
   const league = {
-    id: 'L', platform, platformLeagueId: 'p-1', season: 2026, sport, settings: o.settings ?? SLEEPER_SETTINGS, leagueType: 'redraft', taxiSlots: 0, irSlots: 0,
+    id: 'L', platform, platformLeagueId: 'p-1', season: 2026, sport, settings: o.settings ?? SLEEPER_SETTINGS, isDynasty: o.isDynasty, leagueType: 'redraft', taxiSlots: 0, irSlots: 0,
     status: o.status === undefined ? 'complete' : o.status, lifecycleState: o.lifecycleState ?? null,
     lastSyncedAt: o.lastSyncedAt === undefined ? new Date('2027-02-01T08:00:00Z') : o.lastSyncedAt,
   }
@@ -252,4 +253,11 @@ describe('the native settings a switch would write', () => {
     expect(report?.status).toBe('ready')
     expect(report?.items).toEqual([expect.objectContaining({ code: 'scoring_not_carried', severity: 'heads_up' })])
   })
+})
+
+it('blocks a dynasty with missing source rules until a commissioner saves scoring', async () => {
+  const { nfl_scoring_config: _saved, ...settings } = SLEEPER_SETTINGS
+  const report = await checkNativeReadiness(db({ settings, isDynasty: true }) as never, 'L', NOW)
+  expect(report?.status).toBe('blocked')
+  expect(report?.items).toContainEqual(expect.objectContaining({ code: 'scoring_not_carried', severity: 'blocker' }))
 })

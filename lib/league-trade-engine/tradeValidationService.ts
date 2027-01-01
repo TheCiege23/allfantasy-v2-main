@@ -1,3 +1,4 @@
+import { exceedsPickHorizon } from '@/lib/league-trade-engine/nativePickYears'
 /**
  * Validates AF league trade proposals against rosters, settings, and concept rules.
  */
@@ -225,6 +226,12 @@ export function validateTradeAssets(params: {
         return { ok: false, code: 'PICK_REF_REQUIRED', message: 'Pick trades require itemReference (pick id).' }
       }
       const from = rosterById.get(a.fromRosterId)!
+      const pickSeason = /^fdp:(\d+):/.exec(ref)?.[1] ??
+        listProposablePicks(from.playerData).find(p => p.pickId === ref)?.season ??
+        extractDraftPicksFromPlayerData(from.playerData, from.id).find(p => p.pickId === ref)?.pickYear
+      if (!isCurrentDraftPickLeague(league) && exceedsPickHorizon(league.season, pickSeason)) {
+        return { ok: false, code: 'PICK_HORIZON', message: 'Picks can only be traded three seasons ahead.' }
+      }
       /*
        * A REDRAFT league trades its current draft's picks and nothing later
        * (`redraftDraftPicks.ts`). Checked before the C2C gate below so a future pick is refused with

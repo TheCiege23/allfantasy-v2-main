@@ -100,7 +100,7 @@ export function recipeFromLeague(src: RecipeSource): TemplateRecipe {
         rookieDraftType: d.rookieDraftType === 'linear' || d.rookieDraftType === 'snake' || d.rookieDraftType === 'auction' ? d.rookieDraftType : undefined,
         taxiSlotCount: intIn(d.taxiSlots, 0, 10),
         taxiEligibilityYears: intIn(d.taxiEligibilityYears, 1, 3),
-        futurePickTradeYears: intIn(d.futurePicksYearsOut, 1, 5),
+        futurePickTradeYears: intIn(d.futurePicksYearsOut, 1, 3),
         waiverType: src.waiver?.waiverType && WAIVER.has(src.waiver.waiverType) ? (src.waiver.waiverType as DynastyRecipe['waiverType']) : undefined,
         faabBudget: intIn(src.waiver?.faabBudget, 0, MAX_FAAB_BUDGET),
       })

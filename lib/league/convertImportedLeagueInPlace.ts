@@ -1,3 +1,5 @@
+import { convertibleSleeperNba } from '@/lib/redraft/importedProScoring'
+import { NBA_CONFIG } from '@/lib/sportConfig/configs/nba'
 import { ensureGuillyConfigRow, GUILLY_SETUP_COLUMNS, planNativeGuillySetup } from '@/lib/guillotine/nativeGuillySetup'
 import { randomUUID } from 'node:crypto'
 import { readConfirmedPirateBase } from '@/lib/league/leagueConceptOptions'
@@ -340,7 +342,7 @@ async function convertInTransaction(
 
   const league = await tx.league.findUnique({
     where: { id: leagueId },
-    select: { userId: true, platform: true, platformLeagueId: true, season: true, sport: true, leagueType: true, leagueVariant: true, settings: true, syncStatus: true, playoffTeams: true, playoffStartWeek: true, irSlots: true, taxiSlots: true, status: true, lifecycleState: true, ...GUILLY_SETUP_COLUMNS },
+    select: { userId: true, platform: true, platformLeagueId: true, season: true, sport: true, leagueType: true, leagueVariant: true, isDynasty: true, settings: true, syncStatus: true, playoffTeams: true, playoffStartWeek: true, irSlots: true, taxiSlots: true, status: true, lifecycleState: true, ...GUILLY_SETUP_COLUMNS },
   })
   if (!league) refuse('League not found.')
   const sport = String(league.sport)
@@ -622,6 +624,16 @@ async function convertInTransaction(
   } : {}
   let scoring: 'converted' | 'kept_af' | 'default' = savedInAllFantasy(sportScoringStore(settings, sport)) ? 'kept_af' : 'default'
   let mlbTablesBefore: NativeConversionSnapshotV1['mlbTablesBefore']
+  if (sport === 'NBA' && league.platform === 'sleeper' &&
+      (league.isDynasty || String(league.leagueType).toLowerCase() === 'dynasty')) {
+    if (scoring !== 'kept_af') {
+      const weights = convertibleSleeperNba(settings, NBA_CONFIG.scoringCategories)
+      if (!weights) refuse('Review and save basketball scoring before switching.')
+      settingsPatch.sleeperNbaConversionWeights = weights
+      scoring = 'converted'
+    }
+    settingsPatch.sportConfig = { ...asRecord(settings.sportConfig), ...(scoring === 'converted' ? { categoryPoints: {} } : {}), gamesCountMode: 'lock_in' }
+  }
   const nflScoring = reviewedScoring(source.nflScoring, readiness.review?.scoring)
   if (scoring !== 'kept_af' && sport === 'NFL' && nflScoring) {
     Object.assign(settingsPatch, importedNflSettings(settings, nflScoring, userId))

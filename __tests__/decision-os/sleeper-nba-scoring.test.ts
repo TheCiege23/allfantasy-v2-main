@@ -240,3 +240,14 @@ describe('the screens', () => {
     expect(sportPointsBasis(ctx)).toContain('Double-double and triple-double bonuses are not projected.')
   })
 })
+
+it('keeps complete weights after a dynasty switch and refuses unknown awards', async () => {
+  const { convertibleSleeperNba, importedProScoring } = await import('@/lib/redraft/importedProScoring')
+  const categories = NBA_CONFIG.scoringCategories
+  const weights = convertibleSleeperNba(settingsOf({ pts: 2, ast: 3 }), categories)
+  expect(weights).toMatchObject({ pts: 2, ast: 3 })
+  expect(convertibleSleeperNba(settingsOf({ pts: 1, mystery: 2 }), categories)).toBeNull()
+  const settings = { nativeConversion: { conversionId: 'c' }, sleeperNbaConversionWeights: weights }
+  expect(importedProScoring('NBA', settings, categories, 'manual')?.overrides).toEqual(weights)
+  expect(buildLeagueStatScorer({ sport: 'NBA', settings, platform: 'manual' })!({ pts: 10, ast: 3 })).toBe(29)
+})

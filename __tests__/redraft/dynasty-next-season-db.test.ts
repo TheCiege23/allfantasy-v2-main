@@ -82,11 +82,13 @@ describe.runIf(enabled)('dynasty next-season shell in PostgreSQL', () => {
     const users = Array.from({ length: 4 }, () => randomUUID())
     const head = users[0]!
     await prisma.appUser.createMany({ data: users.map(id => ({ id, username: id, email: id + '@test.invalid' })) })
-    const start = (user: string | null) => {
+    const start = async (user: string | null) => {
       session.id = user
-      return POST(new NextRequest('http://localhost/api/leagues/' + leagueId + '/season/start-new', {
+      const response = await POST(new NextRequest('http://localhost/api/leagues/' + leagueId + '/season/start-new', {
         method: 'POST', body: JSON.stringify({ skipRookieDraft: true }),
       }), { params: Promise.resolve({ leagueId }) })
+      if (!response) throw new Error("Season start returned no response")
+      return response
     }
     try {
       await prisma.league.create({ data: {
@@ -174,6 +176,39 @@ describe.runIf(enabled)('dynasty next-season shell in PostgreSQL', () => {
       const active = await prisma.redraftRosterPlayer.findMany({ where: { roster: { seasonId: next!.id }, droppedAt: null }, select: { rosterId: true, playerId: true } })
       expect(active).toHaveLength(3)
       expect(active).toEqual(expect.arrayContaining([0, 1, 3].map(i => ({ rosterId: team(i === 0 ? 1 : i), playerId: players[i] }))))
+      if (mode === 'draft') {
+        // Resolve the actual slot after the pick changed hands, then exercise
+        // both persisted roster representations twice, including an empty bench.
+        const { resolvePickOwner } = await import('@/lib/live-draft-engine/PickOwnershipResolver')
+        const { finalizeRosterAssignments } = await import('@/lib/live-draft-engine/RosterAssignmentService')
+        const { syncCompletedDraftToRedraftSeason } = await import('@/lib/redraft/finalizeDraftToRedraftSeason')
+        const board = await prisma.draftSession.findFirstOrThrow({ where: { leagueId, draftModeLabel: 'rookie' } })
+        const slots = board.slotOrder as Parameters<typeof resolvePickOwner>[2]
+        const slot = slots.find(row => row.rosterId === ids[0])!.slot
+        const holder = resolvePickOwner(1, slot, slots, board.tradedPicks as unknown as Parameters<typeof resolvePickOwner>[3])
+        expect(holder?.rosterId).toBe(ids[2])
+        // Keep generic snapshots in sync with the offseason moves simulated above.
+        for (const [index, owned] of [[], [players[1], players[0]], [], [players[3]]].entries()) {
+          await prisma.roster.update({ where: { id: ids[index]! }, data: { playerData: { players: owned as string[] } } })
+        }
+        const rookie = randomUUID()
+        await prisma.draftPick.create({ data: {
+          sessionId: board.id, overall: slot, round: 1, slot, rosterId: holder!.rosterId,
+          originalRosterId: ids[0], playerId: rookie, playerName: 'Rookie', position: 'RB', sportType: 'NFL',
+        } })
+        await prisma.draftSession.update({ where: { id: board.id }, data: { status: 'completed', completedAt: new Date() } })
+        for (let pass = 0; pass < 2; pass++) {
+          await finalizeRosterAssignments(leagueId, board.id)
+          await syncCompletedDraftToRedraftSeason(leagueId)
+          const rows = await prisma.redraftRosterPlayer.findMany({
+            where: { roster: { seasonId: next!.id }, droppedAt: null }, select: { rosterId: true, playerId: true },
+          })
+          expect(rows).toHaveLength(4)
+          expect(rows).toEqual(expect.arrayContaining([...active, { rosterId: team(2), playerId: rookie }]))
+          const receiver = await prisma.roster.findUniqueOrThrow({ where: { id: holder!.rosterId } })
+          expect(receiver.playerData).toMatchObject({ players: [rookie] })
+        }
+      }
       expect(await history()).toEqual(before)
       expect(await prisma.redraftSeason.count({ where: { leagueId } })).toBe(2)
     } finally {

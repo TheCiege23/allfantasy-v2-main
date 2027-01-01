@@ -97,3 +97,12 @@ describe('carryOverImportedLeague keeps its refusal order and its exports', () =
     expect(t.playerIdentityMap.findMany).not.toHaveBeenCalled()
   })
 })
+
+it('translates Sleeper basketball through the NBA ID even if an NFL-style ID collides', async () => {
+  const { translateImportedPlayerIds } = await import('@/lib/league-creation/canonical/importedIdentityPlan')
+  const result = await translateImportedPlayerIds(tx([
+    { sleeperNbaId: '42', sleeperId: '99', rollingInsightsId: '123', position: 'PG', canonicalName: 'Right player' },
+    { sleeperNbaId: '88', sleeperId: '42', rollingInsightsId: '456', position: 'PG', canonicalName: 'Wrong player' },
+  ]), { platform: 'sleeper', sport: 'NBA', sourceIds: ['42'] })
+  expect(result.idMap.get('42')).toBe('123')
+})

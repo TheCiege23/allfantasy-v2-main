@@ -1,3 +1,4 @@
+import { exceedsPickHorizon } from '@/lib/league-trade-engine/nativePickYears'
 /**
  * The future draft picks each team of a NATIVE dynasty league holds, the one writer that moves
  * them, and the read that hands them to next season's rookie draft.
@@ -130,7 +131,7 @@ export async function loadNativeFuturePicks(leagueId: string, db: Db = prisma): 
   ])
   if (start == null || rosters.length === 0) return null
 
-  const seasons = Array.from({ length: resolveNativePickYears(dynasty?.futurePicksYearsOut) }, (_, i) => start + i)
+  const seasons = Array.from({ length: resolveNativePickYears(dynasty?.futurePicksYearsOut) }, (_, i) => start + i).filter(year => !exceedsPickHorizon(league.season, year))
   const rounds = resolveRookieDraftRounds(dynasty?.rookieDraftRounds)
   const stored = await db.futureDraftPick.findMany({
     where: { leagueId, status: 'active', pickSeason: { in: seasons } },
