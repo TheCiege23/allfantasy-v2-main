@@ -765,7 +765,7 @@ export async function GET(
             }
           }),
         ],
-        teamExternalId: externalIdByPlatformId.get(r.platformUserId) ?? null,
+        teamExternalId: teamId && teamByExternalId.has(teamId) ? teamId : externalIdByPlatformId.get(r.platformUserId) ?? null,
         ownerName: chimmyTeams.has(r.id)
           ? `${teamNameByPlatformId.get(r.platformUserId) || account?.displayName || account?.username || 'Team'} (Chimmy)`
           : teamNameByPlatformId.get(r.platformUserId) ||

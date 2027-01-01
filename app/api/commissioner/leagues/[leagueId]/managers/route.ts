@@ -1,3 +1,4 @@
+import { rosterSourceTeamId } from '@/lib/league-import/importedRosterIdentity'
 import { commissionerAccessResponse, type CommissionerNeed } from '@/lib/league/commissionerAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
@@ -47,7 +48,7 @@ export async function GET(
     }),
     prisma.roster.findMany({
       where: { leagueId },
-      select: { id: true, platformUserId: true },
+      select: { id: true, platformUserId: true, playerData: true },
     }),
   ])
   // Co-commissioners the tournament that created this league granted (no team needed). A team's own
@@ -71,8 +72,11 @@ export async function GET(
     : []
   const appUserById = new Map(appUsers.map((u) => [u.id, u]))
   const teamByExtId = new Map(teams.map((t) => [t.externalId, t]))
+  // Imported seats retain their provider team ID even after a local account claims them.
   const managers = rosters.map((r) => {
-    const team = teamByExtId.get(r.platformUserId) ?? teamByExtId.get(r.id)
+    const sourceId = rosterSourceTeamId(r.playerData)
+    const team = sourceId ? teamByExtId.get(sourceId) :
+      teamByExtId.get(r.platformUserId) ?? teamByExtId.get(r.id)
     const appUser = r.platformUserId ? appUserById.get(r.platformUserId) : null
     return {
       rosterId: r.id,
