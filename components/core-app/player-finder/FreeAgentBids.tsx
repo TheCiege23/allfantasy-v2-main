@@ -1,5 +1,6 @@
 'use client'
 
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { CoreDepthLock, FreeUntilNote } from '@/components/core-app/CoreDepthLock'
 import { lockSubjectText } from '@/lib/core-app/coreDepthLockCopy'
 import type { CoreDepthAccess } from '@/lib/core-app/coreDepthAccess'
@@ -82,6 +83,8 @@ export function FreeAgentBids({
       {!data.bidsLocked ? (
         <p className="af-pf-fa-foot">{t.foot}</p>
       ) : null}
+      {/* A bid is his FantasyCalc value turned into FAAB (`faabBidFor`), and only football leagues get one. */}
+      {data.rows.some((r) => r.bid) ? <FantasyCalcCredit style={{ marginTop: 4 }} /> : null}
     </section>
   )
 }

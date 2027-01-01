@@ -157,6 +157,8 @@ describe('FreeAgentBids section', () => {
     const claims = screen.getAllByRole('link', { name: 'Claim Dell in Sleeper' })
     expect(claims).toHaveLength(2) // KBFL and Rolling League; Flea has no verified waiver screen
     expect(claims[0]).toHaveAttribute('target', '_blank')
+    // The bid is made from his FantasyCalc value, so the section names them.
+    expect(screen.getByRole('link', { name: 'FantasyCalc' })).toBeInTheDocument()
   })
 
   it('a locked viewer sees where he is available and the claim links, and the bid behind the lock', async () => {
@@ -164,6 +166,7 @@ describe('FreeAgentBids section', () => {
     render(<FreeAgentBids data={data} playerName="Tank Dell" access={access} />)
     expect(screen.getAllByRole('link', { name: /Claim Dell in/ }).length).toBeGreaterThan(0)
     expect(screen.queryByText(/Bid ~\$/)).toBeNull()
+    expect(screen.queryByRole('link', { name: 'FantasyCalc' })).toBeNull()
     expect(screen.getByTestId('core-lock-player_depth')).toBeInTheDocument()
   })
 })

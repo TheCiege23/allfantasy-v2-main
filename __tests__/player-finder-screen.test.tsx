@@ -1112,9 +1112,27 @@ describe('Player Finder — the deeper card (Phase 1)', () => {
     expect(container.querySelector('td.af-pf-col-value .af-pf-value')).toHaveTextContent('4,210')
   })
 
+  it('puts the same value on the phone cards, with the FantasyCalc credit under them', () => {
+    const { container } = renderCore({ depth: DEPTH })
+    const cards = container.querySelector<HTMLElement>('.af-pf-cards')!
+    const values = [...cards.querySelectorAll('.af-pf-lcard .af-pf-value-inline')].map((e) => e.textContent)
+    expect(values).toEqual([' · value 4,210'])
+    // The table's own credit is hidden on a phone with the table, so this one has to be inside the cards.
+    expect(cards.querySelectorAll('[data-fantasycalc-credit] a')).toHaveLength(1)
+  })
+
+  it('has no value and no credit on the cards when no league on them has one', () => {
+    const { container } = renderCore({ depth: { ...DEPTH, leagueValues: {} } })
+    const cards = container.querySelector<HTMLElement>('.af-pf-cards')!
+    expect(cards.querySelector('.af-pf-lcard')).not.toBeNull()
+    expect(cards.querySelector('.af-pf-value-inline')).toBeNull()
+    expect(cards.querySelector('[data-fantasycalc-credit]')).toBeNull()
+  })
+
   it('has no Value column at all for a viewer without AF Pro (leagueValues null)', () => {
-    renderCore({ depth: { ...DEPTH, leagueValues: null } })
+    const { container } = renderCore({ depth: { ...DEPTH, leagueValues: null } })
     expect(screen.queryByRole('columnheader', { name: 'Value' })).toBeNull()
+    expect(container.querySelector('.af-pf-cards .af-pf-value-inline')).toBeNull()
   })
 
   it('marks each upcoming week with its matchup rank when the page passes one', () => {
