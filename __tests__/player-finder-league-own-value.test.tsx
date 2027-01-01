@@ -117,8 +117,9 @@ describe('Player Finder’s league table', () => {
     freshness: { label: '1m ago', stale: false },
     rosterCoverage: { unmatched: [] },
   } as unknown as PlayerDetail
-  const show = async (boardValues: Promise<PlayerBoardValues> | null) => {
-    const props = { query: 'Edwards', matches: [detail.player], detail, leagueCount: 2, nowIso: '2026-12-31T17:00:00.000Z', boardValues }
+  const show = async (boardValues: Promise<PlayerBoardValues> | null, rows?: unknown[]) => {
+    const shown = rows ? { ...detail, leagues: { available: true, data: rows } } : detail
+    const props = { query: 'Edwards', matches: [detail.player], detail: shown, leagueCount: 2, nowIso: '2026-12-31T17:00:00.000Z', boardValues }
     let view!: ReturnType<typeof render>
     await act(async () => { view = render(<PlayerFinder {...(props as never as React.ComponentProps<typeof PlayerFinder>)} />) })
     return view.container
@@ -137,8 +138,19 @@ describe('Player Finder’s league table', () => {
   it('shows it on the phone’s league cards too, which replace the table there', async () => {
     const c = await show(Promise.resolve(VALUE))
     const cards = c.querySelector<HTMLElement>('.af-pf-cards')!
-    expect([...cards.querySelectorAll('.af-pf-lcard-meta')].map((e) => e.querySelector('.af-pf-value-inline')?.textContent ?? null)).toEqual(['· value 7,948', null])
+    expect([...cards.querySelectorAll('.af-pf-lcard-meta')].map((e) => e.querySelector('.af-pf-value-inline')?.textContent ?? null)).toEqual([' · value 7,948', null])
     expect(cards.querySelectorAll('.af-pf-value-note')).toHaveLength(1)
+  })
+
+  it('says what the numbers count only while one of them is on screen', async () => {
+    // Nobody of his is on your teams, so the four leagues where someone else has him start folded.
+    const others = ['A', 'B', 'C', 'D'].map((id) => row(id, `League ${id}`, false))
+    const c = await show(Promise.resolve({ A: { ...VALUE.L1!, dynasty: false }, D: VALUE.L1! }), others)
+    expect(c.querySelector('.af-pf-value-note')).toBeNull()
+    const open = [...c.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === finderCopy('en').showOtherRows(4))!
+    await act(async () => { open.click() })
+    expect(cells(c)).toEqual(['7,948', '—', '—', '7,948'])
+    expect(c.querySelector('.af-pf-value-note')?.textContent).toContain('Dynasty leagues add future seasons')
   })
 
   it('draws the table before the numbers arrive', async () => {

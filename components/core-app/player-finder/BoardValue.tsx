@@ -32,13 +32,16 @@ function Filled({ values, leagueId, inline, lead }: Props) {
   return v ? <span className="af-pf-value af-num" title={t.boardValueNote([v])}>{shown(v)}</span> : <span className="af-pf-nothing">—</span>
 }
 
-/** What the numbers count, in one line under the table. Nothing when no league has a number. */
-export function BoardValueNote({ values }: { values: Promise<PlayerBoardValues> }) {
-  return <Suspense fallback={null}><Note values={values} /></Suspense>
+type NoteProps = { values: Promise<PlayerBoardValues>; /** The leagues on screen: the line is about their numbers, not a folded league's. */ leagueIds: string[] }
+
+/** What the numbers count, in one line under the leagues. Nothing when none of them has a number. */
+export function BoardValueNote(props: NoteProps) {
+  return <Suspense fallback={null}><Note {...props} /></Suspense>
 }
 
-function Note({ values }: { values: Promise<PlayerBoardValues> }) {
+function Note({ values, leagueIds }: NoteProps) {
   const t = finderCopy(useOptionalLanguage().language)
-  const all = Object.values(use(values))
+  const byLeague = use(values)
+  const all = leagueIds.flatMap((id) => byLeague[id] ?? [])
   return all.length > 0 ? <p className="af-pf-value-note">{t.boardValueNote(all)}</p> : null
 }

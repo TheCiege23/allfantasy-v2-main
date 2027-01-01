@@ -148,9 +148,12 @@ export function LeagueActionCards({
               <span className="af-chip af-pf-lcard-state" data-state={c.state}>
                 {t.state(c.state, c.owner)}
               </span>
-              {platformLabel(c.platform)}
-              {c.idle ? ` · ${page.noGameHere(c.idle)}` : proj?.[c.leagueId] ? ` · ${proj[c.leagueId]} pts` : ''}
-              {value?.(c.leagueId)}
+              {/* One item, so a long owner's name moves the whole line down and never starts it with the dot. */}
+              <span>
+                {platformLabel(c.platform)}
+                {c.idle ? ` · ${page.noGameHere(c.idle)}` : proj?.[c.leagueId] ? ` · ${proj[c.leagueId]} pts` : ''}
+                {value?.(c.leagueId)}
+              </span>
             </span>
             <Say card={c} isTeam={isTeam} />
             {c.primary ? (
