@@ -19,7 +19,7 @@ type User = {
 }
 type League = {
   avatar?: string; league_id?: string; previous_league_id?: string; draft_id?: string
-  season: string; name: string; total_rosters: number
+  season: string; name: string; total_rosters: number; status?:string
   settings: { playoff_teams: number; type: number; draft_rounds?: number }
 }
 
@@ -167,12 +167,14 @@ export function sleeperBoard({ league, rosters, users, games, history, trades, d
     rows.some(r => r.pending) ? '* Projected' : '',
   ].filter(Boolean).join('\n')
   return {
+    completed: result.phase==='final' && (count===0 ? league.status==='complete' :
+      (games??[]).some(g=>g.p===1 && !!g.w && (g.w===g.t1 || g.w===g.t2))),
     title, rows, review, chat, championshipPending, orderNotice, season, rule, nonPlayoffLabel, playoffLabel, leagueName: league.name.trim(), ownershipKnown,
     logo: league.avatar ? 'https://sleepercdn.com/avatars/' + encodeURIComponent(league.avatar) : null,
   }
 }
 
-export type SleeperBoard = ReturnType<typeof sleeperBoard>
+export type SleeperBoard = ReturnType<typeof sleeperBoard> & { share?:import('./sleeperShare').SleeperShare|null }
 
 export async function fetchSleeperBoard(id: string): Promise<SleeperBoard> {
   const response = await fetch('/api/commissioner/leagues/' + encodeURIComponent(id) + '/rookie-draft-order/sleeper',

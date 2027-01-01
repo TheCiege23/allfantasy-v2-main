@@ -586,12 +586,18 @@ export async function GET(request: Request) {
     const { runRookieOrderRoundNotices } = await import('@/lib/rookie-order/roundNoticeService')
     rookieOrderRounds = await withSyncJobRun(
       { jobName: 'cron-rookie-order-round-notices', trigger: 'cron' },
-      () => runRookieOrderRoundNotices(),
+      async () => {
+        const run = await runRookieOrderRoundNotices()
+        const { runSleeperShareNotices } = await import('@/lib/rookie-order/sleeperShareNotices')
+        const shares = await runSleeperShareNotices(Date.now()+10000)
+        run.failures.push(...shares.failures)
+        return {...run, sleeperShares:shares.sent}
+      },
       (r) => ({
         rowsRead: r.leagues,
         rowsWritten: r.announced,
         errors: r.failures.map((f) => `${f.leagueId}: ${f.error}`),
-        metadata: { refreshed: r.refreshed, notified: r.notified, posted: r.posted, skipped: r.skipped },
+        metadata: { refreshed: r.refreshed, notified: r.notified, posted: r.posted, skipped: r.skipped, sleeperShares:r.sleeperShares },
       }),
     )
   } catch (e) {

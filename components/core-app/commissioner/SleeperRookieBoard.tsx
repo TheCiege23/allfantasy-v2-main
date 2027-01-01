@@ -5,6 +5,7 @@ import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { boardHighlights, direction, fetchSleeperBoard, reviewMetrics, reviewSummary, signed, type SleeperBoard, type TeamRow } from '@/lib/rookie-order/sleeperBoard'
 import { rookieBoardPng } from './rookieBoardPng'
+import { SleeperShareCard } from './SleeperShareCard'
 import './rookie-board.css'
 
 function ShareImage({board,row}:{board:SleeperBoard;row?:TeamRow}) {
@@ -148,7 +149,8 @@ export function SleeperRookieBoard({ id, initial, asOf }: {
       setCopy('')
 
     } catch (e) {
-      setError(e instanceof Error && e.message.startsWith('Waiting') ? e.message : 'Could not refresh Sleeper.')
+      setBoard(undefined)
+      setError(e instanceof Error && /^(Waiting|This league uses|Unauthorized|League unavailable)/.test(e.message) ? e.message : 'Could not refresh Sleeper.')
     } finally {
       setBusy(false)
       loading.current = false
@@ -174,8 +176,12 @@ export function SleeperRookieBoard({ id, initial, asOf }: {
   }
 
   return <section aria-label="Rookie draft order" className="af-rookies">
+    {board?.share && <SleeperShareCard key={board.share.version} id={id} share={board.share}
+      onChange={shared=>setBoard(current=>current?.share && current.share.version===board.share?.version
+        ? {...current,share:{...current.share,shared}} : current)}/>}
+    {board?.completed && !board.share && <p role="status" style={{padding:14}}>Waiting for complete traded pick ownership before sharing the final order.</p>}
     <div className="actions">
-      {board && <><ShareImage board={board}/><button type="button" onClick={copyOrder}>{copy==='Copied'?'Text copied':'Copy text'}</button></>}
+      {board && !board.completed && <><ShareImage board={board}/><button type="button" onClick={copyOrder}>{copy==='Copied'?'Text copied':'Copy text'}</button></>}
       <button type="button" onClick={refresh} disabled={busy}>{busy?'Checking…':'Refresh'}</button>
       {copy === 'manual' && <textarea aria-label="Select and copy for Sleeper" readOnly autoFocus onFocus={e=>e.target.select()} value={board?.chat} rows={7} />}
       <span role="status">{error} {stamp && 'Updated ' + stamp + ' · '}Checks every 5 minutes while open.</span>
