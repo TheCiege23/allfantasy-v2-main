@@ -83,7 +83,7 @@ export async function loadRookieOrderInput(leagueId: string, options?: { skipMax
 /** Why a native league has no true Max PF; the order then uses points for. */
 const NATIVE_MAX_PF_UNSUPPORTED: Record<NativeMaxPfUnsupported, string> = {
   daily_lineups: 'Daily game history is incomplete; points for is used.',
-  games_count: 'Individual game data is missing or extra pitching/goalie constraints apply; points for is used.',
+  games_count: 'Individual game history is incomplete. Points for is used.',
   devy_engine: 'Official pro scoring is missing; points for is used.',
   no_scoring: 'Max PF needs the league scoring, which could not be read; points for is used.',
   no_slots: 'Max PF needs the league lineup slots, which could not be read; points for is used.',

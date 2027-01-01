@@ -13,7 +13,10 @@ import { buildBestBallSlots, buildLeagueStatScorer, leagueIsBestBall } from '@/l
 import { MLB_PITCHING_STAT_KEYS } from '@/lib/scoring-runtime/mlbStatNormalization'
 import { thresholdGames, optimalGames, type Performance } from './optimalGames'
 import { readGamesCountSetting } from '@/lib/redraft/gamesCount'
-import { playerPositions } from './nativeMaxPf'
+import { playerPositions, rosterForWeek } from './nativeMaxPf'
+import { weeklyPitcherMax } from './weeklyPitcherMax'
+import { readGamesLimits } from '@/lib/redraft/gamesLimits'
+import { subtractDayLine } from '@/lib/guillotine/byeDay'
 import { isDailyLineupScoringEnabled, dailySlotFor, loadDailyLineups, loadDailyLockStarts, daysInWindow, dayKey, daysOnRoster, lockStartOnFor, loadPlayerDailyStats } from '@/lib/redraft/dailyLineups'
 import { gamesCountActive } from '@/lib/redraft/gamesCount'
 import { leagueUsesDevyEngine } from '@/lib/devy/scoringEligibilityEngine'
@@ -113,12 +116,10 @@ export async function loadNativeMaxPf(args: {
       if (pool.length) team.current = pool.filter(p => ['active_starter','active_bench'].includes(p.bucketState)).map(p => p.playerId)
     }
   }
+  // The regular scorer uses the counted games directly in best-N and lock-in mode.
+  const limits = byGame ? null : readGamesLimits(args.league.settings, sport)
   if ((daily || byGame) && !devy && scorer) {
-    const { readGamesLimits } = await import('@/lib/redraft/gamesLimits')
-    const limits = readGamesLimits(args.league.settings, sport)
     const threshold = limits && (limits.goalieMinStarts || limits.inningsMax || limits.inningsMin || limits.pitcherStartsMax)
-    // Multiple interacting limit types cannot be evaluated as independent optimizations.
-    if (threshold && (!daily || byGame || limits?.gamesPlayedCaps)) return {kind:'unsupported',reason:'games_count'}
     const { gamesCountDb, loadWeekGameScores } = await import('@/lib/redraft/gamesCountStore')
     const { resolveDailySportWeekWindow } = await import('@/lib/season-week/dailySportSeasonStarts')
     const { ensureDailySportSeasonStart } = await import('@/lib/season-week/deriveDailySportSeasonStart')
@@ -182,6 +183,45 @@ export async function loadNativeMaxPf(args: {
         select: { playerId: true, week: true, sport: true, stats: true, fantasyPts: true },
       })
     : []
+  if (limits?.pitcherStartsMax && !devy && scorer) {
+    const { guillotineByeDayKey } = await import('@/lib/guillotine/byeDayLoad')
+    const days = await prisma.playerDailyScore.findMany({
+      where: { season: args.season, week: { in: weeks }, playerId: { in: playerIds }, sport: 'MLB' },
+      select: { playerId: true, week: true, scoringDay: true, stats: true },
+    })
+    const byPlayer = new Map<string, { day: string; stats: Record<string,number> }[]>()
+    for (const row of days) {
+      const key = row.playerId + ':' + row.week
+      const list = byPlayer.get(key) ?? []
+      list.push({day: row.scoringDay.toISOString().slice(0,10), stats: (row.stats ?? {}) as Record<string,number>})
+      byPlayer.set(key, list)
+    }
+    const weekly = new Map(stats.filter(r => r.sport === 'MLB').map(r => [r.playerId + ':' + r.week, (r.stats ?? {}) as Record<string,number>]))
+    const totals = new Map<string,number>()
+    let carried = 0, fromCurrent = 0
+    for (const week of weeks) {
+      const bye = await guillotineByeDayKey({leagueId:args.leagueId, sport, settings:args.league.settings, season:args.season, week})
+      for (const team of teams) {
+        const roster = rosterForWeek(team,week)
+        if (roster.source === 'carried') carried++
+        if (roster.source === 'current') fromCurrent++
+        const players = []
+        for (const playerId of new Set(roster.playerIds)) {
+          const key = playerId + ':' + week
+          const raw = weekly.get(key)
+          if (!raw) continue
+          const dailyRows = byPlayer.get(key) ?? []
+          if (raw.gs > dailyRows.reduce((n,d) => n + (d.stats.gs ?? 0), 0)) return {kind:'unsupported',reason:'daily_lineups'}
+          players.push({playerId, positions: playerPositions(positionOf.get(playerId)),
+            stats: subtractDayLine(raw, dailyRows.find(d => d.day === bye)?.stats),
+            days: dailyRows.filter(d => d.day !== bye)})
+        }
+        const value = weeklyPitcherMax(players, slots, limits.pitcherStartsMax, (s,id) => scorer(s,positionOf.get(id) ?? null))
+        totals.set(team.teamId, Math.round(((totals.get(team.teamId) ?? 0) + value)*100)/100)
+      }
+    }
+    return {kind:'computed',result:{weeks,maxPfByTeam:totals,carried,fromCurrent}}
+  }
   const points = new Map<string, number>()
   for (const s of stats) {
     if (String(s.sport ?? '').toUpperCase() !== (sportOf.get(s.playerId) ?? sport)) continue
