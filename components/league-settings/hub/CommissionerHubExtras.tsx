@@ -125,7 +125,7 @@ export function NativeCommissionerExtras({ leagueId }: { leagueId: string }) {
 
 /**
  * League health on the native Commissioner Hub, for EVERY format (2026-12-02): the ring, four bars and the managers to
- * check on, each with somewhere to go (hub/LeagueHealthCard). This week's jobs are in "Needs you" (hub/WeeklyJobs).
+ * check on, each with somewhere to go (hub/LeagueHealthCard). This week's jobs are in the to-do list.
  * The Decide tab keeps its own redraft panel (RedraftCommishHealth); both read the same score.
  */
 export function NativeLeagueHealth({
@@ -133,7 +133,7 @@ export function NativeLeagueHealth({
   onOpenTab,
   onOpenSettings,
 }: {
-  /** Kept for callers; the week now goes to WeeklyJobs. */
+  /** Kept for callers; the week's jobs are in the to-do list. */
   league?: Pick<UserLeague, 'currentWeek' | 'tradeDeadlineWeek'>
   leagueId: string
   onOpenTab: (tab: string) => void

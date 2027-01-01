@@ -27,6 +27,11 @@ stand.in = (name) => <Block name={name} />
 vi.mock('@/components/core-app/commissioner/CommissionerSnapshot', () => ({ CommissionerSnapshot: () => stand.in('snapshot') }))
 vi.mock('@/components/core-app/LeagueFinder', () => ({ LeagueFinder: () => stand.in('finder') }))
 vi.mock('@/components/core-app/commissioner/HubOperations', () => ({ HubOperations: ({ panel }: { panel: string }) => stand.in(panel) }))
+vi.mock('@/components/league-settings/hub/RunsItself', () => ({
+  useRunsItself: () => ({ view: undefined, reload: async () => undefined }),
+  RunsItselfDone: () => stand.in('done'),
+  RunsItselfChores: () => stand.in('chores'),
+}))
 vi.mock('@/components/core-app/commissioner/HubFoldOpener', () => ({ HubFoldOpener: () => null }))
 vi.mock('@/components/league-settings/hub/MyLeaguePreferences', async (original) => ({
   ...(await original<typeof import('@/components/league-settings/hub/MyLeaguePreferences')>()),
@@ -70,7 +75,7 @@ const CONNECTED = { kind: 'tournament', name: 'Kingdom Cup', hubHref: '/x', leag
 const cb = { onOpenEditor: vi.fn(), onRefreshCommissionerQueue: vi.fn() } as unknown as HubCallbacks
 const view = (data: HubViewData) => <LeagueSettingsHubView data={data} cb={cb} initialTab="hub" slots={{ importedCommish: <i /> }} />
 
-const EVERY_LEAGUE = ['snapshot', 'finder', 'parity', 'automationStatus', 'activity', 'integrity', 'connected']
+const EVERY_LEAGUE = ['snapshot', 'finder', 'parity', 'done', 'chores', 'activity', 'integrity', 'connected']
 const times = (names: string[], n: number) => Object.fromEntries(names.map((name) => [name, n]))
 const copies = (names: string[]) => Object.fromEntries(names.map((name) => [name, screen.queryAllByTestId(`block-${name}`).length]))
 const sameKeyWarnings = () => errors.mock.calls.filter((call) => /same key/.test(String(call[0])))
@@ -88,7 +93,7 @@ describe('every Commissioner Hub block is on the page once, however often it red
     expect(sameKeyWarnings()).toEqual([])
   })
 
-  it('a Pirate league with its Automations section open', async () => {
+  it('a Pirate league with its What runs itself section open', async () => {
     const data = makeData({ kind: 'pirate' })
     const { rerender } = render(view(data))
     const door = screen.getByTestId('hub-door-automations') as HTMLDetailsElement

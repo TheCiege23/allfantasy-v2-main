@@ -18,7 +18,6 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }))
 
-import CommissionerActionQueue from '@/components/core-app/CommissionerActionQueue'
 import { CommissionerSnapshot } from '@/components/core-app/commissioner/CommissionerSnapshot'
 import { TaskCards } from '@/components/core-app/commissioner/HubSections'
 import { Waivers } from '@/components/core-app/screens/Waivers'
@@ -43,7 +42,7 @@ describe('hubJump', () => {
     '/core/commissioner?league=L1',
     '/core/commissioner?league=L1&depth=all#ch-waivers',
     '/league/L1?view=commissioner#ch-parity',
-    '#ch-queue',
+    '#ch-tasks',
   ])('leaves %s alone', (href) => expect(hubJump(href, 'L1')).toBe(href))
 })
 
@@ -68,22 +67,6 @@ describe('in-page jumps do not go through the router', () => {
     } as unknown as CommissionerHubData} />)
     expect(link('Review claims')).toEqual({ href: '#ch-waivers', router: false })
     expect(link('Review trade')).toEqual({ href: '/league/L1/commissioner/integrity?flag=F1', router: true })
-  })
-
-  it('commissioner action queue: the same rule', async () => {
-    const task = (id: string, href: string) => ({
-      id, title: id, description: '', sourceKey: 'commissioner:' + id, status: 'open', dueAt: null,
-      createdAt: '2026-12-26T00:00:00.000Z', updatedAt: '2026-12-26T00:00:00.000Z', lastSeenAt: '2026-12-26T00:00:00.000Z',
-      relatedLinks: [{ label: 'Open', moduleId: 'settings', href }],
-    })
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ tasks: [
-      task('rollover', '/core/commissioner?league=L1#ch-rollover'), task('trade', '/league/L1/trades'),
-    ] }) })))
-    render(<CommissionerActionQueue leagueId="L1" />)
-    const links = await screen.findAllByRole('link', { name: 'Review evidence and permitted actions' })
-    expect(links.map((el) => [el.getAttribute('href'), el.hasAttribute('data-router-link')])).toEqual([
-      ['#ch-rollover', false], ['/league/L1/trades', true],
-    ])
   })
 
   it.each([['sleeper', '#af-wv-available', false], ['native', '/waiver-wire?leagueId=L1', true]] as const)(

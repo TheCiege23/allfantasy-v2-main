@@ -194,9 +194,10 @@ describe('the league page', () => {
   it('🛑 no longer draws the old imported-league Commissioner screen', () => {
     expect(src).not.toMatch(/<CommissionerOperationsWorkspace/)
   })
-  it('gives a native league the undo card, its week\u2019s jobs and league health, and an imported league its pieces', () => {
+  it('gives a native league the undo card and league health, and an imported league its pieces', () => {
     expect(src).toMatch(/nativeUndo: <NativeCommissionerExtras leagueId=\{leagueId\} \/>,/)
-    expect(src).toMatch(/weeklyJobs: <WeeklyJobs leagueId=\{leagueId\}/)
+    // This week's jobs are cards on the one to-do list (lib/core-app/commissioner/tasks.ts), not a list of their own.
+    expect(src).not.toMatch(/WeeklyJobs/)
     expect(src).toMatch(/leagueHealth: \(\s*<NativeLeagueHealth\s+league=\{selectedLeague\}\s+leagueId=\{leagueId\}\s+onOpenTab=\{onSelectTab\}\s+onOpenSettings=/)
     expect(src).toMatch(/importedCommish: <ImportedSwitchSlot leagueId=\{leagueId\} \/>,/)
     expect(src).toMatch(/importedHost: \(\s*<ImportedHostCard/)

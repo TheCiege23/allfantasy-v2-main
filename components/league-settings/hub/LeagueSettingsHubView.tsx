@@ -26,7 +26,11 @@ import { idpStarterSlotsOf } from '@/lib/idp/idpLineup'
 import { useLeagueSkinsHidden } from '@/hooks/useLeagueSkinsHidden'
 import { LEAGUE_CUSTOM_SKIN_COPY, leagueSkinSwatchStyle, type LeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 import { CommissionerLineupPolicy } from './MyLeaguePreferences'
-import { LeagueOpsEditor } from './LeagueOpsEditor'
+import { RunsItselfChores, RunsItselfDone, useRunsItself } from './RunsItself'
+import { runsItselfHeadings } from './runsItselfHeadings'
+import { TaskSettle } from '@/components/core-app/commissioner/TaskSettle'
+import { useMessages } from '@/components/i18n/useMessages'
+import type { RunsItselfView } from '@/lib/commissioner-hub/runsItself'
 import { CommissionerSnapshot } from '@/components/core-app/commissioner/CommissionerSnapshot'
 import { CommissionerAgenda } from '@/components/core-app/commissioner/CommissionerAgenda'
 import { positionLimitsSummary } from '@/lib/core-app/messages/positionLimits'
@@ -87,6 +91,8 @@ type HubLeagueSkin = { current: LeagueCustomSkin | null; art: string }
 /** `undefined` = still loading, `null` = not available for this league / viewer. */
 export type HubViewData = {
   leagueId: string
+  /** A fixture preview's "What runs itself". On the live page the section reads its own (hub/RunsItself). */
+  runsItself?: RunsItselfView
   kind: HubKind
   pirateVariant?: boolean
   /** A Pirate Keeper or Pirate Best Ball league's Pirate rules (lib/league-settings-hub buildPirateRuleGroups). */
@@ -177,8 +183,6 @@ export type HubSlots = {
   importedHost?: ReactNode
   /** The league's owner: Commissioner OS, a row of the AllFantasy card (hub/CommissionerHubExtras CommissionerOsRow). */
   commissionerOs?: ReactNode
-  /** AllFantasy league: this week's jobs, inside "Needs you" (hub/WeeklyJobs). One to-do list, not two. */
-  weeklyJobs?: ReactNode
   /** Native league: "Undo the switch to AllFantasy" while that is open (hub/CommissionerHubExtras). */
   nativeUndo?: ReactNode
   /** Every league, native or imported: League health, just after "Needs you" (hub/LeagueHealthCard). */
@@ -1304,7 +1308,7 @@ const TASK_TAG: Record<TaskCard['severity'], string> = { bad: 'Urgent', warn: 'S
  * rest on tap), and the action as a real button under it — not a dot and an "Open" pill beside a
  * paragraph (owner report, 2026-11-28).
  */
-function TaskRow({ card }: { card: TaskCard }) {
+function TaskRow({ card, leagueId }: { card: TaskCard; leagueId: string }) {
   const { t } = useT()
   const [more, setMore] = useState(false)
   const long = (card.detail?.length ?? 0) > 120
@@ -1335,6 +1339,7 @@ function TaskRow({ card }: { card: TaskCard }) {
           {card.action.label || t('Open')}
         </a>
       ) : null}
+      {card.settle ? <TaskSettle leagueId={leagueId} settle={card.settle} title={card.title} className="af-lsh-task-more" /> : null}
     </div>
   )
 }
@@ -1486,7 +1491,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
   const [doors, setDoors] = useState<ReadonlySet<HubDoorId>>(() => new Set())
   /** The managers League health lists, read with it (hub/hubHealthFetch shares the request): the list's first row. */
   const [needManagers, setNeedManagers] = useState<string[] | undefined>(undefined)
-  const [automationsOn, setAutomationsOn] = useState<number | null>(null)
+  const [opsOpen, setOpsOpen] = useState<LeagueOpsView | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const inlineCard = useContext(HubInline)?.open?.card ?? null
   const tasks = data.commissionerTasks
@@ -1497,10 +1502,10 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
    * specific changes"), in the shape of the approved Phase 3 mockup (2026-12-05):
    *
    *   1. one-off cards: connected leagues, undo the switch, waiting to join, the 5 setup decisions, switch to AllFantasy
-   *   2. "N things this week" — the one to-do list: the managers who need you (from League health), the tasks, and this
-   *      week's format jobs (hub/WeeklyJobs)
+   *   2. "N things this week" — the one to-do list: the managers who need you (from League health) and the tasks, this
+   *      week's format jobs among them (lib/core-app/commissioner/tasks.ts), then what AllFantasy did this week
    *   3. four sections, each one row until opened:
-   *      Automations · N on — the switches, a name and one line each
+   *      What runs itself · N on — every chore AllFantasy does here, with its switch (hub/RunsItself)
    *      Managers and who can run the league — League health, Member Settings, autopilot and open seats
    *      Rules and settings — schedule, waivers, draft, the format's own card, reminders, AllFantasy Commissioner,
    *        Rivalry Week, League Chimmy; for an imported league its host and the league page's tools
@@ -1519,9 +1524,10 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
   const MANAGER_OPS: readonly LeagueOpsView[] = ['autopilot', 'listing']
   const RULE_OPS: readonly LeagueOpsView[] = ['deadlines', 'integrity', 'public', 'template', 'budget', 'rollover']
   const REPORT_OPS: readonly LeagueOpsView[] = ['recap', 'disputes']
-  const recipes = data.opsData?.recipes ?? null
-  const automationsLocked = Boolean(data.opsData?.depth && !data.opsData.depth.unlocked)
   const liveTools = Boolean(cb.onRefreshCommissionerQueue)
+  /** Read once for both halves: what AllFantasy did this week, and the switches. A fixture preview brings its own. */
+  const runs = useRunsItself(data.leagueId, liveTools, data.runsItself)
+  const headings = useMessages(runsItselfHeadings)
   /** A block starts fresh when the league changes. Named, because two neighbours with one key leave copies on the page. */
   const fresh = (block: string) => `${block}:${data.leagueId}`
   const connectedTools = liveTools ? <HubOperations key={fresh('connected')} leagueId={data.leagueId} panel="connected" onUpdated={cb.onRefreshCommissionerQueue} /> : null
@@ -1654,8 +1660,8 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
                 </button>
               </div>
             ) : null}
-            {tasks ? tasks.cards.map((c) => <TaskRow key={c.id} card={c} />) : null}
-            {tasks && showAll ? tasks.overflow.map((c) => <TaskRow key={c.id} card={c} />) : null}
+            {tasks ? tasks.cards.map((c) => <TaskRow key={c.id} card={c} leagueId={data.leagueId} />) : null}
+            {tasks && showAll ? tasks.overflow.map((c) => <TaskRow key={c.id} card={c} leagueId={data.leagueId} />) : null}
             {tasks?.overflow.length && !showAll ? (
               <div className="af-lsh-row">
                 <button type="button" className="af-lsh-btn" data-size="sm" data-variant="ghost" onClick={() => setShowAll(true)}>
@@ -1665,9 +1671,13 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
             ) : null}
           </div>
         )}
-        {slots?.weeklyJobs ?? null}
         {liveTools && <HubOperations key={fresh('parity')} leagueId={data.leagueId} panel="parity" onUpdated={cb.onRefreshCommissionerQueue} />}
       </Card>
+      {liveTools || data.runsItself ? (
+        <Card id="done" title={headings.done}>
+          <RunsItselfDone key={fresh('done')} leagueId={data.leagueId} run={runs} />
+        </Card>
+      ) : null}
       {data.commissionerAgenda && <CommissionerAgenda events={data.commissionerAgenda} language={lang} />}
       {data.connected ? (
         <Card
@@ -1689,20 +1699,29 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       {data.commissionerSnapshot && <CommissionerSnapshot key={fresh('snapshot')} leagueId={data.leagueId} leagueTab {...data.commissionerSnapshot} />}
 
       <LeagueFinder mode="tools" key={fresh('finder')} onDoor={id => openDoor(id as HubDoorId)} />
-      {recipes || liveTools || piratePolicy ? (
+      {liveTools || data.runsItself || piratePolicy ? (
         <HubDoor
           id="automations"
-          title={automationsLocked || automationsOn == null ? t('Automations') : `${t('Automations')} · ${automationsOn} ${t('on')}`}
+          title={runs.view ? `${headings.runs} · ${headings.on(runs.view.on)}` : headings.runs}
           open={doors.has('automations')}
           onToggle={(o) => setDoor('automations', o)}
         >
           {piratePolicy && doors.has('automations') && <CommissionerLineupPolicy key={fresh('policy')} leagueId={data.leagueId} />}
-          {recipes && <Card id="automations" title="What runs each week" sub="Things AllFantasy does for you each week. Turn any of them off.">
-            <div className="af-lsh-card-body">
-              <LeagueOpsEditor leagueId={data.leagueId} view="automations" native={!imported} data={data.opsData ?? null} plain onOnCount={setAutomationsOn} />
-            </div>
-          </Card>}
-          {liveTools && <HubOperations key={fresh('automationStatus')} leagueId={data.leagueId} panel="automationStatus" />}
+          {liveTools || data.runsItself ? (
+            <section className="af-lsh-card" id="af-lsh-automations" aria-label={headings.runs}>
+              <RunsItselfChores
+                key={fresh('runs')}
+                run={runs}
+                onChanged={cb.onRefreshCommissionerQueue}
+                onOptions={(chore) => {
+                  if (!chore.options?.includes('#af-lsh-ops')) return false
+                  setOpsOpen('autopilot')
+                  reveal('af-lsh-ops', true)
+                  return true
+                }}
+              />
+            </section>
+          ) : null}
         </HubDoor>
       ) : null}
 
@@ -1717,7 +1736,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         {has(MANAGER_OPS) ? (
           // Keeps the `ops` id of the "League care" card it came out of, so old jump links land here.
           <Card id="ops" title="Autopilot and open seats" sub="Step in for quiet managers, and list open seats so new ones find the league.">
-            <LeagueOpsList leagueId={data.leagueId} importedFrom={data.importedFrom ?? null} data={data.opsData ?? null} only={MANAGER_OPS} />
+            <LeagueOpsList leagueId={data.leagueId} importedFrom={data.importedFrom ?? null} data={data.opsData ?? null} only={MANAGER_OPS} openView={opsOpen} />
           </Card>
         ) : null}
       </HubDoor>

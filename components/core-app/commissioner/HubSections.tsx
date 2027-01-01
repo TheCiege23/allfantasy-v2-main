@@ -11,6 +11,7 @@ import { CalendarExportButton } from './CalendarExportButton'
 import { MemberActivityList } from './MemberActivityList'
 import { DynastyHealthPanel } from './DynastyHealthPanel'
 import { SalaryCapHealthPanel } from './SalaryCapHealthPanel'
+import { TaskSettle } from './TaskSettle'
 import { hubCopy } from '@/lib/core-app/commissionerHubCopy'
 
 /**
@@ -79,7 +80,7 @@ const NAV: Array<{ id: string; label: string }> = [
   { id: 'ch-areas', label: 'League areas' },
   { id: 'ch-lineups', label: 'Lineups' },
   { id: 'ch-reports', label: 'Charts' },
-  { id: 'ch-recipes', label: 'Automations' },
+  { id: 'ch-recipes', label: 'What runs itself' },
   { id: 'ch-communities', label: 'Connections' },
   { id: 'ch-timeline', label: 'Audit log' },
 ]
@@ -106,9 +107,10 @@ const SOURCE_LABEL: Record<TaskCard['source'], string> = {
   deadline: 'Deadline',
   workspace: 'Check-up',
   review: 'Review',
+  checklist: 'This week',
 }
 
-function TaskCardView({ card, language }: { card: TaskCard; language: string }) {
+function TaskCardView({ card, language, leagueId }: { card: TaskCard; language: string; leagueId: string }) {
   const t = (english: string | null | undefined) => hubCopy(english, language)
   return (
     <li className="af-ch-task" data-severity={card.severity}>
@@ -124,6 +126,7 @@ function TaskCardView({ card, language }: { card: TaskCard; language: string }) 
         <p className="af-ch-task-detail">{t(card.detail)}</p>
       </div>
       {card.action ? <HubAnchor link={card.action} className="af-btn af-ch-task-action" language={language} /> : null}
+      {card.settle ? <TaskSettle leagueId={leagueId} settle={card.settle} title={card.title} className="af-btn af-ch-task-settle" /> : null}
     </li>
   )
 }
@@ -161,13 +164,13 @@ export function TaskCards({ data, language = 'en', recommendations }: { data: Co
         <>
           <ul className="af-ch-tasks">
             {first.map((c) => (
-              <TaskCardView key={c.id} card={c} language={language} />
+              <TaskCardView key={c.id} card={c} language={language} leagueId={data.league.id} />
             ))}
           </ul>
           {rest.length > 0 ? (
             <ul className="af-ch-tasks af-ch-tasks--wide-only">
               {rest.map((c) => (
-                <TaskCardView key={c.id} card={c} language={language} />
+                <TaskCardView key={c.id} card={c} language={language} leagueId={data.league.id} />
               ))}
             </ul>
           ) : null}
@@ -194,14 +197,14 @@ export function TaskCards({ data, language = 'en', recommendations }: { data: Co
           {rest.length > 0 ? (
             <ul className="af-ch-tasks af-ch-tasks--phone-only">
               {rest.map((c) => (
-                <TaskCardView key={c.id} card={c} language={language} />
+                <TaskCardView key={c.id} card={c} language={language} leagueId={data.league.id} />
               ))}
             </ul>
           ) : null}
           {overflow.length > 0 ? (
             <ul className="af-ch-tasks">
               {overflow.map((c) => (
-                <TaskCardView key={c.id} card={c} language={language} />
+                <TaskCardView key={c.id} card={c} language={language} leagueId={data.league.id} />
               ))}
             </ul>
           ) : null}

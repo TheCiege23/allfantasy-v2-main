@@ -50,10 +50,10 @@ describe('the editors that need server data (2026-12-02: the old screen retired 
     expect(leagueOpsViewsFor('Yahoo', null)).not.toContain('public')
   })
 
-  it('automations and public standings for every league; the template only when there is one', () => {
-    expect(leagueOpsViewsFor(null, opsExtrasOf(data()))).toEqual(['autopilot', 'automations', 'deadlines', 'integrity', 'recap', 'public', 'listing', 'disputes', 'rollover'])
+  it('public standings for every league; the template only when there is one; automations are switches of their own now', () => {
+    expect(leagueOpsViewsFor(null, opsExtrasOf(data()))).toEqual(['autopilot', 'deadlines', 'integrity', 'recap', 'public', 'listing', 'disputes', 'rollover'])
     expect(leagueOpsViewsFor('Sleeper', opsExtrasOf(data({ formatTemplate: { key: 'redraft' } as unknown as LeagueOpsData['formatTemplate'] }))))
-      .toEqual(['automations', 'deadlines', 'integrity', 'recap', 'public', 'template', 'listing', 'disputes'])
+      .toEqual(['deadlines', 'integrity', 'recap', 'public', 'template', 'listing', 'disputes'])
   })
 
   it('the waiver budget only where the host records none (settable here)', () => {
@@ -88,12 +88,12 @@ describe('the card', () => {
 
   it('the editor draws the same components the old screen did', () => {
     const src = readFileSync(resolve(__dirname, '../../components/league-settings/hub/LeagueOpsEditor.tsx'), 'utf8')
-    expect(src).toMatch(/<AutomationRecipes leagueId=\{leagueId\} recipes=\{data\.recipes\} plain=\{plain\} onOnCount=\{onOnCount\} \/>/)
-    expect(src).toMatch(/<CoreDepthLock\s+access=\{locked\}\s+showExample\s+what=\{lockSubjectText\('Automations', language\)\}\s+benefit=\{[^}]+\}\s+lang=\{language\}\s*\/>/)
+    // The switches and what they did are one section of their own now (hub/RunsItself, 2026-12-31), not an editor here.
+    expect(src).not.toMatch(/AutomationRecipes|AutomationOverview/)
     expect(src).toMatch(/<PublishStandingsToggle leagueId=\{leagueId\} enabled=\{data\.publicStandings\.enabled\} url=\{data\.publicStandings\.url\} \/>/)
     expect(src).toMatch(/<FormatTemplateControl leagueId=\{leagueId\} template=\{data\.formatTemplate\} \/>/)
     expect(src).toMatch(/<WaiverBudgetControl leagueId=\{leagueId\} initial=\{data\.waiverBudget\.value\} \/>/)
-    for (const c of ['AutomationOverview', 'OffseasonCalendar', 'NativeAutoSubsCommissioner', 'InactiveManagerCommissioner', 'FillEmptyStarters', 'EliminatedLineups', 'IrAutoMove', 'OrphanAuction', 'DeadlineAutopilot', 'LineupIntegrity', 'WeeklyRecapReview', 'FindLeagueListingCard', 'ExternalListingCard', 'DisputeDesk', 'RolloverWizard']) {
+    for (const c of ['OffseasonCalendar', 'NativeAutoSubsCommissioner', 'InactiveManagerCommissioner', 'FillEmptyStarters', 'EliminatedLineups', 'IrAutoMove', 'OrphanAuction', 'DeadlineAutopilot', 'LineupIntegrity', 'WeeklyRecapReview', 'FindLeagueListingCard', 'ExternalListingCard', 'DisputeDesk', 'RolloverWizard']) {
       expect(src, c).toMatch(new RegExp(`<${c} leagueId=\\{leagueId\\} />`))
     }
   })

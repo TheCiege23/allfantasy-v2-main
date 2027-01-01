@@ -30,7 +30,7 @@ import './league-settings-hub.css'
  * Same reads, same score as the Decide tab's RedraftCommishHealth, so the two cannot disagree:
  *   /api/commissioner/leagues/:id/health-summary   score, sub-scores, managers to check, `source`
  *
- * This week's jobs moved to the hub's "Needs you" card (hub/WeeklyJobs, 2026-12-02), so there is one to-do list;
+ * This week's jobs moved to the hub's to-do list (lib/core-app/commissioner/tasks, 2026-12-02), so there is one to-do list;
  * this card only measures the league.
  *
  * Every problem has somewhere to go: a manager with empty starters gets "Set their lineup" (the hub's own lineup

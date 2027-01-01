@@ -1,7 +1,7 @@
 'use client'
 
-import { useState } from 'react'
-import { CalendarClock, ChevronRight, Coins, Gavel, Globe, LayoutTemplate, Megaphone, RefreshCw, ShieldCheck, Sparkles, UserPlus, Zap, type LucideIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { CalendarClock, ChevronRight, Coins, Gavel, Globe, LayoutTemplate, Megaphone, RefreshCw, ShieldCheck, UserPlus, Zap, type LucideIcon } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
 import { leagueOpsViewsFor, opsExtrasOf, type LeagueOpsData, type LeagueOpsView } from '@/lib/league-settings-home/leagueOpsViews'
@@ -15,7 +15,6 @@ import { LeagueOpsEditor } from './LeagueOpsEditor'
  */
 const ROWS: Record<LeagueOpsView, { label: string; description: string; icon: LucideIcon }> = {
   autopilot: { label: 'Lineup and roster autopilot', description: 'Auto-subs, inactive managers, IR moves, empty starters and orphan teams.', icon: Zap },
-  automations: { label: 'Automations', description: 'Weekly posts and reminders AllFantasy sends for you.', icon: Sparkles },
   budget: { label: 'Waiver budget', description: 'The FAAB budget trades are graded against; your host does not record it.', icon: Coins },
   public: { label: 'Public standings', description: 'A public page of this league’s standings, to share.', icon: Globe },
   template: { label: 'Format template', description: 'The format your settings follow, and what changing it would do.', icon: LayoutTemplate },
@@ -32,6 +31,7 @@ export function LeagueOpsList({
   importedFrom,
   data = null,
   only,
+  openView = null,
   testId = 'hub-league-ops',
 }: {
   leagueId: string
@@ -39,11 +39,16 @@ export function LeagueOpsList({
   data?: LeagueOpsData | null
   /** Just these rows, in the list's own order: the Hub splits them across its sections (2026-12-05). */
   only?: readonly LeagueOpsView[]
+  /** Opens this row when it is set: "More choices" on a chore in "What runs itself". */
+  openView?: LeagueOpsView | null
   testId?: string
 }) {
   const { language } = useOptionalLanguage()
   const t = (s: string) => hubText(language, s, null)
   const [open, setOpen] = useState<LeagueOpsView | null>(null)
+  useEffect(() => {
+    if (openView) setOpen(openView)
+  }, [openView])
   return (
     <div className="af-lsh-list" data-variant="nav" data-testid={testId}>
       {leagueOpsViewsFor(importedFrom, opsExtrasOf(data)).filter((v) => !only || only.includes(v)).map((v) => {

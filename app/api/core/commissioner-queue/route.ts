@@ -13,8 +13,9 @@ async function handle(req:Request){
   // Reading the queue is any commissioner's; changing it is league setup (lib/league/commissionerAccess.ts).
   if(!await canCommissionerAct(leagueId,userId,req.method==='GET'?'view':'league'))return NextResponse.json({error:'Commissioner only'},{status:403})
   if(req.method==='GET'){
-    await reconcileLeagueTasks(leagueId)
-    return NextResponse.json({tasks:(await readLeagueTasks(leagueId)).filter(t=>t.sourceKey.startsWith('operational:')||t.sourceKey.startsWith('weekly:')),checkedAt:new Date().toISOString()},{headers:{'Cache-Control':'private, no-store'}})
+    // `changed`: this check opened, reworded or closed something, so a page that drew its list first should read it again.
+    const seen=await reconcileLeagueTasks(leagueId)
+    return NextResponse.json({changed:Boolean(seen&&seen.opened+seen.changed+seen.autoResolved>0),tasks:(await readLeagueTasks(leagueId)).filter(t=>t.sourceKey.startsWith('operational:')||t.sourceKey.startsWith('weekly:')),checkedAt:new Date().toISOString()},{headers:{'Cache-Control':'private, no-store'}})
   }
   let body:Record<string,unknown>
   try{body=await req.json()}catch{return NextResponse.json({error:'Invalid JSON'},{status:400})}

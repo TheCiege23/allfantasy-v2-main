@@ -207,86 +207,6 @@
   align-items: start;
 }
 
-/* ── Queue ───────────────────────────────────────────────────────────── */
-
-.af-ch-queue {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-.af-ch-queue-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 13px 14px;
-  border-radius: 12px;
-  background: var(--surface2);
-  border: 1px solid var(--line);
-}
-.af-ch-queue-row[data-severity='bad'] {
-  border-color: var(--bad-soft);
-}
-.af-ch-queue-row[data-severity='warn'] {
-  border-color: var(--warn-soft);
-}
-.af-ch-queue-mark {
-  width: 28px;
-  height: 28px;
-  flex: none;
-  border-radius: 9px;
-  display: grid;
-  place-items: center;
-  background: var(--chip);
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 800;
-}
-.af-ch-queue-row[data-severity='bad'] .af-ch-queue-mark {
-  background: var(--bad-soft);
-  color: var(--bad);
-}
-.af-ch-queue-row[data-severity='warn'] .af-ch-queue-mark {
-  background: var(--warn-soft);
-  color: var(--warn);
-}
-.af-ch-queue-text {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.af-ch-queue-title {
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-}
-.af-ch-queue-detail {
-  font-size: 11.5px;
-  line-height: 1.4;
-  color: var(--muted);
-}
-/*
- * ⚠ `.af-core`-PREFIXED ON PURPOSE. `.af-core .af-btn` in af-core.css is
- * specificity (0,2,0) and sets `min-height: 36px`; a bare `.af-ch-queue-action`
- * is (0,1,0) and loses regardless of source order, which silently dropped this
- * button below the 44px touch floor. Same trap as the nav item's active border.
- */
-.af-core .af-btn.af-ch-queue-action {
-  flex: none;
-  /* 44px so the queue is operable on a phone, where a commissioner is most
-     likely to be reading it. */
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 14px;
-  font-size: 12px;
-  white-space: nowrap;
-}
-
 /* ── Settings ────────────────────────────────────────────────────────── */
 
 .af-ch-settings {
@@ -473,19 +393,6 @@
   }
   .af-ch-tiles {
     grid-template-columns: minmax(0, 1fr);
-  }
-  /*
-   * The queue row's action sat beside a two-line block of text at 390px and
-   * squeezed the title to a couple of words. Stacked, the button spans the row
-   * and stays a comfortable target.
-   */
-  .af-ch-queue-row {
-    flex-wrap: wrap;
-  }
-  .af-core .af-ch-queue-action {
-    width: 100%;
-    justify-content: center;
-    margin-left: 40px;
   }
   .af-ch-settings li {
     flex-direction: column;
@@ -3310,3 +3217,18 @@ html:not([data-mode="light"]) .af-ch-cap-card {
   font-weight: 600;
   color: var(--accent);
 }
+
+/* "What runs itself" on this screen (commissioner/RunsItselfPanel.tsx): the league page's card, then its fold. */
+.af-ch-runs { display: flex; flex-direction: column; gap: 8px; }
+.af-core .af-ch-runs .af-ch-fold-body { padding: 0; }
+/* Done or Hide on a to-do card (commissioner/TaskSettle.tsx), and the Undo it turns into. */
+.af-task-settle { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; color: var(--text2); }
+.af-core .af-btn.af-ch-task-settle { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 14px; font-size: 13px; background: transparent; color: var(--text2); }
+.af-ch-task > .af-task-settle { align-self: center; justify-content: center; }
+@media (min-width: 721px) {
+  .af-ch-tasks-section .af-ch-task { column-gap: 14px; }
+  .af-ch-tasks-section .af-ch-task-action { margin-block: auto; }
+  .af-ch-tasks-section .af-ch-task > .af-task-settle { grid-row: 1; grid-column: 4; }
+}
+.af-ch-tasks-section .af-ch-section-note { font-size: 12px; }
+.af-ch-tasks-section .af-ch-operations > summary { min-height: 44px; align-content: center; }

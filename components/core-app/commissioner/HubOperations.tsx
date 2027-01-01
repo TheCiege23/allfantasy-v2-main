@@ -6,7 +6,6 @@ import { useRouter } from 'next/navigation'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import type { IntegrityCoverage } from '@/lib/integrity/coverage'
 import type { YahooArchiveCursor } from '@/lib/integrity/scanImportedTrades'
-import type { readCommissionerAutomationStatus } from '@/lib/core-app/commissioner/automationStatus'
 import { CommissionerValueComparison } from './CommissionerValueComparison'
 import type { readActivityCalendar } from '@/lib/core-app/commissioner/activityCalendarReads'
 import { commissionerHubHref } from '@/lib/core-app/commissioner/hubLinks'
@@ -15,16 +14,15 @@ import type { readParityPositionReplay, readParityWorkflow } from '@/lib/core-ap
 import { AdvancementPanel } from '@/app/tournament-hub/[tournamentId]/AdvancementPanel'
 import { ZombieUniverseRenewalPanel } from '@/components/zombie/ZombieUniverseRenewalPanel'
 
-type Panel = 'activity' | 'connected' | 'parity' | 'integrity' | 'automationStatus'
+type Panel = 'activity' | 'connected' | 'parity' | 'integrity'
 type Panels = {
   activity: NonNullable<Awaited<ReturnType<typeof readActivityCalendar>>> & { canEditPolicy?: boolean; canRecordContact?: boolean }
   connected: NonNullable<Awaited<ReturnType<typeof readConnectedWorkspace>>>
   parity: NonNullable<Awaited<ReturnType<typeof readParityWorkflow>>>
-  automationStatus: Awaited<ReturnType<typeof readCommissionerAutomationStatus>>
   integrity: { supported: boolean; lastScanAt?: string | null; coverage?: IntegrityCoverage | null; yahooArchive?: boolean }
 }
-const LABELS = { activity: 'Activity calendar', connected: 'Connected leagues', parity: 'Improve competitive balance', integrity: 'Transaction patterns', automationStatus: 'Automation status' } as const
-const PANEL_IDS: Record<Panel, string> = { activity: 'ch-activity-calendar', connected: 'ch-connected-leagues', parity: 'ch-parity', integrity: 'ch-transaction-patterns', automationStatus: 'ch-automation-status' }
+const LABELS = { activity: 'Activity calendar', connected: 'Connected leagues', parity: 'Improve competitive balance', integrity: 'Transaction patterns' } as const
+const PANEL_IDS: Record<Panel, string> = { activity: 'ch-activity-calendar', connected: 'ch-connected-leagues', parity: 'ch-parity', integrity: 'ch-transaction-patterns' }
 const DECISIONS = { waiting: 'Approved. Applies before the target season starts.', poll: 'Voting is open in league chat.', declined: 'The league keeps its current rule this season.', applied: 'The league median game is enabled.', expired: 'The target season already began or the rule can no longer apply.' }
 
 export function HubOperations<P extends Panel>({ leagueId, panel, onUpdated }: { leagueId: string; panel: P; onUpdated?: () => void }) {
@@ -104,28 +102,6 @@ export function HubOperations<P extends Panel>({ leagueId, panel, onUpdated }: {
   else if (data && panel === 'connected') content = <Connections data={data as Panels['connected']} busy={busy} endpoint={endpoint} act={act} />
   else if (data && panel === 'parity') content = <Parity data={data as Panels['parity']} busy={busy} act={(action, id) => void act({ action, id })}
     selectReplay={(id) => { setData(null); setReplayId(id) }} />
-  else if (data && panel === 'automationStatus') {
-    const names: Record<string, string> = { parity: 'League rule settlement', storylines: 'Storyline auto-post', integrity: 'Integrity scan' }
-    const statuses: Record<string, string> = { success: 'Complete', partial: 'Needs attention', failed: 'Failed', running: 'Running' }
-    const { scheduler, parity, storylines, integrity } = data as Panels['automationStatus']
-    const date = (value: Date | string) => <time dateTime={String(value)}>{new Date(value).toLocaleString(getAppIntlLocale())}</time>
-    content = <>
-      <ul>
-        <li><strong>Rule decisions</strong> · {parity ? <>{parity.state === 'applied' ? 'Rule change applied.' : DECISIONS[parity.state]} {parity.season}{parity.state === 'poll' && parity.closesAt && <> · Closes {date(parity.closesAt)}</>}</> : 'No decision recorded for this league'}</li>
-        <li><strong>Storylines</strong> · {storylines.paused ? 'Paused across AllFantasy' : storylines.weekly && storylines.offseason
-          ? 'Weekly and offseason on' : storylines.weekly ? 'Weekly on' : storylines.offseason ? 'Offseason on' : 'Auto-post off'}
-          {storylines.lastPost ? <> · Last posted {date(storylines.lastPost.createdAt)}</> : ' · No automatic post yet'}</li>
-        <li><strong>Transaction patterns</strong> · {integrity.enabled ? 'Monitoring on' : 'Monitoring off'}
-          {integrity.lastScan ? <> · Last scanned {date(integrity.lastScan)}{integrity.newFlags != null && <> · {integrity.newFlags} new flags</>}</> : ' · No scan recorded yet'}</li>
-      </ul>
-      <details><summary>Platform scheduler</summary>
-        <ul>{scheduler.map(({ phase, last }) => <li key={phase}>
-          <strong>{names[phase] ?? phase}</strong> · {last ? <>{statuses[last.status] ?? last.status} · {date(last.completedAt ?? last.startedAt)}
-            {last.budgetStopped && ' · More work queued for a later run'}</> : 'No run recorded'}
-        </li>)}</ul>
-      </details>
-    </>
-  }
   else if (data && panel === 'integrity') {
     const { coverage, supported, lastScanAt, yahooArchive } = data as Panels['integrity']
     const labels = { unsupported: 'Unavailable for this data source', disabled: 'Monitoring off', never_scanned: 'Waiting for a first scan', scanned: 'Scan recorded' }

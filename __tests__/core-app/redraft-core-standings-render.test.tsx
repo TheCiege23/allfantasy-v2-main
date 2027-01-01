@@ -26,7 +26,6 @@ vi.mock('@/components/core-app/commissioner/HubReports', () => ({
 }))
 vi.mock('@/components/commish/BroadcastModal', () => ({ default: () => null }))
 vi.mock('@/components/core-app/commissioner/GuidedWorkflows', () => ({ GuidedWorkflows: () => null }))
-vi.mock('@/components/core-app/commissioner/AutomationRecipes', () => ({ AutomationRecipes: () => null }))
 vi.mock('@/components/core-app/PublishStandingsToggle', () => ({ PublishStandingsToggle: () => null }))
 
 import { StandingsBoardView } from '@/components/core-app/standings/StandingsBoardView'

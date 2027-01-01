@@ -187,7 +187,7 @@ export const commissionerScreensMessages = defineMessages({
     coverageGap: 'A team without a snapshot has no score that week.',
 
     // WeeklyRecapReview
-    recapErrChimmyQuiet: 'Chimmy is switched off for this league, so the recap cannot post. Turn Chimmy back on under Automations.',
+    recapErrChimmyQuiet: 'Chimmy is switched off for this league, so the recap cannot post. Turn Chimmy back on under What runs itself.',
     recapErrAlreadyPosted: 'This week’s recap is already in league chat.',
     recapErrNotPending: 'This recap was already posted or discarded.',
     recapErrTextRequired: 'The recap cannot be empty. Discard it instead.',
@@ -397,7 +397,7 @@ export const commissionerScreensMessages = defineMessages({
     coverageGap: 'Un equipo sin captura no tiene puntaje esa semana.',
 
     // WeeklyRecapReview
-    recapErrChimmyQuiet: 'Chimmy está apagado en esta liga, así que el resumen no puede publicarse. Vuelve a activarlo en Automatizaciones.',
+    recapErrChimmyQuiet: 'Chimmy está apagado en esta liga, así que el resumen no puede publicarse. Vuelve a activarlo en «Lo que funciona solo».',
     recapErrAlreadyPosted: 'El resumen de esta semana ya está en el chat de la liga.',
     recapErrNotPending: 'Este resumen ya se publicó o se descartó.',
     recapErrTextRequired: 'El resumen no puede quedar vacío. Descártalo.',
