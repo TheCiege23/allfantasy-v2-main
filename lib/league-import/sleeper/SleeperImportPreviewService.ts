@@ -50,7 +50,7 @@ export async function getSleeperImportPreview(args: {
     try {
       const { prisma } = await import('@/lib/prisma')
       const { readSleeperHistoryHealth } = await import('./historyHealth')
-      const { readHistoryProof, weekMatches, tradesMatch } = await import('./SleeperHistoryVerification')
+      const { readHistoryProof, weekMatches, rosterHistoryMatches, tradesMatch } = await import('./SleeperHistoryVerification')
       const existing = await prisma.league.findFirst({
         where: { userId: args.userId, platform: 'sleeper', platformLeagueId: args.sourceId, sport: 'NFL', season: Number(normalized.league.season) },
         select: { id: true, settings: true },
@@ -63,15 +63,21 @@ export async function getSleeperImportPreview(args: {
         const chain = [...seasons].map(([id, year]) => rows.find(r => r.ext === id && r.season === year))
         const lineups = rows.reduce((n, r) => n + (r.players ?? 0), 0)
         const trades = rows.reduce((n, r) => n + (r.trades ?? 0), 0)
-        if (chain.length === rows.length && chain.every(r => r && weekMatches(r, r.ext) && !r.weeks?.issues?.length &&
-          tradesMatch(r, r.ext) && r.proof?.unresolved === 0) &&
-          lineups === health.coverage.verifiedLineups && trades === health.coverage.verifiedTradeIds) {
+        if (chain.length === rows.length && chain.every(Boolean)) {
           const coverage = { ...normalized.coverage }
-          for (const key of ['historicalRosterSnapshots', 'tradeHistory'] as const) {
-            if (coverage[key].pendingHistory) coverage[key] = {
-              state: 'full', count: key === 'tradeHistory' ? trades : lineups,
-              note: 'Verified against the saved Sleeper archive.',
-            }
+          const live = ['in_season', 'post_season'].includes(normalized.league.status ?? '')
+          // A changing championship score does not change the archived roster. Keep
+          // full week verification for past seasons and for season finalization.
+          const rosterOk = lineups === health.coverage.verifiedLineups && chain.every(r =>
+            r && !r.weeks?.issues?.length && (live && r.ext === args.sourceId
+              ? rosterHistoryMatches(r, r.ext) : weekMatches(r, r.ext)))
+          const tradesOk = trades === health.coverage.verifiedTradeIds &&
+            chain.every(r => r && tradesMatch(r, r.ext) && r.proof?.unresolved === 0)
+          if (rosterOk && coverage.historicalRosterSnapshots.pendingHistory) {
+            coverage.historicalRosterSnapshots = { state: 'full', count: lineups, note: 'Saved Sleeper lineups verified.' }
+          }
+          if (tradesOk && coverage.tradeHistory.pendingHistory) {
+            coverage.tradeHistory = { state: 'full', count: trades, note: 'Saved Sleeper trades verified.' }
           }
           return { success: true, preview: buildImportedLeaguePreview({ ...normalized, coverage }), canonical: out.canonicalPreview }
         }

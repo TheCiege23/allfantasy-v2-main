@@ -34,3 +34,15 @@ describe('connected Sleeper dynasty', () => {
     await expect(copyImportedHistory(tx as never,'source','target',new Map())).rejects.toThrow(/did not reconcile/)
   })
 })
+
+it('distinguishes a live score correction from a changed lineup or missing roster', async () => {
+  const { rosterHistoryMatches, weekMatches } = await import('@/lib/league-import/sleeper/SleeperHistoryVerification')
+  const row = { ext: 'active', hp: 'players', hl: 'lineup', hs: 'current',
+    weeks: { id: 'active', hp: 'players', hl: 'lineup', hs: 'previous' } }
+  expect(weekMatches(row as never, 'active')).toBe(false)
+  expect(rosterHistoryMatches(row as never, 'active')).toBe(true)
+  expect(rosterHistoryMatches({ ...row, hl: 'changed' } as never, 'active')).toBe(false)
+  expect(rosterHistoryMatches({ ...row, hp: 'changed' } as never, 'active')).toBe(false)
+  expect(rosterHistoryMatches(row as never, 'other')).toBe(false)
+  expect(rosterHistoryMatches(undefined, 'active')).toBe(false)
+})

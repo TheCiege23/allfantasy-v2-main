@@ -15,9 +15,12 @@ type ProofRow = {
   proof: { standingHash: string; managerHash: string; id: string; ht: string; ha: string; teams: number; unresolved: number } | null
 }
 
+export function rosterHistoryMatches(row: ProofRow | undefined, id: string) {
+  return !!row && row.ext === id && row.weeks?.id === id && row.hp === row.weeks.hp && row.hl === row.weeks.hl
+}
+
 export function weekMatches(row: ProofRow | undefined, id: string) {
-  return !!row && row.ext === id && row.weeks?.id === id && row.hs === row.weeks.hs &&
-    row.hp === row.weeks.hp && row.hl === row.weeks.hl
+  return rosterHistoryMatches(row, id) && row?.hs === row?.weeks?.hs
 }
 
 export function tradesMatch(row: ProofRow | undefined, id: string) {
