@@ -314,7 +314,16 @@ export type LeagueHomeData = {
       /** One line: who the grade favours, or why there is no grade. */
       gradeLine?: string | null
     }>
-  >
+    /** The trade check broke, so this list may be missing one. Say so wherever the list is shown. */
+  > & { tradesUnknown?: boolean }
+  /**
+   * `buzz` with the trades in it, once they have been checked (2026-12-31).
+   *
+   * ⚠ `buzz` ABOVE HOLDS WAIVERS AND ROSTER MOVES ONLY WHEN THIS IS SET, and says nothing about trades.
+   * Checking them asks the platform and took 3 to 12 seconds, and the whole page used to wait for it. It
+   * never rejects. Absent means there is nothing to wait for (the demo, a fixture): show `buzz` as it is.
+   */
+  buzzWithTrades?: Promise<LeagueHomeData['buzz']>
   /**
    * Every game in the league this week.
    *
@@ -508,7 +517,14 @@ export async function getLeagueHomeData(
    * a handler, which is why every early read goes through it.
    */
   const timer = createRenderTimer('league-home')
-  const recentTradesRead: Promise<RecentTrade[]> = timer.time('trades', (async () => {
+  /*
+   * ⚠ THE TRADES ARE STARTED HERE AND NEVER AWAITED (2026-12-31). They ask the platform for all 18 weeks, up to
+   * twice, and most leagues first rebuild their whole trade history, so they were the longest wait on all 13 slow
+   * opens logged on 2026-12-30 and 31. The page is sent without them and `buzzWithTrades` follows. Their time is
+   * on its own line: `league-home` is what a person waits for, `league-home-trades` is what this list waits for.
+   */
+  const tradesTimer = createRenderTimer('league-home-trades')
+  const recentTradesRead: Promise<RecentTrade[]> = tradesTimer.time('trades', (async () => {
     let recentTrades = await getRecentTrades(
       [{
         id: league.id,
@@ -578,6 +594,8 @@ export async function getLeagueHomeData(
     }
     return recentTrades
   })())
+  const tradesDone = () => tradesTimer.done({ platform: String(league.platform ?? ''), preSeason })
+  recentTradesRead.then(tradesDone, tradesDone)
   const activityRead = timer.time('activity', getLeagueActivity({
     leagueId: league.id,
     platformLeagueId: league.platformLeagueId,
@@ -691,9 +709,8 @@ export async function getLeagueHomeData(
   const currentWeek = fantraxPeriod ?? savedWeek
   const finalBefore = fantraxPeriod != null && savedWeek != null ? Math.min(savedWeek, fantraxPeriod) : currentWeek
   const powerBoard = await powerBoardRead
-  const recentTrades = await recentTradesRead
 
-  const buzzRows = recentTrades.map((t) => ({
+  const buzzRowsOf = (recentTrades: RecentTrade[]) => recentTrades.map((t) => ({
     id: t.id,
     actor: t.sides.map((sd) => sd.teamName || sd.managerName).join(' ⇄ '),
     text: t.sides
@@ -1103,6 +1120,16 @@ export async function getLeagueHomeData(
     board: mirror, seats: teams, mine: yours?.externalId ?? null, current: currentWeek,
     weeks: weekOptions ?? [], starters: await starterRead ?? new Map(), syncedAt: mirror.syncedAt ?? null,
   }) : null
+  /** Newest first. `emptyReason` is only said when there is nothing to list. */
+  const buzzOf = (trades: ReturnType<typeof buzzRowsOf>, emptyReason: string): LeagueHomeData['buzz'] => {
+    const merged = [...trades, ...activityRows].sort((a, b) => {
+      const at = a.at?.getTime() ?? 0
+      const bt = b.at?.getTime() ?? 0
+      return bt - at
+    })
+    if (merged.length > 0) return { available: true, data: merged.slice(0, 10) }
+    return { available: false, reason: emptyReason }
+  }
   timer.done({ platform: String(league.platform ?? ''), preSeason })
   return {
     pirateMirror,
@@ -1335,20 +1362,19 @@ export async function getLeagueHomeData(
      * Trades keep their valuations from the grade sweep; waivers and roster
      * moves come from the activity feed. Newest first, both merged.
      */
-    buzz: (() => {
-      const merged = [...buzzRows, ...activityRows].sort((a, b) => {
-        const at = a.at?.getTime() ?? 0
-        const bt = b.at?.getTime() ?? 0
-        return bt - at
-      })
-      if (merged.length > 0) return { available: true as const, data: merged.slice(0, 10) }
-      return {
-        available: false as const,
-        reason: preSeason
+    buzz: buzzOf([], 'Checking for recent trades…'),
+    // A failed check keeps the waivers and says the trades are unknown (`tradesUnknown`). It is never "no trades".
+    buzzWithTrades: recentTradesRead.then(
+      (recentTrades) => buzzOf(
+        buzzRowsOf(recentTrades),
+        preSeason
           ? 'no league activity yet — trades and waivers start after the draft'
           : 'nothing has moved in this league recently — no completed trades, waivers or roster moves on file',
-      }
-    })(),
+      ),
+    ).catch(() => {
+      const rest = buzzOf([], 'recent trades could not be checked just now')
+      return rest.available ? { ...rest, tradesUnknown: true } : rest
+    }),
     syncAge: { label: age.label, stale: age.stale },
   }
 }

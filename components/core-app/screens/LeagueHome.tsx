@@ -55,6 +55,7 @@ import {
 import type { RailMatchup } from '@/lib/core-app/railMatchups'
 import '@/components/core-app/af-league-overview-guide.css'
 import { MoreDetail } from '@/components/core-app/MoreDetail'
+import { TradesLater } from '@/components/core-app/TradesLater'
 import { ImportOtherLeaguesCard } from '@/components/import-nudge/ImportOtherLeaguesCard'
 
 /**
@@ -1252,7 +1253,11 @@ export function LeagueHome({
       </StatePanel></LeagueSection>
 
             {preDraft ? null : draftSection}
-          <LeagueSection id="activity"><StatePanel title={copy('League buzz')} state={data.buzz}>
+          <LeagueSection id="activity"><TradesLater leagueId={league.id} known={data.buzz} checked={data.buzzWithTrades}>{(buzz, checking) => <><StatePanel
+            title={copy('League buzz')}
+            help={!buzz.available ? undefined : checking ? copy('Checking for recent trades…') : buzz.tradesUnknown ? copy('recent trades could not be checked just now') : undefined}
+            state={buzz.available ? buzz : { available: false, reason: copy(buzz.reason) }}
+          >
             {(items) => (
               <ul className="af-buzz">
                 {items.map((b) => (
@@ -1345,8 +1350,8 @@ export function LeagueHome({
               </ul>
             )}
           </StatePanel>
-          {mayShowFantasyCalc(league.sport) && data.buzz.available && data.buzz.data.some((b) => b.grades?.length) ? <FantasyCalcCredit /> : null}
-          </LeagueSection>
+          {mayShowFantasyCalc(league.sport) && buzz.available && buzz.data.some((b) => b.grades?.length) ? <FantasyCalcCredit /> : null}
+          </>}</TradesLater></LeagueSection>
 
           {/*
             Rivalry radar. Same `() => null` trap as the matchup strip above.

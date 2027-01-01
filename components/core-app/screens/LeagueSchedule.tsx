@@ -51,7 +51,10 @@ function headlineText(h: ScheduleHeadline, m: Copy): string {
   return m.headNone
 }
 
-export type ScheduleData = Pick<LeagueHomeData, 'league' | 'weekPicker' | 'calendar' | 'timeline' | 'matchup' | 'scoreboard'>
+export type ScheduleData = Pick<LeagueHomeData, 'league' | 'weekPicker' | 'calendar' | 'timeline' | 'matchup' | 'scoreboard'> & {
+  /** Nothing here shows trades. Handing the pending list to this tab would keep its answer open until they are checked. */
+  buzzWithTrades?: undefined
+}
 
 export default function LeagueSchedule({
   data,
