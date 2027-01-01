@@ -132,6 +132,7 @@ const SCREENS = [
   'components/core-app/screens/DraftSpecialtyValues.tsx',
   'components/core-app/player-finder/ValueTrend.tsx',
   'components/core-app/player-finder/TradeVisual.tsx',
+  'components/core-app/player-finder/FreeAgentBids.tsx',
   'components/core-app/boards/TradesBoard.tsx',
   'components/core-app/portfolio/PortfolioBoard.tsx',
   'components/core-app/rankings/power/PowerRankingsPanel.tsx',

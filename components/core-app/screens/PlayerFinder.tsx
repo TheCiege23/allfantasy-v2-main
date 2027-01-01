@@ -1304,9 +1304,17 @@ export function PlayerFinder({
               playerName={detail.player.name}
               isTeam={isTeamDefense(detail.player.sport, detail.player.position)}
               proj={cardProj}
-              value={boardValues ? (id) => <BoardValue key={detailRef} values={boardValues} leagueId={id} inline lead=" · " /> : undefined}
+              value={(id) =>
+                leagueValues?.[id] ? (
+                  <span className="af-pf-value-inline af-num"> · {t.valueInline(leagueValues[id]!.value.toLocaleString(getAppIntlLocale()))}</span>
+                ) : boardValues ? (
+                  <BoardValue key={detailRef} values={boardValues} leagueId={id} inline lead=" · " />
+                ) : null
+              }
               footer={
                 <>
+                  {/* The table and its credit are hidden on a phone, so the cards carry their own. */}
+                  {shownLeagueIds.some((id) => leagueValues?.[id]) ? <FantasyCalcCredit /> : null}
                   {boardValues ? <BoardValueNote key={detailRef} values={boardValues} leagueIds={shownLeagueIds} /> : null}
                   {foldOtherRows ? (
                     <button type="button" className="af-pf-rows-toggle" aria-expanded={showOtherRows} onClick={() => setShowOtherRows((v) => !v)}>
