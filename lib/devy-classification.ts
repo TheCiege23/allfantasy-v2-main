@@ -557,11 +557,28 @@ export async function classifyDraftStatus(rosterYear: number): Promise<Classific
     await new Promise(r => setTimeout(r, 300))
   }
 
+  /*
+   * Which season's rosters can be read. From January until CFBD publishes the next ones, the current year
+   * answers an empty list, and an empty list is not "everybody left". Read as one, it marked 605 prospects
+   * as declared on 2027-01-01. Same probe as `ingestCFBDRosters`, and a refusal still stops the run.
+   */
+  const probe = await getCFBTeamRosterResult('Alabama', rosterYear)
+  if (!probe.ok) {
+    result.errors.push(
+      `ABORTED before writing: could not ask which season's rosters are published (${describeCfbdFailure(probe.failure)}). Existing classifications left untouched.`,
+    )
+    return result
+  }
+  const rosterSeason = probe.data.length === 0 && rosterYear === currentYear ? currentYear - 1 : rosterYear
+  if (rosterSeason !== rosterYear) {
+    console.log(`[ClassifyStatus] ${rosterYear} rosters not published, reading ${rosterSeason}`)
+  }
+
   console.log('[ClassifyStatus] Building current roster index from CFBD...')
   const currentRosterSet = new Set<string>()
   let teamsLoaded = 0
   for (const team of TOP_CFB_TEAMS) {
-    const res = await getCFBTeamRosterResult(team, rosterYear)
+    const res = await getCFBTeamRosterResult(team, rosterSeason)
     if (!res.ok) {
       result.errors.push(`Roster ${team}: ${describeCfbdFailure(res.failure)}`)
       continue
@@ -574,7 +591,7 @@ export async function classifyDraftStatus(rosterYear: number): Promise<Classific
     }
     await new Promise(r => setTimeout(r, 100))
   }
-  console.log(`[ClassifyStatus] Current roster index: ${currentRosterSet.size} players on ${rosterYear} rosters`)
+  console.log(`[ClassifyStatus] Current roster index: ${currentRosterSet.size} players on ${rosterSeason} rosters`)
 
   /*
    * ⚠ FAIL CLOSED. Every branch below infers status from ABSENCE — not in the
@@ -607,6 +624,13 @@ export async function classifyDraftStatus(rosterYear: number): Promise<Classific
     return result
   }
 
+  if (currentRosterSet.size === 0) {
+    result.errors.push(
+      `ABORTED before writing: every ${rosterSeason} roster came back empty, so nobody could be told apart from a player who left. Existing classifications left untouched.`,
+    )
+    return result
+  }
+
   // Football only. This classifier decides from CFB rosters and the NFL draft, so to it every basketball row is
   // "not on a roster": it rewrote each one to college / devy-eligible daily, which would undo an NBA draft
   // graduation the next morning. Basketball has its own writer: lib/devy/ncaabDraftGraduation.ts.
@@ -633,7 +657,7 @@ export async function classifyDraftStatus(rosterYear: number): Promise<Classific
     const sleeperVerdict = resolveSleeperGraduation(
       nflIndex,
       { ...player, onCurrentCollegeRoster: onCurrentRoster },
-      currentYear,
+      rosterSeason,
     )
     const nflMatch = sleeperVerdict.match
     if (!nflMatch && sleeperVerdict.candidateCount > 0) sleeperRefused++
@@ -685,7 +709,7 @@ export async function classifyDraftStatus(rosterYear: number): Promise<Classific
           const eligYear = player.draftEligibleYear || calculateDraftEligibleYear(player.classYear)
           const classYr = player.classYear || 0
 
-          if (classYr >= 5 || (classYr >= 4 && eligYear < currentYear)) {
+          if (classYr >= 5 || (classYr >= 4 && eligYear < rosterSeason)) {
             newStatus = 'returning'
             statusSource = 'cfbd_roster+5th_year_or_past_eligible'
             confidence = 85
@@ -703,7 +727,8 @@ export async function classifyDraftStatus(rosterYear: number): Promise<Classific
           const eligYear = player.draftEligibleYear || calculateDraftEligibleYear(player.classYear)
           const classYr = player.classYear || 0
 
-          if (eligYear <= currentYear && classYr >= 4) {
+          // A season's rosters show who left for the drafts up to that year, not for the next one.
+          if (eligYear <= rosterSeason && classYr >= 4) {
             newStatus = 'declared'
             statusSource = 'inferred_senior_not_on_roster'
             confidence = 80
@@ -711,7 +736,7 @@ export async function classifyDraftStatus(rosterYear: number): Promise<Classific
             graduatedToNFL = false
             league = 'NCAA'
             result.declared++
-          } else if (eligYear <= currentYear && classYr >= 3) {
+          } else if (eligYear <= rosterSeason && classYr >= 3) {
             newStatus = 'declared'
             statusSource = 'inferred_early_declare'
             confidence = 65
@@ -720,7 +745,7 @@ export async function classifyDraftStatus(rosterYear: number): Promise<Classific
             league = 'NCAA'
             result.declared++
           } else {
-            if (player.lastRosterYear && player.lastRosterYear >= rosterYear - 1) {
+            if (player.lastRosterYear && player.lastRosterYear >= rosterSeason - 1) {
               newStatus = 'college'
               statusSource = 'last_roster_year'
               confidence = 60
