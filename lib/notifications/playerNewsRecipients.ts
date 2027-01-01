@@ -2,7 +2,7 @@ import { prisma } from '@/lib/prisma'
 import { normalizePlayerName } from '@/lib/team-abbrev'
 import { yahooRosterPlayerId } from '@/lib/league-import/yahoo/yahooRosterPlayerId'
 import { identityMapSleeperIdOf } from '@/lib/player-identity/identityMapSleeperColumn'
-import { hostedRosterSpotWhere } from '@/lib/notifications/hostedRosterAlerts'
+import { HOSTED_LEAGUE, hostedRosterSpotWhere } from '@/lib/notifications/hostedRosterAlerts'
 
 /**
  * Who should hear about a piece of player news — resolved from IDENTITY, never from a name
@@ -352,8 +352,8 @@ type ImportedRosterRow = {
   leagueId: string
   platformUserId: string
   playerData: unknown
-  /** `Roster.redraftRosterId` → the AF-native roster this imported team is linked to. */
-  redraftOwnerId: string | null
+  /** The team's season roster: the key of the claimed teams (./importedRosterAccounts.ts). */
+  seasonRosterId: string | null
 }
 
 /**
@@ -417,9 +417,13 @@ export type ResolveRecipientsOptions = {
  * `FINISHED_SEASON_STATUSES`); the imported query is pinned to the current IMPORTED season; and
  * the sport scope stops an NCAAB news item reaching an NFL roster row that happens to hold the
  * same numeric id.
+ *
+ * `claimed` is `loadClaimedImportedRosters()`, or null when it could not be read: then the people it would have
+ * named are missing, and the answer says so (`degraded`). It is handed in because that module imports this one.
  */
 export async function resolvePlayerNewsRecipients(
   identity: ResolvedPlayerIdentity,
+  claimed: ReadonlyMap<string, string> | null,
   options: ResolveRecipientsOptions = {},
 ): Promise<PlayerNewsRecipients> {
   const byUser = new Map<string, Set<string>>()
@@ -446,7 +450,7 @@ export async function resolvePlayerNewsRecipients(
    * a notification for a widely-rostered player, and a story whose identity was missing its
    * `sleeperId` could never be reconsidered after the sync back-filled it twenty minutes later.
    */
-  let degraded = false
+  let degraded = claimed === null
   let searchedAnything = false
 
   // ── Native redraft rosters ────────────────────────────────────────────────
@@ -458,9 +462,13 @@ export async function resolvePlayerNewsRecipients(
    * 73,883 NCAAF `SportsPlayer` rows carry a `sleeperId`, which is why the college ids are here
    * at all.
    *
-   * Hosted NBA, NHL, college basketball and baseball rosters hold Rolling Insights numbers instead. That id
-   * is asked for only inside leagues hosted here (`hostedRosterSpotWhere`), never in the list below: this
-   * table holds imported leagues too, where the same number is somebody else.
+   * Hosted NBA, NHL, college basketball and baseball rosters hold Rolling Insights numbers instead
+   * (`hostedRosterSpotWhere`).
+   *
+   * 🛑 HOSTED LEAGUES ONLY, AND NO LIMIT. This table holds imported leagues too, where `ownerId` is the platform's
+   * own id and the same number can be another player. Read whole, a football star's first 500 rows were imported
+   * teams: hosted managers of 214 of 506 players could be missed, and one run worked out lineups for over 1,000
+   * "managers" who are not accounts (production, 2026-12-31). Imported teams are matched below, in `rosters`.
    *
    * ⚠ `sleeperNbaId` IS LEFT OUT ON PURPOSE. 40 of 419 hosted NBA spots hold a number that is another NBA
    * player's Sleeper id. Sleeper NBA leagues are matched below, in `rosters`, which reaches every one of their
@@ -485,10 +493,9 @@ export async function resolvePlayerNewsRecipients(
           ...(hostedSpot ? { OR: [{ playerId: { in: nativeIds } }, hostedSpot] } : { playerId: { in: nativeIds } }),
           droppedAt: null,
           sport: { equals: identity.sport, mode: 'insensitive' },
-          roster: { season: { status: { notIn: [...FINISHED_SEASON_STATUSES] } } },
+          roster: { season: { status: { notIn: [...FINISHED_SEASON_STATUSES] }, league: HOSTED_LEAGUE } },
         },
         select: { roster: { select: { ownerId: true, leagueId: true } } },
-        take: 500,
       })
 
     let nativeRows: Awaited<ReturnType<typeof fetchNativeOwners>> = []
@@ -515,6 +522,7 @@ export async function resolvePlayerNewsRecipients(
   }
 
   // ── Imported rosters ──────────────────────────────────────────────────────
+  const claimedRosterIds = [...(claimed?.keys() ?? [])]
   for (const platform of KNOWN_IMPORT_PLATFORMS) {
     const platformPlayerId = importedRosterPlayerId(platform, identity)
 
@@ -546,13 +554,28 @@ export async function resolvePlayerNewsRecipients(
     const SELECT_HEAD = `SELECT r."leagueId",
                 r."platformUserId",
                 r."playerData",
-                rr."ownerId" AS "redraftOwnerId"
+                r."redraftRosterId" AS "seasonRosterId"
            FROM rosters r
            JOIN leagues l ON l.id = r."leagueId"
-           LEFT JOIN redraft_rosters rr ON rr.id = r."redraftRosterId"
           WHERE lower(l.platform) = $1
             AND l.sport::text = $2
             AND ${SEASON_PIN}`
+
+    /*
+     * 🛑 ONLY TEAMS SOMEBODY HERE HAS, AND NO LIMIT. This took the first 500 teams that hold him, and nearly all of
+     * them belong to nobody here. 318 Sleeper football players are on more than that (up to 1,164): a third of the
+     * alerts about them were never sent, to 81 of 88 people (production, 2026-12-31).
+     *
+     * The same people the code below can name, so it only drops teams that would have told nobody: claimed, or
+     * the roster's own id is an account or a linked Sleeper user, or it lists co-managers.
+     */
+    const SOMEBODY_HERE = `(
+                  r."redraftRosterId" = ANY($7::text[])
+               OR r."platformUserId" IN (SELECT p."userId" FROM user_profiles p)
+               OR ($1 = 'sleeper' AND r."platformUserId" IN
+                     (SELECT p."sleeperUserId" FROM user_profiles p WHERE p."sleeperUserId" IS NOT NULL))
+               OR r."playerData" ?| ARRAY['co_owners', 'coOwners']
+            )`
 
     let rosters: ImportedRosterRow[] = []
     try {
@@ -580,13 +603,13 @@ export async function resolvePlayerNewsRecipients(
        */
       rosters = await prisma.$queryRawUnsafe<ImportedRosterRow[]>(
         `${SELECT_HEAD}
+            AND ${SOMEBODY_HERE}
             AND (
                   r."playerData" @> $3::jsonb
                OR r."playerData"->'players' @> $3::jsonb
                OR jsonb_path_exists(r."playerData", '$.** ? (@ == $v || @ == $n)',
                                     jsonb_build_object('v', $5::text, 'n', $6::numeric))
-            )
-          LIMIT 500`,
+            )`,
         platform,
         identity.sport.toUpperCase(),
         JSON.stringify([platformPlayerId]),
@@ -608,6 +631,7 @@ export async function resolvePlayerNewsRecipients(
          * NULL, and `@ == NULL` is Unknown, so this branch simply never fires for them.
          */
         /^\d+$/.test(platformPlayerId) ? platformPlayerId : null,
+        claimedRosterIds,
       )
     } catch {
       /*
@@ -621,7 +645,7 @@ export async function resolvePlayerNewsRecipients(
 
     if (rosters.length === 0) continue
 
-    type Candidate = { leagueId: string; platformIds: string[]; redraftOwnerId: string | null }
+    type Candidate = { leagueId: string; platformIds: string[]; claimedBy: string | null }
     const candidates: Candidate[] = []
     const platformIds = new Set<string>()
 
@@ -632,7 +656,7 @@ export async function resolvePlayerNewsRecipients(
       candidates.push({
         leagueId: r.leagueId,
         platformIds: holders,
-        redraftOwnerId: r.redraftOwnerId ?? null,
+        claimedBy: (r.seasonRosterId && claimed?.get(r.seasonRosterId)) || null,
       })
     }
     if (candidates.length === 0) continue
@@ -655,7 +679,7 @@ export async function resolvePlayerNewsRecipients(
         ? { OR: [{ sleeperUserId: { in: platformIdList } }, { userId: { in: platformIdList } }] }
         : // Every other platform: the only thing `platformUserId` can legitimately be is one of
           // our own uuids (measured: 23 imported rosters carry one). A team id resolves to
-          // nobody here, by design — `Roster.redraftRosterId` is the supported link for those.
+          // nobody here, by design: whoever claimed the team is the link for those.
           { userId: { in: platformIdList } }
 
     let profiles: Array<{ userId: string; sleeperUserId: string | null }> = []
@@ -686,19 +710,19 @@ export async function resolvePlayerNewsRecipients(
       /*
        * 🛑 THREE WAYS TO REACH A PERSON, AND NONE OF THEM GUESSES FROM A TEAM ID.
        *
-       *   1. `Roster.redraftRosterId` → `RedraftRoster.ownerId`. A real foreign key to an AF
-       *      user, and the ONLY person-link that works for a platform whose `platformUserId` is
-       *      a team identifier rather than a user — ESPN, Fantrax and Yahoo all are. Measured at
-       *      84.5% coverage (2,721 of 3,222 rosters).
+       *   1. Whoever claimed the team (`loadClaimedImportedRosters`), the ONLY person-link that
+       *      works for a platform whose `platformUserId` is a team identifier rather than a user:
+       *      ESPN, Fantrax and Yahoo all are. This read `RedraftRoster.ownerId`, which in an
+       *      imported league is the platform's own id, so it told people who do not exist.
        *   2. `UserProfile.sleeperUserId` — Sleeper's `platformUserId` genuinely is a user id.
        *   3. `platformUserId` that is already an AF uuid, confirmed against `user_profiles`.
        *
-       * An ESPN team id resolves through none of these unless (1) links it, and that is the
+       * An ESPN team id resolves through none of these unless (1) names somebody, and that is the
        * correct outcome: a team identifier does not name a person, and inventing one from it
        * would notify whoever we guessed.
        */
       const resolved = new Set<string>()
-      if (candidate.redraftOwnerId) resolved.add(candidate.redraftOwnerId)
+      if (candidate.claimedBy) resolved.add(candidate.claimedBy)
       for (const id of candidate.platformIds) {
         const userId = afUserIdByPlatformId.get(id)
         if (userId) resolved.add(userId)

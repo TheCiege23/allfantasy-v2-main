@@ -53,6 +53,15 @@ const CANDIDATES_SQL = `
        OR t."platformUserId" = r."platformUserId"
        OR t."claimedByUserId" = r."platformUserId")`
 
+/** Season roster id -> account, read at most once: for a sender that asks again for every player in a run. */
+export type ClaimedImportedRosters = () => Promise<Map<string, string>>
+
+/** Read when first asked. A failed read is tried again by the next caller, never remembered as "nobody". */
+export function claimedImportedRostersOnce(): ClaimedImportedRosters {
+  let read: Promise<Map<string, string>> | null = null
+  return () => (read ??= loadClaimedImportedRosters().catch((e) => { read = null; throw e }))
+}
+
 export async function loadClaimedImportedRosters(): Promise<Map<string, string>> {
   const rows = await prisma.$queryRawUnsafe<CandidateRow[]>(
     CANDIDATES_SQL,

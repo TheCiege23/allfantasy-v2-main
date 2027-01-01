@@ -254,6 +254,60 @@ describe('the replay control on the demo home', () => {
     expect(play.textContent).toBe('Pause')
   })
 
+  describe('keeping the scores on screen', () => {
+    /** Put the control's bottom edge at `bottom` on a screen 800 tall, and watch for scrolling. */
+    const at = (bottom: number) => {
+      vi.stubGlobal('innerHeight', 800)
+      const utils = mount()
+      const scrolled = vi.fn()
+      utils.control.getBoundingClientRect = () => ({ bottom }) as DOMRect
+      utils.control.scrollIntoView = scrolled
+      return { ...utils, scrolled }
+    }
+
+    it('brings the control to the top on the first press, when the scores would be below the screen', () => {
+      const { play, scrolled } = at(760)
+      expect(scrolled).not.toHaveBeenCalled()
+      fireEvent.click(play)
+      expect(scrolled).toHaveBeenCalledTimes(1)
+      expect(scrolled).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' })
+      // Once only: pausing, playing on and reaching the end never move the page again.
+      tick(2)
+      fireEvent.click(play)
+      fireEvent.click(play)
+      tick(10)
+      fireEvent.click(play)
+      expect(scrolled).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves the page alone when the scores already have room', () => {
+      const { play, scrolled } = at(380)
+      fireEvent.click(play)
+      expect(scrolled).not.toHaveBeenCalled()
+    })
+
+    it('jumps instead of gliding for a visitor who asked for less motion', () => {
+      vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce') }))
+      const { play, scrolled } = at(760)
+      fireEvent.click(play)
+      expect(scrolled).toHaveBeenCalledWith({ block: 'start', behavior: 'auto' })
+    })
+
+    it('stops below the pinned demo banner', () => {
+      const banner = document.createElement('div')
+      banner.dataset.testid = 'demo-league-banner'
+      Object.defineProperty(banner, 'offsetHeight', { value: 100 })
+      document.body.append(banner)
+      try {
+        const { play, control } = at(760)
+        fireEvent.click(play)
+        expect(control.style.scrollMarginTop).toBe('108px')
+      } finally {
+        banner.remove()
+      }
+    })
+  })
+
   it('leaves no clock running when the page is left mid-replay', () => {
     const { play, unmount } = mount()
     fireEvent.click(play)
@@ -299,6 +353,30 @@ describe('the admin screen', () => {
     const live = await screen({})
     await live.findByTestId('demo-league-freeze')
     expect(live.queryByTestId('demo-league-replay')).toBeNull()
+  })
+})
+
+describe('the refresh button on the admin screen', () => {
+  it('asks for the replay alone, never for a freeze, and is there only when there is a replay', async () => {
+    vi.useRealTimers()
+    const state = (replay: unknown) => ({
+      configured: true, source: { leagueId: 'lg-1', setAt: '2026-09-01T00:00:00.000Z' }, league: null,
+      frozen: { week: 4, season: 2026, capturedAt: '2026-10-06T15:00:00.000Z' }, replay, finishedWeeks: [4], recording: null,
+    })
+    const { default: Admin } = await import('@/app/admin/demo-league/DemoLeagueAdminClient')
+    const answer = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(state({ week: 4, steps: 214 })), { status: 200 }))
+    vi.stubGlobal('fetch', answer)
+    const on = render(<Admin />)
+    fireEvent.click(await on.findByRole('button', { name: 'Refresh the replay' }))
+    expect((await on.findByRole('status')).textContent).toBe('Replay refreshed. The frozen week did not change.')
+    const posts = answer.mock.calls.filter(([, init]) => init?.method === 'POST')
+    expect(posts.map(([, init]) => JSON.parse(String(init!.body)))).toEqual([{ replay: 'refresh' }])
+    on.unmount()
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(state(null)), { status: 200 })))
+    const off = render(<Admin />)
+    await off.findByTestId('demo-league-replay')
+    expect(off.queryByRole('button', { name: 'Refresh the replay' })).toBeNull()
   })
 })
 

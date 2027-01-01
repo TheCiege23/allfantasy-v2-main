@@ -122,7 +122,11 @@ describe('the draft room', () => {
     expect(within(document.querySelector('[data-message-id="b1"]') as HTMLElement).getByText('Comisionado')).toBeTruthy()
   })
 
-  it('names the day and the time of day in Spanish', () => {
+  it('names the day and the time of day in Spanish', ({ onTestFinished }) => {
+    // Exercise a recent weekday in the same year, even on January 1.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    onTestFinished(() => { vi.useRealTimers() })
+    vi.setSystemTime(new Date(2026, 9, 15, 12))
     const day = new Date(Date.now() - 3 * 86_400_000)
     panel({ messages: [wire({ id: 'old', at: day.toISOString() })] })
     const weekday = day.toLocaleDateString('es', { weekday: 'long' })

@@ -41,3 +41,14 @@ it('leaves unattempted team batches retryable when the run budget expires',async
  expect(first).toHaveBeenCalledWith(new Set(['u']),false)
  expect(second).toHaveBeenCalledWith(new Set(),true)
 })
+
+it('one headline that is bell-only for a player they have and a push for one they follow is one push; bell-only alone stays quiet',async()=>{
+ const meta={team:'ARI',sport:'NFL',injuryHeadline:'Cardinals rule out two',playerNews:{delivery:'instant'}}
+ const mine={...request('mine'),skipChannels:{sms:true,email:true,push:true},meta},followed={...request('followed'),category:'followed_teams' as const,leagueId:null,skipChannels:{sms:true,email:true},meta}
+ const both=createTeamInjuryNewsBatch();both.add([mine],vi.fn());both.add([followed],vi.fn());await both.flush()
+ expect(send).toHaveBeenCalledTimes(1)
+ expect(send.mock.calls[0][0].skipChannels).toEqual({sms:true,email:true})
+ send.mockClear()
+ const quiet=createTeamInjuryNewsBatch();quiet.add([mine],vi.fn());await quiet.flush()
+ expect(send.mock.calls[0][0].skipChannels).toEqual({sms:true,email:true,push:true})
+})

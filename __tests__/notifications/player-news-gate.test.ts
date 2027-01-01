@@ -139,7 +139,7 @@ describe('the gate', () => {
 })
 
 describe('the news feed sender, end to end', () => {
-  it('a starter ruled out gets lineup options and a bench injury gets push plus bell', async () => {
+  it('a starter ruled out gets lineup options and a bench injury gets the bell only', async () => {
     h.rosterFind.mockResolvedValue([rostered('starter', 'L1', 'RB'), rostered('bench', 'L2', 'bench')])
     await dispatchPendingPlayerNewsNotifications()
     expect(delivery('starter')).toEqual(['instant'])
@@ -147,7 +147,7 @@ describe('the news feed sender, end to end', () => {
     const starter = calls().find((c) => c.userIds.includes('starter'))!
     expect(starter.skipChannels).toEqual({ sms: true })
     expect(starter.title).toBe('🚨 Jahmyr Gibbs is OUT — your lineup options')
-    expect(calls().find((c) => c.userIds.includes('bench'))!.skipChannels).toEqual({ sms: true, email: true })
+    expect(calls().find((c) => c.userIds.includes('bench'))!.skipChannels).toEqual({ sms: true, email: true, push: true })
     for (const c of calls()) expect((c.meta?.playerNews as { digest?: boolean }).digest).toBe(false)
   })
   it('idea 2: the same player and status the same day is one alert, even from a second story', async () => {
@@ -169,7 +169,7 @@ describe('the news feed sender, end to end', () => {
     await dispatchPendingPlayerNewsNotifications()
     expect(calls()).toHaveLength(0)
   })
-  it('"Off" hears nothing; rostered bench injuries reach push and bell', async () => {
+  it('"Off" hears nothing; rostered bench injuries reach the bell and never the phone', async () => {
     h.rosterFind.mockResolvedValue([rostered('quiet', 'L1', 'RB'), rostered('all', 'L2', 'bench')])
     h.profiles.mockResolvedValue([
       { userId: 'quiet', notificationPreferences: { playerNewsLevel: 'off' } },
@@ -178,6 +178,6 @@ describe('the news feed sender, end to end', () => {
     await dispatchPendingPlayerNewsNotifications()
     expect(delivery('quiet')).toEqual([])
     expect(delivery('all')).toEqual(['instant'])
-    expect(calls().find((c) => c.userIds.includes('all'))!.skipChannels).toEqual({ sms: true, email: true })
+    expect(calls().find((c) => c.userIds.includes('all'))!.skipChannels).toEqual({ sms: true, email: true, push: true })
   })
 })

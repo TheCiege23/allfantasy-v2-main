@@ -3,7 +3,9 @@
 | Event | Audience | Push | In-app | SMS |
 | --- | --- | --- | --- | --- |
 | Admin newsroom story, including injury and trade headlines | Users who play that sport and followers of named teams | Yes | Yes | No |
-| Player news and injury status | Managers rostering the player and relevant player/team followers | Yes | Yes | No |
+| Player news that changes a lineup: a starter ruled out, questionable, cleared, suspended or released, or a bench player to start | Managers rostering the player | Yes | Yes | No |
+| Any other news about a player on their team | Managers rostering the player | No | Yes | No |
+| News about a followed player or team | People who follow him or the team and do not roster him | Yes | Yes | No |
 | League created | Commissioner and attached members | Yes | Yes | With consent |
 | League invite | Registered invitee matched by exact username, linked Sleeper username, or email | Yes | Yes | With consent |
 | Draft time set, start, pause, end | League members and commissioner | Yes | Yes | With consent |
