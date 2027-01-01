@@ -1,8 +1,8 @@
 /**
  * AF Projections — write computed projections into `AFProjectionSnapshot`.
  *
- * This is the only impure module in `lib/af-projections/`. All arithmetic and every honesty
- * rule lives in the pure core; this file resolves ids, loads inputs, and upserts.
+ * All arithmetic and every honesty rule lives in the pure core; this file resolves ids and loads
+ * inputs, and `./saveProjectionRows` saves the rows a batch at a time.
  *
  * SCHEMA CONSTRAINT, read before extending. `AFProjectionSnapshot` has NO scoringPresetId and
  * its unique key is `playerId|season|week|eventId`, so it physically holds ONE scoring format
@@ -42,6 +42,7 @@ import { KICKER_CANONICAL_RULES } from './kickerScoring'
 import { IDP_PBP_SOURCE } from '@/lib/idp/realStatLines'
 import { AF_SNAPSHOT_SCORING_FORMAT, type ProjectionOutcome, type ScoringFormat, type WeeklyObservation } from './types'
 import { loadProjectionCalibrationMap } from './accuracyCalibration'
+import { PROJECTION_BATCH_SIZE, saveProjectedPlayers, type ProjectedPlayer } from './saveProjectionRows'
 
 export interface WriteSnapshotsResult {
   sport: string
@@ -110,6 +111,11 @@ export interface WriteSnapshotsResult {
   impossibleRowsRemoved: number
   /** Season rows written without a rest-of-season total: the club's games left could not be counted. */
   withoutRestOfSeason: number
+  /**
+   * Time spent saving, and the rows that had to be saved by themselves because their batch was refused
+   * (./saveProjectionRows.ts). Rows above 0 on a slow night is the first thing to look at.
+   */
+  saving: { ms: number; rowsSavedOneByOne: number }
   errors: string[]
 }
 
@@ -675,11 +681,41 @@ export async function writeAfProjectionSnapshotsForSeason(
     },
     impossibleRowsRemoved: 0,
     withoutRestOfSeason: 0,
+    saving: { ms: 0, rowsSavedOneByOne: 0 },
     errors,
   }
   const plannedIds = new Set(plan.map((p) => p.line.playerId))
   for (const playerId of impossible.keys()) if (!plannedIds.has(playerId)) bumpRefusal(result, 'impossible_stat_line')
   const projectedIds = new Set<string>()
+
+  const reportRowError = (who: string, err: unknown) => {
+    const message = err instanceof Error ? err.message : String(err)
+    if (errors.length < 20) errors.push(`${who}: ${message.slice(0, 160)}`)
+  }
+  const unsaved: ProjectedPlayer[] = []
+  const saveBatch = async () => {
+    if (unsaved.length === 0) return
+    const batch = unsaved.splice(0)
+    const startedAt = performance.now()
+    const outcome = await saveProjectedPlayers(batch)
+    result.saving.ms += Math.round(performance.now() - startedAt)
+    result.saving.rowsSavedOneByOne += outcome.rowsSavedOneByOne
+    outcome.players.forEach((saved, i) => {
+      const { playerId, playerName } = batch[i].season
+      if (saved.seasonError == null) {
+        result.written++
+        projectedIds.add(playerId)
+      } else {
+        reportRowError(playerName, saved.seasonError)
+      }
+      if (saved.weeklySaved) {
+        result.weeklyWritten++
+        if (!sleeperByCanonical.has(playerId)) result.mirrorSkippedNoSleeperId++
+        else if (saved.mirrorSaved) result.mirroredProjections++
+      }
+      if (saved.weeklyError != null) reportRowError(`${playerName} (weekly)`, saved.weeklyError)
+    })
+  }
 
   for (const { line, season: lineSeason } of plan) {
     const stats = line.stats as Record<string, unknown> | null
@@ -804,8 +840,8 @@ export async function writeAfProjectionSnapshotsForSeason(
       continue
     }
 
-    try {
-      const data = {
+    const player: ProjectedPlayer = {
+      season: {
         playerId: line.playerId,
         playerName,
         sport,
@@ -827,17 +863,9 @@ export async function writeAfProjectionSnapshotsForSeason(
         confidenceLevel: outcome.confidence.level,
         computedAt: now,
         snapshotLookupKey: lookupKey,
-      }
-      await prisma.aFProjectionSnapshot.upsert({
-        where: { snapshotLookupKey: lookupKey },
-        create: data,
-        update: data,
-      })
-      result.written++
-      projectedIds.add(line.playerId)
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
-      if (errors.length < 20) errors.push(`${playerName}: ${message.slice(0, 160)}`)
+      },
+      weekly: null,
+      mirror: null,
     }
 
     /*
@@ -921,7 +949,7 @@ export async function writeAfProjectionSnapshotsForSeason(
               accuracyCalibration: weeklyOutcome.calibration ?? null,
             }),
           ) as Prisma.InputJsonValue
-          const weeklyData = {
+          player.weekly = {
             playerId: line.playerId,
             playerName,
             sport,
@@ -939,16 +967,8 @@ export async function writeAfProjectionSnapshotsForSeason(
             computedAt: now,
             snapshotLookupKey: weeklyKey,
           }
-          await prisma.aFProjectionSnapshot.upsert({
-            where: { snapshotLookupKey: weeklyKey },
-            create: weeklyData,
-            update: weeklyData,
-          })
-          result.weeklyWritten++
 
-          if (!sleeperId) {
-            result.mirrorSkippedNoSleeperId++
-          } else if (scoringFormat === 'ppr') {
+          if (sleeperId && scoringFormat === 'ppr') {
             // Mirrored ONLY at the 'ppr' preset the provider rows are stored under; a
             // half_ppr/std run mirrored as 'ppr' would be a mislabeled number.
             const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
@@ -967,45 +987,29 @@ export async function writeAfProjectionSnapshotsForSeason(
                 note: 'AF engine scalar projection — no per-stat component line exists for this source.',
               }),
             ) as Prisma.InputJsonValue
-            await prisma.fantasyProjection.upsert({
-              where: {
-                uniq_fantasy_projection_player_week_scoring_source: {
-                  playerId: sleeperId,
-                  sport,
-                  season: String(targetSeason),
-                  week: targetWeek,
-                  scoringPresetId: 'ppr',
-                  source: 'allfantasy',
-                },
-              },
-              update: {
-                projectedPoints: weeklyOutcome.afProjection,
-                stats: mirrorStats,
-                fetchedAt: now,
-                expiresAt,
-              },
-              create: {
-                playerId: sleeperId,
-                sport,
-                season: String(targetSeason),
-                week: targetWeek,
-                scoringPresetId: 'ppr',
-                projectedPoints: weeklyOutcome.afProjection,
-                stats: mirrorStats,
-                source: 'allfantasy',
-                fetchedAt: now,
-                expiresAt,
-              },
-            })
-            result.mirroredProjections++
+            player.mirror = {
+              playerId: sleeperId,
+              sport,
+              season: String(targetSeason),
+              week: targetWeek,
+              scoringPresetId: 'ppr',
+              projectedPoints: weeklyOutcome.afProjection,
+              stats: mirrorStats,
+              source: 'allfantasy',
+              fetchedAt: now,
+              expiresAt,
+            }
           }
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err)
-          if (errors.length < 20) errors.push(`${playerName} (weekly): ${message.slice(0, 160)}`)
+          reportRowError(`${playerName} (weekly)`, err)
         }
       }
     }
+
+    unsaved.push(player)
+    if (unsaved.length >= PROJECTION_BATCH_SIZE) await saveBatch()
   }
+  await saveBatch()
 
   /*
    * 🛑 AN UPSERT NEVER REMOVES, SO A REFUSED PLAYER WOULD KEEP HIS BAD ROW. Whoever had an impossible line and

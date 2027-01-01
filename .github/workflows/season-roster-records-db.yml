@@ -3,7 +3,9 @@
 # yahoo-paste-live-db.yml. The same database then checks where a league's provider ids are saved, and the script
 # that takes the old copy out of its settings (__tests__/league-import/identity-mappings-db.test.ts), and the home
 # page's cut-down reads of the graded-trade ledger (__tests__/trade-intel/trade-grades-slice-db.test.ts), and its
-# reads of the season's NFL game lines (__tests__/af-projections/nfl-game-lines-by-week-db.test.ts).
+# reads of the season's NFL game lines (__tests__/af-projections/nfl-game-lines-by-week-db.test.ts), and that
+# projections saved a batch at a time are the rows an upsert each stored
+# (__tests__/af-projections/save-projection-rows-db.test.ts).
 # Never production: every spec refuses any DATABASE_URL that is not 127.0.0.1/seasonrecords.
 name: Season roster records integration
 on:
@@ -35,6 +37,9 @@ on:
       - 'lib/af-projections/nflFactorGameLines.ts'
       - 'lib/redraft/nflRosterOutlook.ts'
       - '__tests__/af-projections/nfl-game-lines-by-week-db.test.ts'
+      # Saving the night's projections.
+      - 'lib/af-projections/saveProjectionRows.ts'
+      - '__tests__/af-projections/save-projection-rows-db.test.ts'
       - 'prisma/schema.prisma'
       - '__tests__/fantasy-os/season-roster-records-db.test.ts'
       - '__tests__/fantasy-os/fixtures/sleeperNormalizedFixture.ts'
@@ -72,3 +77,5 @@ jobs:
         run: npx vitest run --hookTimeout=60000 --testTimeout=120000 __tests__/trade-intel/trade-grades-slice-db.test.ts
       - name: Read the season's NFL game lines through the index
         run: npx vitest run --hookTimeout=120000 --testTimeout=120000 __tests__/af-projections/nfl-game-lines-by-week-db.test.ts
+      - name: Save projections a batch at a time
+        run: npx vitest run --hookTimeout=60000 --testTimeout=120000 __tests__/af-projections/save-projection-rows-db.test.ts

@@ -234,6 +234,8 @@ async function runOneSport(
               impossibleStatLines: result.impossibleStatLines,
               impossibleRowsRemoved: result.impossibleRowsRemoved,
               withoutRestOfSeason: result.withoutRestOfSeason,
+              // How much of this row's time went to saving, and whether any batch had to be redone row by row.
+              saving: result.saving,
               refusalRate: Number(v.refusalRate.toFixed(4)),
               refusalsByReason: result.refusalsByReason,
               noSourceSeasonYet: v.noSourceSeasonYet,
@@ -273,6 +275,7 @@ async function runOneSport(
         impossibleStatLines: r.impossibleStatLines,
         impossibleRowsRemoved: r.impossibleRowsRemoved,
         withoutRestOfSeason: r.withoutRestOfSeason,
+        saving: r.saving,
         scoringFormat: r.scoringFormat,
         idpPreset: r.idpPreset,
         statLinesRead: r.statLinesRead,

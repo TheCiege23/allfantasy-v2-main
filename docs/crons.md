@@ -76,6 +76,9 @@ Three properties are easy to lose and all matter:
   ORDER BY started_at DESC;
   ```
 
+  On a slow night, `metadata->'saving'` on each sport's row says how much of its time went to saving, and how many
+  rows had to be saved one at a time because their batch was refused (normally 0).
+
 Run them **sequentially**, not concurrently — these routes exist partly to be
 gentle with rate-limited providers, and firing every variant at once undoes that.
 
