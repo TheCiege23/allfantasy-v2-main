@@ -518,8 +518,8 @@ export async function getLeagueHomeData(
    */
   const timer = createRenderTimer('league-home')
   /*
-   * ⚠ THE TRADES ARE STARTED HERE AND NEVER AWAITED (2026-12-31). They ask the platform for all 18 weeks, up to
-   * twice, and most leagues first rebuild their whole trade history, so they were the longest wait on all 13 slow
+   * ⚠ THE TRADES ARE STARTED HERE AND NEVER AWAITED (2026-12-31). They asked the platform for all 18 weeks
+   * twice, and most leagues first rebuilt their whole trade history, so they were the longest wait on all 13 slow
    * opens logged on 2026-12-30 and 31. The page is sent without them and `buzzWithTrades` follows. Their time is
    * on its own line: `league-home` is what a person waits for, `league-home-trades` is what this list waits for.
    */
@@ -543,6 +543,8 @@ export async function getLeagueHomeData(
         select: { sleeperUserId: true },
       }).catch(() => null)
       if (owner?.sleeperUserId) {
+        // Its 18 weekly lists are the ones the read above just brought back (`keepLists`). It asks only for a week
+        // that read could not get, and again for the current weeks when that read took longer than 45 seconds.
         const live = await scanPendingSleeperTrades({
           platformLeagueId: league.platformLeagueId,
           ownerSleeperId: owner.sleeperUserId,

@@ -7,6 +7,7 @@ import {
   type TradeGradesPayload,
 } from '@/lib/trade-intel/sleeperTradeGradeService'
 import { currentTradeIds, provesNoTradeSince } from '@/lib/trade-intel/sleeperTradeSync'
+import { keepLeagueTransactions } from '@/lib/api-cache/SleeperCacheLayer'
 import { archiveCompletedFeedTrades } from '@/lib/import-os/collector/archiveFeedTrades'
 import { loadTradeExpectation, tradeExpectationShared } from '@/lib/trade-intel/tradeExpectationLoader'
 import { hasNoSignal } from '@/lib/trade-intel/tradeGradeEmail'
@@ -128,13 +129,19 @@ export type ReconciledTradeGrades = {
  * That was most leagues: 1,110 of this season's 1,195 had none, and 23 of those had a trade in the window. When
  * Sleeper's own lists prove there was none, the answer is known and the rebuild finishes behind it. Anything less than
  * proof waits for the rebuild exactly as before, and the rebuild finishing first wins, so this is never the slower way.
+ *
+ * `keepLists` IS FOR A SCREEN THAT SCANS THE SAME LEAGUE FOR OFFERS NEXT. The 18 weekly lists read here are left in the
+ * Sleeper layer, where `scanPendingSleeperTrades` finds them instead of asking for all 18 again.
  */
 export async function getReconciledTradeGrades(
   leagueId: string,
-  options: { recentSince?: Date } = {},
+  options: { recentSince?: Date; keepLists?: boolean } = {},
 ): Promise<ReconciledTradeGrades> {
   let unread = false
-  const feedRead = currentTradeIds(leagueId, { onUnread: () => { unread = true } })
+  const feedRead = currentTradeIds(leagueId, {
+    onUnread: () => { unread = true },
+    ...(options.keepLists ? { onLists: (lists, readAt) => keepLeagueTransactions(leagueId, lists, readAt) } : {}),
+  })
   let initialRead: Promise<TradeGradesPayload | null>
   if (options.recentSince) {
     const opened = await openTradeGrades(leagueId)
