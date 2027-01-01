@@ -40,6 +40,12 @@ describe('formatChatMessageTimestamp', () => {
     expect(formatChatMessageTimestamp(new Date('2025-03-04T09:41:00'))).toMatch(/2025/)
   })
 
+  it('keeps the weekday and the time for this week when the year has just changed', () => {
+    vi.setSystemTime(new Date('2027-01-01T09:00:00'))
+    expect(formatChatMessageTimestamp(new Date('2026-12-30T21:41:00'))).toMatch(/^Wed 9:41/)
+    expect(formatChatMessageTimestamp(new Date('2026-12-20T21:41:00'))).toMatch(/2026/)
+  })
+
   it('accepts the ISO string the API actually returns', () => {
     expect(formatChatMessageTimestamp(new Date('2026-08-25T09:41:00').toISOString())).toMatch(/9:41/)
   })
