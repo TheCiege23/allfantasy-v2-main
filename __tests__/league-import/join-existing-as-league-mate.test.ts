@@ -101,7 +101,10 @@ describe('a viewer is a member for reading, and nothing more', () => {
   it('membership reads admit a viewer; the commissioner and roster checks never read the list', () => {
     expect(read('lib/league/league-access.ts').match(/isImportViewer\(league\.settings, userId\)/g)?.length).toBe(2)
     expect(read('lib/live-draft-engine/auth.ts')).toMatch(/^\s*if \(isImportViewer\(viewerLeague\?\.settings, userId\)\) return true$/m)
-    expect(read('lib/dashboard/get-dashboard-league-list.ts').match(/path: \[IMPORT_VIEWERS_KEY\], array_contains: \[userId\]/g)?.length).toBe(2)
+    // One read finds the leagues that name them, and both membership queries admit what it found (league-list-fewer-waits.test.ts runs it).
+    const list = read('lib/dashboard/get-dashboard-league-list.ts')
+    expect(list).toContain('settings::jsonb -> ${IMPORT_VIEWERS_KEY}::text @> ${viewer}::jsonb')
+    expect(list.match(/^\s*\{ id: \{ in: namedLeagueIds \} \},$/gm)?.length).toBe(2)
     for (const p of ['lib/league/commissionerAccess.ts', 'lib/league/permissions.ts', 'lib/team-coowners/access.ts', 'lib/league/rosterManager.ts']) {
       expect(read(p)).not.toContain('importViewer')
     }

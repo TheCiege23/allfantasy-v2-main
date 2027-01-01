@@ -99,8 +99,13 @@ const ELIMINATION = new Set(['guillotine', 'survivor_guillotine', 'survivor'])
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 
 async function loadLeagueListRanks(userId: string, ids: string[], now: Date): Promise<LeagueListRanks> {
-  const [leagues, settings, teams, natives, bigBrother, survivors, tournaments] = await Promise.all([
-    prisma.league.findMany({ where: { id: { in: ids } }, select: LEAGUE_SELECT }),
+  /*
+   * The whole page waits for this order the first time, so nothing here queues behind a read it does not need.
+   * The brackets need only the ids and the odds only the leagues; both used to start after everything above them.
+   */
+  const leaguesRead = prisma.league.findMany({ where: { id: { in: ids } }, select: LEAGUE_SELECT })
+  const [leagues, settings, teams, natives, bigBrother, survivors, tournaments, structures, odds] = await Promise.all([
+    leaguesRead,
     readListSettings(ids),
     prisma.leagueTeam.findMany({
       where: { leagueId: { in: ids } },
@@ -110,6 +115,8 @@ async function loadLeagueListRanks(userId: string, ids: string[], now: Date): Pr
     prisma.bigBrotherCycle.findMany({ where: { leagueId: { in: ids }, evictedRosterId: { not: null } }, select: { leagueId: true, evictedRosterId: true } }).catch(() => []),
     prisma.survivorPlayer.findMany({ where: { leagueId: { in: ids } }, select: { leagueId: true, userId: true, playerState: true } }).catch(() => []),
     prisma.tournamentLeagueParticipant.findMany({ where: { userId, league: { leagueId: { in: ids } } }, select: { advancementStatus: true, league: { select: { leagueId: true } } } }).catch(() => []),
+    readSleeperStructures(ids),
+    leaguesRead.then((rows) => readOdds(rows, now)),
   ])
   const rows: Row[] = leagues.map((l) => ({ ...l, settings: settings.get(l.id) ?? null }))
   const teamsOf = groupBy(teams, (t) => t.leagueId)
@@ -117,7 +124,6 @@ async function loadLeagueListRanks(userId: string, ids: string[], now: Date): Pr
 
   /* The weeks and stored brackets the leagues need: only from the first playoff week on, except a chop race. */
   const imported = rows.filter((l) => !runsHere(l) && l.platformLeagueId)
-  const structures = await readSleeperStructures(imported.filter((l) => l.platform.toLowerCase() === 'sleeper').map((l) => l.id))
   const windows = new Map(imported.flatMap((l) => {
     const w = hasImportedBracket(l) ? playoffWindow(l, structures.get(l.id) ?? {}, teamsOf.get(l.id)?.length ?? 0) : null
     return w ? [[l.id, w] as const] : []
@@ -128,13 +134,12 @@ async function loadLeagueListRanks(userId: string, ids: string[], now: Date): Pr
     return w != null && (COMPLETE.test(l.status ?? '') || (week != null && week >= w.startWeek))
   })
   const chops = imported.filter((l) => ELIMINATION.has(formatOf(l)) && !NOT_STARTED.test(l.status ?? ''))
-  const [weekly, finished, odds] = await Promise.all([
+  const [weekly, finished] = await Promise.all([
     readWeeks(reached.map((l) => ({ league: l, from: windows.get(l.id)!.startWeek })).concat(chops.map((l) => ({ league: l, from: 1 })))),
     loadFinishedNflWeeks(reached.flatMap((l) => {
       const week = leagueWeekProgress(l).currentWeek
       return leagueSportKey(l.sport) === 'NFL' && week != null ? [{ season: l.season, week }] : []
     })).catch(() => undefined),
-    readOdds(rows, now),
   ])
   const weeksOf = groupBy(weekly, (w) => `${w.leagueId}:${w.seasonYear}`)
   const oddsOf = groupBy(odds, (o) => o.scope)
@@ -419,7 +424,7 @@ async function readSleeperStructures(ids: string[]): Promise<Map<string, Record<
     FROM leagues l
     JOIN league_dynasty_seasons s ON s."leagueId" = l.id AND s."platformLeagueId" = l."platformLeagueId"
       AND s.season = l.season AND lower(s.provider) = 'sleeper'
-    WHERE l.id = ANY(${ids}::text[])`).catch(() => [])
+    WHERE l.id = ANY(${ids}::text[]) AND lower(l.platform) = 'sleeper'`).catch(() => [])
   return new Map(rows.map((r) => [r.leagueId, record(r.ps)]))
 }
 
@@ -433,7 +438,7 @@ async function readWeeks(wanted: Array<{ league: Row; from: number }>): Promise<
 }
 
 /** Every team's newest stored Season Outlook odds, from the last week. Reads runs that exist; never starts one. */
-async function readOdds(rows: Row[], now: Date): Promise<OddsRow[]> {
+async function readOdds(rows: ReadonlyArray<Omit<Row, 'settings'>>, now: Date): Promise<OddsRow[]> {
   const keys = rows.map((l) => Prisma.sql`(${weeklyScopeKey(l)}::text, ${l.season}::int)`)
   if (keys.length === 0) return []
   const cutoff = new Date(now.getTime() - 7 * 86_400_000)

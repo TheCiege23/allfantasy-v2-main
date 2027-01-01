@@ -10,6 +10,9 @@ vi.mock('@/lib/prisma', () => ({
     league: { findMany: leagueRead },
     sleeperLeague: { findMany: sleeperRead },
     legacyTournament: { findMany: vi.fn(async () => []) },
+    leagueTeam: { findMany: vi.fn(async () => []) },
+    redraftLeagueMember: { findMany: vi.fn(async () => []) },
+    $queryRaw: vi.fn(async () => []),
   },
 }))
 import { getDashboardLeagueListForUser } from '@/lib/dashboard/get-dashboard-league-list'

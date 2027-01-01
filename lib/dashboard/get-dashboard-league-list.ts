@@ -26,6 +26,29 @@ async function validCoOwnedLeagues(userId: string): Promise<string[]> {
 }
 
 /**
+ * Leagues whose own settings name this viewer: a tournament or import co-commissioner, or a viewer who joined an
+ * imported league with no team. A membership branch like the others, read apart from them.
+ *
+ * 🛑 NOT AS `settings` CLAUSES IN THE MEMBERSHIP QUERY, WHERE THEY WERE. No index covers them, so Postgres unpacked
+ * every league's settings three times on every page of the site: 137 ms on average and never under 107, against
+ * about 2 ms for the same query without them (production, 2026-12-31: 1,302 leagues, 4 of them with such a list).
+ * `?|` looks once, and the lists are only opened for the few leagues that have one.
+ *
+ * It throws like any other membership read: a league missing here is one the viewer cannot open.
+ */
+async function leaguesNamingViewer(userId: string): Promise<string[]> {
+  const viewer = JSON.stringify([userId])
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT id
+    FROM leagues
+    WHERE settings::jsonb ?| ARRAY[${TOURNAMENT_CO_COMMISSIONERS_KEY}, ${IMPORT_CO_COMMISSIONERS_KEY}, ${IMPORT_VIEWERS_KEY}]::text[]
+      AND (settings::jsonb -> ${TOURNAMENT_CO_COMMISSIONERS_KEY}::text @> ${viewer}::jsonb
+        OR settings::jsonb -> ${IMPORT_CO_COMMISSIONERS_KEY}::text @> ${viewer}::jsonb
+        OR settings::jsonb -> ${IMPORT_VIEWERS_KEY}::text @> ${viewer}::jsonb)`
+  return rows.map((row) => row.id)
+}
+
+/**
  * `NOT (sleeper import-shaped)` sub-clause shared by the full dashboard list and the lean activity
  * resolver: excludes Sleeper rows that are ranking/career-import artifacts rather than active plays.
  */
@@ -67,7 +90,13 @@ const NOT_SLEEPER_IMPORT_SHAPED = {
  * that already skips `hasUnifiedRecord === false` rows.
  */
 export async function getActivityLeaguesForUser(userId: string): Promise<ActivityLeagueEntry[]> {
-  const coOwnedLeagueIds = await validCoOwnedLeagues(userId)
+  const [coOwnedLeagueIds, namedLeagueIds] = await Promise.all([
+    validCoOwnedLeagues(userId),
+    leaguesNamingViewer(userId).catch((err: unknown) => {
+      console.error('[Activity Leagues] named leagues query failed', err)
+      return [] as string[]
+    }),
+  ])
   const [nativeLeagues, sleeperLeagues, removedKeys] = await Promise.all([
     (prisma as any).league
       .findMany({
@@ -104,11 +133,9 @@ export async function getActivityLeaguesForUser(userId: string): Promise<Activit
                 { id: { in: coOwnedLeagueIds } },
                 // A co-commissioner granted by the tournament that created the league runs it without a
                 // team (lib/league/tournamentCoCommissioners.ts); `assertLeagueMember` admits them too.
-                { settings: { path: [TOURNAMENT_CO_COMMISSIONERS_KEY], array_contains: [userId] } },
                 // …and one who joined an already-imported league as its commissioner, with no team in it.
-                { settings: { path: [IMPORT_CO_COMMISSIONERS_KEY], array_contains: [userId] } },
                 // …and a league mate with no team who joined it as a viewer (lib/league/importViewers.ts).
-                { settings: { path: [IMPORT_VIEWERS_KEY], array_contains: [userId] } },
+                { id: { in: namedLeagueIds } },
               ],
             },
             { OR: [{ leagueVariant: null }, { leagueVariant: { notIn: VARIANT_NOT_IN } }] },
@@ -516,6 +543,16 @@ export async function readListSettings(ids: string[]): Promise<Map<string, unkno
   }
 }
 
+function byLeagueId<T extends { leagueId: string }>(rows: readonly T[]): Map<string, T[]> {
+  const out = new Map<string, T[]>()
+  for (const row of rows) {
+    const list = out.get(row.leagueId)
+    if (list) list.push(row)
+    else out.set(row.leagueId, [row])
+  }
+  return out
+}
+
 export async function getDashboardLeagueListForUser(
   userId: string,
   opts?: {
@@ -537,7 +574,15 @@ export async function getDashboardLeagueListForUser(
     rosterDetail?: 'full' | 'count'
   },
 ): Promise<DashboardLeagueListPayload> {
-  const [profile, appUser, coOwnedLeagueIds] = await Promise.all([
+  const countOnly = opts?.rosterDetail === 'count'
+  /** One part of the membership read failed. Core retries rather than show a list with a role or a team missing. */
+  const orCoreFails = <T>(what: string, read: Promise<T[]>): Promise<T[]> =>
+    read.catch((err: unknown) => {
+      console.error(`[League List] ${what} query failed`, err)
+      if (opts?.requireCoreLeagues) throw err
+      return []
+    })
+  const [profile, appUser, coOwnedLeagueIds, namedLeagueIds] = await Promise.all([
     prisma.userProfile
       .findUnique({
         where: { userId },
@@ -551,9 +596,16 @@ export async function getDashboardLeagueListForUser(
       })
       .catch(() => null),
     validCoOwnedLeagues(userId),
+    orCoreFails('named leagues', leaguesNamingViewer(userId)),
   ])
 
-  const [genericLeaguesRead, sleeperLeagues, tournaments, legacyBoardItems, removedKeys] = await Promise.all([
+  /*
+   * 🛑 THE VIEWER'S TEAMS AND ROLES ARE THEIR OWN READS, BESIDE THE LEAGUES. As relations of the league query,
+   * Prisma read them one after another once the leagues were back (draft dates, roles, teams, rosters), and every
+   * /core page waited for the whole chain before it could start anything else. These two are keyed by the viewer,
+   * so they need no league ids; the two that do are read with the seasons below.
+   */
+  const [genericLeaguesRead, sleeperLeagues, tournaments, legacyBoardItems, removedKeys, viewerTeamRows, viewerRoleRows] = await Promise.all([
     (prisma as any).league
       .findMany({
         where: {
@@ -589,11 +641,9 @@ export async function getDashboardLeagueListForUser(
                 { id: { in: coOwnedLeagueIds } },
                 // A co-commissioner granted by the tournament that created the league runs it without a
                 // team (lib/league/tournamentCoCommissioners.ts); `assertLeagueMember` admits them too.
-                { settings: { path: [TOURNAMENT_CO_COMMISSIONERS_KEY], array_contains: [userId] } },
                 // …and one who joined an already-imported league as its commissioner, with no team in it.
-                { settings: { path: [IMPORT_CO_COMMISSIONERS_KEY], array_contains: [userId] } },
                 // …and a league mate with no team who joined it as a viewer (lib/league/importViewers.ts).
-                { settings: { path: [IMPORT_VIEWERS_KEY], array_contains: [userId] } },
+                { id: { in: namedLeagueIds } },
               ],
             },
             {
@@ -648,24 +698,11 @@ export async function getDashboardLeagueListForUser(
           tradeDeadlineWeek: true,
           playoffStartWeek: true,
           playoffLowerBracket: true,
-          leagueSettings: {
-            select: { draftDateUtc: true },
-          },
-          redraftMembers: {
-            where: { userId },
-            select: { role: true },
-          },
-          teams: {
-            where: { claimedByUserId: userId },
-            select: {
-              isCommissioner: true, isCoCommissioner: true, role: true, teamName: true,
-              externalId: true, wins: true, losses: true, ties: true,
-            },
-          },
-          rosters:
-            opts?.rosterDetail === 'count'
-              ? { select: { id: true } }
-              : {
+          // 'count' reads the ids below, once the leagues are known.
+          ...(countOnly
+            ? {}
+            : {
+                rosters: {
                   select: {
                     id: true,
                     platformUserId: true,
@@ -673,6 +710,7 @@ export async function getDashboardLeagueListForUser(
                     faabRemaining: true,
                   },
                 },
+              }),
         },
       })
       .catch((err: unknown) => {
@@ -733,6 +771,17 @@ export async function getDashboardLeagueListForUser(
       }),
     appUser?.legacyUserId ? getLegacyLeagueBoardItems(appUser.legacyUserId) : Promise.resolve([]),
     removedLeagueKeysFor(userId),
+    orCoreFails('viewer teams', prisma.leagueTeam.findMany({
+      where: { claimedByUserId: userId },
+      select: {
+        leagueId: true, isCommissioner: true, isCoCommissioner: true, role: true, teamName: true,
+        externalId: true, wins: true, losses: true, ties: true,
+      },
+    })),
+    orCoreFails('viewer roles', prisma.redraftLeagueMember.findMany({
+      where: { userId },
+      select: { leagueId: true, role: true },
+    })),
   ])
 
   /*
@@ -749,7 +798,7 @@ export async function getDashboardLeagueListForUser(
   ) as any[]
 
   const genericLeagueIds = (genericLeagues as { id: string }[]).map((lg) => lg.id).filter(Boolean)
-  const [redraftSeasonMaxRows, leagueHistoryMaxRows, settingsById] =
+  const [redraftSeasonMaxRows, leagueHistoryMaxRows, settingsById, draftDateRows, rosterIdRows] =
     genericLeagueIds.length > 0
       ? await Promise.all([
           prisma.redraftSeason
@@ -773,10 +822,25 @@ export async function getDashboardLeagueListForUser(
               return [] as { leagueId: string; _max: { season: number | null } }[]
             }),
           readListSettings(genericLeagueIds),
+          orCoreFails('draft dates', prisma.leagueSettings.findMany({
+            where: { leagueId: { in: genericLeagueIds } },
+            select: { leagueId: true, draftDateUtc: true },
+          })),
+          countOnly
+            ? orCoreFails('roster ids', prisma.roster.findMany({
+                where: { leagueId: { in: genericLeagueIds } },
+                select: { id: true, leagueId: true },
+              }))
+            : [],
         ])
-      : [[], [], new Map<string, unknown>()]
-  for (const lg of genericLeagues as { id: string; settings?: unknown }[]) {
+      : [[], [], new Map<string, unknown>(), [], []]
+  const viewerTeamsByLeague = byLeagueId(viewerTeamRows)
+  const viewerRolesByLeague = byLeagueId(viewerRoleRows)
+  const draftDateByLeague = new Map(draftDateRows.map((row) => [row.leagueId, row.draftDateUtc]))
+  const rosterIdsByLeague = byLeagueId(rosterIdRows)
+  for (const lg of genericLeagues as Array<{ id: string; settings?: unknown; rosters?: unknown }>) {
     lg.settings = settingsById.get(lg.id) ?? null
+    if (countOnly) lg.rosters = (rosterIdsByLeague.get(lg.id) ?? []).map(({ id }) => ({ id }))
   }
 
   const redraftMaxByLeagueId = new Map<string, number>()
@@ -805,13 +869,9 @@ export async function getDashboardLeagueListForUser(
   }
 
   const normalizedGeneric = genericLeagues.map((lg: any) => {
-    const {
-      userId: leagueRowOwnerId,
-      redraftMembers: viewerRedraftMembers,
-      teams: viewerTeams,
-      leagueSettings: viewerLeagueSettings,
-      ...lgCore
-    } = lg
+    const { userId: leagueRowOwnerId, ...lgCore } = lg
+    const viewerTeams = viewerTeamsByLeague.get(lgCore.id) ?? []
+    const draftDateUtc = draftDateByLeague.get(lgCore.id)
     const rosterCount = Array.isArray(lgCore.rosters) ? lgCore.rosters.length : 0
     const teamCountForFilter =
       typeof lgCore.leagueSize === 'number' && lgCore.leagueSize > 0
@@ -821,14 +881,14 @@ export async function getDashboardLeagueListForUser(
           : 0
     const entryFee = extractEntryFeeUsd(lgCore.settings)
     const isPaid = entryFee != null && entryFee > 0
-    const myTeam = Array.isArray(viewerTeams) ? viewerTeams[0] : undefined
+    const myTeam = viewerTeams[0]
     /* Any of the viewer's teams or memberships can carry the role, not only the first one read. */
     const isCommissioner = sidebarViewerIsCommissioner({
       platform: String(lgCore.platform ?? ''),
       userId: String(leagueRowOwnerId ?? ''),
       isCommissioner: Boolean(lgCore.isCommissioner),
-      teams: Array.isArray(viewerTeams) ? viewerTeams : [],
-      redraftMembers: Array.isArray(viewerRedraftMembers) ? viewerRedraftMembers : [],
+      teams: viewerTeams,
+      redraftMembers: viewerRolesByLeague.get(lgCore.id) ?? [],
     }, userId, lgCore.settings)
     const userRole = computeUserRole(lgCore.platform, isCommissioner)
 
@@ -878,7 +938,7 @@ export async function getDashboardLeagueListForUser(
       tradeDeadlineWeek: leagueDeadlineWeek(lgCore),
       playoffStartWeek: lgCore.playoffStartWeek ?? null,
       playoffLowerBracket: lgCore.playoffLowerBracket ?? null,
-      draftDate: viewerLeagueSettings?.draftDateUtc ? viewerLeagueSettings.draftDateUtc.toISOString() : null,
+      draftDate: draftDateUtc ? draftDateUtc.toISOString() : null,
     }
   })
 
