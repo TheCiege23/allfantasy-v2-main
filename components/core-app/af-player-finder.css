@@ -2989,6 +2989,12 @@
   display: none;
   color: var(--text2);
 }
+.af-core .af-pf-value-note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--text2);
+}
 
 @media (max-width: 720px) {
   .af-core .af-pf-season-stats-row {

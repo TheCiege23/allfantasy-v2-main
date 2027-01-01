@@ -128,6 +128,8 @@ export type FinderCopy = {
   valueInline: (value: string) => string
   valueBasis: (mode: 'dynasty' | 'redraft', superflex: boolean) => string
   valueAdjusted: string
+  /** Outside football: what the Value column counts, for the leagues whose numbers are shown. */
+  boardValueNote: (values: ReadonlyArray<{ unit: 'fantasy points' | 'category score'; dynasty: boolean; fullSeason: boolean }>) => string
   slotUnconfirmed: string
   notChecked: (leagueNames: string[], platforms: string) => string
   // ── A row's action ────────────────────────────────────────────────────────
