@@ -54,12 +54,13 @@ export function formatChatMessageTimestamp(value: number | string | Date): strin
     d.getFullYear() === now.getFullYear()
   if (sameDay) return timeOf(d)
 
-  if (d.getFullYear() !== now.getFullYear()) {
-    return d.toLocaleDateString(readerLocale(), { month: 'short', day: 'numeric', year: 'numeric' })
-  }
-
+  // Before the year check: on January 1, last night is still this week.
   if (Math.abs(now.getTime() - d.getTime()) <= WEEKDAY_WINDOW_MS) {
     return `${d.toLocaleDateString(readerLocale(), { weekday: 'short' })} ${timeOf(d)}`
+  }
+
+  if (d.getFullYear() !== now.getFullYear()) {
+    return d.toLocaleDateString(readerLocale(), { month: 'short', day: 'numeric', year: 'numeric' })
   }
 
   return `${d.toLocaleDateString(readerLocale(), { month: 'short', day: 'numeric' })}, ${timeOf(d)}`
