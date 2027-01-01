@@ -66,6 +66,20 @@ describe('the soccer projection run', () => {
     expect(result.errors).toEqual([])
   })
 
+  it('stays on the season being played when another league has a game filed under the next one', async () => {
+    // Production, 2027-01-01: one MLS game (2027-02-20, season 2027) beside 199 Premier League games in 2026.
+    state.scheduledSeason = 2027
+    const result = await writeAfProjectionSnapshots({ sport: 'SOCCER', now: new Date('2027-01-02T07:50:00Z') })
+    expect(result).toMatchObject({ sourceSeason: 2026, targetSeason: 2026, targetSeasonClamp: { from: 2027, to: 2026 } })
+    expect(state.upserts.map((u) => u.create.season)).toEqual([2026, 2026])
+  })
+
+  it('moves to the next season once the leagues it projects have finished', async () => {
+    state.scheduledSeason = 2027
+    const result = await writeAfProjectionSnapshots({ sport: 'SOCCER', now: new Date('2027-06-20T07:50:00Z') })
+    expect(result).toMatchObject({ sourceSeason: 2026, targetSeason: 2027, targetSeasonClamp: null })
+  })
+
   it('stores per-appearance rates in the engine’s keys and a per-appearance points projection', async () => {
     await writeAfProjectionSnapshots({ sport: 'SOCCER' })
     const stored = (id: string) => state.upserts.find((u) => u.create.playerId === id)!.create

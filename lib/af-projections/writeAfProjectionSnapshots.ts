@@ -310,14 +310,15 @@ export async function writeAfProjectionSnapshotsForSeason(
    * 🛑 FOR A SPORT PLAYED BY DATE, A GAME'S SEASON IS READ OFF ITS DATE, NEVER OFF `SportsGame.season`. One
    * feed numbers a winter season by the year it ENDS, so its 2027 agreed with the fallback's 2027 and the
    * bound stopped nothing: 1,050 hockey and 7,983 college basketball players were filed a year ahead
-   * (./targetSeason.ts). Football and soccer keep the stored number: some soccer seasons are a calendar year.
+   * (./targetSeason.ts). Football and soccer keep the stored number here.
    *
    * ⚠ THE BOUND IS "HAS AN UNPLAYED GAME", NOT "HAS A GAME". A plain maximum would drag the target BACKWARDS
    * onto a finished season in an offseason whose next schedule has not loaded yet: MLB in January, where the
    * newest game is last year's. Requiring a future game means an unloaded schedule yields no bound.
    *
-   * The calendar is a second, separate bound for the sports played by date. It holds when the schedule has no
-   * coming game at all, such as between a college season's last game and its tournament being drawn.
+   * The calendar is a second, separate bound for the sports played by date and for soccer. It holds when the
+   * schedule has no coming game at all, such as between a college season's last game and its tournament being
+   * drawn, and when one early game from another league names the next season (soccer, 2027-01-01).
    */
   let targetSeason = requestedTargetSeason
   let targetSeasonClamp: WriteSnapshotsResult['targetSeasonClamp'] = null

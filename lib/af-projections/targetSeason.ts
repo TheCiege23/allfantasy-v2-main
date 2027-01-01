@@ -1,5 +1,5 @@
 /**
- * Which season a projection run may name, for the sports played by date. PURE.
+ * Which season a projection run may name, for the sports played by date and for soccer. PURE.
  *
  * A season is named by the year it BEGINS: 2026-27 is 2026, on stat lines and on projections alike.
  *
@@ -15,6 +15,13 @@
  * Two separate ceilings, and a run takes the lower:
  *   1. the newest game still to play, by its DATE (`seasonOfGameDate`), so no feed's numbering counts;
  *   2. the calendar (`latestSeasonOnCalendar`), which holds when no coming game is on file at all.
+ *
+ * ── SOCCER USES THE CALENDAR TOO ────────────────────────────────────────────────────────────
+ * Its first ceiling still reads the stored season, and one game is enough to lift it. On 2027-01-01 a single
+ * MLS game (2027-02-20, season 2027) sat beside 199 Premier League games left in 2026, and the next run would
+ * have filed every soccer player under 2027. All of them play in the Premier League, La Liga or Serie A, the
+ * only leagues the match feed covers, and those run August to June. MLS plays a calendar year: if its players
+ * are ever projected, they need a season of their own.
  */
 
 import { resolveSeasonState } from '@/lib/import-os/season'
@@ -41,13 +48,13 @@ export function seasonOfGameDate(sport: string, at: Date): number {
 }
 
 /**
- * The newest season a projection made at `now` can be for, from the calendar alone, or null for a sport not
- * played by date (football has its own authority, Sleeper's season state). While a season is played it is that
- * season; between seasons it is the next one.
+ * The newest season a projection made at `now` can be for, from the calendar alone, or null for football, which
+ * has its own authority (Sleeper's season state). While a season is played it is that season; between seasons it
+ * is the next one.
  */
 export function latestSeasonOnCalendar(sport: string, now: Date): number | null {
   const key = sport.trim().toUpperCase()
-  if (!playsByDate(key)) return null
+  if (!playsByDate(key) && key !== 'SOCCER') return null
   const { state } = resolveSeasonState({ sport: key, now })
   if (state === 'unknown') return null
   if (state === 'regular_season' || state === 'postseason') return seasonOfGameDate(key, now)
