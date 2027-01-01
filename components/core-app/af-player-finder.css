@@ -2989,16 +2989,113 @@
   display: none;
   color: var(--text2);
 }
-/* A laptop window with both side menus open leaves the table about 390px: the value rides in the league cell there too. */
+/* With both side menus open the table gets 390px of a 1,024px window, 506 of 1,280 and 589 of 1,366: the value rides in the league cell there too. */
 .af-core .af-pf-leagues {
   container: leagues / inline-size;
 }
-@container leagues (max-width: 540px) {
+@container leagues (max-width: 600px) {
   .af-core .af-pf-table .af-pf-col-value {
     display: none;
   }
   .af-core .af-pf-value-inline {
     display: inline;
+  }
+}
+/*
+ * That same narrow laptop table takes two lines a league: name and action on top, slot, status and points under
+ * them. As a sixth column the action sat past the edge, so "Trade for ..." was cut off until you scrolled.
+ * Above the phone width only; phones restack every row their own way.
+ */
+@media (min-width: 721px) {
+  @container leagues (max-width: 600px) {
+    .af-core .af-pf-table,
+    .af-core .af-pf-table thead,
+    .af-core .af-pf-table tbody {
+      display: block;
+    }
+    .af-core .af-pf-table tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 52px 44px 32px;
+      grid-template-areas:
+        'league action action action'
+        'slot status proj af';
+      align-items: center;
+      gap: 6px 8px;
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--line);
+    }
+    .af-core .af-pf-table thead tr {
+      grid-template-areas: 'slot status proj af';
+      padding: 0 8px 6px;
+    }
+    .af-core .af-pf-table tbody tr:last-child {
+      border-bottom: 0;
+    }
+    .af-core .af-pf-table th,
+    .af-core .af-pf-table td {
+      padding: 0;
+      border: 0;
+      background: transparent !important;
+      box-shadow: none !important;
+    }
+    /* Every row opens with its league's name, so that title is for screen readers only. */
+    .af-core .af-pf-table th:first-child {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .af-core .af-pf-table th:last-child {
+      display: none;
+    }
+    .af-core .af-pf-table td.af-pf-col-league {
+      grid-area: league;
+      align-self: baseline;
+    }
+    .af-core .af-pf-table td.af-pf-col-slot {
+      grid-area: slot;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 6px;
+    }
+    .af-core .af-pf-table .af-pf-col-slot .af-pf-lock {
+      margin-top: 0;
+    }
+    .af-core .af-pf-table .af-pf-col-status {
+      grid-area: status;
+    }
+    .af-core .af-pf-table .af-pf-col-proj {
+      grid-area: proj;
+    }
+    .af-core .af-pf-table .af-pf-col-af {
+      grid-area: af;
+    }
+    .af-core .af-pf-table td.af-pf-table-action {
+      grid-area: action;
+      align-self: baseline;
+      line-height: 20px;
+    }
+    /* Someone else has him: the top line names them, so "Not yours" and three dashes add nothing. */
+    .af-core .af-pf-table tr[data-tone='other'] {
+      grid-template-areas: 'league action action action';
+      border-bottom-style: dashed;
+    }
+    .af-core .af-pf-table tr[data-tone='other'] td:not(.af-pf-col-league):not(.af-pf-table-action),
+    .af-core .af-pf-table:not(:has(tbody tr:not([data-tone='other']))) thead {
+      display: none;
+    }
+    .af-core .af-pf-table tr[data-tone='bad'] {
+      background: var(--bad-soft);
+      box-shadow: inset 3px 0 0 var(--bad);
+    }
+    .af-core .af-pf-table tr[data-tone='warn'] {
+      background: var(--warn-soft);
+      box-shadow: inset 3px 0 0 var(--warn);
+    }
+    .af-core .af-pf-table tr[data-held='true'] {
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
   }
 }
 .af-core .af-pf-value-note {
