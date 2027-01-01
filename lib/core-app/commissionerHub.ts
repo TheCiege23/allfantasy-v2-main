@@ -547,6 +547,16 @@ async function readRecentPolls(leagueId: string, now: Date): Promise<LeaguePoll[
   }
 }
 
+/** The league's open fair play flags, so a stored copy of one already settled is not put back on the to-do list. */
+async function readOpenFlagIds(leagueId: string): Promise<Set<string> | null> {
+  try {
+    const rows = await prisma.integrityFlag.findMany({ where: { leagueId, status: 'open' }, select: { id: true } })
+    return new Set(rows.map((r) => r.id))
+  } catch {
+    return null
+  }
+}
+
 export async function getCommissionerHub(input: {
   leagueId: string
   userId: string
@@ -692,6 +702,7 @@ export async function getCommissionerHub(input: {
     dynastyRollover,
     eliminated,
     weeklyChecklist,
+    openFlagIds,
   ] = await Promise.all([
     teamsRead,
     prisma.leagueWaiverSettings
@@ -774,6 +785,7 @@ export async function getCommissionerHub(input: {
     readEliminatedTeams(leagueId).catch(() => null),
     // This week's jobs, for a league AllFantasy runs: cards on the one to-do list below, not a list of their own.
     native ? readWeeklyChecklist(leagueId, now).catch(() => null) : Promise.resolve(null),
+    readOpenFlagIds(leagueId),
   ])
   const playingTeams = eliminated ? teams.filter((t) => !(eliminated.teamIds?.has(t.id) ?? false)) : []
   /* A Fantrax row is AllFantasy's bootstrap defaults, never the league's rules (waiverRowMeta.ts). */
@@ -1094,6 +1106,7 @@ export async function getCommissionerHub(input: {
     signals: { leagueId, values: reviewSignals },
     checklist: weeklyChecklist?.applies ? weeklyChecklist.items : null,
     lineupsExpected: rules.lineupsExpected,
+    openFlagIds,
     workspace: workspaceTasks.map((w) => {
       const links = Array.isArray(w.relatedLinks) ? (w.relatedLinks as Array<Record<string, unknown>>) : []
       const href = links.map((l) => (typeof l?.href === 'string' ? l.href : null)).find((h) => h && h.startsWith('/')) ?? null

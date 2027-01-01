@@ -21,6 +21,6 @@ export type CommissionerSnapshotData = {
 }
 
 export function commissionerSnapshotData(data: CommissionerHubData, now: Date): CommissionerSnapshotData {
-  const decision = [...data.tasks.cards, ...data.tasks.overflow].find(({ id }) => id.startsWith('review:trade-flag:')) ?? null
+  const decision = [...data.tasks.cards, ...data.tasks.overflow].find(({ id, comparison }) => id.startsWith('review:trade-flag:') && comparison) ?? null
   return { latestDay: now.toISOString().slice(0, 10), decision, roto: Boolean(data.roto), native: data.league.native, format: data.visualFormat, balance: data.charts.balance, formatCards: data.formatCards.slice(0, 3) }
 }

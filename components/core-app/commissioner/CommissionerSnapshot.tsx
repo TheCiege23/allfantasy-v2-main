@@ -258,13 +258,11 @@ export function CommissionerSnapshot({ leagueId, latestDay, decision, roto, nati
       </>}
       {status === 'paid' ? <Link href="/pricing">View plans</Link> : <a href="#ch-activity-calendar">Full activity calendar</a>}
     </article>
-    {decision && <article className="af-ch-visual">
-      <h3>Trade to review</h3>
-      <p className="af-ch-signal" data-tone="warn">Needs commissioner review</p>
-      <strong>{decision.title}</strong><p>{decision.detail}</p>
-        {decision.comparison && <>
+    {/* The trade itself is a card on "Needs you now", with the button that opens it. Here it is only the picture. */}
+    {decision?.comparison && <article className="af-ch-visual">
+      <h3>Trade value by side</h3>
+      <p>{decision.title}</p>
           <div className="af-ch-visual-content">
-            <h4>Trade value by side</h4>
             <CommissionerPlot title="Estimated value each team received" kind="columns" unit="Estimated value" plotRef={tradePlot}
               points={decision.comparison.amounts.map(({ label, value }) => ({ label, axisLabel: label.replace(/ received$/, ''), value }))} />
             <p>Flag recorded {decision.comparison.measuredAt.slice(0, 10)}</p>
@@ -273,10 +271,8 @@ export function CommissionerSnapshot({ leagueId, latestDay, decision, roto, nati
           <CommissionerChartExport title="Trade value by side" filename="commissioner-trade-value" layout="comparison" plotRef={tradePlot}
             rows={[[ 'Flag recorded', decision.comparison.measuredAt.slice(0, 10) ], ['Side', 'Estimated value'],
               ...decision.comparison.amounts.map(({ label, value }) => [label, value])]} />
-        </>}
-        {decision.action && <Link href={decision.action.href}>{decision.action.label}</Link>}
     </article>}
-    {!roto && !elimination && !decision && <article className="af-ch-visual">
+    {!roto && !elimination && !decision?.comparison && <article className="af-ch-visual">
       <h3>Competitive balance</h3>
       {balance ? <>
         <p>{balance.takeaway ?? balance.subtitle}</p>

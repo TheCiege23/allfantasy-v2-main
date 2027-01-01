@@ -74,6 +74,27 @@ describe('this week’s jobs', () => {
     expect(ids({ workspace: stored, checklist: [job('trades')], signals: signals({ tradesAwaitingReview: 1 }) })).toEqual(['review:trades'])
   })
 
+  it('🛑 a flagged trade is on the list once, by name, and a settled one does not come back', () => {
+    const stored = [row('a', 'operational:integrity:f1:v1'), row('b', 'operational:integrity:f2:v1')]
+    const named = (...flagIds: string[]) =>
+      signals({ tradeFlags: flagIds.map((id) => ({ id, severity: 'high', summary: null, affectedTeamNames: ['Ann', 'Bob'] })) })
+    // No plan, so no named cards: the two stay one card that counts them.
+    expect(ids({ workspace: stored })).toEqual(['workspace:operational:integrity:all'])
+    expect(ids({ workspace: stored, signals: named('f1', 'f2'), openFlagIds: new Set(['f1', 'f2']) })).toEqual(['review:trade-flag:f1', 'review:trade-flag:f2'])
+    // f1 was settled a minute ago and the stored copy has not caught up.
+    expect(ids({ workspace: stored, signals: named('f2'), openFlagIds: new Set(['f2']) })).toEqual(['review:trade-flag:f2'])
+    // A flag of another kind has no named card, so its stored one stays.
+    expect(ids({ workspace: stored, signals: named('f2'), openFlagIds: new Set(['f1', 'f2']) })).toEqual(['review:trade-flag:f2', 'workspace:a'])
+    // The live read failed: believe the stored rows rather than hide one.
+    expect(ids({ workspace: stored, openFlagIds: null })).toEqual(['workspace:operational:integrity:all'])
+  })
+
+  it('🛑 a Chimmy alert is on the list once', () => {
+    const stored = [row('c', 'operational:alert:x1:v1')]
+    expect(ids({ workspace: stored })).toEqual(['workspace:c'])
+    expect(ids({ workspace: stored, signals: signals({ integrityAlerts: 1 }) })).toEqual(['review:integrity'])
+  })
+
   it('🛑 so is an empty lineup', () => {
     expect(ids({ workspace: [lineup(1), lineup(2)], checklist: [job('lineups')] })).toEqual(['checklist:lineups'])
   })
