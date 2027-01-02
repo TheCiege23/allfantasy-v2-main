@@ -551,21 +551,25 @@ export async function readActivityWindow(leagueId: string, moveOnly = false): Pr
     ...activityWhere(leagueId, identity),
     ...(moveOnly ? { activityType: { in: ['trade', 'waiver', 'roster_move'] } } : {}),
   }
-  const [newest, byType] = await Promise.all([
-    prisma.decisionOsImportedActivity.findFirst({
-      where,
-      orderBy: { occurredAt: 'desc' },
-      select: { occurredAt: true },
-    }),
-    prisma.decisionOsImportedActivity.groupBy({
-      by: ['activityType'],
-      where,
-      _count: { _all: true },
-    }),
-  ])
+  /*
+   * The newest move comes from this grouped read, never from a `findFirst` ordered by date. That one made Postgres walk
+   * the `occurredAt` index back through EVERY league's moves until it met one of this league's, so a league with no
+   * moves read the whole table: 6.8 s on production 2027-01-01, while a commissioner waited for the league page.
+   * Grouped, it reads only this league's rows: 4 ms for the same league.
+   */
+  const byType = await prisma.decisionOsImportedActivity.groupBy({
+    by: ['activityType'],
+    where,
+    _count: { _all: true },
+    _max: { occurredAt: true },
+  })
   const counts = new Map(byType.map((r) => [r.activityType, r._count._all]))
+  let lastActivityAt: Date | null = null
+  for (const { _max } of byType) {
+    if (_max.occurredAt && (!lastActivityAt || _max.occurredAt > lastActivityAt)) lastActivityAt = _max.occurredAt
+  }
   return {
-    lastActivityAt: newest?.occurredAt ?? null,
+    lastActivityAt,
     tradeCount: counts.get('trade') ?? 0,
     waiverCount: counts.get('waiver') ?? 0,
     eventCount: byType.reduce((sum, r) => sum + r._count._all, 0),
