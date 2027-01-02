@@ -27,8 +27,10 @@ export type LineupFix = {
   slide: { name: string; toSlot: string; fromSlot: string } | null
   /** The bench was read and nobody on it can take the spot: the answer is a free agent. */
   benchEmpty: boolean
-  /** The last moment to make the change: the earlier kickoff of the two players. ISO, football only. */
+  /** The last moment to make the change: the earliest kickoff among everyone who has to move. ISO, football only. */
   lockAt: string | null
+  /** When `sit`'s own game starts. From then on this spot is settled, whoever was going to take it. */
+  sitAt?: string | null
 }
 
 export type OpenSpot = {
@@ -42,13 +44,14 @@ type Known = FixPlayer & { kickoff: Date | null }
 /** The first bench player not already used for another spot. A projection of zero means he is not expected to play. */
 function pick(cover: CoverOptions, used: ReadonlySet<string>) {
   const direct = cover.direct.find((d) => d.id && !used.has(d.id) && d.points !== 0)
-  if (direct?.id) return { id: direct.id, points: direct.points ?? null, slide: null }
+  if (direct?.id) return { id: direct.id, points: direct.points ?? null, slide: null, slideId: null }
   const chain = cover.chain
   if (chain?.fill && chain.fillId && !used.has(chain.fillId) && chain.fillPoints !== 0) {
     return {
       id: chain.fillId,
       points: chain.fillPoints ?? null,
       slide: { name: chain.move, toSlot: chain.toSlot, fromSlot: chain.fromSlot },
+      slideId: chain.moveId ?? null,
     }
   }
   return null
@@ -69,7 +72,9 @@ export function buildLineupFixes(args: {
     const choice = args.canName ? pick(args.coverOf(spot, used), used) : null
     const start = choice ? args.player(choice.id) : null
     if (choice && start) used.add(choice.id)
-    const kickoffs = [out?.kickoff, start?.kickoff].flatMap((d) => (d ? [d.getTime()] : []))
+    // The starter who slides over has to move before his own game too.
+    const slider = start && choice?.slideId ? args.player(choice.slideId) : null
+    const kickoffs = [out?.kickoff, start?.kickoff, slider?.kickoff].flatMap((d) => (d ? [d.getTime()] : []))
     return {
       kind: spot.out ? 'out' : 'empty',
       slot: spot.slot,
@@ -78,6 +83,7 @@ export function buildLineupFixes(args: {
       slide: choice && start ? choice.slide : null,
       benchEmpty: args.canName && !choice,
       lockAt: kickoffs.length ? new Date(Math.min(...kickoffs)).toISOString() : null,
+      sitAt: out?.kickoff?.toISOString() ?? null,
     }
   })
   return fixes.sort(compareFixes)

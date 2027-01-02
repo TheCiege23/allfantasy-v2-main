@@ -964,8 +964,14 @@ async function loadDash34Data(
    * rather than hiding an alert on the strength of missing data.
    */
   const fixturesByWeek = indexFixturesByWeek(nflFixtures)
+  /*
+   * Only Sleeper says which week its lineup is for. ESPN, Yahoo, MFL and AllFantasy lineups came with none, so none of
+   * their games could be read as over: a starter who was out on Thursday was still "replace him" on Friday. Theirs is
+   * the week of the next game on the schedule, which is the week every one of those platforms is playing.
+   */
+  const scheduleWeek = nflFixtures.find((g) => g.week != null)?.week ?? null
   function starterWeek(sport: string | null, team: string | null, week: number | null | undefined) {
-    return weekVerdict(fixturesByWeek, nflClubKey(sport, team), week)
+    return weekVerdict(fixturesByWeek, nflClubKey(sport, team), week ?? scheduleWeek)
   }
 
   /*
