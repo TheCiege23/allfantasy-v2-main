@@ -108,7 +108,7 @@ export type RunsItselfInput = {
   }
   /** Null while the platform is not sending them, or for an imported league where the post has no chat to go to. */
   deadlines: { on: boolean; entitled: boolean } | null
-  storyline: { on: boolean; entitled: boolean } | null
+  storyline: { on: boolean; entitled: boolean; mode?: string; offseason?: boolean } | null
   record: RunsItselfRecord
 }
 
@@ -378,10 +378,17 @@ function messageRows(input: RunsItselfInput): Chore[] {
   }
   if (input.storyline) {
     const needsPlan = !input.storyline.entitled && !input.storyline.on
+    const coverage = input.storyline.mode === 'review'
+      ? w('Only approved stories go to league chat.', 'Solo se publican las historias aprobadas.')
+      : input.storyline.mode === 'matchups' ? w('Matchup stories and a league headline.', 'Duelos y un titular de liga.')
+      : input.storyline.mode === 'all' ? w('All eligible stories except exclusions.', 'Todas las historias salvo las excluidas.')
+      : w('The week’s best storyline, posted in league chat.', 'La mejor historia de la semana, publicada en el chat de la liga.')
     rows.push({
       key: 'storyline', group: 'chat',
       label: w('Story of the week', 'La historia de la semana'),
-      detail: w('The week’s best storyline, posted in league chat.', 'La mejor historia de la semana, publicada en el chat de la liga.'),
+      detail: input.storyline.offseason
+        ? w(coverage.en + ' Offseason schedule on in Storyline Studio.', coverage.es + ' Envíos de pretemporada activos en Storyline Studio.')
+        : coverage,
       state: needsPlan ? 'needs_plan' : input.storyline.on ? 'on' : 'off',
       lastAt: record.posts.storyline?.at ?? null,
       save: needsPlan ? null : { url: `/api/leagues/${id}/storylines`, method: 'PUT', on: { autoPost: true }, off: { autoPost: false } },

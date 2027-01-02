@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto'
+import { applyEditorial, candidates, digest, identify, publicationKey } from './editorial'
+import { audience, narrate } from './delivery'
 import 'server-only'
 
 import type { Prisma } from '@prisma/client'
@@ -9,7 +10,7 @@ import { broadcastRefusal } from '@/lib/commissioner/broadcastAccess'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { createLeagueChatMessage } from '@/lib/league-chat/LeagueChatMessageService'
 import { createPredictionPoll, defaultAfterPost } from '@/lib/league-chat/predictionPolls'
-import { buildWeeklyHooks, topHook, type WeeklyHooks } from './hookEngine'
+import { buildWeeklyHooks, type WeeklyHooks } from './hookEngine'
 import { loadStoryData, type LoadedLeague } from './loadStoryData'
 import {
   autoPostMessageId,
@@ -96,10 +97,8 @@ export async function readStudioView(leagueId: string, viewerUserId: string, lan
   const settings = readStorylineSettings(league.settings)
   const { enabledByUserId, ...rest } = settings
   const phase = data.window?.phase ?? (data.week == null ? 'offseason' : 'weekly')
-  const hooks = buildWeeklyHooks(data, lang)
-  const since = Math.max(settings.offseasonAutoPostAt ? Date.parse(settings.offseasonAutoPostAt) : 0, Date.now() - 3 * 86_400_000)
-  const preview = phase === 'offseason' ? hooks.league.find((candidate) => candidate.event?.significant && candidate.event.at >= since
-    && !settings.posted[offseasonStoryKey(candidate.event.key)]) ?? hooks.league[0] ?? null : topHook(hooks)
+  const hooks = identify(buildWeeklyHooks(data, lang), settings)
+  const preview = candidates(hooks, settings, phase === 'offseason', new Date())[0] ?? null
   return {
     native: isNativePlatform(league.platform),
     platform: String(league.platform ?? ''),
@@ -129,10 +128,9 @@ export async function saveStudioSettings(
     if (!(await storylineEntitled(userId))) return { ok: false, error: 'not_entitled' }
   }
   if (patch.includePoll === true && !isNativePlatform(league.platform)) return { ok: false, error: 'imported' }
-  const { offseasonAutoPost, ...weekly } = patch
+  const { offseasonAutoPost } = patch
   const saved = await mutateSettings(leagueId, (cur) => ({
-    ...cur,
-    ...weekly,
+    ...applyEditorial(cur, patch),
     offseasonAutoPostAt: offseasonAutoPost === undefined ? cur.offseasonAutoPostAt
       : offseasonAutoPost ? cur.offseasonAutoPostAt ?? new Date().toISOString() : null,
     enabledByUserId: patch.autoPost === true || offseasonAutoPost === true ? userId : cur.enabledByUserId,
@@ -158,9 +156,12 @@ export async function postStoryline(args: {
   messageId?: string
   auto?: boolean
   historyKey?: string
+  teams?: string[]
+  everyone?: boolean
+  tag?: boolean
 }): Promise<{ ok: true; messageId: string; created: boolean; pollMessageId: string | null } | { ok: false; error: PostError }> {
   if (!args.text.trim()) return { ok: false, error: 'empty' }
-  const text = [args.text.trim(), args.hook?.event?.sourceUrl].filter(Boolean).join('\n')
+  let text = [args.text.trim(), args.hook?.event?.sourceUrl].filter(Boolean).join('\n')
   if (text.length > STORYLINE_MAX_LENGTH) return { ok: false, error: 'too_long' }
   const refusal = await broadcastRefusal(args.leagueId, args.userId).catch((): 'forbidden' => 'forbidden')
   const imported = refusal === 'imported'
@@ -174,8 +175,14 @@ export async function postStoryline(args: {
     if (existing) return { ok: true, messageId: existing.id, created: false, pollMessageId: null }
   }
 
+  const recipients = (args.everyone || args.tag) && args.hook
+    ? await audience(args.leagueId, args.userId, args.teams ?? [], Boolean(args.everyone))
+    : { prefix: '', ids: [] }
+  if (recipients.prefix.length + text.length > STORYLINE_MAX_LENGTH) return { ok: false, error: 'too_long' }
+  text = recipients.prefix + text
   const metadata = {
     storyline: {
+      teams: args.teams ?? [],
       hookId: args.hook?.id ?? null,
       kind: args.hook?.kind ?? null,
       season: args.hook?.season ?? null,
@@ -190,6 +197,7 @@ export async function postStoryline(args: {
     type: 'text',
     metadata,
     messageSubtype: STORYLINE_SUBTYPE,
+    ...(recipients.ids.length ? { mentionedUserIds: recipients.ids } : {}),
   })
   if (!created) {
     // The id refused a duplicate: a concurrent sweep already posted this week's storyline.
@@ -213,14 +221,13 @@ export async function postStoryline(args: {
     if (poll?.ok) pollMessageId = poll.messageId
   }
 
-  // The auto-post's record of the week. A commissioner's own posts are in the chat already, and
-  // they do not stand in for the week's automatic one.
+  // A manual send suppresses another send of this same story.
   const key = args.historyKey ?? (args.hook?.season != null && args.hook.week != null ? storylineWeekKey(args.hook.season, args.hook.week) : null)
-  if (args.auto && key && args.hook) {
+  if ((args.auto || args.historyKey) && key && args.hook) {
     const at = new Date().toISOString()
     await mutateSettings(args.leagueId, (cur) => ({
       ...cur,
-      posted: { ...cur.posted, [key]: { at, messageId: created.id, hookId: args.hook!.id, auto: true } },
+      posted: { ...cur.posted, [key]: { at, messageId: created.id, hookId: args.hook!.id, auto: !!args.auto } },
     })).catch(() => null)
   }
   return { ok: true, messageId: created.id, created: true, pollMessageId }
@@ -245,6 +252,7 @@ type SweepDeps = {
   now?: Date
   dryRun?: boolean
   budgetMs?: number
+  processedTradeId?: string
   entitled?: (userId: string) => Promise<boolean>
   load?: (leagueId: string) => Promise<{ league: LoadedLeague; data: StoryData } | null>
   post?: typeof postStoryline
@@ -255,10 +263,6 @@ type SweepDeps = {
  * Every league with auto-post on: if it is that league's posting day and hour, post the week's top
  * hook (and its poll, when asked) — once per fantasy week, by row id.
  */
-function offseasonStoryKey(eventKey: string) {
-  return 'offseason:' + createHash('sha256').update(eventKey).digest('hex')
-}
-
 export async function runStorylineAutoPost(deps: SweepDeps = {}): Promise<AutoPostRun> {
   const started = Date.now()
   const now = deps.now ?? new Date()
@@ -300,61 +304,71 @@ export async function runStorylineAutoPost(deps: SweepDeps = {}): Promise<AutoPo
         continue
       }
       const { data } = loaded
-      const hooks = buildWeeklyHooks(data, 'en')
-      let hook: StoryHook | null | undefined
-      let key: string
-      let messageId: string
+      const hooks = identify(buildWeeklyHooks(data, s.language), s)
       const offseason = data.window?.phase === 'offseason'
-      if (offseason) {
-        if (!s.offseasonAutoPostAt) {
-          run.notDue += 1
-          continue
-        }
-        const since = Math.max(Date.parse(s.offseasonAutoPostAt), now.getTime() - 3 * 86_400_000)
-        const day = now.toISOString().slice(0, 10)
-        const alreadyToday = Object.entries(s.posted).some(([k, item]) => k.startsWith('offseason:') && item.at.slice(0, 10) === day)
-        if (alreadyToday) {
-          run.alreadyPosted += 1
-          continue
-        }
-        hook = hooks.league.find((candidate) => candidate.event?.significant && candidate.event.at >= since
-          && !s.posted[offseasonStoryKey(candidate.event.key)])
-        key = hook?.event ? offseasonStoryKey(hook.event.key) : ''
-        messageId = 'storyline_offseason_' + createHash('sha256').update(league.id + ':' + key).digest('hex')
-      } else {
-        if (!weeklyDue || data.week == null) {
-          run.notDue += 1
-          continue
-        }
-        key = storylineWeekKey(data.season, data.week)
-        if (s.posted[key]) {
-          run.alreadyPosted += 1
-          continue
-        }
-        hook = topHook(hooks)
-        messageId = autoPostMessageId(league.id, data.season, data.week)
-      }
-      if (!hook) {
-        run.nothingToSay += 1
+      if (offseason ? !s.offseasonAutoPostAt : !weeklyDue || data.week == null) {
+        run.notDue++
         continue
       }
-      if (deps.dryRun) {
-        run.posted += 1
+      const weeklyKey = data.week == null ? '' : storylineWeekKey(data.season, data.week)
+      const single = !offseason && s.mode === 'top'
+      const today = now.toISOString().slice(0, 10)
+      if ((single && s.posted[weeklyKey]) || (offseason && !s.allMoves && s.mode !== 'review' &&
+          Object.entries(s.posted).some(([k, v]) => k.startsWith('offseason:') && v.at.startsWith(today)))) {
+        run.alreadyPosted++
         continue
       }
-      const result = await post({
-        leagueId: league.id, userId: s.enabledByUserId, text: hook.text, hook,
-        matchupId: offseason ? null : hook.matchup?.matchupId ?? null,
-        includePoll: isNativePlatform(league.platform) && !offseason && s.includePoll, messageId, auto: true, historyKey: key,
-      })
-      if (!result.ok) {
-        if (result.error === 'forbidden' || result.error === 'imported') run.refused += 1
-        else run.errors.push({ leagueId: league.id, error: result.error })
-      } else if (result.created) run.posted += 1
-      else run.alreadyPosted += 1
+      if (deps.processedTradeId && (!offseason || !s.allMoves || s.mode === 'review')) continue
+      const selected = candidates(hooks, s, offseason, now).filter(h => !deps.processedTradeId ||
+        h.event?.key === 'af_league_trades and af_league_trade_items:' + deps.processedTradeId ||
+        h.event?.key === 'af_league_trade_items:' + deps.processedTradeId)
+      if (!selected.length) run.nothingToSay++
+      const polled = new Set<string>()
+      for (const hook of selected) {
+        if (deps.budgetMs != null && Date.now() - started >= deps.budgetMs) {
+          run.budgetStopped = true
+          break
+        }
+        const storyKey = publicationKey(hook)
+        const key = single ? weeklyKey : storyKey
+        if (s.posted[storyKey] || s.posted[weeklyKey]?.hookId === hook.id) {
+          run.alreadyPosted++
+          continue
+        }
+        if (deps.dryRun) { run.posted++; continue }
+        const messageId = single ? autoPostMessageId(league.id, data.season, data.week!)
+          : (offseason ? 'storyline_offseason_' : 'storyline_' + league.id + '_') + digest(league.id + ':' + key)
+        const matchupId = offseason ? null : hook.matchup?.matchupId ?? null
+        const trade = hook.kind === 'completed_trade' || hook.kind === 'draft_pick_trade'
+        const result = await post({
+          leagueId: league.id, userId: s.enabledByUserId, text: await narrate(league.id, hook, s), hook,
+          teams: hook.matchup ? [hook.matchup.a, hook.matchup.b] : hook.teams,
+          tag: s.mentionManagers, everyone: offseason && trade && s.everyoneTrades,
+          matchupId, includePoll: !!matchupId && isNativePlatform(league.platform) && s.includePoll && !polled.has(matchupId),
+          messageId, auto: true, historyKey: key,
+        })
+        if (!result.ok) {
+          if (result.error === 'forbidden' || result.error === 'imported') { run.refused++; break }
+          else run.errors.push({ leagueId: league.id, error: result.error })
+        } else if (result.created) {
+          if (matchupId) polled.add(matchupId)
+          run.posted++
+        } else run.alreadyPosted++
+      }
     } catch (e) {
       run.errors.push({ leagueId: league.id, error: (e instanceof Error ? e.message : String(e)).slice(0, 160) })
     }
   }
   return run
+}
+
+// Called only after settlement. The regular sweep retries interrupted sends with the same row id.
+export async function onStudioTradeProcessed(leagueId: string, tradeId: string) {
+  if (isAutoPostSweepDisabled()) return
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { id:true, platform:true, settings:true } })
+  if (!league) return
+  const s = readStorylineSettings(league.settings)
+  if (!s.allMoves || !s.offseasonAutoPostAt || s.mode === 'review') return
+  const report = await runStorylineAutoPost({ listLeagues: async () => [league], processedTradeId: tradeId })
+  if (report.errors.length) console.warn('[studio] trade publication deferred', leagueId, tradeId)
 }

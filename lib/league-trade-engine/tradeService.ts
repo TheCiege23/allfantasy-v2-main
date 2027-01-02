@@ -1502,6 +1502,11 @@ export async function finalizeAfLeagueTradeProcessing(input: {
     await redeemSurvivorTradeBypass({ leagueId: trade.leagueId, week: survivorBypass.week ?? 0, tradeRef: `af:${trade.id}`, source: survivorRedeemSource, actorUserId: input.actorUserId })
   }
 
+  // Studio reads processed assets only. Failed chat delivery cannot undo a settled trade.
+  void import('@/lib/storyline-studio/storylineService')
+    .then(({ onStudioTradeProcessed }) => onStudioTradeProcessed(trade.leagueId, trade.id))
+    .catch(() => console.warn('[af-trade] Storyline Studio deferred to the scheduled sweep'))
+
   // The integrity scan: the trade review, run once the trade has settled. Native trades were never
   // scanned before the scan read real trades (2026-09-27). Fire-and-forget; the worker checks entitlement.
   // Wrapped so neither a sync throw nor a rejection can reach a trade that has already settled.

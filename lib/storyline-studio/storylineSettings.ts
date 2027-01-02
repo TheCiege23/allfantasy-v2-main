@@ -16,7 +16,20 @@ const STORYLINE_SETTINGS_KEY = 'storyline_studio'
 
 type PostedRecord = { at: string; messageId: string; hookId: string; auto: boolean }
 
-export type StorylineSettings = {
+export type EditorialSettings = {
+  mode: 'top' | 'matchups' | 'review' | 'all'
+  seasonOnly: number | null
+  pausedWeeks: string[]
+  decisions: Record<string, 'approve' | 'reject'>
+  mentionManagers: boolean
+  everyoneTrades: boolean
+  allMoves: boolean
+  tone: 'template' | 'announcer' | 'trash_talk' | 'neutral'
+  language: 'en' | 'es'
+  themes: Record<string, string>
+}
+
+export type StorylineSettings = EditorialSettings & {
   autoPost: boolean
   offseasonAutoPostAt: string | null
   includePoll: boolean
@@ -30,6 +43,8 @@ export type StorylineSettings = {
 }
 
 const DEFAULT_STORYLINE_SETTINGS: StorylineSettings = {
+  mode: 'top', seasonOnly: null, pausedWeeks: [], decisions: {}, themes: {},
+  mentionManagers: false, everyoneTrades: false, allMoves: false, tone: 'template', language: 'en',
   autoPost: false,
   offseasonAutoPostAt: null,
   includePoll: false,
@@ -41,7 +56,7 @@ const DEFAULT_STORYLINE_SETTINGS: StorylineSettings = {
 }
 
 /** Keep the record bounded: a season is ~18 weeks; two seasons is plenty of history to show. */
-const POSTED_KEEP = 40
+const POSTED_KEEP = 600
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v)
@@ -71,6 +86,16 @@ export function readStorylineSettings(settings: unknown): StorylineSettings {
     }
   }
   return {
+    mode: r.mode === 'matchups' || r.mode === 'review' || r.mode === 'all' ? r.mode : 'top',
+    seasonOnly: typeof r.seasonOnly === 'number' ? r.seasonOnly : null,
+    pausedWeeks: Array.isArray(r.pausedWeeks) ? r.pausedWeeks.filter(k => typeof k === 'string') : [],
+    decisions: isRecord(r.decisions) ? r.decisions as EditorialSettings['decisions'] : {},
+    themes: isRecord(r.themes) ? r.themes as Record<string, string> : {},
+    mentionManagers: r.mentionManagers === true,
+    everyoneTrades: r.everyoneTrades === true,
+    allMoves: r.allMoves === true,
+    tone: r.tone === 'announcer' || r.tone === 'trash_talk' || r.tone === 'neutral' ? r.tone : 'template',
+    language: r.language === 'es' ? 'es' : 'en',
     autoPost: r.autoPost === true,
     offseasonAutoPostAt: typeof r.offseasonAutoPostAt === 'string' && Number.isFinite(Date.parse(r.offseasonAutoPostAt)) ? r.offseasonAutoPostAt : null,
     includePoll: r.includePoll === true,
@@ -119,12 +144,57 @@ export function isAutoPostDue(s: StorylineSettings, now: Date): boolean {
   return local.weekday === s.weekday && local.hour >= s.hour
 }
 
-export type SettingsPatch = Partial<Pick<StorylineSettings, 'autoPost' | 'includePoll' | 'weekday' | 'hour' | 'timeZone'>> & { offseasonAutoPost?: boolean }
+export type SettingsPatch = Partial<Pick<StorylineSettings, 'autoPost' | 'includePoll' | 'weekday' | 'hour' | 'timeZone'>> & Partial<Omit<EditorialSettings, 'decisions' | 'pausedWeeks' | 'themes'>> & {
+  offseasonAutoPost?: boolean
+  pause?: { week: string; paused: boolean }
+  theme?: { week: string; name: string }
+  review?: { ids: string[]; action: 'approve' | 'reject' | 'clear' }
+}
 
 /** Validate a commissioner's PUT body. Unknown keys are ignored; a bad value is a 400, not a default. */
 export function parseSettingsPatch(body: unknown): { ok: true; patch: SettingsPatch } | { ok: false; error: string } {
   if (!isRecord(body)) return { ok: false, error: 'invalid_body' }
   const patch: SettingsPatch = {}
+  for (const key of ['mentionManagers', 'everyoneTrades', 'allMoves'] as const) {
+    const value = body[key]
+    if (value === undefined) continue
+    if (typeof value !== 'boolean') return { ok: false, error: 'invalid_' + key }
+    patch[key] = value
+  }
+  const { mode, seasonOnly, tone, language, pause, review, theme } = body
+  if (mode !== undefined) {
+    if (mode !== 'top' && mode !== 'matchups' && mode !== 'review' && mode !== 'all') return { ok: false, error: 'invalid_mode' }
+    patch.mode = mode
+  }
+  if (tone !== undefined) {
+    if (tone !== 'template' && tone !== 'trash_talk' && tone !== 'announcer' && tone !== 'neutral') return { ok: false, error: 'invalid_tone' }
+    patch.tone = tone
+  }
+  if (language !== undefined) {
+    if (language !== 'en' && language !== 'es') return { ok: false, error: 'invalid_language' }
+    patch.language = language
+  }
+  if (seasonOnly !== undefined) {
+    if (seasonOnly !== null && (typeof seasonOnly !== 'number' || !Number.isInteger(seasonOnly) || seasonOnly < 1900 || seasonOnly > 3000))
+      return { ok: false, error: 'invalid_season' }
+    patch.seasonOnly = seasonOnly
+  }
+  const validWeek = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-w\d{2,3}$/.test(s)
+  if (pause !== undefined) {
+    if (!isRecord(pause) || !validWeek(pause.week) || typeof pause.paused !== 'boolean') return { ok: false, error: 'invalid_pause' }
+    patch.pause = { week: pause.week, paused: pause.paused }
+  }
+  if (theme !== undefined) {
+    if (!isRecord(theme) || !validWeek(theme.week) || typeof theme.name !== 'string' || theme.name.length > 60 || /[@<>\r\n]/.test(theme.name))
+      return { ok: false, error: 'invalid_theme' }
+    patch.theme = { week: theme.week, name: theme.name.trim() }
+  }
+  if (review !== undefined) {
+    if (!isRecord(review) || !Array.isArray(review.ids) || !review.ids.length || review.ids.length > 500 ||
+      !review.ids.every(id => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id)) ||
+      (review.action !== 'approve' && review.action !== 'reject' && review.action !== 'clear')) return { ok: false, error: 'invalid_review' }
+    patch.review = { ids: review.ids, action: review.action }
+  }
   if (body.autoPost !== undefined) {
     if (typeof body.autoPost !== 'boolean') return { ok: false, error: 'invalid_autoPost' }
     patch.autoPost = body.autoPost

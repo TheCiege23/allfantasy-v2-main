@@ -8,7 +8,7 @@ import { coreLang } from '@/lib/core-app/messages/coreLocale'
 import { postWithTokenConfirm } from '@/lib/tokens/clientTokenConfirm'
 import { formatForPlatform, formatWeekForPlatform } from '@/lib/storyline-studio/copyFormat'
 import { studioCopy, WEEKDAY_NAMES } from '@/lib/storyline-studio/studioCopy'
-import { storylineWeekKey } from '@/lib/storyline-studio/storylineSettings'
+import { storylineWeekKey, type EditorialSettings, type SettingsPatch } from '@/lib/storyline-studio/storylineSettings'
 import type { StoryHook } from '@/lib/storyline-studio/types'
 
 /**
@@ -21,7 +21,7 @@ import type { StoryHook } from '@/lib/storyline-studio/types'
 
 type Tone = 'template' | 'announcer' | 'trash_talk' | 'neutral'
 
-type Settings = {
+type Settings = EditorialSettings & {
   autoPost: boolean
   offseasonAutoPostAt: string | null
   includePoll: boolean
@@ -97,7 +97,7 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
   }, [endpoint, lang])
 
   const saveSettings = useCallback(
-    async (patch: Partial<Settings> & { offseasonAutoPost?: boolean }) => {
+    async (patch: SettingsPatch) => {
       setBusy(true)
       setMessage(null)
       try {
@@ -109,17 +109,23 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
         })
         const body = (await res.json().catch(() => null)) as { settings?: Settings; error?: string } | null
         if (!res.ok || !body?.settings) {
-          setMessage(t('Could not save.'))
+          setMessage(body?.error === 'story_changed' ? t('Story changed. Refresh and review again.') : t('Could not save.'))
           return
         }
         setView((v) => (v && v.entitled ? { ...v, settings: body.settings! } : v))
+        if (patch.theme || patch.review || patch.mode || patch.pause || patch.language) {
+          const latest = await fetch(endpoint + '?lang=' + lang, { cache: 'no-store' })
+          if (latest.ok) setView(await latest.json())
+        }
         setMessage(t('Saved.'))
+      } catch {
+        setMessage(t('Could not save.'))
       } finally {
         setBusy(false)
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [endpoint],
+    [endpoint, lang],
   )
 
   const offseason = view?.entitled && view.phase === 'offseason'
@@ -176,8 +182,27 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
   const matchupStories = view.hooks.byMatchup.filter(({ hooks }) => hooks.length > 0)
   const empty = matchupStories.length === 0 && view.hooks.league.length === 0
   const canPoll = view.hooks.byMatchup.some(({ matchup }) => Boolean(matchup.matchupId))
+  const period = view.week == null ? null : storylineWeekKey(view.season, view.week)
+  const paused = period && s.pausedWeeks?.includes(period)
+  const es = lang === 'es'
+  const say = (en: string, spanish: string) => es ? spanish : en
+  const all = [...view.hooks.byMatchup.flatMap(m => m.hooks), ...view.hooks.league]
+  const review = (stories: StoryHook[], action: 'approve'|'reject'|'clear') =>
+    saveSettings({ language: lang, review: { ids: stories.flatMap(h => h.reviewId ? [h.reviewId] : []), action } })
+  function controls(h: StoryHook) {
+    if (!h.reviewId) return null
+    const decision = s.decisions?.[h.reviewId]
+    return <div className="af-ss-actions" aria-label={say('Review story','Revisar historia')}>
+      <button type="button" className="af-btn af-btn--ghost" disabled={busy} aria-pressed={decision === 'approve'}
+        onClick={() => void review([h], decision === 'approve' ? 'clear' : 'approve')}>
+        {decision === 'approve' ? say('✓ Approved','✓ Aprobada') : say('Approve','Aprobar')}</button>
+      <button type="button" className="af-btn af-btn--ghost" disabled={busy} aria-pressed={decision === 'reject'}
+        onClick={() => void review([h], decision === 'reject' ? 'clear' : 'reject')}>
+        {decision === 'reject' ? say('Excluded · Undo','Excluida · Deshacer') : say('Exclude','Excluir')}</button>
+    </div>
+  }
   const preview = view.preview
-  const posted = preview && Object.values(s.posted).filter((row) => row.hookId === preview.id)
+  const posted = preview && Object.entries(s.posted).filter(([k,row]) => row.hookId === preview.id && (offseason || k === period || k.startsWith(view.season + ':' + view.week + ':'))).map(([,row]) => row)
     .sort((a, b) => b.at.localeCompare(a.at))[0]
   const weekPosted = view.week != null && s.posted[storylineWeekKey(view.season, view.week)]
   const delivery = posted || (preview && justPosted === preview.id) ? 'Posted to league chat'
@@ -192,6 +217,40 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
         {t('Stories from your league’s results, roster moves, and player news.')}
       </p>
 
+      <fieldset disabled={busy} className="af-ch-agenda">
+        <legend className="af-ch-recipe-label">{say('Editorial desk','Mesa editorial')}</legend>
+        <label>{say('Scheduled coverage','Cobertura programada')}{' '}
+          <select value={s.mode ?? 'top'} onChange={e => void saveSettings({mode:e.target.value as Settings['mode'],language:lang})}>
+            <option value="top">{say('Top story','Historia principal')}</option>
+            <option value="matchups">{say('One per matchup + league lead','Una por duelo + titular')}</option>
+            <option value="review">{say('Approved stories only','Solo aprobadas')}</option>
+            <option value="all">{say('All except excluded','Todas salvo excluidas')}</option>
+          </select>
+        </label>
+        <p>{say('Review approves the original text. Use Post for your edits. Turning on a schedule sends posts under the commissioner’s name.',
+          'La aprobación usa el original. Publica las ediciones directamente. Los envíos programados llevan el nombre del comisionado.')}</p>
+        <p role="status">{paused ? say('Paused this week','En pausa esta semana') :
+          s.seasonOnly != null && s.seasonOnly !== view.season ? say('Season approval expired','Aprobación vencida') :
+          (offseason ? s.offseasonAutoPostAt : s.autoPost) ? say('Schedule on','Envío activado') : say('Manual posting only','Solo publicación manual')}</p>
+        {s.seasonOnly != null && <button type="button" className="af-btn af-btn--ghost" onClick={() => void saveSettings({seasonOnly:null,mode:'review'})}>
+          {say('Remove season limit and require review','Quitar límite de temporada y revisar')}</button>}
+        <div className="af-ss-actions">
+          {period && <button type="button" className="af-btn af-btn--ghost" onClick={() => void saveSettings({pause:{week:period,paused:!paused}})}>
+            {paused ? say('Resume this week','Reanudar esta semana') : say('Skip this week','Omitir esta semana')}</button>}
+          <button type="button" className="af-btn af-btn--ghost" disabled={!all.length || all.length > 500}
+            onClick={() => void review(all,'approve')}>{say('Approve this batch','Aprobar lote')} ({all.length})</button>
+          <button type="button" className="af-btn af-btn--ghost" onClick={() => void saveSettings(s.seasonOnly === view.season && s.mode === 'all'
+            ? {mode:'review',seasonOnly:null} : {mode:'all',seasonOnly:view.season,language:lang})}>
+            {s.seasonOnly === view.season && s.mode === 'all' ? say('Return to review','Volver a revisión') : say('Approve all for ','Aprobar todo para ')+view.season}</button>
+        </div>
+        {period && <form key={period + s.themes?.[period]} onSubmit={e => {
+          e.preventDefault()
+          void saveSettings({theme:{week:period,name:String(new FormData(e.currentTarget).get('title') ?? '')}})
+        }}>
+          <label>{say('Week theme','Tema semanal')}{' '}<input name="title" maxLength={60} defaultValue={s.themes?.[period] ?? ''} placeholder={say('Rivalry Week','Semana de rivalidad')}/></label>
+          <button className="af-btn af-btn--ghost" type="submit">{say('Save theme','Guardar tema')}</button>
+        </form>}
+      </fieldset>
       {preview && <article className="af-ch-agenda" aria-label="Storyline preview">
         <strong>{t(delivery)}</strong>
         <p>{preview.text}</p>
@@ -205,14 +264,29 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
       <p><Link href={'/league/' + encodeURIComponent(leagueId) + '?view=history'}>{t('View season recaps')}</Link></p>
       <details>
         <summary className="af-ch-recipe-label">{t('Posting settings')}</summary>
+        <div className="af-ch-agenda">
+          {(['mentionManagers','everyoneTrades','allMoves'] as const).map(key => <label key={key} style={{display:'block'}}>
+            <input type="checkbox" checked={!!s[key]} disabled={busy} onChange={e=>void saveSettings({[key]:e.target.checked})}/>{' '}
+            {key === 'mentionManagers' ? say('Tag participating managers','Mencionar participantes') :
+              key === 'everyoneTrades' ? say('@everyone on offseason trades','@everyone en intercambios de pretemporada') :
+                say('Every significant offseason move, including immediate native trades (otherwise one daily)','Cada movimiento importante (por defecto uno al día)')}
+          </label>)}
+          <label>{say('Scheduled Chimmy voice','Voz programada de Chimmy')}{' '}
+            <select disabled={busy || s.mode === 'review'} value={s.tone ?? 'template'} onChange={e=>void saveSettings({tone:e.target.value as Settings['tone'],language:lang})}>
+              <option value="template">{say('Original','Original')}</option>
+              <option value="announcer">{say('Announcer','Narrador')}</option>
+              <option value="trash_talk">{say('Trash talk','Pique')}</option>
+              <option value="neutral">{say('Neutral','Neutral')}</option>
+            </select>
+          </label>
+          <p>{say('Uses the league’s writing allowance, then falls back to the original.','Usa la cuota de la liga y luego el original.')}</p>
+        </div>
         <ul className="af-ch-recipe-list">
           <li data-on={s.autoPost}>
             <div className="af-ch-recipe-body">
               <p className="af-ch-recipe-label">{t('Auto-post storylines')}</p>
               <p className="af-ch-recipe-desc">
-                {view.native
-                  ? t('During the season, the top weekly story goes into league chat at the time you choose.')
-                  : t('The top weekly story posts to this league’s AllFantasy chat at the time you choose.')}
+                {say('Post the selected coverage to AllFantasy chat at the scheduled time.', 'Publicar la cobertura seleccionada en el chat de AllFantasy a la hora programada.')}
               </p>
               {lastAuto ? (
                 <p className="af-ch-recipe-meta">
@@ -298,7 +372,7 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
             {view.teams[matchup.a] ?? '—'} <span className="af-ss-vs">vs</span> {view.teams[matchup.b] ?? '—'}
           </h5>
           {hooks.map((h) => (
-            <HookCard key={lang + ':' + h.id} hook={h} leagueId={leagueId} native={view.native} platform={view.platform} lang={lang} onPosted={setJustPosted} />
+            <div key={lang + ':' + (h.reviewId ?? h.id)}><HookCard hook={h} leagueId={leagueId} native={view.native} platform={view.platform} lang={lang} onPosted={setJustPosted} />{controls(h)}</div>
           ))}
         </section>
       ))}
@@ -307,7 +381,7 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
         <section className="af-ss-matchup">
           <h5 className="af-ss-matchup-title">{t('League-wide')}</h5>
           {view.hooks.league.map((h) => (
-            <HookCard key={lang + ':' + h.id} hook={h} leagueId={leagueId} native={view.native} platform={view.platform} lang={lang} onPosted={setJustPosted} />
+            <div key={lang + ':' + (h.reviewId ?? h.id)}><HookCard hook={h} leagueId={leagueId} native={view.native} platform={view.platform} lang={lang} onPosted={setJustPosted} />{controls(h)}</div>
           ))}
         </section>
       ) : null}
