@@ -2,6 +2,7 @@
 
 import {useEffect, useRef, useState} from 'react'
 import type {SleeperShare} from '@/lib/rookie-order/sleeperShare'
+import { useCommissionerWords } from './useCommissionerWords'
 import './sleeper-share.css'
 
 function asPng(src:string) {
@@ -24,6 +25,7 @@ function asPng(src:string) {
 }
 
 export function SleeperShareCard({id,share,onChange}:{id:string;share:SleeperShare;onChange:(shared:boolean)=>void}) {
+  const w=useCommissionerWords()
   const [saving,setSaving]=useState(false)
   const [status,setStatus]=useState('')
   const [manual,setManual]=useState(false)
@@ -88,23 +90,23 @@ export function SleeperShareCard({id,share,onChange}:{id:string;share:SleeperSha
     finally { setSaving(false) }
   }
 
-  return <section className="af-sleeper-share" aria-label="Share final order in Sleeper">
-    <div className="ss-label"><span>{share.season+1} · FINAL</span><strong>{share.shared?'✓ Shared':'Ready to share'}</strong></div>
-    <h2>Share in Sleeper</h2>
-    <p>Copy the announcement or image, then paste it into league chat. Opening Sleeper won’t post it.</p>
+  return <section className="af-sleeper-share" aria-label={w('Share final order in Sleeper')}>
+    <div className="ss-label"><span>{share.season+1} · FINAL</span><strong>{w(share.shared?'✓ Shared':'Ready to share')}</strong></div>
+    <h2>{w('Share in Sleeper')}</h2>
+    <p>{w('Copy the announcement or image, then paste it into league chat. Opening Sleeper won’t post it.')}</p>
     <div className="ss-grid">
-      <button onClick={copyText}>Copy announcement</button>
-      <button onClick={()=>image(false)}>Copy image</button>
-      <a href={share.url} target="_blank" rel="noopener noreferrer">Open Sleeper ↗</a>
-      <button onClick={()=>image(true)}>Save PNG</button>
+      <button onClick={copyText}>{w('Copy announcement')}</button>
+      <button onClick={()=>image(false)}>{w('Copy image')}</button>
+      <a href={share.url} target="_blank" rel="noopener noreferrer">{w('Open Sleeper ↗')}</a>
+      <button onClick={()=>image(true)}>{w('Save PNG')}</button>
     </div>
-    <div className="ss-message" role="status">{status}</div>
-    {manual&&<textarea aria-label="Final announcement" ref={text} readOnly rows={7} value={share.announcement}/>}
-    <button aria-expanded={preview} onClick={()=>setPreview(!preview)}>{preview?'Hide preview':'Preview announcement and image'}</button>
-    {preview&&<div className="ss-preview"><pre>{share.announcement}</pre><img src={src} alt="Final draft order and traded picks"/></div>}
+    <div className="ss-message" role="status">{w(status)}</div>
+    {manual&&<textarea aria-label={w('Final announcement')} ref={text} readOnly rows={7} value={share.announcement}/>}
+    <button aria-expanded={preview} onClick={()=>setPreview(!preview)}>{w(preview?'Hide preview':'Preview announcement and image')}</button>
+    {preview&&<div className="ss-preview"><pre>{share.announcement}</pre><img src={src} alt={w('Final draft order and traded picks')}/></div>}
     {share.canManage&&<div className="ss-confirm">
-      <p>{share.shared?'Sharing confirmed. Reminders are off.':share.reminders?'After posting, mark as shared to stop daily in-app reminders.':'Sharing reminders are off in league settings.'}</p>
-      <button disabled={saving} onClick={mark}>{saving?'Saving…':share.shared?'Undo confirmation':'Mark as shared'}</button>
+      <p>{w(share.shared?'Sharing confirmed. Reminders are off.':share.reminders?'After posting, mark as shared to stop daily in-app reminders.':'Sharing reminders are off in league settings.')}</p>
+      <button disabled={saving} onClick={mark}>{w(saving?'Saving…':share.shared?'Undo confirmation':'Mark as shared')}</button>
     </div>}
   </section>
 }

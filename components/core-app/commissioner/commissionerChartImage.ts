@@ -35,7 +35,7 @@ function paintCommissionerChart(title: string, layout: ChartImageLayout, rows: C
   ctx.fillText(description, 26, 65, width - 52)
 
   if (matrix) {
-    const labels = layout === 'activity' ? ['Manager', ...weeks.map((week) => week.slice(5))] : rows[1] ?? []
+    const labels = layout === 'activity' ? [rows[1]?.[0] ?? 'Manager', ...weeks.map((week) => week.slice(5))] : rows[1] ?? []
     const chartRows = layout === 'activity'
       ? managers.map(({ name, recorded }) => [name, ...weeks.map((week) => {
         const entry = recorded.get(week)
