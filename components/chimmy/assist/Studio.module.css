@@ -1,0 +1,16 @@
+.trigger { display: inline-flex; align-items: center; justify-content: center; gap: 5px; color: inherit; font: inherit; font-size: 14px; border-radius: 12px; cursor: pointer; min-height: 44px; padding: 8px 12px; margin: 6px 0; border: 1px solid color-mix(in srgb,currentColor 35%,transparent); background: transparent; }
+.modal { width: min(94vw, 480px); max-height: 86dvh; padding: 20px; margin: auto; overflow-y: auto; overscroll-behavior: contain; border: 1px solid #425979; border-radius: 18px; color-scheme: dark; background: #0e1e32; color: #edf6ff; font: 15px/1.45 system-ui,sans-serif; text-align: left; }
+.modal::backdrop { background: rgb(0 9 20 / 75%); }
+.modal p { margin: 12px 0; font-size: 14px; color: #c0d6ef; }
+.modal [role=alert] { color: #ffcaad; }
+.line,.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
+.actions { justify-content: flex-start; margin-top: 12px; }
+.menu { display: grid; gap: 8px; margin: 16px 0; }
+.modal button,.modal a,.modal select,.modal input,.modal textarea { border-radius: 10px; padding: 10px 12px; border: 1px solid #486080; background: #19314d; color: inherit; text-decoration: none; font: inherit; min-height: 44px; cursor: pointer; }
+.modal a,.menu button { text-align: left; }
+.modal .primary { background: #74ebd7; color: #102438; font-weight: 650; }
+.modal button:disabled { cursor: default; opacity: .5; }
+.modal select,.modal input,.modal textarea { width: 100%; margin-top: 6px; background: #071427; font-size: 16px; cursor: text; box-sizing: border-box; }
+.modal label { display: block; margin-top: 12px; flex: 1 1 130px; }
+.modal canvas { background: #0b1627; display: block; width: min(52vw, 190px); border-radius: 18px; margin: 14px auto; }
+.modal :focus-visible { outline: 2px solid #9ff8e9; outline-offset: 2px; }

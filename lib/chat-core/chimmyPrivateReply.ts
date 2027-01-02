@@ -229,6 +229,8 @@ async function answerWithToolLoop(args: {
     context,
     enabled: true,
     budgetMs: CHAT_LOOP_BUDGET_MS,
+    costAware: true,
+    quickWriting: true,
     // Only a plan holder reaches this loop, so this is AF Pro depth (lib/chimmy/chimmyDepth.ts).
     depth: chimmyDepthForPlan(plan),
   }

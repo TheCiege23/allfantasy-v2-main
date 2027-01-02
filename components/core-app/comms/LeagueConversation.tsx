@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Studio } from '@/components/chimmy/assist/Studio'
 import { MoreHorizontal, Search } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
@@ -898,6 +899,11 @@ export function LeagueConversation({
               <MoreHorizontal size={18} aria-hidden />
             </summary>
             <div className="af-cm-tool-sheet">
+              {messages.length > 0 && <Studio key={JSON.stringify([leagueId, viewer, channel, includeDraft])}
+                initial="summary" language={language} seed={listMessages
+                  .filter(m => !m.pending && m.authorId && (!m.messageType || m.messageType === 'text') && !m.metadata &&
+                    !/https?:|@|[\w-]+:\/\//i.test(m.body))
+                  .slice(-12).map(m => censorProfanity(m.body).trim().slice(0, 150)).join('\n').slice(-1800)} />}
               <button type="button" onClick={() => setIncludeDraftChoice(!includeDraft)} aria-pressed={includeDraft}>
                 {t(includeDraft ? 'Hide draft room' : 'Show draft room')}
               </button>

@@ -6,7 +6,7 @@
 import { deepseekChat } from "@/lib/deepseek-client"
 import { openaiChatJson, parseJsonContentFromChatCompletion } from "@/lib/openai-client"
 import { grokEnrich } from "@/lib/ai-external/grok"
-import { routeTextCall } from "@/lib/ai/providerRouter"
+import { routeNarrative as routeTextCall } from "@/lib/ai/routeNarrative"
 import { getStoryTypeLabel } from "./SportNarrativeResolver"
 import type { NarrativeContextPackage, StoryOutput, StoryStyle } from "./types"
 

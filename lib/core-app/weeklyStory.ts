@@ -2,7 +2,7 @@ import 'server-only'
 
 import { getCachedAiResult, saveAiResult } from '@/lib/ai/ai-result-cache'
 import { isAiSpendEnabled } from '@/lib/ai/aiSpendGuard'
-import { routeTextCall } from '@/lib/ai/providerRouter'
+import { routeNarrative as routeTextCall } from '@/lib/ai/routeNarrative'
 import { messagesFor } from '@/lib/i18n/messages'
 import { awardLabelText } from './dashboard3aCopy'
 import { weeklyStoryMessages } from './messages/weeklyStory'

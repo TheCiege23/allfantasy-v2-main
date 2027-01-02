@@ -8,10 +8,8 @@ import { logUsageEvent } from '@/lib/telemetry/usage'
  * the model actually invoked and, where the provider returns it, the real token counts — attributed
  * to the calling user so spend can be traced per account.
  *
- * `openaiChatText` does not surface the provider's `usage` block (it resolves to `{ok, text, model,
- * baseUrl}`), so callers on that path pass `maxTokens` as the ceiling and leave token counts null.
- * Direct `chat.completions.create` callers pass the real `usage`. Never throws — metering must not
- * be able to fail a request that already succeeded.
+ * The OpenAI text and stream clients report usage when available. Router cache hits do not
+ * create paid-call rows. Missing usage stays unknown. Metering cannot fail the caller.
  */
 /**
  * Tokens one model call used, provider-neutral. Every field is optional: a path that cannot see the
