@@ -5,9 +5,11 @@ import { readableApiError } from '@/lib/http/readableApiError'
 import { signupSeatReturnPath } from '@/lib/league-join/joinLanding'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { SignupStartBeacon } from '@/components/auth/SignupStartBeacon'
+import { OpenInBrowser } from '@/components/auth/OpenInBrowser'
 import { signIn } from 'next-auth/react'
 import { Suspense, useEffect, useState } from 'react'
 import { isInIosAppClient } from '@/lib/platform/iosApp'
+import type { InAppPlatform } from '@/lib/platform/inAppBrowser'
 import { useProWeekOffer } from '@/lib/referral/useProWeekOffer'
 // af-core.css carries the .af-core token layer (--surface, --surface2, --line2,
 // --accent …) for all three modes. AfCoreShell imports it for screens inside the
@@ -223,7 +225,7 @@ const PROVIDERS: { id: SocialProvider; label: string }[] = [
 ]
 
 /** Which way someone chose to sign up — counted so the Google-first layout can be judged. */
-function trackSignupMethod(method: SocialProvider | 'email' | 'phone'): void {
+function trackSignupMethod(method: SocialProvider | 'email' | 'phone' | 'open_browser'): void {
   if (typeof window === 'undefined') return
   void fetch('/api/analytics/track', {
     method: 'POST',
@@ -272,12 +274,15 @@ function OAuthGrid({
   callbackUrl,
   lead = false,
   beforeSignIn,
+  insideApp = false,
 }: {
   callbackUrl: string
   /** Which page it leads: sign-up counts the choice and carries the 18+ note; sign-in ends in "Or use your email". */
   lead?: boolean | 'signin'
   /** Runs before the provider opens; `false` stays on the page (a Partner Code that did not check out). */
   beforeSignIn?: () => Promise<boolean>
+  /** Inside another app Google always refuses, so it is not offered and nothing leads: the email form does. */
+  insideApp?: boolean
 }) {
   const [pending, setPending] = useState<SocialProvider | null>(null)
   const copy = messagesFor(authOptionsMessages, useAuthLanguage())
@@ -316,12 +321,14 @@ function OAuthGrid({
   }
 
   /* Leading the page, a "soon" tile is clutter between the visitor and the form. */
-  const working = PROVIDERS.filter((p) => providerShown(p.id))
+  const working = PROVIDERS.filter((p) => providerShown(p.id) && !(insideApp && p.id === 'google'))
   const signin = lead === 'signin'
   // Nothing working on sign-in: no buttons, and no "Or use your email" over nothing.
   if (signin && working.length === 0) return null
-  const first = working.filter((p) => LEAD_PROVIDERS.includes(p.id))
-  const more = working.filter((p) => !LEAD_PROVIDERS.includes(p.id))
+  // Inside an app the form above already carries the 18+ line, so an empty list needs nothing here.
+  if (insideApp && working.length === 0) return null
+  const first = insideApp ? [] : working.filter((p) => LEAD_PROVIDERS.includes(p.id))
+  const more = working.filter((p) => !first.includes(p))
   return (
     /*
      * Hidden inside the iOS app (globals.css, html[data-ios-app]): App Store guideline 4.8
@@ -330,7 +337,7 @@ function OAuthGrid({
      * marking only the older components let every social button through to App Review.
      */
     <div className="af-au-oauth af-au-oauth--lead" data-hide-in-ios-app data-testid={signin ? 'signin-oauth-lead' : 'signup-oauth-lead'}>
-      <div className="af-au-oauth-stack">{first.map((p) => providerButton(p, true))}</div>
+      {insideApp ? null : <div className="af-au-oauth-stack">{first.map((p) => providerButton(p, true))}</div>}
       {more.length > 0 ? (
         <details className="af-au-more" data-testid={signin ? 'signin-oauth-more' : 'signup-oauth-more'}>
           <summary>{signin ? copy.moreSignIn : copy.moreSignUp}</summary>
@@ -863,7 +870,7 @@ function useReferralClickFromUrl(): void {
  * `/join/…` callback. Anything else gets the plain version. People were leaving on this page
  * because it did not say the thing the ad had just said.
  */
-type SignupVariant = { key: 'alerts' | 'commish' | 'join' | 'report' | 'plain'; title: string; sub: string; strip: string | null }
+type SignupVariant = { key: 'alerts' | 'commish' | 'import' | 'join' | 'report' | 'plain'; title: string; sub: string; strip: string | null }
 
 const signupHeadingMessages = defineMessages({
   en: {
@@ -877,6 +884,8 @@ const signupHeadingMessages = defineMessages({
     commishTitle: 'Your league runs itself.',
     commishSubtitle: 'Free to start. Bring your league or start a new one right after.',
     commishStrip: 'Built by a long-time commissioner, for commissioners.',
+    importTitle: 'Bring in your league',
+    importSubtitle: 'Create your free account, then pick the league to bring in.',
     plainTitle: 'Create your free account',
     plainSubtitle: 'Free to create or connect leagues.',
     signIn: 'Sign in',
@@ -893,6 +902,8 @@ const signupHeadingMessages = defineMessages({
     commishTitle: 'Administra tu liga con menos trabajo.',
     commishSubtitle: 'Empieza gratis. Importa tu liga o crea una nueva.',
     commishStrip: 'Creado por un comisionado con años de experiencia, para comisionados.',
+    importTitle: 'Trae tu liga',
+    importSubtitle: 'Crea tu cuenta gratis y luego elige la liga que quieres traer.',
     plainTitle: 'Crea tu cuenta gratis',
     plainSubtitle: 'Crea o conecta ligas gratis.',
     signIn: 'Iniciar sesión',
@@ -915,6 +926,10 @@ export function signupVariant(from: string | null | undefined, callbackUrl: stri
   }
   if (from === 'commish') {
     return { key: 'commish', title: copy.commishTitle, sub: copy.commishSubtitle, strip: copy.commishStrip }
+  }
+  // The home page's import buttons: `import-hero`, `import-bar`, `import-section`.
+  if (from?.startsWith('import-')) {
+    return { key: 'import', title: copy.importTitle, sub: copy.importSubtitle, strip: null }
   }
   return { key: 'plain', title: copy.plainTitle, sub: copy.plainSubtitle, strip: null }
 }
@@ -1058,7 +1073,16 @@ function useInviteLeagueName(callbackUrl: string): string | null {
   return preview?.callbackUrl === callbackUrl ? preview.name : null
 }
 
-function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | null }) {
+/** Saved to the home screen, an iPhone page reads like an in-app browser, but Google works there. */
+function useInsideApp(fromServer: InAppPlatform | null): InAppPlatform | null {
+  const [insideApp, setInsideApp] = useState(fromServer)
+  useEffect(() => {
+    if ((navigator as Navigator & { standalone?: boolean }).standalone === true) setInsideApp(null)
+  }, [])
+  return insideApp
+}
+
+function SignUp({ callbackUrl, from, inApp, campaign }: { callbackUrl: string; from: string | null; inApp: InAppPlatform | null; campaign: string }) {
   const router = useRouter()
   const proWeekDays = useReferralProWeekLine()
   const language = useAuthLanguage()
@@ -1126,8 +1150,12 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
    * The email form is folded behind "Use email instead" while a social button leads the page —
    * Google sign-ups confirmed their email 32 of 32, email sign-ups 33 of 71 (the measurement
    * beside OAuthGrid). With no working provider (a local build) it is simply open.
+   *
+   * It is also open, and first, inside another app's built-in browser (2027-01-02): Google refuses to
+   * sign anyone in there, so leading with it sent people who tapped an ad into a dead end.
    */
-  const [emailOpen, setEmailOpen] = useState(() => !PROVIDERS.some((p) => providerShown(p.id)))
+  const insideApp = useInsideApp(inApp)
+  const [emailOpen, setEmailOpen] = useState(() => inApp !== null || !PROVIDERS.some((p) => providerShown(p.id)))
   const [error, setError] = useState<string | null>(null)
   /*
    * Which field the error is about (UX audit, 2026-12-04). It used to be one box above Create account,
@@ -1394,7 +1422,7 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
       <GoogleNativeSignInButton callbackUrl={callbackUrl} beforeSignIn={rememberPartnerCode} />
       <AppleNativeSignInButton callbackUrl={callbackUrl} showTerms beforeSignIn={rememberPartnerCode} />
 
-      <OAuthGrid callbackUrl={callbackUrl} lead beforeSignIn={rememberPartnerCode} />
+      {insideApp ? null : <OAuthGrid callbackUrl={callbackUrl} lead beforeSignIn={rememberPartnerCode} />}
 
       {emailOpen ? null : (
         <button
@@ -1563,11 +1591,20 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
         </p>
       </form>
       ) : null}
+
+      {insideApp ? (
+        <>
+          {providerShown('google') ? (
+            <OpenInBrowser platform={insideApp} campaign={campaign} lang={language} onOpen={() => trackSignupMethod('open_browser')} />
+          ) : null}
+          <OAuthGrid callbackUrl={callbackUrl} lead insideApp beforeSignIn={rememberPartnerCode} />
+        </>
+      ) : null}
     </div>
   )
 }
 
-function AuthInner({ mode }: { mode: AuthMode }) {
+function AuthInner({ mode, inApp, campaign }: { mode: AuthMode; inApp: InAppPlatform | null; campaign: string }) {
   const params = useSearchParams()
   // Honour the callbackUrl the rest of the app already passes around, so a
   // deep link that bounced through sign-in returns where it started.
@@ -1581,7 +1618,7 @@ function AuthInner({ mode }: { mode: AuthMode }) {
 
   return <>
     {callbackUrl.startsWith('/brackets/leagues/') ? <><AndroidBracketAppOption /><IosBracketAppOption /></> : null}
-    {mode === 'signin' ? <SignIn callbackUrl={callbackUrl} /> : <SignUp callbackUrl={callbackUrl} from={from} />}
+    {mode === 'signin' ? <SignIn callbackUrl={callbackUrl} /> : <SignUp callbackUrl={callbackUrl} from={from} inApp={inApp} campaign={campaign} />}
   </>
 }
 
@@ -1636,7 +1673,17 @@ function SignupStoreBadges() {
   return <LandingStoreBadges page="signup" className="af-lp-stores--center" testId="signup-store-badges" />
 }
 
-export function AuthV4({ mode }: { mode: AuthMode }) {
+export function AuthV4({
+  mode,
+  inApp = null,
+  campaign = '',
+}: {
+  mode: AuthMode
+  /** Sign-up only: the phone, when this is another app's built-in browser. Read from the request, so the first paint is right. */
+  inApp?: InAppPlatform | null
+  /** Sign-up only: the visit's campaign tags, for the link that leaves the in-app browser. */
+  campaign?: string
+}) {
   return (
     <div className="af-core af-au">
       {/*
@@ -1681,7 +1728,7 @@ export function AuthV4({ mode }: { mode: AuthMode }) {
         shown up in a typecheck or a server-rendered HTML assertion.
       */}
       <Suspense fallback={<div className="af-au-card" aria-busy="true" />}>
-        <AuthInner mode={mode} />
+        <AuthInner mode={mode} inApp={inApp} campaign={campaign} />
       </Suspense>
       {/* Sign-up only: someone arriving to create an account may rather do it in the app. */}
       {mode === 'signup' ? (

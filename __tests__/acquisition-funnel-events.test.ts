@@ -87,6 +87,9 @@ describe("recordFunnelEvent", () => {
   it("keeps every funnel stage on one canonical name set", () => {
     expect(Object.values(ACQUISITION)).toEqual([
       "acquisition.landing_viewed",
+      "acquisition.player_searched",
+      "acquisition.store_badge_tapped",
+      "acquisition.landing_scrolled",
       "acquisition.username_submitted",
       "acquisition.report_viewed",
       "acquisition.report_shared",

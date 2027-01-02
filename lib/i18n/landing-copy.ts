@@ -12,9 +12,12 @@
  * The language therefore lives in the URL (`/?lang=es`), which also makes it a
  * real, shareable, indexable address rather than a per-browser preference.
  *
- * 2026-12-31: the hero asks every sport's question, "Is your guy playing tonight?", and its one action is the
- * player check. "Will your league survive the offseason?" and the League Health form (`/league-health`), the hero
- * from 2026-12-25, are the section right below it, with a link to them from the hero.
+ * 2027-01-02: the hero's main button is "Import my league free" (people arrived and left without signing up),
+ * with the player check under it.
+ *
+ * 2026-12-31: the hero asks every sport's question, "Is your guy playing tonight?". "Will your league survive
+ * the offseason?" and the League Health form (`/league-health`), the hero from 2026-12-25, are the section right
+ * below it, with a link to them from the hero.
  *
  * 2026-12-03 SIMPLIFICATION (docs/simplify/PLAN.md, Phase 1 — approved mockup
  * artifacts/simplify-phase1). Seven sections became three: the hero sells ONE thing,
@@ -28,6 +31,7 @@
  * than trusting this list, so the day a feed lands the chip appears with it.
  */
 
+import { getImportPlatforms } from '@/lib/league-import/provider-ui-config'
 import type { MonthlyPriceRange } from '@/lib/monetization/planPresentation'
 import { getLandingLivePlatformNames } from '@/components/core-app/screens/landingConnectPlatforms'
 
@@ -52,13 +56,20 @@ export function resolveLandingLang(raw: string | string[] | undefined): LandingL
  * 🛑 NO PLATFORM IS NAMED IN A SENTENCE BY HAND. Every sentence that lists platforms reads the
  * live list (landingConnectPlatforms.ts), so the day a platform flips on or off, every sentence
  * follows. The example alert cards name platforms only as EXAMPLES, and only platforms that import
- * that sport today (Fantrax for NBA/NHL, Sleeper and ESPN for the NFL).
+ * that sport today (NBA_HOST below, Sleeper and ESPN for the NFL).
  */
 export function joinList(items: string[], lang: LandingLang): string {
   return new Intl.ListFormat(lang, { style: 'long', type: 'conjunction' }).format(items)
 }
 
 const LIVE_PLATFORMS = getLandingLivePlatformNames()
+
+/**
+ * The example basketball league's platform: one whose NBA leagues can come in today, or ours if none can.
+ * Never Fantrax, which has refused our reads since 2026-12-15. That leaves hockey with leagues hosted here.
+ */
+const NBA_HOST =
+  getImportPlatforms().find((p) => p.status === 'live' && p.provider !== 'fantrax' && p.supportedSports.some((s) => s === 'NBA'))?.name ?? 'AllFantasy'
 
 type Item = { title: string; body: string }
 /**
@@ -96,7 +107,10 @@ export type ExampleAlert = {
 
 /** Strings the client-side player check needs. Plain strings only: they cross to a client component. */
 export type LandingPlayerCheckCopy = {
+  /** The box's visible label. */
   placeholder: string
+  /** After the label, for a visitor: a member has an account. */
+  noAccount: string
   filterLabel: string
   allSports: string
   button: string
@@ -157,9 +171,13 @@ type LandingCopy = {
     /** The line above the headline: what the site is for. `{games}` is every sport, the ones being played now first. */
     kicker: string
     sub: string
+    /** The page's main button (2027-01-02): also in the bar that stays in view. */
+    importCta: string
+    /** Under it: a few of the live platforms, and what it costs. */
+    importNote: string
+    /** The bar's own few words, on screens wide enough for them. */
+    importBarLine: string
     check: LandingPlayerCheckCopy
-    /** Beside the check: it needs no account. */
-    checkFree: string
     /** The way down to the League Health form, for the reader who runs a league. */
     commishLink: string
     ctaPrimary: string
@@ -246,9 +264,13 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
         { code: 'NFL', label: 'NFL', game: 'football' },
       ],
       kicker: 'Fantasy {games}',
-      sub: 'Type a name. Know before your fantasy lineup locks.',
+      sub: 'Bring in your fantasy league and see who’s playing before your lineup locks.',
+      importCta: 'Import my league free',
+      importNote: `${joinList([...LIVE_PLATFORMS.slice(0, 3), 'more'], 'en')}. No credit card.`,
+      importBarLine: 'See who’s playing in your league.',
       check: {
-        placeholder: 'Search any player',
+        placeholder: 'Or check one player now.',
+        noAccount: 'No account needed.',
         filterLabel: 'Filter players by sport',
         allSports: 'All sports',
         button: 'Check',
@@ -268,7 +290,6 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
         tooMany: 'Too many checks. Try again in a minute.',
         error: 'Could not check right now. Try again.',
       },
-      checkFree: 'Free. No account needed.',
       commishLink: 'Run a league? Check its health',
       ctaPrimary: 'Get lineup alerts',
       ctaMember: 'Check my own players',
@@ -288,7 +309,7 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
           lockValue: '49 min',
           lockLabel: 'to tip-off',
           leagues: [
-            { name: 'Hoops Dynasty', meta: 'Fantrax · Starting', action: 'Start Reyes', note: 'Set it on Fantrax' },
+            { name: 'Hoops Dynasty', meta: `${NBA_HOST} · Starting`, action: 'Start Reyes', note: `Set it on ${NBA_HOST}` },
             { name: 'Thursday Night Hoops', meta: 'AllFantasy · Starting', action: 'Swap in Ortiz', button: true },
           ],
         },
@@ -301,7 +322,7 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
           lockValue: '48 min',
           lockLabel: 'to puck drop',
           leagues: [
-            { name: 'Ice Kings', meta: 'Fantrax · Starting', action: 'Start Lind', note: 'Set it on Fantrax' },
+            { name: 'Ice Kings', meta: 'AllFantasy · Starting', action: 'Swap in Lind', button: true },
             { name: 'Office Pool', meta: 'AllFantasy · Bench', action: 'On your bench', ok: true },
           ],
         },
@@ -451,9 +472,13 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
         { code: 'NFL', label: 'NFL', game: 'fútbol americano' },
       ],
       kicker: 'Fantasy de {games}',
-      sub: 'Escribe un nombre y entérate antes de que cierre tu alineación de fantasy.',
+      sub: 'Trae tu liga de fantasy y mira quién juega antes de que cierre tu alineación.',
+      importCta: 'Importar mi liga gratis',
+      importNote: `${joinList([...LIVE_PLATFORMS.slice(0, 3), 'más'], 'es')}. Sin tarjeta de crédito.`,
+      importBarLine: 'Mira quién juega en tu liga.',
       check: {
-        placeholder: 'Busca a cualquier jugador',
+        placeholder: 'O revisa a un jugador ahora.',
+        noAccount: 'Sin crear cuenta.',
         filterLabel: 'Filtra jugadores por deporte',
         allSports: 'Todos',
         button: 'Revisar',
@@ -473,7 +498,6 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
         tooMany: 'Demasiadas búsquedas. Intenta en un minuto.',
         error: 'No pudimos revisarlo ahora. Intenta otra vez.',
       },
-      checkFree: 'Gratis. Sin crear cuenta.',
       commishLink: '¿Diriges una liga? Revisa su salud',
       ctaPrimary: 'Recibir alertas de alineación',
       ctaMember: 'Revisar a mis jugadores',
@@ -493,7 +517,7 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
           lockValue: '49 min',
           lockLabel: 'para el inicio',
           leagues: [
-            { name: 'Hoops Dynasty', meta: 'Fantrax · Titular', action: 'Poner a Reyes', note: 'Cámbialo en Fantrax' },
+            { name: 'Hoops Dynasty', meta: `${NBA_HOST} · Titular`, action: 'Poner a Reyes', note: `Cámbialo en ${NBA_HOST}` },
             { name: 'Thursday Night Hoops', meta: 'AllFantasy · Titular', action: 'Poner a Ortiz', button: true },
           ],
         },
@@ -506,7 +530,7 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
           lockValue: '48 min',
           lockLabel: 'para el inicio',
           leagues: [
-            { name: 'Ice Kings', meta: 'Fantrax · Titular', action: 'Poner a Lind', note: 'Cámbialo en Fantrax' },
+            { name: 'Ice Kings', meta: 'AllFantasy · Titular', action: 'Poner a Lind', button: true },
             { name: 'Office Pool', meta: 'AllFantasy · Banca', action: 'Está en tu banca', ok: true },
           ],
         },

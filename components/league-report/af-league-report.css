@@ -227,6 +227,17 @@ html[data-mode] .af-core.af-lr {
   cursor: pointer;
 }
 
+/* Under the form: the way on for a league that is not on Sleeper. */
+.af-core .af-lr-elsewhere {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 8px;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 650;
+}
+
 /* ── Pick a league ─────────────────────────────────────────────────── */
 
 .af-lr-leagues {

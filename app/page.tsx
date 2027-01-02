@@ -4,6 +4,7 @@ import { Suspense } from 'react'
 import { PageJsonLd } from '@/components/seo/JsonLd'
 import { LandingInviteCapture } from '@/components/landing/LandingInviteCapture'
 import { LandingViewBeacon } from '@/components/landing/LandingViewBeacon'
+import { LandingScrollBeacon } from '@/components/landing/LandingScrollBeacon'
 import { getHomeInitialSession } from '@/lib/landing/get-home-initial-session'
 import { LandingV4 } from '@/components/core-app/screens/LandingV4'
 import {
@@ -184,6 +185,7 @@ export default async function HomePage(
         behaviour, now stated instead of implied.
       */}
       {signedIn ? null : <LandingViewBeacon landingPath="/" />}
+      {signedIn ? null : <LandingScrollBeacon page="landing" />}
       {/*
         ⚠ CUTOVER: LandingV4 replaced LandingNocturne here. Everything AROUND this
         line is deliberately untouched — the JSON-LD schemas, invite capture, the

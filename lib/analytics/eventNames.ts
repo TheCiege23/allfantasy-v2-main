@@ -33,6 +33,14 @@ export const ACQUISITION = {
    */
   LANDING_VIEWED: 'acquisition.landing_viewed',
   /**
+   * What a signed-out visitor did on a front page before signing up (2027-01-02). Client beacons, gated by
+   * the server like LANDING_VIEWED, each counted once per visitor per thing per 30 minutes (frontDoor.ts).
+   * A search records its sport and how it ended, never what was typed or who it found.
+   */
+  PLAYER_SEARCHED: 'acquisition.player_searched',
+  STORE_BADGE_TAPPED: 'acquisition.store_badge_tapped',
+  LANDING_SCROLLED: 'acquisition.landing_scrolled',
+  /**
    * Someone typed a Sleeper username into a public form, no account needed (2026-12-24). `surface` meta says
    * which form. The username itself is never stored.
    */

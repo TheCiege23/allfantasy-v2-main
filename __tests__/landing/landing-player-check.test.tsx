@@ -27,7 +27,7 @@ const status = {
   player: rows[0],
   status: { kind: 'out', designation: 'Out', detail: 'Ankle', reportedAt: '2026-12-03T23:41:00.000Z' },
 }
-const fetchMock = vi.fn(async (url: unknown) => ({
+const fetchMock = vi.fn(async (url: unknown, _init?: RequestInit) => ({
   ok: true,
   status: 200,
   json: async () => (String(url).startsWith('/api/players/status') ? status : rows),
@@ -44,14 +44,14 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function renderCheck() {
+function renderCheck({ signedIn = false } = {}) {
   const sports = ['NFL', 'NBA', 'NHL', 'MLB']
   render(
     <LandingPlayerCheck
       copy={copy}
       signupHref="/signup?from=alerts"
       signedInHref="/core/players"
-      signedIn={false}
+      signedIn={signedIn}
       lang="en"
       coveredSports={sports}
       sports={sports.map((code) => ({ code, label: code }))}
@@ -142,8 +142,23 @@ describe('guest player check', () => {
     // "No injury report" beside "No game tonight" would be two answers to one question.
     expect(result.textContent).not.toContain(copy.none)
     expect(result.querySelector('.af-lp-card-tag')).toBeNull()
-    const asked = new URL(String(fetchMock.mock.calls.at(-1)![0]), 'http://x').searchParams
+    const calls = fetchMock.mock.calls.map(([url, init]) => [String(url), String(init?.body ?? '')])
+    const asked = new URL(calls.filter(([url]) => url.startsWith('/api/players/status')).at(-1)![0], 'http://x').searchParams
     expect(Object.fromEntries(asked)).toEqual({ id: 'p1', lang: 'en', tz: Intl.DateTimeFormat().resolvedOptions().timeZone })
+    // The search is counted once, by how it ended: never the name that was typed or the player it found.
+    const counted = calls.filter(([url]) => url === '/api/analytics/track').map(([, body]) => body)
+    expect(counted).toHaveLength(1)
+    expect(JSON.parse(counted[0])).toMatchObject({ event: 'acquisition.player_searched', meta: { page: 'landing', result: 'answered' } })
+    expect(counted[0]).not.toMatch(/vale|"p1"/i)
+  })
+
+  it('a member’s search is not counted as a visitor’s, and is not told they need no account', async () => {
+    renderCheck({ signedIn: true })
+    expect(screen.getByTestId('landing-player-check-label').textContent).toBe(copy.placeholder)
+    fireEvent.change(screen.getByTestId('landing-player-check-input'), { target: { value: 'vale' } })
+    fireEvent.mouseDown(await screen.findByRole('option', { name: /^Marcus Vale(?!z)/ }))
+    await screen.findByTestId('landing-player-check-result')
+    expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/analytics/track')).toBe(false)
   })
 
   it('the answer ends with the sign-up button, tagged for alerts', async () => {
