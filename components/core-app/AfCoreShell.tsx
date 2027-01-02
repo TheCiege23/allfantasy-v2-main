@@ -40,6 +40,7 @@ import { COMMS_OPEN_EVENT, SUPPORT_OPEN_EVENT } from '@/components/core-app/comm
 import { isCoreSurfaceKey } from '@/lib/core-app/coreSurface'
 import { coreRefreshIntervalMs, decideCoreRefresh, shellRouteRefreshMs } from '@/lib/core-app/coreRefreshPolicy'
 import { primeDeployBaseline, refreshInBackground } from '@/lib/core-app/deployGuard'
+import { afterPageLoad } from '@/lib/core-app/afterPageLoad'
 import MiniPlayerImg from '@/components/MiniPlayerImg'
 import { useLiveRailScores } from './useLiveRailScores'
 import type { RailGuillotineLine } from '@/lib/core-app/railGuillotineLine'
@@ -1765,6 +1766,9 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   const [shellRefreshPending, startShellRefresh] = useTransition()
   const shellRefreshPendingRef = useRef(false)
   shellRefreshPendingRef.current = shellRefreshPending
+  /* When the automatic sync last moved a lineup the page has not been rebuilt for. A ref, so it outlives the effect below:
+     a screen landing publishes its live-game count, which restarts that effect at the very moment the rebuild is due. */
+  const lineupMovedAtRef = useRef<number | null>(null)
 
   /* The rail is a live surface, but the PAGE is rebuilt only when its data changed: the timer asks
      for a fingerprint and rebuilds when it moved, with a 5-minute backstop (coreRefreshPolicy.ts,
@@ -1821,17 +1825,31 @@ function AfCoreShell(incoming: AfCoreShellProps) {
       seenVersion=decision.seen
       if (decision.refresh) rebuild(askedAt)
     }
-    /* The automatic sync moved a lineup: rebuild now, and take the new fingerprint as seen, so the next tick does
-       not rebuild again for the same change. A rebuild already running leaves it unseen for that tick to pick up. */
+    /* The automatic sync moved a lineup: rebuild, and take the new fingerprint as seen, so the next tick does
+       not rebuild again for the same change. A rebuild already running leaves it unseen for that tick to pick up.
+       ⚠ ONLY ONCE THE PAGE HAS ARRIVED (2027-01-01). Opening a league starts this sync, and it often answers while the
+       league is still streaming in. Rebuilding at once asked the server for the same page a second time, side by side,
+       and the reader waited for both. */
+    let stopWaiting=()=>{}
+    const rebuildForLineup=()=>{
+      stopWaiting()
+      stopWaiting=afterPageLoad(()=>{
+        const movedAt=lineupMovedAtRef.current
+        if (!alive || movedAt===null) return
+        void fetchVersion().then((next)=>{
+          if (!alive) return
+          lineupMovedAtRef.current=null
+          if (next!==null) seenVersion=next
+          rebuild(movedAt)
+        })
+      },0)
+    }
     lineupsMovedRef.current=()=>{
       if (shellRefreshPendingRef.current) return
-      const askedAt=Date.now()
-      void fetchVersion().then((next)=>{
-        if (!alive) return
-        if (next!==null) seenVersion=next
-        rebuild(askedAt)
-      })
+      lineupMovedAtRef.current=Date.now()
+      rebuildForLineup()
     }
+    if (lineupMovedAtRef.current!==null) rebuildForLineup()
     // Baseline now, so a change landing before the first tick is not mistaken for the page's own state.
     void fetchVersion().then((v)=>{ if (alive && seenVersion===null) seenVersion=v })
     const refresh = window.setInterval(()=>void refreshRoute(), refreshMs)
@@ -1846,6 +1864,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
     return () => {
       alive=false
       lineupsMovedRef.current=()=>{}
+      stopWaiting()
       controller.abort()
       window.clearInterval(clock)
       window.clearInterval(refresh)

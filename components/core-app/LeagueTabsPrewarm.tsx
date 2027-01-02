@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { speculationGate, type SpeculationGate } from '@/components/core-app/speculationGate'
+import { screenIsLoading, whenScreensLoaded } from '@/lib/core-app/screenLoads'
 
 /**
  * Warms the screens a manager opens next, after the one he opened has landed.
@@ -31,6 +32,12 @@ import { speculationGate, type SpeculationGate } from '@/components/core-app/spe
  * directly, and the network behaviour is cited from Next's source rather than
  * measured in a dev run that cannot show it.
  */
+
+/**
+ * After a wait for a screen to land, how long to leave the server before looking again. A lineup that moved while the
+ * screen was loading rebuilds the page at that same moment (AfCoreShell), and the rebuild throws away what was warmed.
+ */
+export const LANDED_PAUSE_MS = 1_000
 
 /** The screens worth warming, in the order a manager usually reaches them. */
 export const PREWARM_KEYS = ['my-team', 'matchup'] as const
@@ -96,6 +103,7 @@ export function LeagueTabsPrewarm({
     let cancelled = false
     let idleHandle: number | null = null
     let timeoutHandle: ReturnType<typeof setTimeout> | null = null
+    let stopWaiting = () => {}
 
     /*
      * 🛑 ONE AT A TIME, THROUGH THE SHARED GATE — NOT BOTH IN ONE LOOP. This fired both targets
@@ -105,8 +113,23 @@ export function LeagueTabsPrewarm({
      * a burst, and these two are the screens a manager most often opens next.
      */
     const queue = [...targets]
+    /*
+     * ⚠ AND NOT WHILE A SCREEN IS STILL ARRIVING (2027-01-01). `readyState` is `complete` all through an in-app
+     * move, so the gate's fixed 4 s after the click was the only wait, and on a league that took longer My team
+     * was built beside it. The router's own request says when the screen has landed (lib/core-app/screenLoads.ts).
+     * A warm counts as one too, so the second target also waits for the first to finish.
+     */
     const prefetch = () => {
       if (cancelled || queue.length === 0) return
+      if (!screenIsLoading()) {
+        warm()
+        return
+      }
+      stopWaiting = whenScreensLoaded(() => {
+        timeoutHandle = setTimeout(prefetch, LANDED_PAUSE_MS)
+      })
+    }
+    const warm = () => {
       if (!gate.tryAcquire()) {
         timeoutHandle = setTimeout(prefetch, Math.max(gate.msUntilOpen(), 50))
         return
@@ -145,6 +168,7 @@ export function LeagueTabsPrewarm({
 
     return () => {
       cancelled = true
+      stopWaiting()
       window.removeEventListener('load', schedule)
       if (idleHandle != null && typeof window.cancelIdleCallback === 'function') {
         window.cancelIdleCallback(idleHandle)
