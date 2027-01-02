@@ -782,8 +782,14 @@ export function ChimmyPanel({
       const question = text.trim()
       const selectedMode = options?.summaryOnly ? 'fast_take' : answerMode
       const unlocking = options?.unlock
-      /* Captured once: the retry after a consent prompt must send the same file. */
-      const attached = screenshot
+      /*
+       * Captured once: the retry after a consent prompt must send the same file.
+       * ⚠ An unlock's picture left the box with the question and travels in the offer's own form. Read
+       * from the box it was missing, so a picture sent with no words looked like an empty question and
+       * the unlock button did nothing. It also goes back in the box if the unlock fails.
+       */
+      const sentPicture = unlocking?.form.get('image')
+      const attached = unlocking ? (sentPicture instanceof File ? sentPicture : null) : screenshot
       const requestKey = JSON.stringify([question,scopeId,selectedMode,funMode,publicMode,source,sport,linkContext])
       const retained = retryRequestRef.current
       const retryForm = unlocking?.form ?? (retained?.key === requestKey && retained.file === attached ? retained.form : null)
@@ -796,7 +802,7 @@ export function ChimmyPanel({
       setUnanswered(false)
       setBusy(true)
       setScreenshot(null)
-      const imagePreview = attached ? await readScreenshotPreview(attached) : null
+      const imagePreview = attached && !unlocking ? await readScreenshotPreview(attached) : null
       if (activeScope.current !== scopeId) { setBusy(false); return }
       if (screenshotRef.current) screenshotRef.current.value = ''
       if (!unlocking) setTurns((t) => [
@@ -1021,10 +1027,9 @@ export function ChimmyPanel({
          * sits under it, so its picture used to miss the swap and be gone after a reload.
          */
         const stored = payload.meta?.screenshotAttachment
-        const pictureSent = unlocking ? unlocking.form.get('image') : attached
         const picture: Partial<ChatTurn> | null = stored?.url.startsWith('/api/chat/chimmy?attachment=')
           ? { imagePreview: stored.url, imageName: stored.name }
-          : pictureSent
+          : attached
             ? { imageNotSaved: true }
             : null
         if (picture) {
@@ -1161,6 +1166,14 @@ export function ChimmyPanel({
     },
     [answerMode, funMode, busy, connectedMembers.length, homeSignals, includedLeagueIds, leagues, pageSurface, planStatus, publicMode, scope, scopeId, turns, screenshot, setDraft, setTurns, source, sport, linkContext, language, m],
   )
+
+  /** Opens the paid answer on offer, with the request it was quoted for. False when there is no offer. */
+  const unlockOffer = (): boolean => {
+    const pending = analysisRequestRef.current
+    if (!pending) return false
+    void send(pending.question, { unlock: { turnId: pending.turnId, form: pending.form } })
+    return true
+  }
 
   useEffect(() => {
     const pending = pendingResend.current
@@ -1361,10 +1374,7 @@ export function ChimmyPanel({
               {t.role === 'chimmy' && t.scenario ? <ChimmyScenarioCard scenario={t.scenario} /> : null}
               {t.role === 'chimmy' && readDeepAnalysisPreview(t.analysisPreview) ? (
                 <ChimmyAnalysisPreview preview={readDeepAnalysisPreview(t.analysisPreview)!} busy={busy}
-                  onUnlock={analysisRequestRef.current?.turnId === t.id ? () => {
-                    const pending = analysisRequestRef.current
-                    if (pending) void send(pending.question, { unlock: { turnId: pending.turnId, form: pending.form } })
-                  } : undefined}
+                  onUnlock={analysisRequestRef.current?.turnId === t.id ? () => void unlockOffer() : undefined}
                   onRefresh={t.retryQuestion ? () => void send(t.retryQuestion!, { summaryOnly: true }) : undefined}
                 />
               ) : t.role === 'chimmy' ? (
@@ -1588,7 +1598,12 @@ export function ChimmyPanel({
               disabled={busy}
               onClick={() => {
                 setRetryAsk(null)
-                void send(retryAsk.question)
+                /*
+                 * An offer still open here means the unlock is what failed: every other question closes
+                 * it first. Repeat that same unlock, never a new question. It keeps its request id, so a
+                 * charge that went through before the connection dropped is not made twice.
+                 */
+                if (!unlockOffer()) void send(retryAsk.question)
               }}
             >
               <RotateCcw size={13} aria-hidden />
