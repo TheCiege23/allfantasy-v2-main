@@ -63,7 +63,8 @@ import { createPositionLimits } from '@/lib/create-league-v2/positionLimits'
 import { hasPositionLimits } from '@/lib/league/positionLimits'
 import { positionLimitOptions } from '@/lib/league/positionLimitsFit'
 import { positionLimitText, positionLimitsMessages, positionLimitsSummary } from '@/lib/core-app/messages/positionLimits'
-import { messagesFor } from '@/lib/i18n/messages'
+import { defineMessages, messagesFor } from '@/lib/i18n/messages'
+import { describeLeague } from '@/lib/create-league-v2/describeLeague'
 import {
   KOTH_BASE_FORMATS,
   KOTH_CROWN_BONUS_MAX,
@@ -1080,12 +1081,83 @@ function ImportedLeaguesCard({ leagues }: { leagues: ImportedLeagueSummary[] }) 
   )
 }
 
+const setupMessages = defineMessages({
+  en: {
+    title: 'Describe your league',
+    label: 'Include a sport, team count and format. Try “12-team NFL redraft, snake draft, PPR”.',
+    review: 'Use these settings',
+    note: 'This resets format defaults. Review every step before creating the league.',
+    manual: 'Try one supported sport and size with Redraft, Dynasty or Keeper. You can also choose settings below.',
+    applied: 'Settings added. Continue through the wizard to review them.',
+  },
+  es: {
+    title: 'Describe tu liga',
+    label: 'Incluye deporte, equipos y formato. Prueba “NFL, 12 equipos, redraft, snake, PPR”.',
+    review: 'Usar estos ajustes',
+    note: 'Se restablecen los ajustes del formato. Revisa cada paso antes de crear la liga.',
+    manual: 'Prueba un deporte y un tamaño válidos con Redraft, Dynasty o Keeper. También puedes elegir los ajustes abajo.',
+    applied: 'Ajustes añadidos. Continúa y revísalos antes de crear la liga.',
+  },
+})
+
+function DescribeSetup({ state, onChange }: Pick<WizardProps, 'state' | 'onChange'>) {
+  const { language } = useLanguage()
+  const m = messagesFor(setupMessages, language)
+  const { hasCommissioner, loading } = useEntitlements()
+  const [text, setText] = useState('')
+  const [applied, setApplied] = useState(false)
+  const parsed = describeLeague(text)
+
+  function suggestion() {
+    if (!parsed || !isSportAllowedForType(parsed.sport, parsed.format)) return null
+    const { format, count, sport, draft, scoring } = parsed
+    const base = { ...state, ...nextStateForSport(state, sport) }
+    const valid = teamCountOptionsForPlan(getTeamCountOptions(sport, format, base.soccerPipeline), format, hasCommissioner)
+    if (!valid.includes(count)) return null
+    const patch = nextStateForLeagueType({ ...base, teamCount: count }, format)
+    const choices = getDraftTypeOptions(format, sport)
+    const draftType = draft || patch.draftType
+    if (!draftType || !choices.some(c => c.id === draftType)) return null
+    const presets = getScoringPresetOptionsForSelection({ leagueType: format, sport, idpSelected: false, kothSelected: false })
+    const preset = presets.find(p => {
+      const label = (p.id + ' ' + p.label).toLowerCase().replace(/[_-]/g, ' ')
+      if (!scoring) return p.id === patch.scoringPresetId
+      return /ppr/.test(label) && !/te premium|superflex/.test(label) && (/half|0\.5/.test(label) === (scoring === 'half'))
+    })
+    if (scoring && !preset) return null
+    const changes: Partial<CreateLeagueV2State> = {
+      ...nextStateForSport(state, sport), ...patch, leagueTypeTouched: true, teamCount: count,
+      draftType, medianGame: isOddTeamCount(count),
+      scoringPresetId: preset?.id ?? patch.scoringPresetId,
+      dynasty: fitDynastySetupToTeamCount(getDefaultDynastySetup(sport, draftType), count),
+    }
+    return { changes, description: [sport, count, format, draftType, preset?.label].filter(Boolean).join(' · ') }
+  }
+
+  const preview = suggestion()
+  return <details className="rounded-xl border border-current/25 p-3">
+    <summary className="cursor-pointer font-semibold">{m.title}</summary>
+    <label className="mt-3 block text-sm">{m.label}
+      <input className="mt-2 block w-full rounded-lg border border-current/30 bg-transparent p-3 text-base"
+        maxLength={250} value={text} onChange={e => { setText(e.target.value); setApplied(false) }} />
+    </label>
+    {preview ? <>
+      <p className="my-2 text-sm">{preview.description}</p>
+      <p className="mb-2 text-sm">{m.note}</p>
+      <button type="button" className="min-h-11 rounded-lg bg-teal-300 px-4 font-semibold text-slate-950"
+        disabled={loading || applied} onClick={() => { onChange(preview.changes); setApplied(true) }}>{m.review}</button>
+    </> : text && <p className="mt-2 text-sm">{m.manual}</p>}
+    {applied && <p role="status">{m.applied}</p>}
+  </details>
+}
+
 export function SportStep({ state, onChange }: Pick<WizardProps, 'state' | 'onChange'>) {
   const { t } = useLanguage()
 
   return (
     <section className="space-y-4" data-testid="g30-sport-step">
       <StepHeader title={t('createLeague.g30.sport.title')} body={t('createLeague.g30.sport.body')} />
+      <DescribeSetup state={state} onChange={onChange} />
       <div className={TILE_GRID_4}>
         {SUPPORTED_SPORTS.map((sport) => {
           const selected = state.sport === sport

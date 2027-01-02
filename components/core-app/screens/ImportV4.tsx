@@ -1,5 +1,6 @@
 'use client'
 
+import { Studio } from '@/components/chimmy/assist/Studio'
 import { PlatformMark } from '../import/PlatformMark'
 import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { importCopy, isSpanish, resultCount, unconfirmedImport } from '@/lib/i18n/importMessages'
@@ -2617,6 +2618,7 @@ export function ImportV4({
       )}
       {background.offline && !queued && <p role="alert">{importCopy(es).backgroundUnavailable}</p>}
       <StepBar current={step} names={journey} label={copy.journey} done={copy.done} />
+      {onPickScreen && <Studio initial="extract" language={language} />}
       {onPickScreen ? (
         <header className="af-im-head af-im-ask">
           <div className="af-im-intro">

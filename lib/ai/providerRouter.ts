@@ -13,6 +13,7 @@
  * Users never see which provider answered. Admin logs include provider attempts.
  */
 
+import { measured, providerTokens } from '@/lib/telemetry/providerTokens'
 import { assertAiSpendAllowed } from '@/lib/ai/aiSpendGuard'
 import { normalizeProviderError } from '@/lib/ai/providerErrors'
 import {
@@ -47,6 +48,7 @@ export type RouterResult =
       tokensUsed: number
       /** Split token counts, where the provider path exposes them (Anthropic). Used for spend metering. */
       usage?: LlmTokenUsage | null
+      cacheHit?: boolean
       /**
        * True when the provider stopped because it hit `maxTokens` (Anthropic `stop_reason: max_tokens`,
        * OpenAI-shaped `finish_reason: length`). The text is a fragment, not a whole answer. Absent when
@@ -79,7 +81,7 @@ export type RouterMetering = {
   leagueId?: string | null
 }
 
-type TextCallArgs = {
+type TextCallArgs = RouterMetering & {
   messages: RouterMessage[]
   maxTokens?: number
   temperature?: number
@@ -323,7 +325,7 @@ async function callOpenAIText(args: TextCallArgs): Promise<RouterResult> {
   if (!result.ok) {
     throw Object.assign(new Error(result.details || 'OpenAI call failed'), { status: result.status })
   }
-  return { ok: true, text: result.text, model: result.model, provider: 'openai', tokensUsed: 0, truncated: result.finishReason === 'length' }
+  return { ok: true, text: result.text, model: result.model, provider: 'openai', ...measured(result.usage, result.cacheHit), truncated: result.finishReason === 'length' }
 }
 
 async function callOpenAIStream(args: StreamCallArgs): Promise<RouterResult> {
@@ -342,7 +344,7 @@ async function callOpenAIStream(args: StreamCallArgs): Promise<RouterResult> {
     snapshot += delta
     args.onText(delta, snapshot)
   }
-  return { ok: true, text: snapshot, model: result.model, provider: 'openai', tokensUsed: 0 }
+  return { ok: true, text: snapshot, model: result.model, provider: 'openai', ...measured(result.usage) }
 }
 
 // ─── xAI adapter ─────────────────────────────────────────────────────────────
@@ -364,7 +366,7 @@ async function callXaiText(args: TextCallArgs): Promise<RouterResult> {
     throw Object.assign(new Error('xAI returned no content'), { status: 200 })
   }
   const echoedModel = (result.json as { model?: string })?.model ?? model
-  return { ok: true, text, model: echoedModel, provider: 'xai', tokensUsed: 0, truncated: parseFinishReason(result.json) === 'length' }
+  return { ok: true, text, model: echoedModel, provider: 'xai', ...measured(providerTokens(result.json.usage), result.cacheHit), truncated: parseFinishReason(result.json) === 'length' }
 }
 
 // ─── DeepSeek adapter ─────────────────────────────────────────────────────────
@@ -403,6 +405,11 @@ async function callDeepSeekText(args: TextCallArgs): Promise<RouterResult> {
       reasoningChars: result.reasoningChars ?? null,
       completionTokens: result.usage?.completionTokens ?? null,
     })
+    if (!result.cacheHit) recordLlmCall({
+      provider: 'deepseek', model, feature: args.feature || 'provider-router', userId: args.userId, leagueId: args.leagueId,
+      usage: result.usage ? { inputTokens: result.usage.promptTokens, outputTokens: result.usage.completionTokens } : null,
+      ok: false, maxTokens: requested,
+    })
     result = await ask(Math.min(Math.max(requested * 4, 4000), DEEPSEEK_RETRY_MAX_TOKENS), true)
   }
   if (result.error || !result.content?.trim()) {
@@ -432,7 +439,7 @@ async function callDeepSeekText(args: TextCallArgs): Promise<RouterResult> {
     text: result.content,
     model: result.model ?? model,
     provider: 'deepseek',
-    tokensUsed: 0,
+    ...measured(result.usage ? { inputTokens: result.usage.promptTokens, outputTokens: result.usage.completionTokens } : null, result.cacheHit),
     truncated: result.finishReason === 'length',
   }
 }
@@ -478,7 +485,7 @@ function meterAttempt(
   startedAt: number,
   failureCategory: string | null,
 ): void {
-  if (failureCategory === 'spend_disabled') return
+  if (failureCategory === 'spend_disabled' || (result?.ok && result.cacheHit)) return
   const ok = Boolean(result?.ok)
   recordLlmCall({
     feature: args.feature?.trim() || 'provider-router',

@@ -60,6 +60,16 @@ export async function POST(req: Request) {
 
   // No cookies, league IDs, URLs, chat history or credentials cross this boundary.
   try {
+    if (action === 'search') {
+      const { text, rules, custom } = JSON.parse(bytes.toString())
+      if (custom === true && rules.length > 3) {
+        const { specialist, rankedRules } = await import('@/lib/ai/chimmySpecialist')
+        const ranking = await specialist('rank', { text, rules }, req.signal)
+        const ranked = rankedRules(rules, ranking?.indices)
+        if (ranked) return Response.json({ text: ranked }, { headers: noStore })
+        // Slow or unavailable reranker. Keep the MiniLM path.
+      }
+    }
     const res = await fetch(origin + '/' + action, {
       method: 'POST', body: new Uint8Array(bytes), cache: 'no-store', redirect: 'error',
       headers: { 'Content-Type': type, 'X-Chimmy-Internal': '1' },

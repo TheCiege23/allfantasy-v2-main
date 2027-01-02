@@ -3,6 +3,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
 import { CHIMMY_TOOL_SPECS, executeChimmyTool, type ChimmyToolContext } from './chimmyTools'
 import { CHIMMY_DEPTH, chimmyDepthPromptLine, toolSpecsForDepth, type ChimmyDepth } from '@/lib/chimmy/chimmyDepth'
+import { costLane } from '@/lib/ai/chimmyCostPolicy'
 import { isAiSpendEnabled } from '@/lib/ai/aiSpendGuard'
 import { reportProviderFailure } from '@/lib/ai-orchestration/providerOutageAlert'
 import { currentRequestFocus } from '@/lib/chimmy/currentRequestFocus'
@@ -104,7 +105,7 @@ export type ChimmyToolLoopResult = {
   /** Provider round trips spent. 1 means the model answered without a tool. */
   turns: number
   /** Which provider answered. */
-  provider?: ChimmyToolLoopProvider
+  provider?: ChimmyToolLoopProvider | 'huggingface'
   /** Providers tried first that could not start (dead key, no credit, outage), in order. */
   failedOver?: ChimmyToolLoopProvider[]
   /** The model id the answering provider ran. */
@@ -298,6 +299,9 @@ type ChimmyToolLoopArgs = {
    * the model is offered. Absent = free — never Pro on a guess.
    */
   depth?: ChimmyDepth
+  costAware?: boolean
+  quickWriting?: boolean
+  economicalClaude?: boolean
   model?: string
   /**
    * Wall-clock budget for the whole loop (Claude). Absent: the panel's 75s. A chat reply holds the
@@ -316,6 +320,25 @@ export async function runChimmyToolLoop(args: ChimmyToolLoopArgs): Promise<Chimm
   const depth = args.depth ?? CHIMMY_DEPTH.free
   args.context.depth = depth.tier
   args = { ...args, depth }
+  // Preserve manual provider/model pins. The compact writer never receives tools, league
+  // context or chat history. Any other question retains plan depth and all tool guards.
+  if (args.costAware && args.context.userId && !args.model && !process.env.CHIMMY_TOOL_LOOP_PROVIDER?.trim()
+      && !process.env.CHIMMY_CLAUDE_MODEL?.trim() && process.env.CHIMMY_ECONOMY !== 'off') {
+    const lane = costLane(args.question)
+    if (lane === 'writer' && args.quickWriting) {
+      const { economyWrite } = await import('@/lib/ai/economyWriter')
+      const draft = await economyWrite({
+        feature: 'chimmy_quick_writer', userId: args.context.userId, leagueId: args.context.leagueId,
+        messages: [
+          { role: 'system', content: 'You are Chimmy. Answer this general fantasy sports question or write a short sample message. No live data, invented dates, player claims, links, or claims of taking an action. Mention when a setting varies by league. Under 100 words.' },
+          { role: 'user', content: args.question },
+        ],
+        maxTokens: 240,
+      }, true).catch(() => null)
+      if (draft) return { ...draft, turns: 1, toolsUsed: [] }
+    }
+    if (lane !== 'premium') args = { ...args, economicalClaude: true }
+  }
   const failedOver: ChimmyToolLoopProvider[] = []
   for (const provider of chimmyToolLoopProviders()) {
     const outcome = provider === 'claude' ? await runClaudeToolLoop(args) : await runOpenAiShapedToolLoop(args, provider)
@@ -345,7 +368,7 @@ async function runClaudeToolLoop(args: ChimmyToolLoopArgs): Promise<ProviderLoop
   if (!apiKey) return null
 
   const client = new Anthropic({ apiKey, maxRetries: 1 })
-  const model = resolveChimmyClaudeModel(args.model)
+  const model = args.economicalClaude ? 'claude-sonnet-5' : resolveChimmyClaudeModel(args.model)
   const depth = args.depth ?? CHIMMY_DEPTH.free
   const maxTurns = depth.maxToolTurns
   const tools = chimmyToolsForClaude(depth)

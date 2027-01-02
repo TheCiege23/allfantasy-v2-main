@@ -36,6 +36,7 @@ import {
 } from '@/lib/chimmy-context/telemetry/chatQuestion'
 import { requireAgeConfirmedUser } from '@/lib/auth-guard'
 import { buildUserTemporalContextForAI } from '@/lib/preferences/userTemporalContextForAI'
+import { quickLeagueAnswer } from '@/lib/chimmy/directLeagueFacts'
 import { runPECR } from '@/lib/ai/pecr'
 import { CHIMMY_TOOL_LOOP_SYSTEM_PROMPT } from '@/lib/chimmy/tools/toolLoopSystemPrompt'
 import { chimmyDepthForPlan } from '@/lib/chimmy/chimmyDepth'
@@ -1745,6 +1746,11 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
   })
 
   const requestLocale = resolveLanguage(req.cookies.get('af_lang')?.value)
+  // Only the membership-proven snapshot can feed a direct answer. An image, portfolio or
+  // pending purchase needs its original evidence and settlement path.
+  const quickFact = userId && !hasImage && !portfolioReport && !mockDraftBoard && !analysisUnlock
+    ? await quickLeagueAnswer(message, leagueSnapshot, userId, requestLocale === 'es').catch(() => null)
+    : null
   const domainInput = [message, asked, ...conversation.map((turn) => turn.content)].join(' ')
   /*
    * ⚠ A QUESTION ASKED FROM INSIDE A MOCK DRAFT ROOM IS A FANTASY QUESTION. With a mock board in hand
@@ -1754,7 +1760,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
    * question failed every time.
    */
   // A music request ("play some hype music") has no sports words; the music tool answers it.
-  if (!portfolioReport && !mockDraftBoard && !isMusicRequest(message) && !shorthand.matches.length && !parseStoredInjuryQuestion(message) && !publicSportsEvent && !hasSportsContent(domainInput, hasImage)) {
+  if (!portfolioReport && !mockDraftBoard && !isMusicRequest(message) && !shorthand.matches.length && !parseStoredInjuryQuestion(message) && !quickFact && !publicSportsEvent && !hasSportsContent(domainInput, hasImage)) {
     /*
      * ⚠ THIS DEFLECTION USED TO BE INDISTINGUISHABLE FROM AN ANSWER. It replied
      * "I'm Chimmy, your fantasy sports assistant. I can help with trades,
@@ -1819,9 +1825,11 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
    */
   const deterministic = portfolioReport || (!publicSportsEvent && chimmyDecisionKind(asked))
     ? null
-    : shorthand.definition
-      ? { kind: 'answer' as const, text: renderChimmyShorthandDefinition(shorthand.definition, requestLocale) }
-      : await tryDeterministicAnswerDetailed(scoreRoutingMessage, requestLocale, leagueSnapshot?.id ?? null, leagueId != null, publicSportsEvent)
+    : quickFact
+      ? { kind: 'answer' as const, text: quickFact }
+      : shorthand.definition
+        ? { kind: 'answer' as const, text: renderChimmyShorthandDefinition(shorthand.definition, requestLocale) }
+        : await tryDeterministicAnswerDetailed(scoreRoutingMessage, requestLocale, leagueSnapshot?.id ?? null, leagueId != null, publicSportsEvent)
   if (deterministic !== null) {
     /*
      * ⚠ A REFUSAL IS NOT A FINAL ANSWER — it is a statement that OUR DATABASE
@@ -1998,7 +2006,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
 
     const deterministicAnswer = deterministic.text
     const publicEventMiss = deterministic.kind === 'refusal' && deterministic.publicEvent
-    const pricedLeague = leagueSnapshot && deterministicAnswer.includes('Settings read from your league:')
+    const pricedLeague = leagueSnapshot && (quickFact || deterministicAnswer.includes('Settings read from your league:'))
       ? leagueSnapshot
       : null
     return NextResponse.json({
@@ -3399,6 +3407,9 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
       context: toolContext,
       enabled: true,
       depth: chimmyDepth,
+      costAware: !analysisUnlock && !hasImage && !mockDraftBoard && !portfolioReport && !chimmyDecisionKind(asked)
+        && (selectedAssistantMode === 'fast_take' || selectedAssistantMode === 'commissioner_view' || selectedAssistantMode === 'deep_analysis'),
+      quickWriting: !isFunModeTone(tone) && !shorthandPrompt,
     }
     let loop = await runChimmyToolLoop(loopArgs).catch(() => null)
     /*

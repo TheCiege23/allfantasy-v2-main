@@ -70,7 +70,7 @@ export type XaiChatCompletionResponse = {
 }
 
 export type XaiChatJsonResult =
-  | { ok: true; status: number; json: XaiChatCompletionResponse; _responsesRaw?: XaiResponsesResponse; _annotations?: XaiResponsesAnnotation[]; _sourcesUsed?: number; _serverToolsUsed?: number }
+  | { ok: true; status: number; json: XaiChatCompletionResponse; cacheHit?: boolean; _responsesRaw?: XaiResponsesResponse; _annotations?: XaiResponsesAnnotation[]; _sourcesUsed?: number; _serverToolsUsed?: number }
   | { ok: false; status: number; details: string }
 
 function getXaiRuntimeConfig():
@@ -109,8 +109,13 @@ export async function xaiChatJson(opts: {
   // guarding only the uncached path would still spend on the first request after a restart.
   assertAiSpendAllowed('xai-client.xaiChatJson')
   if (opts.skipCache || opts.signal) return _xaiChatJsonUncached(opts)
-  const key = cacheKey('xai-chat', opts.messages, opts.model, opts.temperature)
-  return cachedFetch(key, 1800, () => _xaiChatJsonUncached(opts))
+  const key = cacheKey('xai-chat-v2', JSON.stringify(opts))
+  let hit = true
+  const result = await cachedFetch(key, 1800, () => {
+    hit = false
+    return _xaiChatJsonUncached(opts)
+  }, r => r.ok && parseFinishReason(r.json) === 'stop' && !!parseTextFromXaiChatCompletion(r.json)?.trim())
+  return hit && result.ok ? { ...result, cacheHit: true } : result
 }
 
 async function _xaiChatJsonUncached(opts: {

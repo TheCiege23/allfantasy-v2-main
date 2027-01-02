@@ -1,3 +1,4 @@
+import { Studio } from '@/components/chimmy/assist/Studio'
 import { LeagueFinder } from '@/components/core-app/LeagueFinder'
 import { SleeperRookieBoard } from '@/components/core-app/commissioner/SleeperRookieBoard'
 import CommissionerWeeklyPlan from '@/components/core-app/CommissionerWeeklyPlan'
@@ -705,6 +706,8 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
           <HubSection id="ch-intelligence" title={t('Commissioner intelligence')}>
             <CommissionerOsActionsSummary leagueId={league.id} sport={league.sport} />
             <CommissionerChimmy leagueId={league.id} />
+            <Studio key={'message-' + league.id} initial="announcement" language={language} />
+            <Studio key={'logo-' + league.id} initial="art" language={language} leagueId={league.id} />
           </HubSection>
         </HubFold>
 

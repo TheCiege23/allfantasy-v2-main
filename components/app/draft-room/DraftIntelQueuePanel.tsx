@@ -1,5 +1,6 @@
 'use client'
 
+import { Studio } from '@/components/chimmy/assist/Studio'
 import { useMemo } from 'react'
 import type { DraftIntelQueueEntry } from '@/lib/draft-intelligence'
 import { DraftRoomAccordion } from '@/components/app/draft-room/DraftRoomAccordion'
@@ -133,6 +134,10 @@ export function DraftIntelQueuePanel({
         )}
       </div>
 
+      {topAvailable && !loading && !onClock && (
+        <Studio key={topAvailable.playerName} initial="draft"
+          seed={[sport, topAvailable.playerName, topAvailable.reason, headline].filter(Boolean).join('\n')} />
+      )}
       {topAvailable && onDraftTopChoice ? (
         <button
           type="button"
