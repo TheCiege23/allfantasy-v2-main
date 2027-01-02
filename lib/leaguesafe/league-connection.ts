@@ -1,11 +1,12 @@
 import "server-only"
 import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
-import { applyVerifiedPayment, newlyPaidTeamIds, readDuesConfig } from "@/lib/dues/duesTracker"
+import { reconcileLeagueSafe, newlyPaidTeamIds, readDuesConfig, validSeason } from "@/lib/dues/duesTracker"
 import { postDuesPaidToLeagueChat } from "@/lib/dues/duesChat"
-import { deriveLeagueSafeDues, type DuesEntryType } from "./dues-ledger"
+import { allocationNotes, collection, memberBalances, validateSplits } from "./season-allocations"
+import { type DuesEntryType } from "./dues-ledger"
 import { LS_BOT_ADDRESS } from "./inbound-security"
-import { leagueSafeNamesMatch, payerDuesCents, suggestTeamForPayer, teamsCoveredByPayer } from "./matching"
+import { leagueSafeNamesMatch, suggestTeamForPayer, teamsCoveredByPayer } from "./matching"
 import type { ParsedNotification } from "./notification-parser"
 
 /**
@@ -24,10 +25,10 @@ import type { ParsedNotification } from "./notification-parser"
  * match is offered as a suggestion and credits nobody until it is confirmed.
  */
 
-const LEDGER_SOURCE = "leaguesafe"
+
 const isRecord = (v: unknown): v is Record<string, unknown> => v != null && typeof v === "object" && !Array.isArray(v)
 
-export type LeagueSafeConnectInput = { lsLeagueName: string; duesAmountCents: number; dueAt: Date | null }
+export type LeagueSafeConnectInput = { lsLeagueName: string; duesAmountCents: number; dueAt: Date | null; collectionSeason?: number }
 
 export function readLeagueSafeConnectInput(body: Record<string, unknown>):
   | { ok: true; input: LeagueSafeConnectInput }
@@ -45,24 +46,41 @@ export function readLeagueSafeConnectInput(body: Record<string, unknown>):
     dueAt = new Date(`${body.dueDate}T23:59:59.000Z`)
     if (!Number.isFinite(dueAt.getTime())) return { ok: false, error: "Pick a valid due date." }
   }
-  return { ok: true, input: { lsLeagueName: name, duesAmountCents: Math.round(dollars * 100), dueAt } }
+  const collectionSeason = body.collectionSeason
+  if (collectionSeason != null && !validSeason(collectionSeason)) return { ok: false, error: "Select a valid dues season." }
+  return { ok: true, input: { ...(validSeason(collectionSeason) ? { collectionSeason } : {}), lsLeagueName: name, duesAmountCents: Math.round(dollars * 100), dueAt } }
 }
 
 /** Create the league's connection, or update the one it has. A disconnected one starts over. */
 export async function connectLeagueSafe(leagueId: string, userId: string, input: LeagueSafeConnectInput) {
-  const existing = await prisma.leagueSafeConnection.findUnique({ where: { afLeagueId: leagueId }, select: { id: true, status: true } })
-  const connection = existing
-    ? await prisma.leagueSafeConnection.update({
-        where: { id: existing.id },
-        data: { ...input, ...(existing.status === "disconnected" ? { status: "pending_invite" as const } : {}) },
-        select: { id: true },
-      })
-    : await prisma.leagueSafeConnection.create({
-        data: { afLeagueId: leagueId, createdBy: userId, botAddress: LS_BOT_ADDRESS, ...input },
-        select: { id: true },
-      })
-  // Notices that arrived before the league was connected are filed now.
+  const { collectionSeason, ...details } = input
+  const connection = await prisma.$transaction(async (tx) => {
+    const league = await lockLeague(tx, leagueId)
+    const settings = isRecord(league.settings) ? league.settings : {}
+    const current = readDuesConfig(settings.dues_tracker, league.season).season
+    const season = collectionSeason ?? current
+    if (!season) throw new Error("Missing league season")
+    const policy = collection(settings)
+    const existing = await tx.leagueSafeConnection.findUnique({ where: { afLeagueId: leagueId }, select: { id: true, status: true } })
+    const connection = existing
+      ? await tx.leagueSafeConnection.update({
+          where: { id: existing.id },
+          data: { ...details, ...(existing.status === "disconnected" ? { status: "pending_invite" as const } : {}) },
+          select: { id: true },
+        })
+      : await tx.leagueSafeConnection.create({
+          data: { afLeagueId: leagueId, createdBy: userId, botAddress: LS_BOT_ADDRESS, ...details },
+          select: { id: true },
+        })
+    // Notices that arrived before the league was connected are filed now.
+    const rates = { ...policy.rates, [season]: { amountCents: details.duesAmountCents, dueAt: details.dueAt?.toISOString() ?? null } }
+    await tx.league.update({ where: { id: leagueId }, data: { settings: {
+      ...settings, leagueSafeCollection: { season: collectionSeason ?? null, rates },
+    } as Prisma.InputJsonValue } })
+    return connection
+  })
   const filed = await fileWaitingNotifications(leagueId)
+  await syncDuesTrackerFromLeagueSafe(leagueId)
   return { connectionId: connection.id, filed }
 }
 
@@ -135,35 +153,42 @@ export async function applyParsedLeagueSafeEmail(rawEmailId: string): Promise<Ap
     : null
   if (!entry || !(entry.amountCents > 0)) return "filed"
 
-  const member =
-    (await prisma.leagueSafeMember.findFirst({
-      where: { connectionId: connection.id, lsDisplayName: { equals: entry.name, mode: "insensitive" } },
-      select: { id: true },
-    })) ??
-    (await prisma.leagueSafeMember.create({
-      data: { connectionId: connection.id, afLeagueId: connection.afLeagueId, lsDisplayName: entry.name.slice(0, 256) },
-      select: { id: true },
-    }))
+  let result: ApplyResult = "recorded"
   try {
-    await prisma.duesLedgerEntry.create({
-      data: {
-        connectionId: connection.id,
-        memberId: member.id,
-        type: entry.type,
-        amountCents: entry.amountCents,
-        // LeagueSafe's notice carries no transaction time; when it reached the inbox is the record.
-        occurredAt: row.receivedAt,
-        sourceRawEmailId: row.id,
-        sourceType: "email",
-        dedupeKey: payload.dedupeKey.slice(0, 256),
-      },
+    await prisma.$transaction(async (tx) => {
+      const league = await lockLeague(tx, connection.afLeagueId)
+      const settings = isRecord(league.settings) ? league.settings : {}
+      const season = collection(settings).season ?? readDuesConfig(settings.dues_tracker, league.season).season
+      const member =
+        (await tx.leagueSafeMember.findFirst({
+          where: { connectionId: connection.id, lsDisplayName: { equals: entry.name, mode: "insensitive" } },
+          select: { id: true },
+        })) ??
+        (await tx.leagueSafeMember.create({
+          data: { connectionId: connection.id, afLeagueId: connection.afLeagueId, lsDisplayName: entry.name.slice(0, 256) },
+          select: { id: true },
+        }))
+      await tx.duesLedgerEntry.create({
+        data: {
+          connectionId: connection.id,
+          memberId: member.id,
+          type: entry.type,
+          amountCents: entry.amountCents,
+          // LeagueSafe's notice carries no transaction time; when it reached the inbox is the record.
+          occurredAt: row.receivedAt,
+          notes: season ? allocationNotes([{ season, amountCents: entry.amountCents }]) : null,
+          sourceRawEmailId: row.id,
+          sourceType: "email",
+          dedupeKey: payload.dedupeKey.slice(0, 256),
+        },
+      })
     })
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return "duplicate"
-    throw error
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error
+    result = "duplicate"
   }
-  await syncDuesTrackerFromLeagueSafe(connection.afLeagueId).catch(() => {})
-  return "recorded"
+  await syncDuesTrackerFromLeagueSafe(connection.afLeagueId)
+  return result
 }
 
 /** Parsed notices that no connection had claimed yet, for this league's LeagueSafe name. */
@@ -187,15 +212,18 @@ async function fileWaitingNotifications(leagueId: string): Promise<number> {
   return filed
 }
 
-function isMultiSeason(league: { isDynasty: boolean | null; leagueVariant: string | null; settings: unknown }): boolean {
-  const settings = isRecord(league.settings) ? league.settings : {}
-  const type = String(settings.league_type ?? settings.leagueType ?? "").toLowerCase()
-  const variant = String(league.leagueVariant ?? "").toLowerCase()
-  return Boolean(league.isDynasty) || ["dynasty", "c2c", "devy", "keeper"].some((k) => type.includes(k) || variant.includes(k))
+async function lockLeague(tx: Prisma.TransactionClient, leagueId: string) {
+  await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
+  const league = await tx.league.findUnique({
+    where: { id: leagueId },
+    select: { season: true, settings: true, teams: { select: { id: true, claimedByUserId: true } } },
+  })
+  if (!league) throw new Error("League not found")
+  return league
 }
 
-async function loadConnection(leagueId: string) {
-  return prisma.leagueSafeConnection.findUnique({
+async function loadConnection(leagueId: string, db: Prisma.TransactionClient = prisma) {
+  return db.leagueSafeConnection.findUnique({
     where: { afLeagueId: leagueId },
     select: {
       id: true, lsLeagueName: true, botAddress: true, status: true, lastEmailAt: true, duesAmountCents: true, currency: true, dueAt: true,
@@ -203,7 +231,7 @@ async function loadConnection(leagueId: string) {
         orderBy: { lsDisplayName: "asc" },
         select: {
           id: true, lsDisplayName: true, afTeamId: true, matchMethod: true, confirmedByCommish: true, duesAmountCents: true,
-          ledgerEntries: { select: { type: true, amountCents: true } },
+          ledgerEntries: { orderBy: { occurredAt: "desc" }, select: { id: true, notes: true, occurredAt: true, type: true, amountCents: true } },
         },
       },
     },
@@ -212,21 +240,22 @@ async function loadConnection(leagueId: string) {
 
 /** What the commissioner sees: the connection, each LeagueSafe payer, what they owe and have paid. */
 export async function loadLeagueSafeView(leagueId: string, now = new Date()) {
-  const [connection, teams] = await Promise.all([
+  const [connection, teams, league] = await Promise.all([
     loadConnection(leagueId),
     prisma.leagueTeam.findMany({ where: { leagueId }, select: { id: true, teamName: true, ownerName: true, claimedByUserId: true }, orderBy: { teamName: "asc" } }),
+    prisma.league.findUnique({ where: { id: leagueId }, select: { season: true, settings: true } }),
   ])
+  const settings = isRecord(league?.settings) ? league.settings : {}
+  const policy = collection(settings)
+  const season = readDuesConfig(settings.dues_tracker, league?.season).season
+  if (!season) throw new Error("Missing league season")
   const publicTeams = teams.map((t) => ({ id: t.id, teamName: t.teamName, ownerName: t.ownerName }))
-  if (!connection) return { botAddress: LS_BOT_ADDRESS, connection: null, members: [], teams: publicTeams }
+  if (!connection) return { season, botAddress: LS_BOT_ADDRESS, connection: null, members: [], teams: publicTeams }
   const members = connection.members.map((member) => {
     const covered = member.afTeamId ? teamsCoveredByPayer(member.afTeamId, teams) : []
-    const dues = deriveLeagueSafeDues({
-      duesAmountCents: payerDuesCents({ baseDuesCents: connection.duesAmountCents, memberOverrideCents: member.duesAmountCents, teamsCovered: covered.length }),
-      entries: member.ledgerEntries,
-      dueAt: connection.dueAt,
-      asOf: now,
-    })
+    const { current: dues, receipts, balances } = memberBalances(member, connection, covered.length, season, policy, now)
     return {
+      receipts, balances,
       id: member.id,
       name: member.lsDisplayName,
       teamId: member.afTeamId,
@@ -241,6 +270,8 @@ export async function loadLeagueSafeView(leagueId: string, now = new Date()) {
     }
   })
   return {
+    season,
+    collectionSeason: policy.season ?? null,
     botAddress: connection.botAddress,
     connection: {
       lsLeagueName: connection.lsLeagueName,
@@ -278,50 +309,55 @@ export async function setLeagueSafeMemberTeam(leagueId: string, memberId: string
   return { ok: true as const, marked }
 }
 
-/**
- * Mark paid, in the league's dues tracker, every team whose confirmed LeagueSafe payer has paid in
- * full. It only ever marks paid: an unmatched payer, a part payment or a refund changes nothing here,
- * and a team the commissioner marked by hand is left as it is.
- */
-export async function syncDuesTrackerFromLeagueSafe(leagueId: string, now = new Date()): Promise<number> {
-  const [connection, league] = await Promise.all([
-    loadConnection(leagueId),
-    prisma.league.findUnique({
-      where: { id: leagueId },
-      select: { season: true, isDynasty: true, leagueVariant: true, settings: true, teams: { select: { id: true, claimedByUserId: true } } },
-    }),
-  ])
-  if (!connection || connection.status === "disconnected" || !league) return 0
-  const paidTeamIds: string[] = []
-  for (const member of connection.members) {
-    if (!member.confirmedByCommish || !member.afTeamId) continue
-    const covered = teamsCoveredByPayer(member.afTeamId, league.teams)
-    if (covered.length === 0) continue
-    const dues = deriveLeagueSafeDues({
-      duesAmountCents: payerDuesCents({ baseDuesCents: connection.duesAmountCents, memberOverrideCents: member.duesAmountCents, teamsCovered: covered.length }),
-      entries: member.ledgerEntries,
-      dueAt: connection.dueAt,
-      asOf: now,
+export async function allocateReceipt(leagueId: string, userId: string, receiptId: string, input: unknown) {
+  const saved = await prisma.$transaction(async (tx) => {
+    await lockLeague(tx, leagueId)
+    const row = await tx.duesLedgerEntry.findFirst({
+      where: { id: receiptId, type: { in: ["payment", "refund"] }, connection: { afLeagueId: leagueId, status: { not: "disconnected" } } },
+      select: { id: true, amountCents: true, notes: true },
     })
-    // "Paid" with nothing owed and nothing received is a league with no dues set, not a payment.
-    if (dues.status === "paid" && dues.paidCents > 0) paidTeamIds.push(...covered)
-  }
-  if (paidTeamIds.length === 0) return 0
-  const season = league.season ?? now.getUTCFullYear()
-  const multiSeason = isMultiSeason(league)
+    if (!row) return false
+    const splits = validateSplits(input, row.amountCents)
+    if (!splits) return false
+    await tx.duesLedgerEntry.update({ where: { id: row.id }, data: { notes: allocationNotes(splits, userId, row.notes) } })
+    return true
+  })
+  if (saved) await syncDuesTrackerFromLeagueSafe(leagueId)
+  return saved
+}
+
+export async function syncDuesTrackerFromLeagueSafe(leagueId: string, now = new Date()): Promise<number> {
   const newlyPaid = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
-    const fresh = await tx.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
-    const settings = isRecord(fresh?.settings) ? fresh.settings : {}
-    const before = readDuesConfig(settings.dues_tracker)
-    // The tracker shows a league once it has an amount; LeagueSafe's dues are that amount.
-    const seeded = before.amount == null && connection.duesAmountCents > 0 ? { ...before, amount: connection.duesAmountCents / 100 } : before
-    const after = applyVerifiedPayment(seeded, paidTeamIds, { season, multiSeason, now, source: LEDGER_SOURCE })
-    if (after === before) return [] as string[]
+    const league = await lockLeague(tx, leagueId)
+    const connection = await loadConnection(leagueId, tx)
+    if (!connection || connection.status === "disconnected") return []
+    const settings = isRecord(league.settings) ? league.settings : {}
+    const before = readDuesConfig(settings.dues_tracker, league.season)
+    const season = before.season
+    if (!season) return []
+    const policy = collection(settings)
+    const credits = new Map<string, Set<number>>()
+    for (const member of connection.members) {
+      if (!member.confirmedByCommish || !member.afTeamId) continue
+      const covered = teamsCoveredByPayer(member.afTeamId, league.teams)
+      const { balances } = memberBalances(member, connection, covered.length, season, policy, now)
+      for (const balance of balances) {
+        if (balance.status !== "paid" || balance.paidCents <= 0) continue
+        for (const id of covered) {
+          const years = credits.get(id) ?? new Set<number>()
+          years.add(balance.season)
+          credits.set(id, years)
+        }
+      }
+    }
+    const amount = policy.rates[season]?.amountCents ?? connection.duesAmountCents
+    const seeded = before.amount == null && amount > 0 ? { ...before, amount: amount / 100 } : before
+    const after = reconcileLeagueSafe(seeded, credits, season, now)
+    // A season change can alter the stored current-year flag even if no ledger entry changed.
+    if (after === before && isRecord(settings.dues_tracker) && settings.dues_tracker.season === season) return []
     await tx.league.update({ where: { id: leagueId }, data: { settings: { ...settings, dues_tracker: after } as unknown as Prisma.InputJsonValue } })
     return newlyPaidTeamIds(before, after)
   })
-  // After the commit, never inside it: a chat post must not hold the league row lock (2026-11-28).
-  await postDuesPaidToLeagueChat(leagueId, newlyPaid, 'leaguesafe')
+  if (newlyPaid.length) await postDuesPaidToLeagueChat(leagueId, newlyPaid, 'leaguesafe')
   return newlyPaid.length
 }

@@ -24,6 +24,7 @@ import {
 import { readLiveRookieOrderSettings } from '@/lib/rookie-order/liveRookieOrderService'
 import { activeSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrder'
 import { automaticRookieOrderMethod } from '@/lib/rookie-order/automaticRookieOrder'
+import { rolloverDues } from '@/lib/dues/duesTracker'
 import { readDuesTracker } from '@/lib/core-app/commissioner/health'
 import { readTaxiMaxYears } from '@/lib/taxi/taxiMaxYears'
 import { readPayoutsView } from '@/lib/payouts/payoutService'
@@ -280,7 +281,7 @@ export async function readDynastyRolloverView(
 export type SetDuesResult = { ok: true; response: Response } | { ok: false; status: 400; error: string }
 
 /**
- * Next season's dues: a fresh list, nobody marked paid, stamped with the season it is for. Free,
+ * Next season's dues: carry forward only confirmations for the year being collected. Free,
  * as the redraft renew's dues are. Through the settings patch, so the lock and audit apply.
  * Only between the seasons — a list cleared mid-season would lose who has paid.
  */
@@ -302,7 +303,7 @@ export async function setDynastyNextSeasonDues(
   const response = await executeLeagueSettingsPatch(userId, {
     leagueId,
     settingsMerge: {
-      dues_tracker: { ...current, enabled: amount != null, amount, entries: [], season: view.nextSeason },
+      dues_tracker: { ...rolloverDues(current, view.nextSeason), enabled: amount != null, amount },
     },
   })
   return { ok: true, response }

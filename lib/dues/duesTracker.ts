@@ -46,6 +46,8 @@ export type DuesEntry = {
   paid: boolean
   /** Dynasty / C2C / devy / keeper: the seasons this team has paid for. */
   paidSeasons: number[]
+  /** Subset whose only confirmation came from the LeagueSafe ledger. */
+  leagueSafeSeasons?: number[]
   paidAt: string | null
   /** The member said they paid. A claim the commissioner confirms or not. */
   selfReportedAt?: string | null
@@ -54,6 +56,7 @@ export type DuesEntry = {
 }
 
 export type DuesConfig = {
+  season?: number
   enabled: boolean
   amount: number | null
   currency: string
@@ -119,9 +122,12 @@ function isDate(v: unknown): v is string {
 }
 
 /** Reads whatever is stored — old shape included — into the current one. Never throws. */
-export function readDuesConfig(raw: unknown): DuesConfig {
+export const validSeason = (s: unknown): s is number => typeof s === 'number' && Number.isInteger(s) && s >= 1900 && s <= 9999
+const validYears = (raw: unknown): number[] => Array.isArray(raw) ? [...new Set(raw.filter(validSeason))].sort() : []
+
+export function readDuesConfig(raw: unknown, leagueSeason?: number): DuesConfig {
   const d = defaultDuesConfig()
-  if (!raw || typeof raw !== 'object') return d
+  if (!raw || typeof raw !== 'object') return validSeason(leagueSeason) ? { ...d, season: leagueSeason } : d
   const r = raw as Record<string, unknown>
   const links = Array.isArray(r.paymentLinks) ? r.paymentLinks.map(parsePaymentLink).filter((l): l is PaymentLink => l != null) : []
   const legacy = links.length === 0 ? legacyLink(r.paymentLink, r.paymentProvider) : null
@@ -131,14 +137,17 @@ export function readDuesConfig(raw: unknown): DuesConfig {
         .map((e) => ({
           teamId: e.teamId as string,
           paid: e.paid === true,
-          paidSeasons: Array.isArray(e.paidSeasons) ? e.paidSeasons.filter((s): s is number => typeof s === 'number') : [],
+          paidSeasons: validYears(e.paidSeasons),
+          ...(Array.isArray(e.leagueSafeSeasons) ? { leagueSafeSeasons: validYears(e.leagueSafeSeasons) } : {}),
           paidAt: typeof e.paidAt === 'string' ? e.paidAt : null,
           selfReportedAt: typeof e.selfReportedAt === 'string' ? e.selfReportedAt : null,
           selfReportedNote: typeof e.selfReportedNote === 'string' ? e.selfReportedNote : null,
           confirmedBy: typeof e.confirmedBy === 'string' ? e.confirmedBy : null,
         }))
     : []
+  const active = validSeason(r.season) ? Math.max(r.season, leagueSeason ?? 0) : leagueSeason
   return {
+    ...(validSeason(active) ? { season: active } : {}),
     enabled: r.enabled === true,
     amount: typeof r.amount === 'number' && Number.isFinite(r.amount) && r.amount >= 0 ? r.amount : null,
     currency: typeof r.currency === 'string' && /^[A-Z]{3}$/.test(r.currency) ? r.currency : 'USD',
@@ -146,7 +155,7 @@ export function readDuesConfig(raw: unknown): DuesConfig {
     paymentLinks: (links.length ? links : legacy ? [legacy] : []).slice(0, MAX_PAYMENT_LINKS),
     paymentLink: typeof r.paymentLink === 'string' ? r.paymentLink : null,
     paymentProvider: typeof r.paymentProvider === 'string' ? r.paymentProvider : null,
-    entries,
+    entries: validSeason(active) ? entries.map((e) => projectDuesEntry(e, active, validSeason(r.season) ? r.season : active)) : entries,
     remindersSent: r.remindersSent && typeof r.remindersSent === 'object' ? (r.remindersSent as Record<string, string>) : {},
     lastUpdatedAt: typeof r.lastUpdatedAt === 'string' ? r.lastUpdatedAt : null,
     lastUpdatedBy: typeof r.lastUpdatedBy === 'string' ? r.lastUpdatedBy : null,
@@ -183,6 +192,14 @@ export function applyCommissionerUpdate(
   const entries = Array.isArray(body.entries)
     ? readDuesConfig({ entries: body.entries }).entries.map((e) => {
         const before = existing.entries.find((x) => x.teamId === e.teamId)
+        // Only the server can assign or remove provider-owned confirmations.
+        const verified = before?.leagueSafeSeasons ?? []
+        e.leagueSafeSeasons = verified
+        e.paidSeasons = validYears([...e.paidSeasons, ...verified])
+        if (existing.season) {
+          if (!e.paidSeasons.length && e.paid) e.paidSeasons = [existing.season]
+          e.paid = e.paidSeasons.includes(existing.season)
+        }
         const newlyPaid = e.paid && !before?.paid
         return {
           ...e,
@@ -195,6 +212,9 @@ export function applyCommissionerUpdate(
       })
     : existing.entries
   // A changed due date or season starts the reminders over.
+  if (entries !== existing.entries) {
+    for (const e of existing.entries) if (!entries.some((x) => x.teamId === e.teamId)) entries.push(e)
+  }
   const remindersSent = dueDate !== existing.dueDate ? {} : existing.remindersSent
   return {
     ok: true,
@@ -273,7 +293,8 @@ export function isTracking(config: Pick<DuesConfig, 'enabled' | 'amount'>): bool
 export function teamPaid(config: DuesConfig, teamId: string, season: number, multiSeason: boolean): boolean {
   const e = config.entries.find((x) => x.teamId === teamId)
   if (!e) return false
-  return multiSeason ? e.paidSeasons.includes(season) || e.paid : e.paid
+  if (e.paidSeasons.length) return e.paidSeasons.includes(season)
+  return e.paid && (!multiSeason || config.season === undefined || config.season === season)
 }
 
 type ReminderKind = 'week_before' | 'day_before' | 'overdue'
@@ -324,4 +345,46 @@ export function duesPaidChatText(teamNames: string[], paidCount: number, teamCou
   const who = teamNames.length <= 2 ? teamNames.join(' and ') : `${teamNames.slice(0, -1).join(', ')} and ${teamNames[teamNames.length - 1]}`
   const source = via === 'leaguesafe' ? ' through LeagueSafe' : ''
   return `💵 ${who} paid league dues${source}. ${paidCount} of ${teamCount} teams paid.`
+}
+
+function projectDuesEntry(e: DuesEntry, season: number, previous: number): DuesEntry {
+  const years = e.paidSeasons.length || !e.paid ? e.paidSeasons : [previous]
+  const paid = years.includes(season)
+  const same = season === previous
+  return {
+    ...e, paidSeasons: years, paid,
+    confirmedBy: paid ? (e.leagueSafeSeasons?.includes(season) ? 'leaguesafe' : same ? e.confirmedBy : null) : null,
+    paidAt: paid && same ? e.paidAt : null,
+    selfReportedAt: same ? e.selfReportedAt : null,
+    selfReportedNote: same ? e.selfReportedNote : null,
+  }
+}
+
+export function rolloverDues(raw: Record<string, unknown>, next: number) {
+  const previous = validSeason(raw.season) ? raw.season : next - 1
+  const entries = readDuesConfig(raw).entries.map((e) => projectDuesEntry(e, next, previous))
+  return { ...raw, season: next, entries, ...(previous !== next ? { dueDate: null, remindersSent: {} } : {}) }
+}
+
+export function reconcileLeagueSafe(config: DuesConfig, credits: Map<string, Set<number>>, season: number, now: Date): DuesConfig {
+  const byTeam = new Map(config.entries.map((e) => [e.teamId, e]))
+  for (const teamId of credits.keys()) {
+    if (!byTeam.has(teamId)) byTeam.set(teamId, { teamId, paid: false, paidAt: null, paidSeasons: [] })
+  }
+  const entries = [...byTeam.values()].map((entry) => {
+    const e = projectDuesEntry(entry, season, config.season ?? season)
+    // Older syncs only stamped the current confirmation. Never infer ownership of other years.
+    const old = e.leagueSafeSeasons ?? (entry.confirmedBy === 'leaguesafe' ? [config.season ?? season] : [])
+    const manual = e.paidSeasons.filter((y) => !old.includes(y))
+    const verified = [...(credits.get(e.teamId) ?? [])].filter((y) => !manual.includes(y)).sort()
+    const paidSeasons = [...manual, ...verified].sort()
+    const paid = paidSeasons.includes(season)
+    return {
+      ...e, paid, paidSeasons, leagueSafeSeasons: verified,
+      paidAt: paid ? e.paidAt ?? now.toISOString() : null,
+      confirmedBy: verified.includes(season) ? 'leaguesafe' : paid ? e.confirmedBy : null,
+    }
+  })
+  if (config.season === season && JSON.stringify(entries) === JSON.stringify(config.entries)) return config
+  return { ...config, entries, season, lastUpdatedAt: now.toISOString(), lastUpdatedBy: 'leaguesafe' }
 }
