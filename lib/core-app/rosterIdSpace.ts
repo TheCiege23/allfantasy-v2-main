@@ -250,6 +250,9 @@ function collectTranslatableIds(playerDatas: readonly unknown[]): string[] {
  * Sleeper's 12483, Jack Bech, and a kept id is a hit, not a miss — every guard downstream only
  * examines a miss. An ESPN id is only a Sleeper id once the identity map says whose.
  * (`gameDayTriageLoader`, `playerShares` and `playerSharesLeague` already dropped them this way.)
+ *
+ * The spot each starter is in (`starter_slot_by_id`) is keyed by the same ids, so it is rewritten too (2027-01-02). Left
+ * in ESPN ids, a translated starter had no spot, and the home read a receiver in the FLEX as holding a WR spot.
  */
 export function translatePlayerData(playerData: unknown, map: ReadonlyMap<string, string>): Record<string, unknown> {
   const pd = (playerData ?? {}) as Record<string, unknown>
@@ -278,6 +281,12 @@ export function translatePlayerData(playerData: unknown, map: ReadonlyMap<string
           }),
         ]
       }),
+    )
+  }
+  const slotById = pd.starter_slot_by_id
+  if (slotById && typeof slotById === 'object' && !Array.isArray(slotById)) {
+    out.starter_slot_by_id = Object.fromEntries(
+      Object.entries(slotById).flatMap(([id, slot]) => (map.has(id) ? [[map.get(id)!, slot]] : [])),
     )
   }
   return out

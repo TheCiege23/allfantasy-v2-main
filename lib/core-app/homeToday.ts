@@ -63,7 +63,7 @@ export function rowNow(row: GlanceRow, now: number): GlanceRow {
     ...rest,
     reasons: row.reasons.flatMap((r): GlanceReason[] => r.kind !== 'out' ? [r] : r.count > settled ? [{ ...r, count: r.count - settled }] : []),
     ...(left.length ? {
-      fixes: left.map((f) => (begun(f.lockAt, now) ? { ...f, start: null, slide: null, benchEmpty: false, lockAt: f.sitAt ?? null } : f)),
+      fixes: left.map((f) => (begun(f.lockAt, now) ? { ...f, start: null, slide: null, then: undefined, benchEmpty: false, lockAt: f.sitAt ?? null } : f)),
     } : {}),
   }
 }

@@ -15,7 +15,7 @@ export function warPriorities(team: MyTeamData, at: number) {
   const review = lineupReviewAt(team, now)
   const starters = reviewedSlots(team.starters.data, review.result)
   const check = summariseLineupCheck(starters, now)
-  const plan = lineupPlan(starters, check, review.result, bench, sport)
+  const plan = lineupPlan(starters, check, review.result, bench, sport, now)
   const steps = plan.close ? [] : plan.steps
   const committed = new Set(steps.map(s => s.start.id))
   const reserves = bench.filter(p => !committed.has(p.sleeperId) && !p.ruledOut && !p.onBye &&

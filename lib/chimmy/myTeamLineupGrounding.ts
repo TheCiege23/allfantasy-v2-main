@@ -103,6 +103,7 @@ function evidence(data: MyTeamData, review: LineupReview, now: number) {
   const notes = ['Lock check ' + new Date(now).toISOString() + '.']
   if (data.lineupReadAt != null) notes.push('Roster checked ' + new Date(data.lineupReadAt).toISOString() + '.')
   if (review.result?.lockedSeats) notes.push('Projected totals cover unlocked slots only.')
+  if (review.result?.noProjection) notes.push('No projection for ' + review.result.noProjection.join(', ') + ': no total above counts them. Say so if you quote a total.')
   if (review.unpriced) notes.push('Bench players excluded for missing identity or projection: ' + review.unpriced + '. Limit the verdict to priced players.')
   if (review.unknownKickoff) notes.push('Some game times are unavailable. Confirm locks on the platform before moving anyone.')
   return notes.join(' ')
@@ -203,7 +204,8 @@ export async function buildMyTeamLineupContext(
         )
       }
     }
-    if (args.onStartCall && opt.verdict === 'swap' && only?.outName && p && p.available) {
+    // A call with no projection behind it is not one to grade later.
+    if (args.onStartCall && opt.verdict === 'swap' && only?.outName && only.inProjected != null && p && p.available) {
       const recId = only.inId
       const altId = only.outId
       const season = Number(p.data.season)

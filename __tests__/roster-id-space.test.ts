@@ -68,6 +68,12 @@ describe('translatePlayerData', () => {
     })
   })
 
+  // Left in ESPN ids, a translated starter had no spot, so the home took a receiver in the FLEX for a WR.
+  it('keeps each starter’s own spot with him, and drops the spot of an unlinked one', () => {
+    const pd = { starters: ['4430737', '12483'], starter_slot_by_id: { '4430737': 'FLEX', '12483': 'QB' } }
+    expect(translatePlayerData(pd, MAP)).toEqual({ starters: ['9509'], starter_slot_by_id: { '9509': 'FLEX' } })
+  })
+
   it('with an empty map every roster id drops — no id is a Sleeper id until the map says whose', () => {
     expect(translatePlayerData({ players: ['12483'], settings: { x: 1 } }, new Map())).toEqual({ players: [], settings: { x: 1 } })
   })

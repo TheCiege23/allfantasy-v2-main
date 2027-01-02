@@ -18,7 +18,8 @@ import type { LineupOptimization, OptimizerPlayer } from '@/lib/chimmy/lineupOpt
  * are one answer. PURE: My Team's data and a clock in, an optimization out.
  *
  *   - Swaps: My Team's changes, and only on a `swap` verdict — a `close` call inside projection noise is not pushed.
- *   - A starter My Team cannot price is a starter with no projection; with one, My Team gives no total and no swap.
+ *   - A starter My Team cannot price is a starter with no projection; with one, My Team gives no total and no swap,
+ *     unless nobody else's spot depends on his (a kicker or defense), and then the totals leave him out.
  *   - Byes and ruled-out players are priced at 0, as My Team prices them, and a ruled-out player carries "Out".
  */
 
@@ -138,7 +139,7 @@ export function lineupOptimizationFromMyTeam(data: MyTeamData, now: Date, roster
       .concat(current.filter((p) => moved.has(p.playerId)))
       .sort((a, b) => (b.points ?? -1) - (a.points ?? -1)),
     unpricedActive: benchPlayers.filter((p) => alertPlayer(p).points == null).length,
-    unfilledSlots: slots.filter((s) => s.empty).map((s) => s.slotLabel),
+    unfilledSlots: slots.filter((s, i) => s.empty && !swaps.some((c) => c.slotIndex === i)).map((s) => s.slotLabel),
     ...(lockedPlayers.length ? { lockedPlayers } : {}),
   }
 }

@@ -1561,7 +1561,7 @@ export function MyTeam({ onLineupSaved, data, comparison, collegeRoster, rosterO
    * changes before kickoff" was advice about a game that does not exist — the screen the owner reported. No
    * plan means no headline count, no plan card and no start/sit tags; the roster itself still shows.
    */
-  const plan = lineupCheck && !data.playoffBye ? lineupPlan(visibleSlots, lineupCheck, review.result, data.bench?.available ? data.bench.data : [], data.league.sport) : null
+  const plan = lineupCheck && !data.playoffBye ? lineupPlan(visibleSlots, lineupCheck, review.result, data.bench?.available ? data.bench.data : [], data.league.sport, decisionNow) : null
   const tags = plan ? planTags(plan) : NO_TAGS
   const seatFills = new Map((plan && !plan.close ? plan.steps : []).flatMap((step) => (step.fills ? [[step.fills.slotIndex, step.fills.name] as const] : [])))
   const hasFactorNotes = rosterPlayers.some((p) => (p?.afFactors?.reasons.length ?? 0) > 0)
