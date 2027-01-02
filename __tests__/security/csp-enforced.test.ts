@@ -51,7 +51,7 @@ describe('the ENFORCED policy', () => {
   it('lets beacons reach the regional and rotating hosts a host list cannot enumerate', () => {
     // www.google.es / .ca / .lk and *.a.run.app were all live in the log.
     for (const policy of [CSP_ENFORCED_DIRECTIVES, buildNonceDirectives('sample')]) {
-      expect(policy['connect-src']).toEqual(["'self'", 'https:', 'wss:', 'http://127.0.0.1:18148'])
+      expect(policy['connect-src']).toEqual(["'self'", 'https:', 'wss:'])
     }
   })
 

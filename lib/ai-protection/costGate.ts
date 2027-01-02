@@ -63,6 +63,7 @@ export type AiCostGateConfig = {
 
 export const AI_COST_GATES = {
   // ── Pro: player tools ────────────────────────────────────────────────────────
+  chimmy_tools: { label: 'Chimmy search and image tools', featureId: 'ai_chat', paidFromLaunch: true, perMinute: 10, dailyFree: 20, dailyPaid: 200 },
   chimmy_voice: { label: 'Chimmy voice', featureId: 'ai_chat', paidFromLaunch: true, perMinute: 10, dailyFree: 20, dailyPaid: 200 },
   legacy_chat: { label: 'Chimmy chat', featureId: 'ai_chat', paidFromLaunch: true, perMinute: 10, dailyFree: 20, dailyPaid: 100, dailyAnonymous: 5 },
   /*
