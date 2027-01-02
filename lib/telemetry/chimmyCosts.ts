@@ -12,7 +12,7 @@ const rates = new Map<string, [number, number, number, number]>([
   ['huggingface/Qwen/Qwen3.5-9B:deepinfra', [0.1, 0.15, 0.1, 0]],
 ])
 
-type Event = { tool: string; ok: boolean; meta: unknown }
+type Event = { tool: string | null; ok: boolean | null; meta: unknown }
 type Bucket = { feature: string; model: string; calls: number; failed: number; measured: number; priced: number;
   input: number; output: number; cached: number; cost: number }
 
@@ -25,12 +25,13 @@ export function aggregateCosts(events: Event[]) {
     const data = event.meta as Record<string, unknown>
     if (data.kind !== 'llm_call' || typeof data.model !== 'string' || typeof data.provider !== 'string') continue
     const model = data.provider + '/' + data.model
-    const key = JSON.stringify([event.tool, model])
-    const row = buckets.get(key) ?? { feature: event.tool, model, calls: 0, failed: 0, measured: 0, priced: 0,
+    const feature = event.tool?.trim() || 'Unattributed'
+    const key = JSON.stringify([feature, model])
+    const row = buckets.get(key) ?? { feature, model, calls: 0, failed: 0, measured: 0, priced: 0,
       input: 0, output: 0, cached: 0, cost: 0 }
     buckets.set(key, row)
     row.calls++
-    if (!event.ok) row.failed++
+    if (event.ok === false) row.failed++
     const input = tokens(data.inputTokens), output = tokens(data.outputTokens)
     if (input === null || output === null) continue
     const read = tokens(data.cacheReadTokens) ?? 0

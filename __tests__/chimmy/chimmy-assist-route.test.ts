@@ -56,8 +56,8 @@ describe('Chimmy assist', () => {
     expect(answer.headers.get('cache-control')).toContain('no-store')
     expect(await answer.json()).toEqual({ text: 'A receiver adds depth.' })
     expect(log).toHaveBeenCalledWith(expect.objectContaining({ provider: 'railway', userId: 'reader', ok: true }))
-    worker.mockResolvedValueOnce({ text: 'He scored 40 points.' })
-    expect((await POST(request(body))).status).toBe(503)
+    worker.mockResolvedValueOnce({ text: 'He scored 4 points.' })
+    expect((await POST(request({ ...body, text: 'He scored 40 points.' }))).status).toBe(503)
   })
   it('only returns import candidates found in submitted notes', async () => {
     const item = { label: 'league name', text: 'Coastal League' }

@@ -76,6 +76,8 @@ describe('bounded Chimmy work', () => {
     expect(gpt).toMatchObject({ calls: 2, priced: 1, failed: 1, measured: 1, input: 1000, cached: 600 })
     expect(gpt.cost).toBeCloseTo((60 + 45 + 6) / 1e6, 9)
     expect(worker).toMatchObject({ measured: 1, priced: 0 })
+    expect(aggregateCosts([{ ...row, tool: null, ok: null }])[0])
+      .toMatchObject({ feature: 'Unattributed', calls: 1, failed: 0 })
   })
   it('only reorders supplied rules and only generates preset art prompts', () => {
     expect(rankedRules(['one', 'two'], [1, 0])).toBe('two\n\none')

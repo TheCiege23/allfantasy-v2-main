@@ -62,7 +62,7 @@ export async function POST(req: Request) {
     return new Response(new Uint8Array(bytes), { headers: { ...headers, 'Content-Type': bytes[0] === 255 ? 'image/jpeg' : 'image/png' } })
   }
   if (task !== 'extract' && task !== 'draft' && task !== 'summary' && task !== 'announcement' && task !== 'health') return fail(400)
-  const text = typeof body.text === 'string' ? body.text.trim() : ''
+  const text: string = typeof body.text === 'string' ? body.text.trim() : ''
   if (text.length > 1800 || !canUseCompactWriter(text)) return fail(400)
   const blocked = await aiCostGate(req, task === 'draft' ? 'draft_ai' :
     task === 'announcement' || task === 'health' ? 'commish_note' : 'chimmy_tools', userId)
@@ -81,8 +81,9 @@ export async function POST(req: Request) {
   const start = Date.now()
   const response = await specialist('write', { text: prompt + '\nNotes:\n' + text }, req.signal)
   const answer = response?.text?.trim()
+  const providedNumbers = new Set<string>(text.match(/\d+(?:[.,]\d+)?/g) || [])
   const ok = !!answer && answer.length <= 1200 && !/@|https?:|<think/i.test(answer) &&
-    (answer.match(/\d+(?:[.,]\d+)?/g) || []).every(number => (text.match(/\d+(?:[.,]\d+)?/g) || []).some(n => n === number))
+    (answer.match(/\d+(?:[.,]\d+)?/g) || []).every(number => providedNumbers.has(number))
   recordLlmCall({ feature: 'chimmy_' + task, provider: 'railway', model: 'Qwen3.5-4B',
     userId, usage: providerTokens(response?.usage), durationMs: Date.now() - start, ok })
   return ok ? Response.json({ text: answer }, { headers }) : fail(503)
