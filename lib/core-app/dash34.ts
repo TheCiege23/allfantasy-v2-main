@@ -964,8 +964,14 @@ async function loadDash34Data(
    * rather than hiding an alert on the strength of missing data.
    */
   const fixturesByWeek = indexFixturesByWeek(nflFixtures)
+  /*
+   * Only Sleeper says which week its lineup is for. ESPN, Yahoo, MFL and AllFantasy lineups came with none, so none of
+   * their games could be read as over: a starter who was out on Thursday was still "replace him" on Friday. Theirs is
+   * the week of the next game on the schedule, which is the week every one of those platforms is playing.
+   */
+  const scheduleWeek = nflFixtures.find((g) => g.week != null)?.week ?? null
   function starterWeek(sport: string | null, team: string | null, week: number | null | undefined) {
-    return weekVerdict(fixturesByWeek, nflClubKey(sport, team), week)
+    return weekVerdict(fixturesByWeek, nflClubKey(sport, team), week ?? scheduleWeek)
   }
 
   /*
@@ -1296,10 +1302,11 @@ async function loadDash34Data(
       total++
       // In best ball the platform sets the lineup after the games; nobody there is "starting".
       const isStarter = !bestBallHere && roster.starters.has(pid)
-      if (isStarter) starting++
+      const thisWeek = isStarter ? starterWeek(d.sport, d.team, roster.verification?.week) : null
+      // Once his game is over his spot is settled: it is not a starter to replace, and not one to check either.
+      if (isStarter && thisWeek?.verdict !== 'done') starting++
       if (isUnavailable(d.status)) {
         unavailable++
-        const thisWeek = isStarter ? starterWeek(d.sport, d.team, roster.verification?.week) : null
         if (isStarter && thisWeek?.verdict !== 'done') {
           startingUnavailable++
           const kickoff = thisWeek?.verdict === 'plays' ? thisWeek.kickoff : kickoffFor(d.sport, d.team)

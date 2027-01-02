@@ -89,6 +89,31 @@ it('records verification only after weekly starters succeed, using the host week
   expect(Date.parse(result!.verification.checkedAt)).toBeGreaterThanOrEqual(before)
 })
 
+describe('a playoff week is a week being played', () => {
+  // Sleeper calls it `post_season`, with the same week count. Without a week the home took a finished game for next week's.
+  const roster = [{ roster_id: 3, owner_id: 'owner', players: ['old', 'new'], starters: ['old'] }]
+  const during = (weekly: unknown, leg: unknown = 17, status = 'post_season') => get.mockImplementation(async (path: string) =>
+    path.endsWith('/rosters') ? roster : path.includes('/matchups/') ? weekly : { status, settings: { leg } })
+  beforeEach(() => { get.mockReset() })
+
+  it('reads that week’s lineup, and says which week it is', async () => {
+    during([{ roster_id: 3, starters: ['new'] }])
+    const result = await currentSleeperRoster('league', { platformUserId: 'owner' })
+    expect(result).toMatchObject({ starters: ['new'], weekStarters: { '3': ['new'] }, verification: { week: 17 } })
+    expect(get).toHaveBeenCalledWith('/league/league/matchups/17')
+  })
+
+  it.each([[null], [[]], [[{ roster_id: 3, starters: [] }]], [[{ roster_id: 3, starters: ['0', null] }]]])('keeps a team with no playoff game on its own starters: %j', async (weekly) => {
+    during(weekly)
+    expect(await currentSleeperRoster('league', { platformUserId: 'owner' })).toMatchObject({ starters: ['old'], verification: { week: 17 } })
+  })
+
+  it.each([['complete', 17], ['pre_draft', 1], ['post_season', null], ['post_season', 0]])('has no week when the league is %s on week %s', async (status, leg) => {
+    during([{ roster_id: 3, starters: ['new'] }], leg, status)
+    expect(await currentSleeperRoster('league', { platformUserId: 'owner' })).toMatchObject({ starters: ['old'], weekStarters: null, verification: { week: null } })
+  })
+})
+
 describe('every roster’s weekly lineup (the opponent’s side of the matchup card)', () => {
   beforeEach(() => { get.mockReset() })
 

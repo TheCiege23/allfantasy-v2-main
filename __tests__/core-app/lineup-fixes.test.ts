@@ -51,6 +51,13 @@ describe('buildLineupFixes', () => {
     expect(fix!.start?.name).toBe('Bench One')
   })
 
+  it('locks with whoever plays first, the starter who slides over included', () => {
+    const chain = { direct: [], chain: { move: 'Malik Willis', moveId: 'willis', toSlot: 'WR', fromSlot: 'FLEX', fill: 'Bench One', fillId: 'bench1', fillPoints: 10, gain: null } } as unknown as CoverOptions
+    const [fix] = build([out(0, 'higbee', 'WR')], () => chain)
+    // Both the player leaving and the one coming in play late. The one who changes spots plays early.
+    expect(fix).toMatchObject({ lockAt: EARLY.toISOString(), sitAt: LATE.toISOString() })
+  })
+
   it('names no swap in a sport whose games it cannot read, and does not blame the bench for it', () => {
     const [fix] = build([out(0, 'willis')], () => { throw new Error('asked for cover it cannot give') }, false)
     expect(fix).toMatchObject({ sit: { name: 'Malik Willis' }, start: null, benchEmpty: false })

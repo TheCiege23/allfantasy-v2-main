@@ -47,6 +47,27 @@ export type HomeToday = {
 const has = (row: GlanceRow, ...kinds: GlanceReason['kind'][]) => row.reasons.some((r) => kinds.includes(r.kind))
 const broken = (row: GlanceRow) => has(row, 'out', 'empty')
 
+const begun = (iso: string | null | undefined, now: number) => iso != null && Date.parse(iso) <= now
+
+/**
+ * The row as it stands now. The list is built before it is read and the page stays open across kickoffs, so a game can
+ * begin in between. Once the starter's own game has begun his spot is settled and is not something to fix any more.
+ * When only the player coming in has begun, the spot still needs someone, but not him.
+ */
+export function rowNow(row: GlanceRow, now: number): GlanceRow {
+  const { fixes, ...rest } = row
+  if (!fixes?.some((f) => begun(f.lockAt, now))) return row
+  const left = fixes.filter((f) => !begun(f.sitAt, now))
+  const settled = fixes.length - left.length
+  return {
+    ...rest,
+    reasons: row.reasons.flatMap((r): GlanceReason[] => r.kind !== 'out' ? [r] : r.count > settled ? [{ ...r, count: r.count - settled }] : []),
+    ...(left.length ? {
+      fixes: left.map((f) => (begun(f.lockAt, now) ? { ...f, start: null, slide: null, benchEmpty: false, lockAt: f.sitAt ?? null } : f)),
+    } : {}),
+  }
+}
+
 /** When this lineup's first fix locks. Null when no game time is on file. */
 export function rowLock(row: GlanceRow, now: number): number | null {
   const times = (row.fixes?.length ? row.fixes.map((f) => f.lockAt) : [row.kickoff ?? null])
@@ -78,7 +99,7 @@ export function buildHomeToday(args: {
 }): HomeToday {
   const { glance, now } = args
   const title = args.titleGames ?? new Set<string>()
-  const rows = [...glance.needs, ...glance.set].flatMap((g) => [g.league, ...g.islands])
+  const rows = [...glance.needs, ...glance.set].flatMap((g) => [g.league, ...g.islands]).map((r) => rowNow(r, now))
   const rank = (r: GlanceRow) => args.ranks?.byLeague[r.id]
   // Finished, or nothing left to win in it: knocked out, missed the playoffs, or your place is settled.
   const finished = (r: GlanceRow) => {

@@ -43,6 +43,8 @@ export type CoverCandidate = {
 type CoverChain = {
   /** The starter who slides into the injured player's slot. */
   move: string
+  /** `move`'s id, so a caller can ask when his game starts. */
+  moveId?: string
   /** The injured player's slot — where `move` goes. */
   toSlot: string
   /** The slot `move` vacates. */
@@ -149,7 +151,7 @@ export function coverOptions(input: {
     if (gain != null && gain <= 0) return { direct, chain: null }
     return {
       direct,
-      chain: { move: b.pivot.name, toSlot: injuredSlot, fromSlot: b.fromSlot, fill: b.fill.name, fillPoints, gain, fillId: b.fill.id },
+      chain: { move: b.pivot.name, moveId: b.pivot.id, toSlot: injuredSlot, fromSlot: b.fromSlot, fill: b.fill.name, fillPoints, gain, fillId: b.fill.id },
     }
   }
   // Nothing on the bench fits either way: the wider flex seat is still the better hole to take to
