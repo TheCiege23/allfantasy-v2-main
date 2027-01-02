@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, type Ref } from 'react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { commissionerSnapshotMessages } from '@/lib/core-app/messages/commissionerSnapshot'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 
 export type PlotPoint = { label: string; value: number; axisLabel?: string; at?: number }
@@ -37,6 +39,7 @@ export function CommissionerPlot({ title, kind, points, unit, maximum, whole = f
   whole?: boolean
   plotRef: Ref<SVGSVGElement>
 }) {
+  const m = useMessages(commissionerSnapshotMessages)
   const [selected, setSelected] = useState<number | null>(null)
   const shown = points.filter(({ value }) => Number.isFinite(value))
   const active = selected == null ? null : shown[selected]
@@ -88,7 +91,7 @@ export function CommissionerPlot({ title, kind, points, unit, maximum, whole = f
   }
   const rowY = (index: number) => top + (index + 0.5) * 24
   const barWidth = Math.min(74, span / shown.length * 0.63)
-  const readout = (point: PlotPoint) => point.label + ' · ' + (rank ? 'Rank ' : '') + count(point.value)
+  const readout = (point: PlotPoint) => point.label + ' · ' + (rank ? m.plotRank(count(point.value)) : count(point.value))
     + (ring && total > 0 ? ' (' + count(Math.round(point.value * 100 / total)) + '%)' : '')
   let offset = 0
   const circumference = 2 * Math.PI * 47
@@ -101,7 +104,7 @@ export function CommissionerPlot({ title, kind, points, unit, maximum, whole = f
       {ring ? <>
         <circle cx="88" cy="83" r="47" fill="none" stroke={GRID} strokeWidth="17" />
         <text x="88" y="82" textAnchor="middle" fill={INK} fontSize="23" fontWeight="700">{count(total)}</text>
-        <text x="88" y="101" textAnchor="middle" fill={MUTED} fontSize="12">Managers</text>
+        <text x="88" y="101" textAnchor="middle" fill={MUTED} fontSize="12">{m.plotManagers}</text>
       </> : ticks.map((tick) => <g key={tick} aria-hidden="true">
         {horizontal ? <>
           <line x1={axisX(tick)} y1={top} x2={axisX(tick)} y2={bottom} stroke={GRID} />

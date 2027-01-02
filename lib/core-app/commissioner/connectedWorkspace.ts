@@ -144,11 +144,11 @@ export async function readConnectedWorkspace(leagueId: string, userId: string, n
   ])
   const names = new Map(leagues.map((l) => [l.id, l.name || 'League']))
   const deadlines = actionableTasks.flatMap((task) => task.dueAt && task.dueAt >= now && task.leagueId !== leagueId ? [{
-    id: task.id, title: task.title, at: task.dueAt.toISOString(), league: names.get(task.leagueId) ?? 'League',
+    id: task.id, title: task.title, sourceKey: task.sourceKey, at: task.dueAt.toISOString(), league: names.get(task.leagueId) ?? 'League',
     href: commissionerHubHref(task.leagueId, 'af-lsh-needs'),
   }] : []).slice(0, 4)
-  const queue: Array<{ id: string; leagueId: string; league: string; title: string; urgent: boolean; href: string; canComplete?: boolean }> = actionableTasks.map((task) => ({ id: task.id, leagueId: task.leagueId, league: names.get(task.leagueId) ?? 'League',
-    title: task.title, canComplete: writable.has(task.leagueId), urgent: ['urgent', 'critical', 'high'].includes(task.priority), href: commissionerHubHref(task.leagueId, 'af-lsh-needs') }))
+  const queue: Array<{ id: string; leagueId: string; league: string; title: string; sourceKey?: string | null; urgent: boolean; href: string; canComplete?: boolean }> = actionableTasks.map((task) => ({ id: task.id, leagueId: task.leagueId, league: names.get(task.leagueId) ?? 'League',
+    title: task.title, sourceKey: task.sourceKey, canComplete: writable.has(task.leagueId), urgent: ['urgent', 'critical', 'high'].includes(task.priority), href: commissionerHubHref(task.leagueId, 'af-lsh-needs') }))
   for (const [id, review] of signals.byLeague) {
     for (const flag of review.tradeFlags ?? []) {
       queue.push({ id: flag.id, leagueId: id, league: names.get(id) ?? 'League', title: flag.summary ?? 'Trade flag needs review',

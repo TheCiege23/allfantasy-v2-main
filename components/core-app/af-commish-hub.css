@@ -1230,6 +1230,9 @@
 .af-ch-visual h3 { margin: 0 0 0.5rem; font-size: 1rem; }
 .af-ch-visual p { margin: 0.45rem 0; }
 .af-ch-visual a { display: inline-flex; align-items: center; min-height: 44px; }
+/* "Columnas, Estado, Calendario" in a third of a computer screen: tighter buttons, never a word broken in two. */
+.af-ch-visual .af-ch-lh-seg { flex-wrap: wrap; }
+.af-ch-visual .af-ch-lh-seg button { padding-inline: 8px; overflow-wrap: normal; }
 .af-ch-heatmap {
   max-height: 17rem;
   overflow: auto;
@@ -3231,4 +3234,11 @@ html:not([data-mode="light"]) .af-ch-cap-card {
   .af-ch-tasks-section .af-ch-task > .af-task-settle { grid-row: 1; grid-column: 4; }
 }
 .af-ch-tasks-section .af-ch-section-note { font-size: 12px; }
-.af-ch-tasks-section .af-ch-operations > summary { min-height: 44px; align-content: center; }
+.af-ch-operations > summary, .af-ch-operations-body summary { min-height: 44px; align-content: center; cursor: pointer; }
+/* The fields in these tools: one to a line, readable in both looks (in dark mode they were near-white on white), and a menu
+   keeps its arrow and stops at its card's edge, however long a Spanish option runs. Buttons that wrap keep a gap. */
+.af-ch-operations-body form label { display: grid; justify-items: start; gap: 0.25rem; margin: 0.5rem 0; }
+.af-ch-operations-body :is(input:not([type='checkbox']), select):not([class]) { max-width: 100%; min-height: 44px; border: 1px solid var(--muted); border-radius: 0.5rem; background: var(--surface); color: var(--text); }
+.af-ch-operations-body select:not([class]) { appearance: auto; padding-inline-end: 0.5rem; }
+.af-ch-operations-body form > button { margin: 0.25rem 0.5rem 0.25rem 0; }
+.af-ch-operations-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0; }

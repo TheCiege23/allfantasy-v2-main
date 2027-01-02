@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowRight, ChevronDown } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
+import { hubCopy } from '@/lib/core-app/commissionerHubCopy'
 import { WARN_MAX_CHARS, healthSparkline } from '@/lib/league-health/healthMeter'
 import {
   HEALTH_RING_RADIUS,
@@ -146,7 +147,7 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
   const tone = scored ? healthTone(scored.score) : 'none'
   const bars = scored ? healthSubScoreBars(scored.sub) : []
   const sourceLine = [healthSourceLine(summary?.source), summary?.format === 'guillotine' ? 'Chopped teams are not counted.' : null]
-    .filter(Boolean)
+    .flatMap((line) => (line ? [t(line)] : []))
     .join(' ')
   const offseason = summary?.phase === 'not_in_season'
   /** Off season, but before the league's first season: it is waiting for its first draft, not for "next season". */
@@ -185,7 +186,7 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
       const sent = body.sent ?? 0
       setNudgeNote({
         tone: 'ok',
-        text: sent > 0 ? (sent === 1 ? t('Nudged 1 manager. They got a notification.') : `${t('Nudged')} ${sent} ${t('managers. They got a notification.')}`) : t('Already nudged today.'),
+        text: sent > 0 ? (sent === 1 ? t('Nudged 1 manager. They got a notification.') : t(`Nudged ${sent} managers. They got a notification.`)) : t('Already nudged today.'),
       })
     } catch {
       setNudgeNote({ tone: 'error', text: t('That nudge did not send. Try again.') })
@@ -307,7 +308,7 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
                 <div className="af-lsh-row af-lsh-health-mgr" key={m.rosterId} data-status={m.status} data-step={step} data-testid="hub-health-manager">
                   <span className="af-lsh-row-copy">
                     <span>{m.name}</span>
-                    <span>{m.issues.join(' · ')}</span>
+                    <span>{m.issues.map(t).join(' · ')}</span>
                   </span>
                   <span className="af-lsh-health-actions">
                     {lineupFix ? (
@@ -393,7 +394,7 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
                   <span>{t(a.detail)}</span>
                 </span>
                 {a.href ? (
-                  <a className="af-lsh-btn" data-size="sm" href={a.href} aria-label={`${t('Open')}: ${a.text}`}>
+                  <a className="af-lsh-btn" data-size="sm" href={a.href} aria-label={`${t('Open')}: ${t(a.text)}`}>
                     <ArrowRight size={15} aria-hidden />
                   </a>
                 ) : null}
@@ -437,14 +438,14 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
                   <strong data-testid="hub-health-status">{scored ? t(healthStatusLabel(scored.status)) : t('Not scored yet')}</strong>
                   <span>
                     {scored
-                      ? [scored.activeManagers != null && scored.totalManagers ? `${scored.activeManagers} of ${scored.totalManagers} managers active.` : null, scored.summary || null]
+                      ? [scored.activeManagers != null && scored.totalManagers ? t(`${scored.activeManagers} of ${scored.totalManagers} managers active.`) : null, hubCopy(scored.summary, language) || null]
                           .filter(Boolean)
                           .join(' ')
                       : score && !score.available
-                        ? score.reason
+                        ? t(score.reason)
                         : t('The health score could not be read right now.')}
                   </span>
-                  {sourceLine ? <small data-testid="hub-health-source">{t(sourceLine)}</small> : null}
+                  {sourceLine ? <small data-testid="hub-health-source">{sourceLine}</small> : null}
                   {/* An imported league's numbers are only as fresh as its last sync (2026-12-02): bring it current here. */}
                   {imported && resync ? (
                     <button type="button" className="af-lsh-btn" data-size="sm" data-variant="ghost" disabled={refreshing} onClick={() => void refresh()} data-testid="hub-health-refresh">
@@ -459,13 +460,13 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
                   {change && change.change !== 0 ? (
                     <span className="af-lsh-health-change" data-dir={change.change > 0 ? 'up' : 'down'} data-testid="hub-health-change">
                       {change.change > 0 ? '↑' : '↓'}
-                      {Math.abs(change.change)} {change.days <= 9 ? t('since last week') : `${t('in')} ${change.days} ${t('days')}`}
+                      {Math.abs(change.change)} {change.days <= 9 ? t('since last week') : t(`in ${change.days} days`)}
                     </span>
                   ) : change ? (
                     <span className="af-lsh-health-change" data-dir="flat" data-testid="hub-health-change">{t('No change since last week')}</span>
                   ) : null}
                   {trend ? (
-                    <svg width="240" height="44" viewBox="0 0 240 44" role="img" aria-label={`${t('Health trend from')} ${trend.first} ${t('to')} ${trend.latest}`}>
+                    <svg width="240" height="44" viewBox="0 0 240 44" role="img" aria-label={t(`Health trend from ${trend.first} to ${trend.latest}`)}>
                       <polyline className="af-lsh-health-trendline" points={trend.points} fill="none" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
                       <circle className="af-lsh-health-trenddot" cx={trend.last.x} cy={trend.last.y} r="4" />
                     </svg>
@@ -496,14 +497,14 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
                         <span>{t(b.label)}{facts.length ? <ChevronDown size={14} aria-hidden className="af-lsh-health-chev" /> : null}</span>
                         <b>{b.value}</b>
                       </span>
-                      <span className="af-lsh-health-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={b.value} aria-label={b.label}>
+                      <span className="af-lsh-health-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={b.value} aria-label={t(b.label)}>
                         <span style={{ width: `${b.value}%` }} />
                       </span>
                     </button>
                     {open && facts.length ? (
                       <ul className="af-lsh-health-facts" data-testid={`hub-health-facts-${b.key}`}>
                         {facts.map((f) => (
-                          <li key={f.text} data-tone={f.tone}>{f.text}</li>
+                          <li key={f.text} data-tone={f.tone}>{t(f.text)}</li>
                         ))}
                       </ul>
                     ) : null}

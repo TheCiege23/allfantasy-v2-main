@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { AdvancementPreview, Blocker } from '@/lib/tournament/advancementPreview'
 import { formatPoints, formatRecord } from '@/lib/tournament/standingsExport'
+import { useCommissionerWords } from '@/components/core-app/commissioner/useCommissionerWords'
 
 /**
  * Run the cut — deliberately, and never by accident.
@@ -25,18 +26,20 @@ function BlockerRow({
   acknowledged: boolean
   onToggle: () => void
 }) {
+  const w = useCommissionerWords()
   if (blocker.severity === 'warning') {
-    return <p className="af-th-linknote af-th-linknote--soft">⚠ {blocker.message}</p>
+    return <p className="af-th-linknote af-th-linknote--soft">⚠ {w(blocker.message)}</p>
   }
   return (
     <label className="af-th-ack">
       <input type="checkbox" checked={acknowledged} onChange={onToggle} />
-      <span>{blocker.message}</span>
+      <span>{w(blocker.message)}</span>
     </label>
   )
 }
 
 export function AdvancementPanel({ tournamentId }: { tournamentId: string }) {
+  const w = useCommissionerWords()
   const router = useRouter()
   const [preview, setPreview] = useState<AdvancementPreview | null>(null)
   const [loading, setLoading] = useState(false)
@@ -53,12 +56,12 @@ export function AdvancementPanel({ tournamentId }: { tournamentId: string }) {
     try {
       const res = await fetch(`/api/tournament/${encodeURIComponent(tournamentId)}/run-advancement`)
       const body = (await res.json()) as AdvancementPreview & { error?: string }
-      if (!res.ok) throw new Error(body.error ?? 'Could not work out the cut')
+      if (!res.ok) throw new Error(w(body.error ?? 'Could not work out the cut'))
       setPreview(body)
       setAcked(new Set())
       setConfirmText('')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not work out the cut')
+      setError(err instanceof Error ? err.message : w('Could not work out the cut'))
     } finally {
       setLoading(false)
     }
@@ -95,15 +98,15 @@ export function AdvancementPanel({ tournamentId }: { tournamentId: string }) {
           setAcked(new Set())
           setConfirmText('')
         }
-        throw new Error(body.error ?? 'Could not run the advancement')
+        throw new Error(w(body.error ?? 'Could not run the advancement'))
       }
       setDone(
-        `Done — ${body.qualified ?? 0} advanced, ${body.eliminated ?? 0} eliminated. Nothing was created on any platform.`,
+        w(`Done — ${body.qualified ?? 0} advanced, ${body.eliminated ?? 0} eliminated. Nothing was created on any platform.`),
       )
       setPreview(null)
       router.refresh()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not run the advancement')
+      setError(err instanceof Error ? err.message : w('Could not run the advancement'))
     } finally {
       setRunning(false)
     }
@@ -112,18 +115,17 @@ export function AdvancementPanel({ tournamentId }: { tournamentId: string }) {
   return (
     <section className="af-th-league">
       <h2 className="af-th-league-name">
-        Run the cut
-        <span className="af-th-linknote">irreversible</span>
+        {w('Run the cut')}
+        <span className="af-th-linknote">{w('irreversible')}</span>
       </h2>
 
       <p className="af-th-note">
-        Works out who advances, who is on the bubble and whose season ends, then records it. The
-        standings screen above only shows where things stand — this is what makes it official.
+        {w('Works out who advances, who is on the bubble and whose season ends, then records it. The standings screen above only shows where things stand — this is what makes it official.')}
       </p>
 
       <div className="af-th-actions">
         <button type="button" className="af-th-linkbtn" disabled={loading} onClick={load}>
-          {loading ? 'Working it out…' : preview ? 'Refresh the preview' : 'Preview the cut'}
+          {w(loading ? 'Working it out…' : preview ? 'Refresh the preview' : 'Preview the cut')}
         </button>
       </div>
 
@@ -137,8 +139,8 @@ export function AdvancementPanel({ tournamentId }: { tournamentId: string }) {
       {preview ? (
         <>
           <p className="af-th-note">
-            Round {preview.roundNumber} — <strong>{preview.totalAdvancing} advance</strong>,{' '}
-            {preview.totalEliminated} eliminated.
+            {w(`Round ${preview.roundNumber}`)} — <strong>{w(`${preview.totalAdvancing} advance`)}</strong>,{' '}
+            {w(`${preview.totalEliminated} eliminated.`)}
           </p>
 
           {preview.blockers.map((b, i) => (
@@ -162,8 +164,8 @@ export function AdvancementPanel({ tournamentId }: { tournamentId: string }) {
               <div className="af-th-paste-head">
                 <strong>{c.conferenceName}</strong>
                 <span className="af-th-linknote">
-                  {c.advancing} of {c.fieldSize} advance
-                  {c.bubble > 0 ? ` · ${c.bubble} on the bubble` : ''}
+                  {w(`${c.advancing} of ${c.fieldSize} advance`)}
+                  {c.bubble > 0 ? ` · ${w(`${c.bubble} on the bubble`)}` : ''}
                 </span>
               </div>
               {/*
@@ -182,7 +184,7 @@ export function AdvancementPanel({ tournamentId }: { tournamentId: string }) {
                         <td>{formatRecord(m.wins, m.losses, 0)}</td>
                         <td>{formatPoints(m.pointsFor)}</td>
                         <td>
-                          <span className="af-th-chip af-th-chip--in">In</span>
+                          <span className="af-th-chip af-th-chip--in">{w('In')}</span>
                         </td>
                       </tr>
                     ))}
@@ -194,7 +196,7 @@ export function AdvancementPanel({ tournamentId }: { tournamentId: string }) {
                         <td>{formatRecord(m.wins, m.losses, 0)}</td>
                         <td>{formatPoints(m.pointsFor)}</td>
                         <td>
-                          <span className="af-th-chip af-th-chip--out">Out</span>
+                          <span className="af-th-chip af-th-chip--out">{w('Out')}</span>
                         </td>
                       </tr>
                     ))}
@@ -205,7 +207,7 @@ export function AdvancementPanel({ tournamentId }: { tournamentId: string }) {
           ))}
 
           <label className="af-th-field">
-            <span>Type {CONFIRM_WORD} to confirm</span>
+            <span>{w(`Type ${CONFIRM_WORD} to confirm`)}</span>
             <input
               className="af-th-input"
               value={confirmText}
@@ -216,7 +218,7 @@ export function AdvancementPanel({ tournamentId }: { tournamentId: string }) {
 
           <div className="af-th-actions">
             <button type="button" className="af-th-copy" disabled={!canRun || running} onClick={run}>
-              {running ? 'Running…' : `Advance ${preview.totalAdvancing}, eliminate ${preview.totalEliminated}`}
+              {w(running ? 'Running…' : `Advance ${preview.totalAdvancing}, eliminate ${preview.totalEliminated}`)}
             </button>
           </div>
         </>

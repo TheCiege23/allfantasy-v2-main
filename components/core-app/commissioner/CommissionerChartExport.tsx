@@ -2,6 +2,8 @@
 
 import { prepareCanvasFonts } from '@/lib/fonts/prepareCanvasFonts'
 import { useState, type RefObject } from 'react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { commissionerSnapshotMessages } from '@/lib/core-app/messages/commissionerSnapshot'
 import { csvRow, downloadTextFile } from '@/lib/commissioner-ui/utils/csv'
 
 import { renderCommissionerChartImage, renderCommissionerChartSvg, renderVisibleChartSvg, rasterizeChartSvg, type ChartExportCell as ChartCell, type ChartImageLayout } from './commissionerChartImage'
@@ -19,6 +21,7 @@ export function CommissionerChartExport({ title, filename, rows, layout, plotRef
   layout: ChartImageLayout
   plotRef?: RefObject<SVGSVGElement | null>
 }) {
+  const m = useMessages(commissionerSnapshotMessages)
   const [image, setImage] = useState<'idle' | 'loading' | 'copied' | 'saved' | 'error'>('idle')
 
   async function copyImage() {
@@ -53,14 +56,14 @@ export function CommissionerChartExport({ title, filename, rows, layout, plotRef
   }
 
   return <details className="af-ch-export">
-    <summary aria-label={'Export chart · ' + title}>Export chart</summary>
+    <summary aria-label={m.exportChart + ' · ' + title}>{m.exportChart}</summary>
     <div className="af-ch-visual-actions">
       <button type="button" className="af-btn af-btn--ghost" disabled={image === 'loading'} onClick={() => void copyImage()}>
-        {image === 'loading' ? 'Preparing image…' : 'Copy chart image'}
+        {image === 'loading' ? m.preparingImage : m.copyChartImage}
       </button>
       <button type="button" className="af-btn af-btn--ghost"
         onClick={() => downloadTextFile(commissionerChartCsv(rows), filename + '.csv', 'text/csv;charset=utf-8')}>
-        Download CSV
+        {m.downloadCsv}
       </button>
       <button type="button" className="af-btn af-btn--ghost"
         onClick={() => {
@@ -68,10 +71,10 @@ export function CommissionerChartExport({ title, filename, rows, layout, plotRef
           downloadTextFile(plot ? renderVisibleChartSvg(title, plot) : renderCommissionerChartSvg(title, layout, rows),
             filename + '.svg', 'image/svg+xml;charset=utf-8')
         }}>
-        Download SVG for slides
+        {m.downloadSvg}
       </button>
       {image !== 'idle' && image !== 'loading' && <span role="status">
-        {image === 'copied' ? 'Chart copied.' : image === 'saved' ? 'Chart downloaded.' : 'Could not prepare the image. Try again.'}
+        {image === 'copied' ? m.chartCopied : image === 'saved' ? m.chartDownloaded : m.imageFailed}
       </span>}
     </div>
   </details>

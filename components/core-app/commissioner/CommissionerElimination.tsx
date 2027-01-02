@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { useMessages } from '@/components/i18n/useMessages'
+import { commissionerSnapshotMessages } from '@/lib/core-app/messages/commissionerSnapshot'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import { boardFromImportedView, boardFromNativeSummary, type NativeBoardSummary, type SurvivalBoard } from '@/lib/guillotine/survivalBoardModel'
 
@@ -13,6 +15,7 @@ export function CommissionerElimination({ leagueId, format, native, field }: {
   native: boolean
   field?: Field | null
 }) {
+  const m = useMessages(commissionerSnapshotMessages)
   const guillotine = format === 'guillotine' || format === 'survivor_guillotine'
   const [board, setBoard] = useState<SurvivalBoard | null>()
   const id = encodeURIComponent(leagueId)
@@ -37,16 +40,16 @@ export function CommissionerElimination({ leagueId, format, native, field }: {
     : format === 'survivor' && native ? '/survivor/' + id + '/commissioner'
     : '/league/' + id + '?view=standings'
   return <>
-    <h3>{guillotine ? 'Cut line' : 'Elimination status'}</h3>
-    {field && <p><strong>{field.inPlay} still in</strong> · {field.eliminated} eliminated</p>}
+    <h3>{guillotine ? m.cutLine : m.eliminationStatus}</h3>
+    {field && <p><strong>{m.stillIn(field.inPlay)}</strong> · {m.eliminated(field.eliminated)}</p>}
     {guillotine && rows?.length ? <>
-      <p>{board?.choppingBlockBasis === 'projected' ? 'Projected finish' : 'Scores so far'} · {board?.roto ? 'Roto points' : 'Fantasy points'}</p>
+      <p>{board?.choppingBlockBasis === 'projected' ? m.projectedFinish : m.scoresSoFar} · {board?.roto ? m.rotoPoints : m.fantasyPoints}</p>
       <ul className="af-ch-signal-list">{[...rows].reverse().slice(0, 3).map((row) => <li key={row.rosterId}>
         <strong>{row.name}</strong>
-        <span>{row.onTheBlade ? 'In the cut zone · ' : ''}{row.value.toLocaleString(getAppIntlLocale(), { maximumFractionDigits: 1 })}</span>
+        <span>{row.onTheBlade ? m.inCutZone + ' · ' : ''}{row.value.toLocaleString(getAppIntlLocale(), { maximumFractionDigits: 1 })}</span>
       </li>)}</ul>
-    </> : guillotine ? <p>{board === undefined ? 'Loading cut line…' : 'No current cut line is available.'}</p>
-      : !field && <p>Verified elimination status is unavailable.</p>}
-    <Link href={href}>{guillotine ? 'Open survival board' : 'View league standings'}</Link>
+    </> : guillotine ? <p>{board === undefined ? m.cutLoading : m.cutNone}</p>
+      : !field && <p>{m.eliminationNone}</p>}
+    <Link href={href}>{guillotine ? m.openSurvival : m.viewLeagueStandings}</Link>
   </>
 }
