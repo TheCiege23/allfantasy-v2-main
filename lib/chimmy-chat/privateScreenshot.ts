@@ -14,6 +14,14 @@ export async function storeChimmyScreenshot(userId: string, file: File) {
     return { url: '/api/chat/chimmy?attachment=' + encodeURIComponent(path), name: file.name.slice(0, 180) }
   } catch { console.warn('[chimmy] private screenshot storage unavailable'); return null }
 }
+/**
+ * What a saved question remembers about its picture: where the copy is, or that there is none.
+ * Without the second half, a picture that could not be stored left the conversation without a word.
+ */
+export function screenshotDisplay(sent: boolean, stored: { url: string; name: string } | null) {
+  if (stored) return { display: { imagePreview: stored.url, imageName: stored.name } }
+  return sent ? { display: { imageNotSaved: true } } : undefined
+}
 export async function readChimmyScreenshot(path: string, userId: string) {
   if (!ownsChimmyScreenshot(path, userId)) return null
   const file = await getPrivateChatFile(path)

@@ -5389,7 +5389,21 @@ html[data-mode='light'] .af-core.af-shell[data-dynasty-background=true] .af-cm[d
 }
 /* Under your own words to Chimmy: the gap the picture had, in the bubble's own ink. */
 .af-cm .af-cm-turn-text + .af-cm-photo-missing { margin-top: 10px; }
-.af-cm .af-cm-turn[data-role='you'] .af-cm-photo-missing { border-color: currentColor; color: var(--accent-ink); }
+.af-cm .af-cm-turn[data-role='you'] .af-cm-photo-missing { border-color: currentColor; color: var(--cm-on, var(--accent-ink)); }
+/* "Enlarge screenshot" was the accent colour on a bubble filled with the accent: there, but unreadable. */
+.af-cm .af-cm-turn[data-role='you'] .af-cm-image-open { color: var(--cm-on, var(--accent-ink)); }
+.af-cm .af-cm-turn[data-role='you'] .af-cm-image-open:focus-visible { outline-color: currentColor; }
+.af-cm .af-cm-photo-unsaved {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 10px 0 0;
+  color: var(--cm-on, var(--accent-ink));
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+}
+.af-cm .af-cm-photo-unsaved svg { flex: none; margin-top: 1.5px; }
 /* Beside your own words in a chat, the same. Alone it sits on the page, not in a filled bubble, and stays muted. */
 .af-cm .af-cm-row[data-mine='true'] .af-cm-bubble:not(:has(> .af-cm-rich:only-child)) :is(.af-cm-gif-missing, .af-cm-photo-missing) { border-color: currentColor; color: inherit; }
 .af-cm .af-cm-bubble .af-cm-attach { border-radius: 16px; }
