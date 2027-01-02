@@ -33,7 +33,7 @@ async function connect() {
 }
 describe('Chimmy local tools',()=>{
   it('uses Spanish for pairing and tool actions', async () => {
-    render(<ChimmyLocalTools {...props} spanish />)
+    render(<ChimmyLocalTools {...props} language="es" />)
     click('Herramientas locales')
     fireEvent.change(screen.getByLabelText('Código de conexión'), {target:{value:'abc'}})
     click('Conectar')
