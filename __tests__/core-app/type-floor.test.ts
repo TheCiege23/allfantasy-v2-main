@@ -63,17 +63,10 @@ import { join } from 'node:path'
 
 const FLOOR_PX = 11
 
-/**
- * Room for git's file list. Node's default is 1 MiB, and the repo's .ts/.tsx paths passed it on
- * 2027-01-02: every branch that added a file then failed here with ENOBUFS, before one test ran.
- */
-const LIST_ROOM = 64 * 1024 * 1024
-
 /** Tracked stylesheets under the two roots this sweep covered. */
 const SHEETS = execFileSync('git', ['ls-files', 'components/**/*.css', 'app/**/*.css'], {
   cwd: process.cwd(),
   encoding: 'utf8',
-  maxBuffer: LIST_ROOM,
 })
   .split('\n')
   .map((l) => l.trim())
@@ -139,7 +132,7 @@ describe(`no stylesheet declares text below ${FLOOR_PX}px`, () => {
 })
 
 /** Tracked .ts/.tsx under the roots that render UI. */
-const SOURCES = execFileSync('git', ['ls-files', '*.ts', '*.tsx'], { cwd: process.cwd(), encoding: 'utf8', maxBuffer: LIST_ROOM })
+const SOURCES = execFileSync('git', ['ls-files', '*.ts', '*.tsx'], { cwd: process.cwd(), encoding: 'utf8' })
   .split('\n')
   .map((l) => l.trim())
   .filter((f) => f.startsWith('components/') || f.startsWith('app/') || f.startsWith('lib/'))
