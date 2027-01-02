@@ -4,6 +4,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { getProjectedStandings } from '@/lib/projections/projectedStandingsService'
+import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,12 +30,13 @@ export async function GET(req: NextRequest) {
       id: leagueId,
       OR: leagueMemberWhere(userId),
     },
-    select: { id: true, platform: true, platformLeagueId: true },
+    select: { id: true, platform: true, platformLeagueId: true, sport: true },
   })
   if (!league) {
     return NextResponse.json({ error: 'League not found' }, { status: 404 })
   }
-  if (league.platform !== 'sleeper' || !league.platformLeagueId) {
+  // The projections are football's, matched by Sleeper number.
+  if (league.platform !== 'sleeper' || !league.platformLeagueId || !usesNflPrices(league.sport)) {
     return NextResponse.json({ supported: false as const, platform: league.platform })
   }
 

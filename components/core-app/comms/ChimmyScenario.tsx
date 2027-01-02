@@ -8,6 +8,8 @@ import {
   type ReadyWaiverScenario,
   type ScenarioPlayer,
 } from '@/lib/chimmy/tradeScenarioTypes'
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { fantasyCalcPricesPosition } from '@/lib/fantasycalc-credit'
 import { tradePickBasis } from '@/lib/chimmy/sharedTradeReviewText'
 import { tradeDecisionRecommendation } from '@/lib/chimmy/tradeDecisionRecommendation'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -261,6 +263,7 @@ function WaiverScenarioCard({ scenario }: { scenario: ReadyWaiverScenario }) {
           {m.engine(scenario.engine.compositeScore != null ? Math.round(scenario.engine.compositeScore) : null, scenario.engine.faabBid ?? null)}
         </p>
       ) : null}
+      {scenario.engine?.faabBid != null && fantasyCalcPricesPosition(scenario.add.position) ? <FantasyCalcCredit style={{ marginTop: 4 }} /> : null}
       {scenario.rosterRoomUnchecked ? (
         <p className="af-cm-scn-note" data-testid="chimmy-scenario-room">
           {m.noDrop}

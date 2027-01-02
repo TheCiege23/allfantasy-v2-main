@@ -50,6 +50,9 @@
   letter-spacing: -0.01em;
 }
 
+/* The credit line reads the page's `--text2`, which is dark ink in light mode; the deck stays navy in both. */
+.bdx [data-fantasycalc-credit] { --text2: var(--bdx-ink-mid); }
+
 /* ── Section kicker ────────────────────────────────────────────── */
 .bdx .bdx-kick { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; }
 .bdx .bdx-kick h2 { margin: 0; font-size: 16px; color: var(--bdx-ink); }
@@ -366,6 +369,10 @@ html[data-mode='light'] .bdx.bdx-embed-core .bdx-sev.info { background: color-mi
   .bdx .bdx-week-tile { padding: 11px 12px; }
   .bdx .bdx-week-tile .v { font-size: 16px; }
   .bdx .bdx-week-tile .d { font-size: 11.5px; }
+}
+/* The narrowest phones: "Procesamiento" is wider than half of this. */
+@container bdx-home (max-width: 270px) {
+  .bdx .bdx-week-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* KPI row and support band: the same collapse the 960px viewport rule makes, at the deck's width. */

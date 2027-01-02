@@ -462,6 +462,20 @@ describe('the cards', () => {
     expect(screen.getByTestId('chimmy-scenario-engine').textContent).toContain('score 71/100')
   })
 
+  it('names FantasyCalc beside a bid for a player it prices, and beside nothing else', async () => {
+    const s = { ...(ready(await waiver('Add Rashod Bateman?')) as ReadyWaiverScenario), source: 'engine_top_claim' as const }
+    const named = (over: Partial<ReadyWaiverScenario>) => {
+      const { unmount } = render(<ChimmyScenarioCard scenario={{ ...s, ...over }} />)
+      const found = screen.queryByRole('link', { name: 'FantasyCalc' }) != null
+      unmount()
+      return found
+    }
+    const engine = { compositeScore: 71, faabBid: 12 }
+    expect(named({ engine })).toBe(true)
+    expect(named({ engine: { compositeScore: 71, faabBid: null } })).toBe(false)
+    expect(named({ engine, add: { ...s.add, position: 'PG' } })).toBe(false)
+  })
+
   it('does not warn about roster room when a drop is named, and names an unfilled slot', async () => {
     resolveWorld.mockResolvedValue(world({ slots: [...SLOTS, 'DEF'] }))
     const s = ready(await waiver('Add Rashod Bateman and drop Tank Bigsby')) as ReadyWaiverScenario

@@ -59,6 +59,18 @@ describe('AIWaiverRecommendationsPanel — the #1 pickup record', () => {
     expect(screen.queryByTestId('ai-waiver-recommendations-record')).toBeNull()
   })
 
+  it('names FantasyCalc under football picks, and not under another sport’s', async () => {
+    for (const [sport, named] of [['NFL', true], ['NBA', false]] as const) {
+      stub(sport, RECORD(null, 0))
+      render(<AIWaiverRecommendationsPanel leagueId="L1" />)
+      expect(screen.queryByRole('link', { name: 'FantasyCalc' })).toBeNull()
+      fireEvent.click(screen.getByTestId('ai-waiver-recommendations-load'))
+      await screen.findByTestId('ai-waiver-recommendation-1')
+      expect(screen.queryByRole('link', { name: 'FantasyCalc' }) != null, sport).toBe(named)
+      cleanup()
+    }
+  })
+
   it('another sport never asks — the ledger grades NFL pickups only', async () => {
     stub('NBA', RECORD(45, 40))
     render(<AIWaiverRecommendationsPanel leagueId="L1" />)

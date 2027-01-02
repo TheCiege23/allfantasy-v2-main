@@ -7,6 +7,7 @@ export { computePickInventory } from './draftPickInventory'
 import { getDraftPreparationData, unavailablePreparation, type DraftPreparationData } from './draftPreparation'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { getDraftReport, type DraftGradeLetter } from '@/lib/draft-intel/draftReportService'
+import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
 import { buildImportedDraftReport } from '@/lib/draft-intel/importedDraftReport'
 import { normalizeIdentitySport, resolveFantraxIdentities } from '@/lib/player-identity/resolveRosterPlayerIdentities'
 import { checkDynastyLotteryEligibility, isDynastyLeagueRow } from '@/lib/draft-lottery/dynastyYearGuard'
@@ -672,8 +673,12 @@ async function loadDraftGrades(
   leagueId: string,
   platform: string,
   platformLeagueId: string | null,
+  sport: string | null | undefined,
 ): Promise<SectionState<DraftGrades>> {
   const unavailable = (reason: string) => ({ available: false as const, reason })
+
+  // Both graders score a pick on football season points, and Sleeper reuses its player numbers across sports.
+  if (platform === 'sleeper' && !usesNflPrices(sport)) return unavailable('no completed draft has been graded for this league yet')
 
   /*
    * Two sources, one shape. Sleeper grades live through its own API; every other
@@ -1019,7 +1024,7 @@ export async function getDraftHqData(
     const [madePicks, board, grades, keepers, rookieRoom] = await Promise.all([
       loadImportedDraftPicks(lc).catch(() => none),
       loadCompletedDraftBoard(lc).catch(() => none),
-      loadDraftGrades(leagueId, league.platform, league.platformLeagueId ?? null).catch(() => none),
+      loadDraftGrades(leagueId, league.platform, league.platformLeagueId ?? null, league.sport).catch(() => none),
       loadImportedKeepers(lc, platform).catch(() => ({
         available: false as const,
         reason: 'keepers could not be read for this league right now',

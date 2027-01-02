@@ -511,7 +511,7 @@
 /* ══ Chimmy's recommendations on the core skin (AIWaiverRecommendationsPanel surface="core") ══ */
 .af-core .af-wvai-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .af-core .af-wvai-sub { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--text2); }
-.af-core .af-btn.af-wvai-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; }
+.af-core .af-btn.af-wvai-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; max-width: 100%; white-space: normal; }
 .af-core .af-btn.af-wvai-btn:disabled { opacity: 0.55; }
 .af-core .af-wvai-box {
   margin-top: 10px;
