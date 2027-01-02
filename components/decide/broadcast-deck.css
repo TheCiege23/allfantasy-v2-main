@@ -371,7 +371,7 @@ html[data-mode='light'] .bdx.bdx-embed-core .bdx-sev.info { background: color-mi
   .bdx .bdx-week-tile .d { font-size: 11.5px; }
 }
 /* The narrowest phones: "Procesamiento" is wider than half of this. */
-@container bdx-home (max-width: 250px) {
+@container bdx-home (max-width: 270px) {
   .bdx .bdx-week-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
