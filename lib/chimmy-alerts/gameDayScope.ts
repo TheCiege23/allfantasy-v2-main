@@ -61,6 +61,19 @@ export function isCurrentSeasonLeague(sport: string | null | undefined, season: 
 }
 
 /**
+ * Every season a league being played now can be filed under, for the query that picks who the sweep looks at.
+ *
+ * 🛑 THE CALENDAR YEAR IS NOT ENOUGH. On January 1 2027 the sweep began asking for 2027 leagues, and every football
+ * league is a 2026 one until its season ends: 147 managers looked at became 59, on championship weekend. Sleeper keeps
+ * basketball and hockey under the year they started too, until June. Which league counts is still
+ * `isCurrentSeasonLeague`'s call, one league at a time.
+ */
+export function sweepSeasons(now: Date): number[] {
+  const year = now.getUTCFullYear()
+  return now.getUTCMonth() < 7 ? [year - 1, year, year + 1] : [year, year + 1]
+}
+
+/**
  * May the sweep alert about this starter now? NFL (and a signal with no sport, which was always
  * NFL here): yes, as before. NCAAF: a game on file in the next WEEKLY_WINDOW_DAYS. Every daily
  * sport: a game starting in the next GAME_DAY_HOURS.

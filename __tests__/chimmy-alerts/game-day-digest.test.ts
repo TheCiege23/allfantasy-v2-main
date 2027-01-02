@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { GAME_DAY_HOURS, allSportsInjuryAlertsEnabled, isCurrentSeasonLeague, onGameDay } from '@/lib/chimmy-alerts/gameDayScope'
+import { GAME_DAY_HOURS, allSportsInjuryAlertsEnabled, isCurrentSeasonLeague, onGameDay, sweepSeasons } from '@/lib/chimmy-alerts/gameDayScope'
 import { DIGEST_BODY_MAX, digestCopy, type FanOutAlert } from '@/lib/chimmy-alerts/injuryFanOutCopy'
 import { easternDay, injuredStarterDedupeKey } from '@/lib/chimmy-alerts/sweepAudience'
 
@@ -57,6 +57,25 @@ describe('isCurrentSeasonLeague', () => {
     expect(isCurrentSeasonLeague('MLB', 2026, NOW)).toBe(true)
     expect(isCurrentSeasonLeague('MLB', 2025, NOW)).toBe(false)
     expect(isCurrentSeasonLeague('MLB', null, NOW)).toBe(false)
+  })
+})
+
+describe('sweepSeasons', () => {
+  it('🛑 on January 2 2027 the sweep still asks for the 2026 football season being played', () => {
+    expect(sweepSeasons(new Date('2027-01-02T12:00:00.000Z'))).toContain(2026)
+  })
+
+  it('no league being played is left out, in any month or sport, and no older season is asked for', () => {
+    for (let month = 0; month < 12; month += 1) {
+      const day = new Date(Date.UTC(2027, month, 15, 12))
+      const asked = sweepSeasons(day)
+      for (const sport of ['NFL', 'NCAAF', 'NBA', 'NHL', 'NCAAB', 'MLB', 'SOCCER']) {
+        for (let season = 2024; season <= 2030; season += 1) {
+          if (isCurrentSeasonLeague(sport, season, day)) expect(asked, `${sport} ${season} in month ${month + 1}`).toContain(season)
+        }
+      }
+      expect(Math.min(...asked)).toBeGreaterThanOrEqual(2026)
+    }
   })
 })
 
