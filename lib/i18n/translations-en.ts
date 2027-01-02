@@ -996,7 +996,7 @@ export const translationsEn: Record<string, string> = {
   "commishHub.rollover.dyn.season.over": "The season is over.",
   "commishHub.rollover.dyn.order.lottery": "Ordered by a weighted lottery, drawn when the rookie draft is created.",
   "commishHub.rollover.dyn.order.live_order": "Ordered by the live rookie order: the final standings and playoffs.",
-  "commishHub.rollover.dyn.order.max_pf": "Ordered by fewest points first; the finalists pick last.",
+  "commishHub.rollover.dyn.order.max_pf": "Non-playoff teams pick in order of lowest Max PF (best possible lineup points). Actual points are used where Max PF is unavailable. The finalists pick last.",
   "commishHub.rollover.dyn.order.standings": "Ordered by worst record first; the finalists pick last.",
   "commishHub.rollover.dyn.order.commissioner": "Ordered the way the commissioner set it.",
   "commishHub.rollover.dyn.order.saved": "The final order is saved.",

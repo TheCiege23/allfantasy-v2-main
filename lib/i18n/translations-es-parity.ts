@@ -3373,7 +3373,7 @@ export const translationsEsParity: Record<string, string> = {
   "commishHub.rollover.dyn.season.over": "La temporada terminó.",
   "commishHub.rollover.dyn.order.lottery": "Se ordena con una lotería ponderada, que se sortea al crear el draft de novatos.",
   "commishHub.rollover.dyn.order.live_order": "Se ordena con el orden de novatos en vivo: la clasificación final y los playoffs.",
-  "commishHub.rollover.dyn.order.max_pf": "Se ordena por menos puntos primero; los finalistas eligen al final.",
+  "commishHub.rollover.dyn.order.max_pf": "Los equipos fuera de los playoffs eligen primero, de menor a mayor Max PF (puntos de la mejor alineación posible). Si no hay Max PF se usan los puntos anotados. Los finalistas eligen al final.",
   "commishHub.rollover.dyn.order.standings": "Se ordena por peor récord primero; los finalistas eligen al final.",
   "commishHub.rollover.dyn.order.commissioner": "Se ordena como lo fijó el comisionado.",
   "commishHub.rollover.dyn.order.saved": "El orden final está guardado.",

@@ -25,8 +25,8 @@ describe('connected Sleeper dynasty', () => {
       expect(score({ rec: 4, rec_yds: 50 }, 'TE')).toBe(11)
       expect(score({ rec: 4, rec_yds: 50 }, 'WR')).toBe(9)
       expect(score({ fg_40_49: 1, fg_50_plus: 1, xp_made: 2, fg_miss: 1 }, 'K')).toBe(10)
-      expect(score({ def_pa_21_27: 1, def_sack: 3, def_int: 1 }, 'DEF')).toBe(5)
-      expect(score({ def_pa_28_34: 1, def_sack: 3, def_int: 1 }, 'DEF')).toBe(4)
+      expect(score({ def_points_allowed: 27, def_sack: 3, def_int: 1 }, 'DEF')).toBe(5)
+      expect(score({ def_points_allowed: 28, def_sack: 3, def_int: 1 }, 'DEF')).toBe(4)
     }
   })
   it('counts distinct outstanding slots in the same three drafts as inventory', () => {

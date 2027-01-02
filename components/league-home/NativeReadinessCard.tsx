@@ -208,7 +208,7 @@ export function NativeReadinessView({ report, onReviewSaved, onRecheck, rechecki
             {ready ? '' : 'Fix these, then check again. '}Checked {ago(report.checkedAt, now)}.
           </p>
           <div className="flex flex-wrap gap-2">
-            {!ready && report.sleeperRefreshId && onRecheck && (
+            {!ready && report.sleeperRefreshId && onRecheck && !blockers.some(item => item.code === 'duplicate_copies') && (
               <button type="button" data-testid="refresh-dynasty-sleeper" onClick={refreshSleeper} disabled={refreshing || rechecking}
                 className="min-h-[44px] rounded-lg border border-white/10 px-3 text-xs font-extrabold text-white disabled:opacity-55">
                 {refreshing ? 'Refreshing…' : 'Refresh from Sleeper'}

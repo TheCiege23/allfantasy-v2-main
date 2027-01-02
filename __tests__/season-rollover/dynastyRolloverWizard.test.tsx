@@ -356,7 +356,7 @@ describe('the hub card', () => {
     const f = stub()
     render(<DynastyRolloverWizard leagueId="L" view={VIEW()} reload={reload} />)
     expect(screen.getByTestId('dyn-rollover-step-season').textContent).toContain('Aces won 2026.')
-    expect(screen.getByTestId('dyn-rollover-step-draft_order').textContent).toContain('Ordered by fewest points first')
+    expect(screen.getByTestId('dyn-rollover-step-draft_order').textContent).toContain('lowest Max PF')
     expect(screen.getByTestId('dyn-rollover-step-taxi').textContent).toContain('3 taxi spots, rookies only. Up to 2 seasons in the league.')
     expect(screen.getByTestId('dyn-rollover-step-taxi').textContent).toContain('2 taxi players no longer qualify')
     expect(screen.queryByTestId('dyn-rollover-step-contracts')).toBeNull()

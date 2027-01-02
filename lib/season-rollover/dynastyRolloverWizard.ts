@@ -110,7 +110,7 @@ const ORDER_WORDS: Record<RookieOrderSource, { en: string; es: string }> = {
   draft_wheel: { en: 'the draft wheel', es: 'el orden rotativo' },
   lottery: { en: 'a weighted lottery', es: 'una lotería ponderada' },
   live_order: { en: 'the final standings and playoffs', es: 'la clasificación final y los playoffs' },
-  max_pf: { en: 'fewest points first', es: 'menos puntos primero' },
+  max_pf: { en: 'lowest Max PF first', es: 'menor Max PF primero' },
   points: { en: 'fewest points first', es: 'menos puntos primero' },
   standings: { en: 'worst record first', es: 'peor récord primero' },
   commissioner: { en: 'the order the commissioner set', es: 'el orden que fijó el comisionado' },

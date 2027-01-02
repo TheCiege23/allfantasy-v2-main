@@ -49,3 +49,33 @@
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
+
+/* Keep each offseason action with its status, including at phone widths. */
+.af-core .af-dynasty-rollover .af-ch-week-list {
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  list-style: none;
+}
+.af-core .af-dynasty-rollover .af-ch-week-item {
+  padding: clamp(10px, 2vw, 16px);
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 10px;
+  border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  border-radius: 14px;
+}
+.af-core .af-dynasty-rollover .af-ch-week-item[data-status="done"] {
+  background: color-mix(in srgb, #27bf92 9%, transparent);
+}
+.af-core .af-dynasty-rollover .af-ch-week-item button {
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+}
+.af-core .af-dynasty-rollover .af-rollover-budget {
+  border-inline-start: 3px solid #39abc8;
+  padding: 6px 12px;
+  font-size: 14px;
+  line-height: 1.5;
+}

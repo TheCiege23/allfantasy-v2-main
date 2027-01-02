@@ -245,7 +245,7 @@ describe('award-time re-check of a fantrax: prospect claim', () => {
     }, 'fantrax:04qyh', PROSPECT_AWARD_UNREADABLE_MESSAGE, 'failed'],
     ['the pool rows unreadable', () => { h.sportsPlayerThrows = true }, 'fantrax:04lnk', PROSPECT_AWARD_UNREADABLE_MESSAGE, 'failed'],
     ['the league unreadable', () => { h.leagueFindUnique.mockImplementation(async (a: { select: Record<string, true> }) => {
-      if (a.select.isDynasty) throw new Error('db down')
+      if (a.select.isDynasty && !a.select.rosterSize) throw new Error('db down')
       return NHL_DYNASTY
     }) }, 'fantrax:04qyh', PROSPECT_AWARD_UNREADABLE_MESSAGE, 'failed'],
   ])('refused (%s): failed, nothing awarded, no FAAB spent', async (_label, arrange, addId, message, outcomeCode) => {
@@ -264,10 +264,12 @@ describe('a non-prospect claim is untouched', () => {
     h.claims = [claim('A', '7001', 5)]
     const [r] = await run()
     expect(r).toMatchObject({ success: true, addPlayerId: '7001', faabSpent: 5 })
-    // The run reads the league for itself (its settings, and since 2026-12-15 whether it is a Guilly league); none of
-    // those reads is the prospect rule's, which is the one that asks for `isDynasty`.
+    // The common run now reads isDynasty with rosterSize to route the waiver debit.
+    // Only a prospect award should issue the separate eligibility query.
     expect(h.leagueFindUnique).toHaveBeenCalled()
-    for (const [args] of h.leagueFindUnique.mock.calls) expect(args.select?.isDynasty).toBeUndefined()
+    for (const [args] of h.leagueFindUnique.mock.calls) {
+      if (args.select?.isDynasty) expect(args.select).toMatchObject({ rosterSize: true, waiverHours: true })
+    }
     expect(h.db!.sportsDataCache.findUnique).not.toHaveBeenCalled()
     expect(h.db!.playerIdentityMap.findMany).not.toHaveBeenCalled()
     expect(h.sportsPlayerFindMany).not.toHaveBeenCalled()
