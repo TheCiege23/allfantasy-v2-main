@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { defineMessages, messagesFor } from '@/lib/i18n/messages'
 import styles from './ChimmyLocalTools.module.css'
 
@@ -94,7 +95,7 @@ const copy = defineMessages({
     device: 'Leyendo con la voz de tu dispositivo.',
     more: 'Leer la siguiente parte',
     privacy: 'AllFantasy procesa el contenido seleccionado. Revísalo antes de enviarlo al chat.',
-    waivers: 'Las solicitudes de waivers se procesan según el calendario de tu liga. Revisa el día y la hora antes de soltar a un jugador.',
+    waivers: 'El procesamiento de reclamos sigue el calendario de tu liga. Revisa el día y la hora antes de soltar a un jugador.',
     faab: 'En una liga FAAB, las ofertas usan tu presupuesto de agentes libres. Revisa el saldo, la oferta mínima y el desempate.',
     trade: 'Para los intercambios, revisa la fecha límite, el plazo de revisión y las reglas de veto del comisionado o de la liga.',
     draft: 'En un draft serpiente se invierte el orden cada ronda. En un draft lineal se repite el orden.',
@@ -141,7 +142,7 @@ export function ChimmyLocalTools({ draft, answer, attached, disabled, onInsert, 
   const player = useRef<HTMLAudioElement>(null)
   const pending = useRef<AbortController | null>(null)
   const microphone = useRef<MediaRecorder | null>(null)
-  const [tool, setTool] = useState<Tool>('search')
+  const [tool, setTool] = useState<Tool | null>(null)
   const [step, setStep] = useState<'idle' | 'permission' | 'recording' | 'busy'>('idle')
   const [question, setQuestion] = useState('')
   const [notes, setNotes] = useState('')
@@ -162,6 +163,7 @@ export function ChimmyLocalTools({ draft, answer, attached, disabled, onInsert, 
   function close() {
     pending.current?.abort()
     dialog.current?.close()
+    setTool(null)
     setAudio('')
     setStep('idle')
     setOriginal(null)
@@ -291,7 +293,9 @@ export function ChimmyLocalTools({ draft, answer, attached, disabled, onInsert, 
   }
 
   function choose(action: Tool) {
-    setTool(action)
+    // Keep inactive form controls out of the composer. Mount now to preserve the
+    // user gesture needed by the native picker and microphone permission prompt.
+    flushSync(() => setTool(action))
     dialog.current?.showModal()
     if (action === 'transcribe') void record()
     if (action === 'ocr') {
@@ -320,19 +324,19 @@ export function ChimmyLocalTools({ draft, answer, attached, disabled, onInsert, 
           </button>
         ))}
       </div>
-      <dialog ref={dialog} className={styles.panel} aria-label={m[tool]}
+      {tool && <dialog ref={dialog} className={styles.panel} aria-label={m[tool]}
         onCancel={event => { event.preventDefault(); close() }}>
         <div className={styles.row}>
           <strong>{m[tool]}</strong>
           <button type="button" onClick={close}>{m.close}</button>
         </div>
         <p>{m.privacy}</p>
-        <input hidden ref={input} type="file" aria-label={m.image} accept="image/png,image/jpeg,image/webp"
+        {tool === 'ocr' && <input hidden ref={input} type="file" aria-label={m.image} accept="image/png,image/jpeg,image/webp"
           onChange={event => {
             const file = event.target.files?.[0]
             event.target.value = ''
             if (file && dialog.current?.open) void run('ocr', file)
-          }} />
+          }} />}
         {tool === 'ocr' && (
           <>
             <p>{m.imageHint}</p>
@@ -423,7 +427,7 @@ export function ChimmyLocalTools({ draft, answer, attached, disabled, onInsert, 
             }}>{m.add}</button>
           </>
         )}
-      </dialog>
+      </dialog>}
     </>
   )
 }

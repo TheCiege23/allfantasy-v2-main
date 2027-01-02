@@ -36,6 +36,7 @@ describe('Chimmy on demand', () => {
     render(<ChimmyLocalTools {...props} />)
     expect(request).not.toHaveBeenCalled()
     expect(screen.queryByText(/pair|connect/i)).toBeNull()
+    expect(document.querySelector('input[type="file"]')).toBeNull()
     click('Find rules')
     const review = await screen.findByLabelText('Review before adding')
     const body = JSON.parse(check('search').body)
@@ -55,6 +56,7 @@ describe('Chimmy on demand', () => {
     fireEvent.change(screen.getByLabelText('What rule are you looking for?'), { target: { value: 'When?' } })
     fireEvent.change(screen.getByPlaceholderText(/Paste up to/), { target: { value: 'Friday\nNoon' } })
     fireEvent.submit(screen.getByLabelText('What rule are you looking for?').closest('form')!)
+    await screen.findByDisplayValue('Friday')
     expect(JSON.parse(check('search').body).rules).toEqual(['Friday', 'Noon'])
   })
 
