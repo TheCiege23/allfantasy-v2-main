@@ -25,6 +25,8 @@ import { isCurrentDraftPickLeague } from '@/lib/league/keeper-policy'
 import { applyRedraftRosterMoves } from '@/lib/league-runtime/redraftRosterMoveSync'
 import { withCollegePlayerTraded } from '@/lib/league/collegePro/collegeRosterData'
 import { collegeTradeMoves, moveCollegeRights } from '@/lib/devy/tradeRights'
+import { currentSeasonRedraftRosters } from '@/lib/league-runtime/seasonRosterLink'
+import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
 import { copyGenericFaabToRedraft } from '@/lib/league/faabMirror'
 
 export type LeagueTradeTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0]
@@ -131,8 +133,8 @@ export async function applyTradeAssetsInTransaction(
     }
 
     if (a.itemType === 'faab') {
-      const amt = Math.floor(Number(a.faabAmount ?? 0))
-      if (amt <= 0) throw new Error('Invalid FAAB')
+      const amt = Number(a.faabAmount ?? 0)
+      if (!Number.isSafeInteger(amt) || amt <= 0) throw new Error('Invalid FAAB')
       const fromFaab = faabByRoster.get(fromId) ?? 0
       if (fromFaab < amt) throw new Error('Insufficient FAAB (sending roster)')
       faabByRoster.set(fromId, fromFaab - amt)
@@ -224,7 +226,19 @@ export async function applyTradeAssetsInTransaction(
   }
   // Only rosters that traded FAAB: the loop above writes 0 for a null budget, which must not reach faabBalance.
   const faabParties = input.assets.filter((a) => a.itemType === 'faab').flatMap((a) => [a.fromRosterId, a.toRosterId])
-  await copyGenericFaabToRedraft(tx, faabParties.filter((id): id is string => typeof id === 'string'))
+  if (faabParties.length && tournamentLeague && isDynastyFamilyLeague(tournamentLeague)) {
+    const parties = rosters.filter(r => faabParties.includes(r.id) && r.redraftRosterId)
+    const targets = await currentSeasonRedraftRosters(tx, input.leagueId, parties.map(r => r.redraftRosterId!))
+    for (const r of parties) {
+      const id = targets.get(r.redraftRosterId!) ?? r.redraftRosterId!
+      await tx.redraftRoster.updateMany({
+        where: { id, leagueId: input.leagueId, season: { status: { not: 'complete' } } },
+        data: { faabBalance: faabByRoster.get(r.id)! },
+      })
+    }
+  } else {
+    await copyGenericFaabToRedraft(tx, faabParties.filter((id): id is string => typeof id === 'string'))
+  }
   // Native scoring reads `RedraftRosterPlayer`; without this a traded player scores for his old team.
   await applyRedraftRosterMoves(tx, {
     leagueId: input.leagueId,

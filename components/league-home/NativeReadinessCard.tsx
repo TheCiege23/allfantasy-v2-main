@@ -75,6 +75,36 @@ export function NativeReadinessView({ report, onReviewSaved, onRecheck, rechecki
   onWeeklyLineups?: (accepted: boolean) => void
   onIsCommissioner?: (confirmed: boolean) => void
 }) {
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshMessage, setRefreshMessage] = useState('')
+  const refreshSleeper = async () => {
+    if (!report.sleeperRefreshId || refreshing) return
+    setRefreshing(true)
+    setRefreshMessage('')
+    try {
+      const sync = await fetch('/api/leagues/import/resync', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'sleeper', sourceId: report.sleeperRefreshId }),
+      })
+      const data = await sync.json()
+      if (!sync.ok || !data.ok || data.leagueId !== report.leagueId) {
+        setRefreshMessage(data.error || 'Could not refresh this league. Check the connection and retry.')
+        return
+      }
+      const history = await fetch('/api/leagues/' + encodeURIComponent(report.leagueId) + '/backfill/retry', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }),
+      })
+      const result = await history.json()
+      setRefreshMessage(history.ok && result.ok
+        ? 'League refreshed. History is updating. Check again when it finishes.'
+        : result.error || 'League refreshed. History could not be updated. Please retry.')
+      onRecheck?.()
+    } catch {
+      setRefreshMessage('The refresh did not finish. Check again before retrying.')
+    } finally {
+      setRefreshing(false)
+    }
+  }
   const [reviewOpen, setReviewOpen] = useState(false)
   const [saved, setSaved] = useState(false)
   if (report.status === 'native') return null
@@ -178,11 +208,18 @@ export function NativeReadinessView({ report, onReviewSaved, onRecheck, rechecki
             {ready ? '' : 'Fix these, then check again. '}Checked {ago(report.checkedAt, now)}.
           </p>
           <div className="flex flex-wrap gap-2">
+            {!ready && report.sleeperRefreshId && onRecheck && !blockers.some(item => item.code === 'duplicate_copies') && (
+              <button type="button" data-testid="refresh-dynasty-sleeper" onClick={refreshSleeper} disabled={refreshing || rechecking}
+                className="min-h-[44px] rounded-lg border border-white/10 px-3 text-xs font-extrabold text-white disabled:opacity-55">
+                {refreshing ? 'Refreshing…' : 'Refresh from Sleeper'}
+              </button>
+            )}
+            {refreshMessage && <p role="status" className="basis-full text-xs text-white/75">{refreshMessage}</p>}
             {onRecheck ? (
               <button
                 type="button"
                 onClick={onRecheck}
-                disabled={rechecking}
+                disabled={rechecking || refreshing}
                 className="min-h-[44px] rounded-lg border border-white/10 bg-white/[0.04] px-3 text-xs font-extrabold text-white/80 disabled:opacity-55"
                 data-testid="native-readiness-recheck"
               >

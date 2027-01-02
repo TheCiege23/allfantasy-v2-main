@@ -89,6 +89,22 @@ describe('the Switch to AllFantasy card', () => {
     })
   })
 
+  it('refreshes only the connected league and rechecks without switching it', async () => {
+    const blocked = { ...READY, status: 'blocked', sleeperRefreshId: 'provider-id', items: [
+      { code: 'season_in_progress', severity: 'blocker', title: 'Undecided', action: 'Wait for a final score.' },
+    ] }
+    fetchMock.mockImplementationOnce(() => json(200, blocked))
+      .mockImplementationOnce(() => json(200, { ok: true, leagueId: 'L1' }))
+      .mockImplementationOnce(() => json(200, { ok: true, status: 'pending' }))
+      .mockImplementationOnce(() => json(200, blocked))
+    render(<NativeReadinessCard leagueId="L1" />)
+    fireEvent.click(await screen.findByTestId('refresh-dynasty-sleeper'))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4))
+    expect(fetchMock.mock.calls.map(call => call[0])).toEqual([
+      '/api/leagues/L1/native-readiness', '/api/leagues/import/resync', '/api/leagues/L1/backfill/retry', '/api/leagues/L1/native-readiness',
+    ])
+  })
+
   it('offers no switch while something blocks it', async () => {
     fetchMock.mockImplementationOnce(() => json(200, { ...READY, status: 'blocked', items: [{ code: 'season_in_progress', severity: 'blocker', title: 'The season is still being played', action: 'Switch in the offseason.' }] }))
     render(<NativeReadinessCard leagueId="L1" />)

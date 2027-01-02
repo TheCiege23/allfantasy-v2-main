@@ -58,6 +58,11 @@ function db(o: Opts = {}) {
 const codes = (report: Awaited<ReturnType<typeof checkNativeReadiness>>) => report?.items.map((i) => i.code)
 
 describe('checkNativeReadiness', () => {
+  it.each(['unknown', 'post_season', 'postseason', 'playoffs'])('blocks %s even with a stale offseason flag', async status => {
+    const report = await checkNativeReadiness(db({ status, lifecycleState: 'offseason', isDynasty: true }) as never, 'L', NOW)
+    expect(codes(report)).toContain('season_in_progress')
+  })
+
   it('reports a clean offseason import as ready and writes nothing', async () => {
     const report = await checkNativeReadiness(db() as never, 'L', NOW)
     expect(report).toMatchObject({ status: 'ready', platformLabel: 'Sleeper', teamCount: 2, playerCount: 2, items: [] })

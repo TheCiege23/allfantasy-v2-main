@@ -802,6 +802,9 @@ async function convertInTransaction(
         ...(stablePairKeys ? { [COLLEGE_PRO_NATIVE_TEAM_KEYS]: stablePairKeys } : {}),
         nativeConversion: {
           conversionId: conversion.id, convertedAt: now.toISOString(),
+          // Preserve the original bracket's keys even after teams are claimed or renamed.
+          ...(phase === 'over' && currentSeason && league.platform === 'sleeper' && league.sport === 'NFL' && (league.isDynasty || league.leagueType === 'dynasty')
+            ? { sleeperSeasonRosters: Object.fromEntries(redraftRosterIdByExternalId) } : {}),
           ...(pirateRedraft ? { pirateHistoryThrough: season?.season ?? league.season } : {}),
           ...(fantraxReserveLimits ? { fantraxReserveLimits } : {}),
           ...(phase === 'over' && currentSeason ? { [PLAYED_ON_HOST_THROUGH]: currentSeason.season } : {}),

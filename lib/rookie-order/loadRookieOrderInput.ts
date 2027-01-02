@@ -164,9 +164,35 @@ async function loadNative(
     playoffSeed: seedByRoster.get(r.id) ?? r.playoffSeed ?? null,
   }))
 
-  const playoffGames = playoffGamesFromRedraftMatchups(
+  let playoffGames = playoffGamesFromRedraftMatchups(
     rounds.flatMap((round) => round.matchups.map((m) => ({ ...m, roundNumber: round.roundNumber }))),
   )
+
+  // The host played the outgoing playoffs. Native rounds begin next season.
+  // Use the conversion-time identities even if an orphan has since been claimed.
+  const switchInfo = asRecord(asRecord(league.settings).nativeConversion)
+  if (switchInfo.playedOnHostThrough === season && switchInfo.sleeperSeasonRosters && !playoffGames.length) {
+    const stored = await prisma.leagueDynastySeason.findUnique({
+      where: { uniq_league_dynasty_season_league_season: { leagueId, season } },
+      select: { metadata: true },
+    })
+    const structure = asRecord(asRecord(stored?.metadata).playoffStructure)
+    const mapped = asRecord(switchInfo.sleeperSeasonRosters)
+    const seeds = asRecord(structure.playoffSeedsByRosterId)
+    const idFor = (slot: number) => {
+      const id = mapped[String(slot)]
+      return typeof id === 'string' && teams.some(t => t.teamId === id) ? id : null
+    }
+    playoffGames = playoffGamesFromSleeperBracket(storedBracketGames(structure), idFor)
+    const field = new Set(playoffGames.flatMap(g => [g.teamA, g.teamB]))
+    const ranked = teams.filter(t => field.has(t.teamId)).sort((a, b) =>
+      2 * (b.wins - a.wins) + b.ties - a.ties || b.pointsFor - a.pointsFor)
+    for (const [index, team] of ranked.entries()) {
+      const slot = Object.keys(mapped).find(key => mapped[key] === team.teamId)
+      const seed = Number(slot && seeds[slot])
+      team.playoffSeed = Number.isInteger(seed) && seed > 0 ? seed : team.playoffSeed ?? index + 1
+    }
+  }
 
   // The consolation bracket / toilet bowl, when it plays for the pick (lib/playoff-runtime/consolationPlaysFor.ts).
   // A redraft league's bracket is still read — it never plays for the pick, so the order is left alone.

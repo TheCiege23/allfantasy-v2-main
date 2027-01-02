@@ -45,7 +45,7 @@ async function seedImportedLeague(platform = 'sleeper') {
   const league = await prisma.league.create({
     data: {
       userId: commish!.id, platform, platformLeagueId, name: `Dynasty ${tag}`, season: 2026, sport: 'NFL',
-      leagueType: 'dynasty', isDynasty: true, status: 'complete', lastSyncedAt: new Date(), syncStatus: 'synced',
+      leagueType: 'dynasty', isDynasty: true, playoffTeams: 0, status: 'complete', lastSyncedAt: new Date(), syncStatus: 'synced',
       // What a Sleeper import stores: its lineup and its scoring rules in Sleeper's own keys.
       settings: {
         roster_positions: ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'SUPER_FLEX', 'K', 'DEF', 'BN', 'BN', 'BN', 'BN', 'BN'],
@@ -205,6 +205,36 @@ describe.runIf(enabled)('switching an imported league to native in place, agains
   beforeAll(async () => { await prisma.$connect() })
   afterEach(clean)
   afterAll(async () => { await prisma.$disconnect() })
+
+  it('requires the corrected title and carries the host bracket into rookie order and the hub', async () => {
+    const { league, commish, seats } = await seedImportedLeague()
+    const leagueId = league.id
+    const convert = () => convertImportedLeagueInPlace(prisma, { leagueId, userId: commish.id })
+    await prisma.league.update({ where: { id: leagueId }, data: { playoffTeams: 2, status: 'post_season', lifecycleState: 'offseason' } })
+    await expect(convert()).rejects.toBeInstanceOf(NativeConversionRefusal)
+    await prisma.league.update({ where: { id: leagueId }, data: { status: 'complete' } })
+    const season = await prisma.leagueDynastySeason.create({ data: {
+      leagueId, season: 2026, platformLeagueId: league.platformLeagueId, provider: 'sleeper',
+    } })
+    try {
+      const save = (winner: number, loser: number) => prisma.leagueDynastySeason.update({
+        where: { id: season.id },
+        data: { metadata: { playoffStructure: { winnersBracket: [{ round: 1, placement: 1, team1: 1, team2: 2, winner, loser }] } } },
+      })
+      await save(1, 1)
+      await expect(convert()).rejects.toBeInstanceOf(NativeConversionRefusal)
+      await save(1, 2)
+      await save(2, 1)
+      await expect(convert()).resolves.toMatchObject({ kind: 'converted' })
+      const { loadRookieOrderInput } = await import('@/lib/rookie-order/loadRookieOrderInput')
+      const loaded = await loadRookieOrderInput(leagueId, { skipMaxPf: true })
+      expect(loaded?.input.playoffGames).toMatchObject([{ teamA: seats[0]!.redraftId, teamB: seats[1]!.redraftId, winner: seats[1]!.redraftId }])
+      const { readDynastyRolloverView } = await import('@/lib/season-rollover/dynastyRolloverService')
+      expect((await readDynastyRolloverView(leagueId, commish.id))?.input).toMatchObject({ champion: 'Team 2', runnerUp: 'Team 1' })
+    } finally {
+      await prisma.leagueDynastySeason.deleteMany({ where: { leagueId } })
+    }
+  }, 180_000)
 
   it.each(['undo', 'next season'])('keeps a confirmed Sleeper Pirate redraft on conversion and checks %s', async (step) => {
     const { league, commish, seats } = await seedImportedLeague()
