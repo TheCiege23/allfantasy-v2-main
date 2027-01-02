@@ -77,6 +77,10 @@ describe('when to ask', () => {
     expect(isSkippedPath('/core')).toBe(false)
     expect(isSkippedPath('/loginx')).toBe(false)
   })
+  it('never over the league import, where a new account lands from sign-up', () => {
+    for (const p of ['/import', '/import/fantrax']) expect(isSkippedPath(p)).toBe(true)
+    expect(isSkippedPath('/important')).toBe(false)
+  })
   it('reads broken storage as never asked', () => {
     expect(readSignInPushAskState('{not json')).toEqual({ asks: 0, lastAskAt: null })
     expect(readSignInPushAskState(null)).toEqual({ asks: 0, lastAskAt: null })
@@ -135,6 +139,21 @@ describe('the sheet', () => {
     seen.disconnect()
     expect(both.length).toBeGreaterThan(0)
     expect(both).not.toContain(true)
+  })
+
+  it('waits while a new account is on the import, then asks on the next screen', async () => {
+    h.pathname = '/import'
+    const view = render(<SignInPushSheet />)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByTestId('signin-push-sheet')).toBeNull()
+    // Waiting is not asking: none of their three asks is spent, and this visit is still owed one.
+    expect(localStorage.getItem(SIGN_IN_PUSH_ASK_KEY)).toBeNull()
+    expect(sessionStorage.getItem(SIGN_IN_PUSH_ASK_SESSION_KEY)).toBeNull()
+
+    h.pathname = '/core'
+    view.rerender(<SignInPushSheet />)
+    expect(await screen.findByText(TITLE)).toBeTruthy()
+    expect(JSON.parse(localStorage.getItem(SIGN_IN_PUSH_ASK_KEY)!).asks).toBe(1)
   })
 
   it('shows after sign-in, and counts the ask', async () => {
