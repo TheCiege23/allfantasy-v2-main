@@ -1302,10 +1302,11 @@ async function loadDash34Data(
       total++
       // In best ball the platform sets the lineup after the games; nobody there is "starting".
       const isStarter = !bestBallHere && roster.starters.has(pid)
-      if (isStarter) starting++
+      const thisWeek = isStarter ? starterWeek(d.sport, d.team, roster.verification?.week) : null
+      // Once his game is over his spot is settled: it is not a starter to replace, and not one to check either.
+      if (isStarter && thisWeek?.verdict !== 'done') starting++
       if (isUnavailable(d.status)) {
         unavailable++
-        const thisWeek = isStarter ? starterWeek(d.sport, d.team, roster.verification?.week) : null
         if (isStarter && thisWeek?.verdict !== 'done') {
           startingUnavailable++
           const kickoff = thisWeek?.verdict === 'plays' ? thisWeek.kickoff : kickoffFor(d.sport, d.team)
