@@ -324,7 +324,7 @@ describe('next season’s dues', () => {
     expect((await setDynastyNextSeasonDues('L', 'boss', VIEW(), 150)).ok).toBe(true)
     expect(m.patch).toHaveBeenCalledWith('boss', {
       leagueId: 'L',
-      settingsMerge: { dues_tracker: { enabled: true, amount: 150, paymentLink: 'https://pay', entries: [], season: 2027 } },
+      settingsMerge: { dues_tracker: { enabled: true, amount: 150, paymentLink: 'https://pay', entries: [expect.objectContaining({ teamId: 't1', paid: false, paidSeasons: [2026] })], season: 2027, dueDate: null, remindersSent: {} } },
     })
   })
   it('no dues is a choice too', async () => {

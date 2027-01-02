@@ -47,10 +47,10 @@ async function viewer(ctx: Ctx) {
 async function updateTracker(leagueId: string, mutate: (c: DuesConfig) => DuesConfig | null): Promise<DuesConfig | null> {
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
-    const league = await tx.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
+    const league = await tx.league.findUnique({ where: { id: leagueId }, select: { settings: true, season: true } })
     if (!league) return null
     const settings = (league.settings as Record<string, unknown>) ?? {}
-    const next = mutate(readDuesConfig(settings.dues_tracker))
+    const next = mutate(readDuesConfig(settings.dues_tracker, league.season))
     if (!next) return null
     await tx.league.update({ where: { id: leagueId }, data: { settings: { ...settings, dues_tracker: next } as Prisma.InputJsonValue } })
     return next
@@ -75,7 +75,7 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
     },
   })
   if (!league) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  const config = readDuesConfig(((league.settings as Record<string, unknown>) ?? {}).dues_tracker)
+  const config = readDuesConfig(((league.settings as Record<string, unknown>) ?? {}).dues_tracker, league.season)
   // Whose team is whose stays on the server: the client learns only which team is the viewer's.
   // Dues are per team, so a manager who runs several sees each of them.
   const myTeamIds = league.teams.filter((t) => t.claimedByUserId === v.userId).map((t) => t.id)
@@ -86,7 +86,7 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
     myTeamId,
     myTeamIds,
     teams: league.teams.map(({ claimedByUserId: _c, ...t }) => t), // eslint-disable-line @typescript-eslint/no-unused-vars
-    currentSeason: league.season,
+    currentSeason: config.season ?? league.season,
     isMultiSeason: isMultiSeason(league),
     sport: league.sport,
     leagueName: league.name,

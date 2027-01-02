@@ -3,8 +3,10 @@ import { createHmac } from "node:crypto"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
-  createMany: vi.fn(), findUniqueOrThrow: vi.fn(),
+  process: vi.fn(), apply: vi.fn(), createMany: vi.fn(), findUniqueOrThrow: vi.fn(),
 }))
+vi.mock("@/lib/leaguesafe/process-notification", () => ({ processLeagueSafeNotification: mocks.process }))
+vi.mock("@/lib/leaguesafe/league-connection", () => ({ applyParsedLeagueSafeEmail: mocks.apply }))
 vi.mock("@/lib/prisma", () => ({
   prisma: { leagueSafeRawEmail: { createMany: mocks.createMany, findUniqueOrThrow: mocks.findUniqueOrThrow } },
 }))
@@ -33,6 +35,8 @@ function request(body = JSON.stringify(envelope), timestamp = String(now / 1000)
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.stubEnv("LS_AUTO_PROCESS", undefined)
+  mocks.process.mockResolvedValue("parsed")
   vi.stubEnv("LS_INBOUND_SECRET", secret)
   vi.stubEnv("LS_SENDER_DOMAINS", "notices.example")
   vi.spyOn(Date, "now").mockReturnValue(now)
@@ -165,4 +169,17 @@ describe("POST LeagueSafe capture with real header/security helpers and a mocked
     expect(console.error).toHaveBeenCalledWith("[leaguesafe] capture_failed")
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("script")
   })
+})
+
+it("processes by default, retries a parsed capture after a sync failure and respects capture-only mode", async () => {
+  mocks.apply.mockRejectedValueOnce(new Error("database unavailable"))
+  expect((await POST(request())).status).toBe(500)
+  expect(mocks.process).toHaveBeenCalledOnce()
+  mocks.createMany.mockResolvedValue({ count: 0 })
+  mocks.findUniqueOrThrow.mockResolvedValue({ id: "raw-1", processingStatus: "parsed" })
+  expect((await POST(request())).status).toBe(200)
+  expect(mocks.apply).toHaveBeenCalledTimes(2)
+  vi.stubEnv("LS_AUTO_PROCESS", "0")
+  await POST(request())
+  expect(mocks.apply).toHaveBeenCalledTimes(2)
 })

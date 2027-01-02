@@ -79,12 +79,12 @@ export function detectInboxConditions(input: InboxConditionInput, now: Date): Wo
    * panel never showed, so no league that tracked dues ever got the task. `isTracking` counts a league
    * with an amount set, as the tracker itself does.
    */
-  const dues = readDuesConfig(asRecord(input.settings).dues_tracker)
+  const dues = readDuesConfig(asRecord(input.settings).dues_tracker, input.season)
   if (isTracking(dues) && input.teams.length > 0) {
     const entries = new Map(dues.entries.map((e) => [e.teamId, e]))
     const paidThisSeason = (teamId: string) => {
       const e = entries.get(teamId)
-      return Boolean(e && (e.paid || e.paidSeasons.includes(input.season)))
+      return Boolean(e && (e.paid))
     }
     const unpaid = input.teams.filter((t) => !paidThisSeason(t.id))
     if (unpaid.length > 0) add(`operational:dues:${input.season}:v1`, 'League dues are unpaid', `${unpaid.length} of ${input.teams.length} teams have not paid ${input.season} dues: ${unpaid.slice(0, 4).map((t) => t.teamName ?? 'Unnamed team').join(', ')}${unpaid.length > 4 ? ', …' : ''}.`, settingsHref, 'standard')

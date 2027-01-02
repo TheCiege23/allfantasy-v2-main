@@ -344,7 +344,7 @@ export function readDues(settings: unknown, teams: Array<{ id: string; teamName:
   )
   const unpaid = teams.filter((t) => {
     const e = entries.get(t.id)
-    return !(e && (e.paid === true || (Array.isArray(e.paidSeasons) && e.paidSeasons.map(Number).includes(season))))
+    return !(e && (Array.isArray(e.paidSeasons) && e.paidSeasons.length ? e.paidSeasons.map(Number).includes(Math.max(Number(dues.season) || 0, season)) : e.paid === true))
   })
   return { unpaid: unpaid.map((t) => t.teamName ?? 'Unnamed team'), total: teams.length }
 }
