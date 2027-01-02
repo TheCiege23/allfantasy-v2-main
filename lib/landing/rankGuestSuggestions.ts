@@ -10,8 +10,10 @@ import { normalizeTeamAbbr } from '@/lib/player-identity/playerIdentityResolutio
  * answer the box has, on the one screen meant to show what AllFantasy knows.
  *
  * 1. Sports with an injury source first (`coveredSports`, from `injuryCoverageFor` on the server).
- * 2. Then the closer name: starts with what was typed, then a word that does, then anything else.
- * 3. Otherwise the API's own order, unchanged.
+ * 2. Then the players the API marks `known`, its sport's best, in the API's order. Without this "james" listed every
+ *    first name James above LeBron James.
+ * 3. Then the closer name: starts with what was typed, then a word that does, then anything else.
+ * 4. Otherwise the API's own order, unchanged.
  *
  * ⚠ ONE ROW PER PERSON, AND WHY NAME IS SAFE HERE WHEN IT IS NOT IN THE SEARCH API.
  * The API keeps a row per provider (TheSportsDB and Sleeper both carry LeBron) and refuses to merge by
@@ -34,6 +36,8 @@ export type GuestSuggestion = {
   position: string | null
   team: string | null
   source?: string | null
+  /** One of his sport's best players (`/api/players/search`). */
+  known?: boolean
 }
 
 export const GUEST_SUGGESTION_LIMIT = 6
@@ -48,6 +52,20 @@ function teamsDisagree(a: string | null, b: string | null, sport: string): boole
   return ta !== tb
 }
 
+/** One man held by two providers: the rule in the header, for any two rows. */
+export function samePersonInAnotherFeed(a: Omit<GuestSuggestion, 'id'>, b: Omit<GuestSuggestion, 'id'>): boolean {
+  const sport = String(a.sport ?? '').toUpperCase()
+  return (
+    sport !== 'NFL' &&
+    String(b.sport ?? '').toUpperCase() === sport &&
+    normalizeMatchName(a.name) === normalizeMatchName(b.name) &&
+    Boolean(a.source) &&
+    Boolean(b.source) &&
+    a.source !== b.source &&
+    !teamsDisagree(a.team, b.team, sport)
+  )
+}
+
 export function rankGuestSuggestions<T extends GuestSuggestion>(
   rows: readonly T[],
   term: string,
@@ -59,19 +77,7 @@ export function rankGuestSuggestions<T extends GuestSuggestion>(
 
   const kept: T[] = []
   for (const row of rows) {
-    const sport = String(row.sport ?? '').toUpperCase()
-    const name = normalizeMatchName(row.name)
-    const sameRow = kept.some(
-      (k) =>
-        sport !== 'NFL' &&
-        String(k.sport ?? '').toUpperCase() === sport &&
-        normalizeMatchName(k.name) === name &&
-        Boolean(row.source) &&
-        Boolean(k.source) &&
-        k.source !== row.source &&
-        !teamsDisagree(k.team, row.team, sport),
-    )
-    if (!sameRow) kept.push(row)
+    if (!kept.some((k) => samePersonInAnotherFeed(k, row))) kept.push(row)
   }
 
   const closeness = (name: string): number => {
@@ -87,7 +93,8 @@ export function rankGuestSuggestions<T extends GuestSuggestion>(
       row,
       index,
       covered: covered.has(String(row.sport ?? '').toUpperCase()) ? 0 : 1,
-      close: closeness(row.name),
+      // Two known players stay in the API's order, which is best first.
+      close: row.known ? -1 : closeness(row.name),
     }))
     .sort((a, b) => a.covered - b.covered || a.close - b.close || a.index - b.index)
     .slice(0, limit)

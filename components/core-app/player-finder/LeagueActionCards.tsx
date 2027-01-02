@@ -8,6 +8,7 @@ import { leagueActionsCopy } from '@/lib/core-app/leagueActionsCopy'
 import { platformLabel } from '@/lib/core-app/platformLinks'
 import { adviceText } from '@/components/player-page/YourLeagues'
 import { useMessages } from '@/components/i18n/useMessages'
+import { messagesFor } from '@/lib/i18n/messages'
 import { playerPageMessages } from '@/lib/i18n/player-page-copy'
 
 /**
@@ -28,7 +29,7 @@ import { playerPageMessages } from '@/lib/i18n/player-page-copy'
 
 const lastName = (name: string) => name.trim().split(/\s+/).slice(-1)[0] || name
 
-function ActionButton({ a, last, className }: { a: LeagueAction; last: string; className: string }) {
+export function ActionButton({ a, last, className }: { a: LeagueAction; last: string; className: string }) {
   const { language } = useOptionalLanguage()
   const label = leagueActionsCopy(language).actionLabel(a, a.who ? lastName(a.who) : last)
   return a.external ? (
@@ -42,19 +43,20 @@ function ActionButton({ a, last, className }: { a: LeagueAction; last: string; c
   )
 }
 
-/** What to do in this league, in the words `/players/<name>` uses. */
-function Say({ card, isTeam }: { card: LeagueActionCard; isTeam: boolean }) {
-  const { language } = useOptionalLanguage()
-  const m = useMessages(playerPageMessages)
-  const t = leagueActionsCopy(language)
+/** What to do in this league, in the words `/players/<name>` uses. Null when there is nothing to add. */
+export function sayText(card: LeagueActionCard, isTeam: boolean, language: string): string | null {
   // Best ball prints its own line where the button would be.
   if (!card.say || card.bestBall) return null
-  return (
-    <p className="af-pf-lcard-say">
-      {card.say.kind === 'ruledOut' || card.say.kind === 'doubtful' ? t[card.say.kind] : adviceText(card.say, isTeam, m)}
-      {card.doubt ? ` ${m.adviceDoubt(card.doubt)}` : ''}
-    </p>
-  )
+  const m = messagesFor(playerPageMessages, language)
+  const text = card.say.kind === 'ruledOut' || card.say.kind === 'doubtful' ? leagueActionsCopy(language)[card.say.kind] : adviceText(card.say, isTeam, m)
+  return card.doubt ? `${text} ${m.adviceDoubt(card.doubt)}` : text
+}
+
+/** The advice as a line of its own. The laptop table prints it under the league's name. */
+export function Say({ card, isTeam, className = 'af-pf-lcard-say' }: { card: LeagueActionCard; isTeam: boolean; className?: string }) {
+  const { language } = useOptionalLanguage()
+  const text = sayText(card, isTeam, language)
+  return text ? <p className={className}>{text}</p> : null
 }
 
 function ActionSheet({ card, last, isTeam, onClose }: { card: LeagueActionCard; last: string; isTeam: boolean; onClose: () => void }) {

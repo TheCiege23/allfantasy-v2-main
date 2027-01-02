@@ -1,7 +1,9 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
-import { classifySkippedLeagues, compareTriageRows, offSeasonReason, triageRows, type GameDayTriage, type SkipReason, type TriageLeague, type TriageStarter } from './gameDayTriage'
+import { classifySkippedLeagues, compareTriageRows, offSeasonReason, triageRows, type GameDayTriage, type SkipReason, type TriageLeague, type TriageRow, type TriageStarter } from './gameDayTriage'
+import { isDatedGamesSport } from './datedSports'
+import { loadFinderNextGames } from './finderNextGamesLoad'
 import { readInjuryClaims } from './injuryClaims'
 import type { SectionState } from './leagueHome'
 import { isBestBallLeagueRow } from './leagueBestBall'
@@ -48,6 +50,28 @@ import { isNativePlatform } from '@/lib/league/isNativeLeague'
  * (559c56580), so a repeated id cannot spend the bound.
  */
 const MAX_LEAGUES = 250
+
+/** A lock further off than this reads as a bare weekday ("locks Sun 1:00p ET"), which would name the wrong one. */
+const LOCK_AHEAD_MS = 6 * 86_400_000
+
+/**
+ * 🛑 BASKETBALL, HOCKEY AND BASEBALL HAVE NO WEEK, SO THEIR LOCK IS HIS CLUB'S GAME NOW OR ITS NEXT ONE. The week's
+ * kickoffs are football's. Until 2027-01-01 every flagged starter in these sports read "no kickoff to count down to",
+ * so nobody could see who had to be replaced tonight. The same read as his card's "Next game", one per sport a minute.
+ */
+async function withNextGames(sport: string, rows: TriageRow[], nowIso: string): Promise<TriageRow[]> {
+  if (rows.length === 0 || !isDatedGamesSport(sport)) return rows
+  const now = new Date(nowIso)
+  const starts = new Map<string | null, string | null>()
+  await Promise.all(
+    [...new Set(rows.map((r) => r.player.team))].map(async (team) => {
+      const next = await loadFinderNextGames(sport, team, now).catch(() => null)
+      const game = next?.available ? (next.data.live ?? next.data.games[0]) : null
+      starts.set(team, game && Date.parse(game.startTime) - now.getTime() < LOCK_AHEAD_MS ? game.startTime : null)
+    }),
+  )
+  return rows.map((r) => ({ ...r, kickoff: starts.get(r.player.team) ?? null }))
+}
 
 /** An unfilled starting slot, as every other roster reader spells it. */
 const EMPTY_SLOT = '0'
@@ -372,7 +396,7 @@ export async function loadGameDayTriage(userId: string | null | undefined, leagu
        * and that table is the 32 NFL teams: for another sport it would key the handful of
        * abbreviations that happen to collide with an NFL club and drop the rest — so "the schedule
        * is on file" would hold and every other starter would read NO GAME. No kickoff is the honest
-       * answer for a sport we cannot fold clubs for; the row then says "no kickoff on file".
+       * answer for a sport we cannot fold clubs for. `withNextGames` then finds the lock of the ones that play by date.
        */
       const games =
         sportsWeek && sport === 'NFL'
@@ -416,13 +440,15 @@ export async function loadGameDayTriage(userId: string | null | undefined, leagu
         sport,
         sportsWeek,
         startersRead: starters.length,
-        rows: triageRows({ starters, injuries, kickoffs, nowIso, week: sportsWeek?.week ?? null, unresolved: unresolvedClubNames(games).length }),
+        rows: await withNextGames(sport, triageRows({ starters, injuries, kickoffs, nowIso, week: sportsWeek?.week ?? null, unresolved: unresolvedClubNames(games).length }), nowIso),
       }
     }),
   )
 
-  // The header's week: football's when football is in the account, as it was before; otherwise the first sport that has one.
-  const headline = groups.find((g) => g.sport === 'NFL' && g.sportsWeek) ?? groups.find((g) => g.sportsWeek) ?? null
+  // The header's week: football's when football is in the account, as it was before; otherwise the first sport that has
+  // one. The sports that play by date file every game under week 0, which printed "week 0" over a basketball list.
+  const weeks = groups.filter((g) => g.sportsWeek && g.sportsWeek.week > 0)
+  const headline = weeks.find((g) => g.sport === 'NFL') ?? weeks[0] ?? null
   return {
     available: true,
     data: {

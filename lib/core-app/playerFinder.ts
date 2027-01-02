@@ -36,6 +36,7 @@ export type { LeagueImpact, ReplacementOption } from './playerImpact'
 // Re-exported so server callers keep one import site; the definitions live in a
 // server-only-free module because the client link builder needs them too.
 import { parsePlayerRef } from './playerRef'
+import { knownPlayersWhere, type KnownPlayer } from '@/lib/player-search/matchKnownPlayers'
 import { teamCodesForQuery } from './finderGuide'
 import { playerRef } from './playerRef'
 export { playerRef, parsePlayerRef } from './playerRef'
@@ -523,6 +524,11 @@ export async function suggestCatalog(
      */
     preferIds?: readonly string[]
     sport?: string | null
+    /**
+     * The sport's best players with a name like this (lib/player-search/knownPlayers.ts), read before all. Roster
+     * counts know only Sleeper's sports, so without them "hughes" in hockey began at Bear Hughes.
+     */
+    known?: readonly KnownPlayer[]
   } = {},
 ): Promise<PlayerMatch[]> {
   const q = query.trim()
@@ -580,7 +586,9 @@ export async function suggestCatalog(
    * makes it the rare case rather than the common one.
    */
   const preferIds = opts.preferIds ?? []
+  const known = opts.known ?? []
   const passes: Array<{ where: Record<string, unknown>; take: number }> = [
+    ...(known.length > 0 ? [{ where: knownPlayersWhere(known), take: 60 }] : []),
     ...(preferIds.length > 0 ? [{ where: { ...prefix, sleeperId: { in: [...preferIds] } }, take: 200 }] : []),
     { where: { ...prefix, team: { not: null } }, take: 200 },
     { where: { ...prefix, team: null }, take: 60 },

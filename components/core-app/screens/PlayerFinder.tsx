@@ -83,12 +83,12 @@ import { LeaguePicker } from '@/components/core-app/player-finder/LeaguePicker'
 import { LeagueCalls } from '@/components/core-app/player-finder/LeagueCalls'
 import { LeagueStrip } from '@/components/core-app/player-finder/LeagueStrip'
 import { FollowButton } from '@/components/core-app/player-finder/FollowButton'
-import { LeagueActionCards } from '@/components/core-app/player-finder/LeagueActionCards'
+import { ActionButton, LeagueActionCards, Say } from '@/components/core-app/player-finder/LeagueActionCards'
 import { PhoneFold } from '@/components/core-app/player-finder/PhoneFold'
 import { PhoneSearchDock } from '@/components/core-app/player-finder/PhoneSearchDock'
 import { MatchPositionFilter, matchPositions } from '@/components/core-app/player-finder/MatchPositionFilter'
 import { redraftCorePosTone } from '@/lib/core-app/redraftCoreMyTeam'
-import { buildLeagueCards } from '@/lib/core-app/leagueActions'
+import { buildLeagueCards, cardForYours, needOf, type LeagueActionCard, type LeagueCardAdvice } from '@/lib/core-app/leagueActions'
 import { leagueCardAdvice, lineupStanding, lineupTone } from '@/lib/core-app/leagueCardAdvice'
 import { NOT_PLAYING_REASON, withoutHisPoints } from '@/lib/core-app/notPlaying'
 import { playerPageMessages } from '@/lib/i18n/player-page-copy'
@@ -410,21 +410,25 @@ function listPlatforms(platforms: string[], language: string): string {
   return platformListText([...new Set(platforms.map(platformLabel))], language)
 }
 
-function slotTone(slot: string, move: PlayerMove | undefined): 'good' | 'warn' | 'bad' | 'none' {
-  if (slot === 'STARTER') return 'good'
-  if (slot === 'IR SLOT') return 'warn'
-  if (slot === 'BENCH' || slot === 'TAXI') return move ? 'bad' : 'none'
-  return 'none'
+/** Green is for a lineup that is right, so a starter who should come out is not green. */
+function slotTone(r: LeagueRow): 'good' | 'warn' | 'bad' | 'none' {
+  const tone = rowTone(r)
+  if (tone === 'bad' || tone === 'warn') return tone
+  if (r.slot.slot === 'STARTER') return 'good'
+  return r.slot.slot === 'IR SLOT' ? 'warn' : 'none'
 }
 
 /**
  * One row of "Every platform, every league": the league slot joined to its
- * impact row (league-scored points) and to the move that fixes it, if any.
+ * impact row (league-scored points) and, in a league of yours, to the phone's card for it.
+ *
+ * 🛑 THE CARD IS WHERE THE ROW'S ADVICE COMES FROM. Until 2027-01-01 the row worked out its own, and had no answer
+ * for a starter who should come out: a man ruled out read "Nothing to do" on a laptop while the phone said to bench him.
  */
 type LeagueRow = {
   slot: LeagueSlot
   impact: LeagueImpact | undefined
-  move: PlayerMove | undefined
+  card: LeagueActionCard | null
   held: boolean
 }
 
@@ -454,39 +458,43 @@ function EveryLeagueFold({ summary, toggleLabel, children }: { summary: string |
 }
 
 function rowTone(r: LeagueRow): 'bad' | 'warn' | 'none' | 'good' | 'other' {
-  if (!r.slot.isYours) return 'other'
-  if (r.move) return r.move.tone === 'good' ? 'none' : r.move.tone
+  if (!r.card) return 'other'
+  const need = needOf(r.card)
+  if (need === 'change') return r.card.say?.kind === 'offIr' ? 'warn' : 'bad'
+  if (need === 'check') return 'warn'
   return r.slot.slot === 'STARTER' ? 'good' : 'none'
 }
 
+/** Advice with something to add under the league's name. "Nothing to do" in the last column says the rest. */
+function rowSays(card: LeagueActionCard): boolean {
+  const kind = card.say?.kind
+  return needOf(card) !== 'settled' || kind === 'started' || kind === 'locked' || kind === 'partnerStarted'
+}
+
 function rowAction(r: LeagueRow, last: string, t: FinderCopy, language: string): ReactNode {
-  if (!r.slot.isYours) {
+  if (!r.card) {
     return (
       <Link href={`/core/trades?league=${encodeURIComponent(r.slot.leagueId)}`} className="af-pf-link">
         {t.tradeFor(last)}
       </Link>
     )
   }
-  if (r.move && r.move.tone !== 'good' && r.move.link) {
-    return r.move.link.external ? (
-      <a className="af-pf-link" href={r.move.link.href} target="_blank" rel="noopener noreferrer">
-        {t.whereToFix}
-      </a>
-    ) : (
-      <Link className="af-pf-link" href={r.move.link.href}>
-        {t.whereToFix}
-      </Link>
-    )
-  }
-  if (r.slot.slot === 'STARTER') return <span className="af-pf-nothing">{t.nothingToDo}</span>
-  if (r.impact?.startOver && r.impact.startOver.delta <= 0) {
-    return (
-      <span className="af-pf-nothing" title={t.projectsHigher(r.impact.startOver.name)}>
+  const need = needOf(r.card)
+  if (r.card.say?.kind === 'stayIr') return <span className="af-pf-nothing">{t.onIr}</span>
+  if (need === 'settled') {
+    const over = r.card.say?.kind === 'stayBench' ? r.impact?.startOver : null
+    return over && over.delta <= 0 ? (
+      <span className="af-pf-nothing" title={t.projectsHigher(over.name)}>
         {t.benchIsRight}
       </span>
+    ) : (
+      <span className="af-pf-nothing">{t.nothingToDo}</span>
     )
   }
-  if (r.slot.slot === 'IR SLOT') return <span className="af-pf-nothing">{t.onIr}</span>
+  // The phone's button. Filled only when we recommend the change.
+  if (r.card.primary) return <ActionButton a={r.card.primary} last={last} className={need === 'change' ? 'af-btn af-pf-row-go' : 'af-pf-link'} />
+  // No screen to open. In a league that needs something, the line under its name says what.
+  if (need !== 'unknown') return null
   return (
     <span className="af-pf-nothing" title={r.impact && !r.impact.afPoints.available ? reasonText(r.impact.afPoints.reason, language) : undefined}>
       {t.noCall}
@@ -673,8 +681,8 @@ export function PlayerFinder({
     : []
   // Off IR only when he can play now, which is what his league card says too.
   const moves = composedMoves.filter((m) => m.parts?.kind !== 'ir' || (gameState === null && playTone !== 'bad'))
-  const moveByLeague = new Map<string, PlayerMove>()
-  for (const m of moves) if (m.tone !== 'good' && !moveByLeague.has(m.leagueId)) moveByLeague.set(m.leagueId, m)
+  // What to do about him in each of your leagues: the phone's cards, the table and the boxes below all read this.
+  const adviceByLeague = detail && signedIn ? leagueCardAdvice({ detail, standing, gameState, locked: depthLocked, nowIso }) : new Map<string, LeagueCardAdvice>()
   const readyBase = detail ? readiness(injuryStatus, detail.injury.available) : null
   // Basketball, hockey and baseball: the loader sends his games by date (finderNextGames.ts), and football's week, lock and inactive list do not apply.
   const byDate = Boolean(detail?.nextGames)
@@ -691,7 +699,7 @@ export function PlayerFinder({
     .map((slot) => ({
       slot,
       impact: impactById.get(slot.leagueId),
-      move: moveByLeague.get(slot.leagueId),
+      card: slot.isYours ? cardForYours(slot, adviceByLeague.get(slot.leagueId)) : null,
       held: slot.leagueId === selectedLeagueId,
     }))
     /*
@@ -705,6 +713,9 @@ export function PlayerFinder({
     })
 
   const yoursCount = leagueRows.filter((r) => r.slot.isYours).length
+  const yourCards = leagueRows.flatMap((r) => (r.card ? [r.card] : []))
+  // "He is where he should be in every league" is said only when we know it of every league.
+  const allSettled = yourCards.every((c) => needOf(c) === 'settled')
   /*
    * Guap, 2026-10-08: "I only need the few leagues I have him on my roster." A 65-league manager
    * read 4 rows of his and 52 of other people's. Yours (and the held league) always show; the rest
@@ -722,7 +733,7 @@ export function PlayerFinder({
   const leagueCards =
     detail && signedIn && !leagueMode && detail.leagues.available
       ? buildLeagueCards(shownRows.map((r) => r.slot), freeAgentBids?.rows ?? [], {
-          advice: leagueCardAdvice({ detail, standing, gameState, locked: depthLocked, nowIso }),
+          advice: adviceByLeague,
           notExpected: standing === 'doubtful' ? 'doubtful' : playTone === 'bad' ? 'ruledOut' : null,
         })
       : []
@@ -1425,9 +1436,12 @@ export function PlayerFinder({
                                   <BoardValue key={detailRef} values={boardValues} leagueId={l.leagueId} inline />
                                 ) : null}
                               </span>
+                              {r.card && rowSays(r.card) ? (
+                                <Say card={r.card} isTeam={isTeamDefense(detail.player.sport, detail.player.position)} className="af-pf-row-say" />
+                              ) : null}
                             </td>
                             <td className="af-pf-col-slot">
-                              <span className="af-chip af-num af-pf-slot" data-tone={slotTone(l.slot, r.move)}>
+                              <span className="af-chip af-num af-pf-slot" data-tone={slotTone(r)}>
                                 {slotText(r.impact?.exactSlot ?? l.slot, language)}
                               </span>
                               {r.impact && !r.impact.slotConfirmed ? (
@@ -1772,7 +1786,8 @@ export function PlayerFinder({
             ) : null}
 
             {/* ── Recommended moves ─────────────────────────────────── */}
-            {signedIn ? (
+            {/* With no move to list, this box only says everything is in order. It is left out when that is not so. */}
+            {signedIn && (moves.length > 0 || allSettled || depthLocked || impactRows.length === 0) ? (
               <div className="af-pf-d-only">
                 <CoreDepthGate access={depthAccess} what={lockSubjectText('Recommended moves', language)} lang={language}>
                   <RecommendedMoves
@@ -1869,6 +1884,8 @@ export function PlayerFinder({
               impact={impactRows}
               moves={moves}
               scope={leagueMode ? 'league' : 'all'}
+              cards={yourCards}
+              isTeam={isTeamDefense(detail.player.sport, detail.player.position)}
             />
           ) : null}
           {/*

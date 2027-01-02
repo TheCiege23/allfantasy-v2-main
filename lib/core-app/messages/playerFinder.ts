@@ -101,6 +101,7 @@ export const playerFinderMessages = defineMessages({
       `He is misplaced in ${fixes} of ${n} ${n === 1 ? 'league' : 'leagues'}. ${fixes === 1 ? 'One fix' : `${fixes} fixes`}${
         delta != null ? ` for ${delta}` : ''
       }.`,
+    verdictChange: (changes: number, n: number) => `Your lineup needs a change in ${changes} of ${n} ${n === 1 ? 'league' : 'leagues'}.`,
     verdictAllStarting: (starting: number) => `He is in your lineup in all ${starting} ${starting === 1 ? 'league' : 'leagues'} you roster him.`,
     verdictBenchRight: (benched: number, n: number) =>
       `He is on your bench in ${benched} of ${n} ${n === 1 ? 'league' : 'leagues'}, and that is the right call under each league's scoring.`,
@@ -148,9 +149,11 @@ export const playerFinderMessages = defineMessages({
     triageStartingIn: (count: number) => ` · starting in ${count} ${count === 1 ? 'league' : 'leagues'}`,
     triageBenchBeforeLock: 'bench him before your leagues lock',
     triageNoKickoff: 'no kickoff to count down to',
+    /** The sports that play by date: NBA, NHL, MLB and college basketball. */
+    triageNoNextGame: 'no next game on file',
     triageFootLabel: 'How this list works',
     triageFoot:
-      'Flagged means the injury feed reads Questionable, Doubtful or Out, or his club is not playing this week — a bye when the slate has the shape of one, otherwise a gap in the schedule we hold. Best-ball leagues are left out: the platform picks those lineups itself. Locks are his own kickoff; a league that locks every lineup at the first game locks earlier. A ✓ means you opened that lineup here — we cannot see the change you make on the platform until its roster refreshes.',
+      'Flagged means the injury feed reads Questionable, Doubtful or Out, or his club is not playing this week — a bye when the slate has the shape of one, otherwise a gap in the schedule we hold. Best-ball leagues are left out: the platform picks those lineups itself. Locks are the start of his own game; a league that locks every lineup at the first game locks earlier. A ✓ means you opened that lineup here — we cannot see the change you make on the platform until its roster refreshes.',
 
     // SwapCandidates
     swapsTitle: 'Swap candidates on your bench',
@@ -226,6 +229,7 @@ export const playerFinderMessages = defineMessages({
     verdictLeagueBench: 'Aquí está en tu banca.',
     verdictMisplaced: (fixes, n, delta) =>
       `Está mal ubicado en ${fixes} de ${n} ${n === 1 ? 'liga' : 'ligas'}. ${fixes === 1 ? 'Una corrección' : `${fixes} correcciones`}${delta != null ? ` por ${delta}` : ''}.`,
+    verdictChange: (changes, n) => `Tu alineación necesita un cambio en ${changes} de ${n} ${n === 1 ? 'liga' : 'ligas'}.`,
     verdictAllStarting: (starting) => `Está en tu alineación en ${starting === 1 ? 'la única liga' : `las ${starting} ligas`} donde lo tienes.`,
     verdictBenchRight: (benched, n) =>
       `Está en tu banca en ${benched} de ${n} ${n === 1 ? 'liga' : 'ligas'}, y es lo correcto con la puntuación de cada liga.`,
@@ -271,6 +275,7 @@ export const playerFinderMessages = defineMessages({
     triageStartingIn: (count) => ` · titular en ${count} ${count === 1 ? 'liga' : 'ligas'}`,
     triageBenchBeforeLock: 'siéntalo antes de que tus ligas se bloqueen',
     triageNoKickoff: 'sin hora de inicio para la cuenta regresiva',
+    triageNoNextGame: 'sin próximo partido registrado',
     triageFootLabel: 'Cómo funciona esta lista',
     triageFoot:
       'Señalado significa que el reporte de lesiones dice Dudoso, Poco probable o Fuera, o que su equipo no juega esta semana: un descanso cuando la jornada tiene esa forma, y si no, un hueco en el calendario que tenemos. Las ligas best ball quedan fuera: la plataforma arma esas alineaciones sola. Cada bloqueo es el inicio de su propio partido; una liga que bloquea todas las alineaciones en el primer partido se bloquea antes. Un ✓ significa que abriste esa alineación aquí: no vemos el cambio que hagas en la plataforma hasta que se actualice su plantel.',

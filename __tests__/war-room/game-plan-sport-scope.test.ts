@@ -38,10 +38,10 @@ vi.mock('@/lib/prisma', () => ({
     guillotineElimination: { findMany: mockEliminationFindMany },
   },
 }))
-vi.mock('@/lib/core-app/sportsWeek', () => ({
-  resolveSportsWeek: vi.fn(async () => ({ season: 2026, week: 3, seasonType: 'regular' })),
-}))
+const mockWeek = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/core-app/sportsWeek', () => ({ resolveSportsWeek: mockWeek }))
 
+import { clearFinderNextGamesCache } from '@/lib/core-app/finderNextGamesLoad'
 import { loadGameDayTriage } from '@/lib/core-app/gameDayTriageLoader'
 
 const USER = 'me'
@@ -97,14 +97,25 @@ function wire(leagues: Fixture[]) {
       .map((n) => ({ playerName: n, team: null, status: 'Out', description: 'Ankle', date: new Date('2026-09-25T20:00:00.000Z'), fetchedAt: new Date(NOW) })),
   )
   // An NFL slate that ALSO names LAC and MIA — the abbreviations an NBA club shares with an NFL one.
-  mockGameFindMany.mockResolvedValue([
-    { homeTeam: 'NYG', awayTeam: 'DAL', startTime: new Date(KICKOFF), seasonType: 'regular', venue: null },
-    { homeTeam: 'LAC', awayTeam: 'MIA', startTime: new Date('2026-09-27T20:05:00.000Z'), seasonType: 'regular', venue: null },
-  ])
+  mockGameFindMany.mockImplementation(async ({ where }: { where: { sport: string } }) =>
+    where.sport === 'NFL'
+      ? [
+          { homeTeam: 'NYG', awayTeam: 'DAL', startTime: new Date(KICKOFF), seasonType: 'regular', venue: null },
+          { homeTeam: 'LAC', awayTeam: 'MIA', startTime: new Date('2026-09-27T20:05:00.000Z'), seasonType: 'regular', venue: null },
+        ]
+      : hoopsSlate,
+  )
 }
+
+/** Basketball's own games, when a test puts some on file. */
+let hoopsSlate: Array<Record<string, unknown>> = []
+const hoops = (startTime: string, status = 'scheduled') => ({ homeTeam: 'Los Angeles Clippers', awayTeam: 'Miami Heat', startTime: new Date(startTime), status, source: 'rolling_insights', fetchedAt: new Date(NOW), season: 2026 })
 
 beforeEach(() => {
   vi.clearAllMocks()
+  clearFinderNextGamesCache()
+  hoopsSlate = []
+  mockWeek.mockResolvedValue({ season: 2026, week: 3, seasonType: 'regular' })
   mockIdentityFindMany.mockResolvedValue([])
   mockChoppedFindMany.mockResolvedValue([])
   mockEliminationFindMany.mockResolvedValue([])
@@ -138,8 +149,62 @@ describe('loadGameDayTriage — each league read in its own sport', () => {
     // LAC is on the NFL slate above; the Clippers must not inherit the Chargers' kickoff.
     expect(nba.kickoff).toBeNull()
     expect(nba.noGame).toBe(false)
-    // The schedule is only read for the sport whose clubs it can fold.
-    expect(mockGameFindMany.mock.calls.map(([a]) => a.where.sport)).toEqual(['NFL'])
+    // Each sport's games are its own: the week's kickoffs for football, the next game by date for basketball.
+    expect(mockGameFindMany.mock.calls.map(([a]) => a.where.sport).sort()).toEqual(['NBA', 'NFL'])
+  })
+
+  /*
+   * 2027-01-01: every flagged starter in basketball, hockey and baseball read "no kickoff to count down to", and
+   * the list was headed "week 0", the number those feeds store on every game.
+   */
+  it('🛑 an NBA starter’s lock is his club’s next game, and the soonest one still comes first', async () => {
+    wire([
+      { id: 'HOOPS', sport: 'NBA', starters: ['500'] },
+      { id: 'FOOT', sport: 'NFL', starters: ['1001'] },
+    ])
+    hoopsSlate = [hoops('2026-09-27T16:10:00.000Z'), hoops('2026-09-29T23:30:00.000Z')]
+    const out = await loadGameDayTriage(USER, ['HOOPS', 'FOOT'], NOW)
+    if (!out.available) throw new Error(out.reason)
+    expect(out.data.rows.map((r) => [r.player.name, r.kickoff])).toEqual([
+      ['Hoop Star', '2026-09-27T16:10:00.000Z'],
+      ['Gridiron Hurt', KICKOFF],
+    ])
+  })
+
+  it('🛑 a game being played now locks him, so he goes last', async () => {
+    wire([
+      { id: 'HOOPS', sport: 'NBA', starters: ['500'] },
+      { id: 'FOOT', sport: 'NFL', starters: ['1001'] },
+    ])
+    hoopsSlate = [hoops('2026-09-27T14:40:00.000Z', 'in progress'), hoops('2026-09-29T23:30:00.000Z')]
+    const out = await loadGameDayTriage(USER, ['HOOPS', 'FOOT'], NOW)
+    if (!out.available) throw new Error(out.reason)
+    expect(out.data.rows.map((r) => [r.player.name, r.kickoff])).toEqual([
+      ['Gridiron Hurt', KICKOFF],
+      ['Hoop Star', '2026-09-27T14:40:00.000Z'],
+    ])
+  })
+
+  it('a game more than six days off is not shown as a bare weekday', async () => {
+    wire([{ id: 'HOOPS', sport: 'NBA', starters: ['500'] }])
+    hoopsSlate = [hoops('2026-10-06T23:30:00.000Z')]
+    const out = await loadGameDayTriage(USER, ['HOOPS'], NOW)
+    if (!out.available) throw new Error(out.reason)
+    expect(out.data.rows[0]!.kickoff).toBeNull()
+  })
+
+  it('🛑 a sport with no week number has no week in the header; football’s still shows beside it', async () => {
+    mockWeek.mockImplementation(async (sport: string) => ({ season: 2026, week: sport === 'NFL' ? 3 : 0, seasonType: 'regular' }))
+    wire([
+      { id: 'HOOPS', sport: 'NBA', starters: ['500'] },
+      { id: 'FOOT', sport: 'NFL', starters: ['1001'] },
+    ])
+    const hoopsOnly = await loadGameDayTriage(USER, ['HOOPS'], NOW)
+    if (!hoopsOnly.available) throw new Error(hoopsOnly.reason)
+    expect(hoopsOnly.data.week).toBeNull()
+    const both = await loadGameDayTriage(USER, ['HOOPS', 'FOOT'], NOW)
+    if (!both.available) throw new Error(both.reason)
+    expect(both.data.week).toEqual({ season: 2026, week: 3 })
   })
 
   it('resolves a Sleeper id shared by two sports to each league’s own player', async () => {

@@ -3,6 +3,8 @@
 import type { LeagueImpact } from '@/lib/core-app/playerImpact'
 import { availableImportPlatformsPhrase } from '@/lib/league-import/provider-ui-config'
 import { fixesTotal, formatDelta, type PlayerMove } from '@/lib/core-app/playerMoves'
+import { needOf, type LeagueActionCard } from '@/lib/core-app/leagueActions'
+import { sayText } from '@/components/core-app/player-finder/LeagueActionCards'
 import { slotText } from '@/lib/core-app/playerMovesCopy'
 import { playerFinderMessages } from '@/lib/core-app/messages/playerFinder'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -46,12 +48,21 @@ export function PlayerVerdict({
   playerName,
   impact,
   moves,
+  cards = [],
+  isTeam = false,
   scope = 'all',
 }: {
   playerName: string
   impact: LeagueImpact[]
   /** The composed moves for this player; the league-scored ones drive the headline. */
   moves: PlayerMove[]
+  /**
+   * Your leagues' cards. The moves only ever put him IN, so a starter who is ruled out read "He starts here.
+   * Nothing to do." until 2027-01-01.
+   */
+  cards?: LeagueActionCard[]
+  /** A team defense, which the advice calls "them". */
+  isTeam?: boolean
   /**
    * 'league' when the screen is filtered to one league (Guap, 2026-09-02):
    * the headline then names the one move rather than counting leagues.
@@ -81,8 +92,16 @@ export function PlayerVerdict({
   const best = pricedBenched[0] ?? null
 
   const delta = total != null ? formatDelta(total) : null
+  const starts = cards.filter((c) => c.state === 'start')
+  const changes = cards.filter((c) => needOf(c) === 'change').length
+  const needIn = new Map(cards.map((c) => [c.leagueId, needOf(c)]))
+  const here = starts.length === 1 && needOf(starts[0]!) !== 'settled' ? sayText(starts[0]!, isTeam, language) : null
   let headline: string
-  if (scope === 'league') {
+  if (scope === 'league' && fixes.length === 0 && here) {
+    headline = here
+  } else if (scope === 'all' && starts.some((c) => needOf(c) === 'change')) {
+    headline = m.verdictChange(changes, n)
+  } else if (scope === 'league') {
     // One league: say the move, not the count.
     if (fixes.length > 0) {
       headline = m.verdictLeagueFix(fixes[0], delta)
@@ -156,7 +175,7 @@ export function PlayerVerdict({
       */}
       <ul className="af-pf-verdict-list">
         {impact.map((i) => (
-          <li key={i.leagueId} className="af-pf-verdict-row" data-starting={i.isStarting}>
+          <li key={i.leagueId} className="af-pf-verdict-row" data-starting={i.isStarting} data-need={needIn.get(i.leagueId)}>
             <span className="af-pf-verdict-league">{i.leagueName}</span>
             <span className="af-pf-verdict-slot af-num">{slotText(i.exactSlot ?? i.slot, language)}</span>
             <span className="af-pf-verdict-pts af-num">

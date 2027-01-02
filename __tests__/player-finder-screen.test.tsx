@@ -410,19 +410,23 @@ describe('Player Finder — core view', () => {
     const rows = screen.getAllByRole('row').slice(1)
     const dragons = rows.find((r) => within(r).queryByText('Dynasty Dragons'))!
     expect(dragons).toHaveAttribute('data-tone', 'bad')
-    expect(within(dragons).getByRole('link', { name: /Where to fix it/ })).toHaveAttribute(
+    // The phone card's own words and button (2027-01-01): the row used to say only "Where to fix it".
+    expect(within(dragons).getByText(/^Start him over Jake Ferguson\./)).toHaveClass('af-pf-row-say')
+    expect(within(dragons).getByRole('link', { name: 'Start Kincaid in Sleeper' })).toHaveAttribute(
       'href',
       'https://sleeper.com/leagues/123456/team',
     )
     expect(within(dragons).getByText('15.4')).toBeInTheDocument()
   })
 
-  it('a starter is "nothing to do", and the rows are ordered by what needs you', () => {
+  it('the rows are ordered by what needs you, and a starter we cannot compare is not called settled', () => {
     renderCore()
     const rows = screen.getAllByRole('row').slice(1)
     const names = rows.map((r) => within(r).getByRole('link', { name: /Warriors|Dragons|Elites|Gang/ }).textContent)
     expect(names).toEqual(['Dynasty Dragons', 'End Zone Elites', 'Waiver Warriors', 'Gridiron Gang'])
-    expect(within(rows[2]).getByText('Nothing to do')).toBeInTheDocument()
+    // No bench on file for this league: "Nothing to do" would be a claim we cannot back.
+    expect(within(rows[2]).queryByText('Nothing to do')).toBeNull()
+    expect(within(rows[2]).getByText('We can’t compare your bench in this league yet.')).toBeInTheDocument()
   })
 
   it('composes the three move cards in order and prices the verdict from the league-scored two', () => {
@@ -1055,15 +1059,17 @@ describe('Player Finder — player depth paywall', () => {
     expect(within(side).getByRole('region', { name: 'The verdict, bench swaps and trade windows — AF Pro' })).toBeInTheDocument()
   })
 
-  it('locked: the free "in your leagues" table stays — every row, and the fix link for a benched starter', () => {
+  it('locked: the free "in your leagues" table stays — every row, a way to his lineup, and no word on who to swap', () => {
     renderCore({ detail: WITHHELD, depthAccess: LOCKED })
     const rows = screen.getAllByRole('row').slice(1)
     expect(rows).toHaveLength(4)
     const dragons = rows.find((r) => within(r).queryByText('Dynasty Dragons'))!
-    expect(within(dragons).getByRole('link', { name: /Where to fix it/ })).toHaveAttribute(
+    expect(within(dragons).getByText('He projects higher than one of your starters.')).toBeInTheDocument()
+    expect(within(dragons).getByRole('link', { name: 'Start Kincaid in Sleeper' })).toHaveAttribute(
       'href',
       'https://sleeper.com/leagues/123456/team',
     )
+    expect(within(dragons).queryByText(/Ferguson/)).toBeNull()
   })
 
   it('locked, in a league where someone else has him: the trade view is a lock, the ownership card is not', () => {

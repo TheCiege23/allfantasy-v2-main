@@ -1,6 +1,8 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { findKnownPlayers } from '@/lib/player-search/knownPlayers'
+import { knownPlaceOf } from '@/lib/player-search/matchKnownPlayers'
 import { suggestCatalog, type PlayerMatch } from './playerFinder'
 import { normalizePosition } from './positionNormalization'
 import { rosterIdCoverage, sampleRosterIds } from './rosterIdCoverage'
@@ -19,7 +21,8 @@ import { finderIdentityKey, identitiesForFinderPlayers, rosterIdForFinderPlayer,
  *          FIRST from the catalog (suggestCatalog) and outranks one that
  *          merely contains it; within that, a player who is in one of your
  *          leagues — on your roster or someone else's — outranks a stranger;
- *          within that, more of your rosters first, then the name.
+ *          within that, more of your rosters first, then his sport's best
+ *          players by season projection, then the name.
  *   CHIP   "yours in Dynasty Dragons", "@tashaR has him in Gridiron Gang",
  *          "free in 4 leagues" — read from the same roster index the page
  *          builds for the detail, not from a projection or a cached count.
@@ -55,6 +58,8 @@ export type PlayerSuggestion = PlayerMatch & {
    * viewer's connected leagues whose provider ids could be verified.
    */
   rostered: number
+  /** His place among his sport's best players with a name like this, from 0. Absent for everyone else. */
+  known?: number
 }
 
 const COUNTS_TTL_MS = 10 * 60_000
@@ -348,6 +353,7 @@ export function rankSuggestions(rows: PlayerSuggestion[]): PlayerSuggestion[] {
       tier(a) - tier(b) ||
       (b.presence?.yours.length ?? 0) - (a.presence?.yours.length ?? 0) ||
       b.rostered - a.rostered ||
+      (a.known ?? 1e9) - (b.known ?? 1e9) ||
       active(a) - active(b) ||
       nfl(a) - nfl(b) ||
       a.name.localeCompare(b.name),
@@ -413,8 +419,9 @@ export async function suggestPlayers(args: {
   const preferIds = [...new Set([...counts.keys()]
     .filter((key) => !args.sport || key.startsWith(`${args.sport}:`))
     .map((key) => key.slice(key.indexOf(':') + 1)))]
+  const known = await findKnownPlayers(q, args.sport ?? null, limit).catch(() => [])
   const [matches, index] = await Promise.all([
-    suggestCatalog(q, limit * 3, { preferIds, ...(args.sport ? { sport: args.sport } : {}) }),
+    suggestCatalog(q, limit * 3, { preferIds, known, ...(args.sport ? { sport: args.sport } : {}) }),
     args.userId ? getRosterIndex(args.userId, args.loadLeagueIds) : Promise.resolve(null),
   ])
   const identities = index
@@ -424,8 +431,10 @@ export async function suggestPlayers(args: {
     const presence = !index ? null : m.sport === 'NFL'
       ? presenceOf(m.sleeperId, index, m.sport)
       : presenceOfProviderPlayer(m, index, identities.get(finderIdentityKey(m)) ?? null)
+    const place = knownPlaceOf(known, m)
     return {
       ...m,
+      ...(place >= 0 ? { known: place } : {}),
       prefix: isPrefixMatch(q, m.name),
       presence,
       rostered: m.sleeperId ? (counts.get(`${m.sport}:${m.sleeperId}`) ?? 0) :

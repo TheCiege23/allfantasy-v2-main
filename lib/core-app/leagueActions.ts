@@ -160,6 +160,27 @@ function withAdvice(card: LeagueActionCard, row: LeagueCardAdvice | undefined): 
   return { ...said, primary: { ...card.primary, kind: verb }, more: verb === 'bench' ? [card.primary, ...card.more] : card.more }
 }
 
+/** One of your leagues with its advice: the phone's card, and the same league's row in the laptop table. */
+export function cardForYours(slot: LeagueSlot, advice: LeagueCardAdvice | undefined): LeagueActionCard {
+  return withAdvice(cardForSlot(slot), advice)
+}
+
+/** Advice that leaves the lineup as it is. */
+const SETTLED: ReadonlySet<string> = new Set<LeagueAdvice['kind']>(['keep', 'stayBench', 'stayIr', 'started', 'locked', 'partnerStarted', 'taxi'])
+
+/**
+ * What a league of yours asks of you. `change`: do something now. `check`: he may not play, look again before his
+ * game. `settled`: nothing to do. `unknown`: we have no answer, which is not the same as nothing to do.
+ */
+export function needOf(card: LeagueActionCard): 'change' | 'check' | 'settled' | 'unknown' {
+  // Best ball has no lineup to set.
+  if (card.bestBall) return 'settled'
+  if (card.filled) return 'change'
+  const kind = card.say?.kind
+  if (kind === 'keepReady' || kind === 'keepAlone') return 'check'
+  return kind && SETTLED.has(kind) ? 'settled' : 'unknown'
+}
+
 /** A league where nobody has him — the claim. Adding a man who is not expected to play is possible, not advised. */
 export function cardForFree(row: FreeAgentBidRow, notExpected: NotExpected = null): LeagueActionCard {
   return {
@@ -192,7 +213,7 @@ export function buildLeagueCards(
 ): LeagueActionCard[] {
   const held = new Set(slots.map((s) => s.leagueId))
   return [
-    ...slots.map((s) => withAdvice(cardForSlot(s), known.advice.get(s.leagueId))),
+    ...slots.map((s) => cardForYours(s, known.advice.get(s.leagueId))),
     ...free.filter((f) => !held.has(f.leagueId)).map((f) => cardForFree(f, known.notExpected)),
   ].sort((a, b) => rank(a) - rank(b) || ORDER[a.state] - ORDER[b.state])
 }

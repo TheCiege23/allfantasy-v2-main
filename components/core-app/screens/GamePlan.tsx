@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import type { GameDayTriage, SkippedLeague, SkipReason, TriageLeague, TriageRow } from '@/lib/core-app/gameDayTriage'
 import { SKIP_REASON_ORDER, splitRosterAges } from '@/lib/core-app/gameDayTriage'
 import { lockState } from '@/lib/core-app/lineupLock'
+import { isDatedGamesSport } from '@/lib/core-app/datedSports'
 import { lineupLink, platformLabel } from '@/lib/core-app/platformLinks'
 import { playerRef } from '@/lib/core-app/playerRef'
 import { RefreshLineups } from '@/components/core-app/player-finder/RefreshLineups'
@@ -97,7 +98,7 @@ function useGpCopy() {
 }
 
 /** Live countdown to a kickoff, re-derived each minute. */
-function Lock({ kickoff, nowIso }: { kickoff: string; nowIso: string }) {
+function Lock({ kickoff, nowIso, byDate = false }: { kickoff: string; nowIso: string; byDate?: boolean }) {
   /*
    * ⚠ SEEDED FROM THE SERVER'S INSTANT, NOT `Date.now()`. Seeding from the
    * client would let the first paint disagree with the order the loader sorted
@@ -113,7 +114,8 @@ function Lock({ kickoff, nowIso }: { kickoff: string; nowIso: string }) {
   const s = lockState(kickoff, now)
   return (
     <span className="af-gp-lock af-num" data-state={s.state}>
-      {copy(s.label)}
+      {/* Nobody kicks off in basketball, hockey or baseball. */}
+      {copy(byDate ? s.label.replace('kicked off', 'started') : s.label)}
     </span>
   )
 }
@@ -238,7 +240,7 @@ function Summary({
           <dt>
             {m.firstLock} <TopicTip topic="lineupLock" />
           </dt>
-          <dd className="af-gp-stat-text">{firstKickoff ? <Lock kickoff={firstKickoff} nowIso={nowIso} /> : <span className="af-gp-lock">—</span>}</dd>
+          <dd className="af-gp-stat-text">{firstKickoff ? <Lock kickoff={firstKickoff} nowIso={nowIso} byDate={data.rows.some((r) => r.kickoff === firstKickoff && isDatedGamesSport(r.player.sport))} /> : <span className="af-gp-lock">—</span>}</dd>
         </div>
       </dl>
       {/*
@@ -330,6 +332,7 @@ function SkippedLeagues({ skipped }: { skipped: SkippedLeague[] }) {
 function Row({ row, nowIso, teamHref }: { teamHref?: string; row: TriageRow; nowIso: string }) {
   const { m, copy } = useGpCopy()
   const locked = row.kickoff ? lockState(row.kickoff, nowIso).state === 'locked' : false
+  const byDate = isDatedGamesSport(row.player.sport)
 
   return (
     <li>
@@ -382,10 +385,10 @@ function Row({ row, nowIso, teamHref }: { teamHref?: string; row: TriageRow; now
 
         <span className="af-gp-when">
           {row.kickoff ? (
-            <Lock kickoff={row.kickoff} nowIso={nowIso} />
+            <Lock kickoff={row.kickoff} nowIso={nowIso} byDate={byDate} />
           ) : (
             <span className="af-gp-lock af-num" data-state="none">
-              {m.noKickoff}
+              {byDate ? m.noNextGame : m.noKickoff}
             </span>
           )}
         </span>

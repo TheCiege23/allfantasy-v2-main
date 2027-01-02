@@ -88,6 +88,8 @@ export const coreTriageMessages = defineMessages({
     lockClockLocked: 'locked',
     /** `clock` is the localized kickoff clock; `rawClock` the lock state's own. */
     lockClockLockedTitle: (_clock: string, rawClock: string) => `Locked · kicked off ${rawClock}`,
+    /** Nobody kicks off in basketball, hockey or baseball. */
+    lockClockStartedTitle: (_clock: string, rawClock: string) => `Locked · started ${rawClock}`,
     lockClockLocksTitle: (_clock: string, rawClock: string) => `Lineup locks at his kickoff · ${rawClock}`,
 
     // DraftHistoryReview
@@ -173,6 +175,7 @@ export const coreTriageMessages = defineMessages({
 
     lockClockLocked: 'bloqueado',
     lockClockLockedTitle: (clock) => `Bloqueado · empezó ${clock}`,
+    lockClockStartedTitle: (clock) => `Bloqueado · empezó ${clock}`,
     lockClockLocksTitle: (clock) => `La alineación se bloquea en su inicio · ${clock}`,
 
     draftReviewVerified: (count) => `${count} selecciones verificadas. Revisa los registros restantes.`,
