@@ -2541,7 +2541,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
       : Promise.resolve(null)
 
   // Rendered above the matchup and the league home (league-first only; null everywhere else).
-  const chimmyMoves = await chimmyMovesRead
+  const chimmyMoves = await timer.time('chimmyMoves', chimmyMovesRead)
   const chimmyMovesCard = chimmyMoves ? (
     <ChimmyMovesCard
       data={chimmyMoves}
@@ -2586,12 +2586,12 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
 
   const leagueHome =
     activeKey === 'home' && selectedLeagueId
-      ? await getLeagueHomeData(
+      ? await timer.time('leagueHome', getLeagueHomeData(
           selectedLeagueId,
           userId,
           Number.isFinite(requestedWeek) ? requestedWeek : null,
           leagueCtx,
-        ).catch(() => null)
+        ).catch(() => null))
       : null
 
   /*
@@ -2609,14 +2609,14 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
       : null
 
   // The enforced trade deadline, as a countdown chip on the Overview. A failed read costs the chip only.
-  const homeTradeDeadline = leagueHome ? await homeTradeDeadlineRead : null
+  const homeTradeDeadline = leagueHome ? await timer.time('tradeDeadline', homeTradeDeadlineRead) : null
 
   /*
    * This week's lineups, projected — AF beside API — as two columns on the Overview's Power board.
    * Display only: the power rank is all-play over scored weeks and never reads AF. A failed read
    * costs the columns and nothing else.
    */
-  const homeLineups = activeKey === 'home' && leagueHome && leagueCtx ? await homeLineupsRead : null
+  const homeLineups = activeKey === 'home' && leagueHome && leagueCtx ? await timer.time('homeLineups', homeLineupsRead) : null
 
   // Player Finder searches and selects entirely through query params — no client
   // fetch and no new API route, which matters because the repo is at the route
@@ -2890,7 +2890,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
   const shareCard =
     activeKey === 'career' && careerView === 'share' && careerScreen ? toShareCard(careerScreen.data, language) : null
 
-  const corePaywall = await corePaywallRead
+  const corePaywall = await timer.time('paywall', corePaywallRead)
   /*
    * AF Intelligence (lib/core-app/afIntelligenceWithhold.ts): AF's own projection, its measured factors
    * and AF ADP leave the server only for AF Pro, AF Commissioner and AF Supreme. Applied to each screen's

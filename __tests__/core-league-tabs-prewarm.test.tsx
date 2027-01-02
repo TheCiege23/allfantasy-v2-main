@@ -2,6 +2,7 @@ import { render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  LANDED_PAUSE_MS,
   LeagueTabsPrewarm,
   PREWARM_KEYS,
   selectPrewarmTargets,
@@ -12,6 +13,7 @@ import {
   SPECULATION_SPACING_MS,
   type SpeculationGate,
 } from '@/components/core-app/speculationGate'
+import { resetScreenLoads, trackScreen } from '@/lib/core-app/screenLoads'
 
 /**
  * Prewarming My team and Matchup.
@@ -51,7 +53,8 @@ let gate: SpeculationGate
 
 beforeEach(() => {
   vi.useFakeTimers()
-  prefetch.mockClear()
+  prefetch.mockReset()
+  resetScreenLoads()
   installImmediateIdle()
   gate = createSpeculationGate()
 })
@@ -134,6 +137,59 @@ describe('LeagueTabsPrewarm', () => {
     expect(prefetch).toHaveBeenCalledTimes(1)
     vi.advanceTimersByTime(SPECULATION_SPACING_MS)
     expect(prefetch).toHaveBeenCalledTimes(2)
+  })
+
+  /*
+   * 🛑 THE FIXED 4 s IS NOT "LANDED" (2027-01-01). A league that took longer than that had My team built
+   * beside it, on the same server, while the manager was still looking at a skeleton.
+   */
+  it('🛑 waits for the screen to land, however long that takes', () => {
+    gate.noteNavigation()
+    const landed = trackScreen({ key: '/core?league=L1', whole: false })
+    render(<LeagueTabsPrewarm leagueId="L1" activeKey="standings" availableKeys={ALL} gate={gate} />)
+    vi.advanceTimersByTime(NAVIGATION_QUIET_MS * 3)
+    expect(prefetch, 'warmed beside a league that was still arriving').not.toHaveBeenCalled()
+
+    landed(null)
+    vi.advanceTimersByTime(LANDED_PAUSE_MS)
+    expect(prefetch).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(SPECULATION_SPACING_MS)
+    expect(prefetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('🛑 lets a rebuild that starts as the screen lands go first', () => {
+    const landed = trackScreen({ key: '/core?league=L1', whole: false })
+    render(<LeagueTabsPrewarm leagueId="L1" activeKey="standings" availableKeys={ALL} gate={gate} />)
+    landed(null)
+    vi.advanceTimersByTime(LANDED_PAUSE_MS - 1)
+    const rebuilt = trackScreen({ key: '/core?league=L1', whole: true })
+    vi.advanceTimersByTime(20_000)
+    expect(prefetch, 'the rebuild throws away what was warmed before it').not.toHaveBeenCalled()
+
+    rebuilt(null)
+    vi.advanceTimersByTime(LANDED_PAUSE_MS)
+    expect(prefetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('the second target waits for the first to finish', () => {
+    let finishMyTeam: (response: null) => unknown = () => null
+    prefetch.mockImplementationOnce((url: string) => { finishMyTeam = trackScreen({ key: url, whole: false }) })
+    render(<LeagueTabsPrewarm leagueId="L1" activeKey="standings" availableKeys={ALL} gate={gate} />)
+    vi.advanceTimersByTime(SPECULATION_SPACING_MS * 4)
+    expect(prefetch).toHaveBeenCalledTimes(1)
+
+    finishMyTeam(null)
+    vi.advanceTimersByTime(LANDED_PAUSE_MS)
+    expect(prefetch.mock.calls.map(([url]) => url)).toEqual(['/core/my-team?league=L1', '/core/matchup?league=L1'])
+  })
+
+  it('leaving while the screen is still arriving warms nothing', () => {
+    const landed = trackScreen({ key: '/core?league=L1', whole: false })
+    const view = render(<LeagueTabsPrewarm leagueId="L1" activeKey="standings" availableKeys={ALL} gate={gate} />)
+    view.unmount()
+    landed(null)
+    vi.advanceTimersByTime(60_000)
+    expect(prefetch).not.toHaveBeenCalled()
   })
 
   it('shares the gate: a rail warm a moment earlier delays the first target', () => {
