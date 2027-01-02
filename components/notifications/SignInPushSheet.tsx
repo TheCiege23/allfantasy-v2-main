@@ -14,7 +14,7 @@
  *
  * WHO NEVER SEES IT: signed-out visitors; anyone who already answered (granted or denied); a
  * browser that cannot push and is not an iPhone tab that could after "Add to Home Screen"; a
- * server without push keys; and the sign-in, sign-up and onboarding screens themselves.
+ * server without push keys; and the sign-in, sign-up, onboarding and league import screens themselves.
  *
  * MEASURED (2026-11-24): `push_ask_shown` / `push_ask_enabled` / `push_ask_dismissed` with
  * `placement: 'signin_sheet'` and the `mode` it asked in (web, app, homeScreen) — the same events and
