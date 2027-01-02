@@ -33,7 +33,7 @@ export async function narrate(leagueId: string, hook: StoryHook, s: StorylineSet
     const { validateHookRewrite } = await import('@/lib/league-story-creator/StoryFactGuard')
     const { hasProfanity } = await import('@/lib/chat-core/censorProfanity')
     const facts = hook.facts.map(({ key, value }) => ({ key, value }))
-    const text = await rewriteHookInTone({ text: hook.text, facts, language: s.language, tone: s.tone })
+    const text = await rewriteHookInTone({ text: hook.text, facts, language: s.language, tone: s.tone, leagueId, userId: gate.commissionerUserId })
     if (text && text.length <= 800 && !text.includes('@') && validateHookRewrite(text, facts, { hasProfanity }).passed) return text
   } catch { /* Keep the verified template when Chimmy is unavailable. */ }
   return hook.text

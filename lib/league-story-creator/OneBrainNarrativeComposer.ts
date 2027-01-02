@@ -280,8 +280,10 @@ export async function rewriteHookInTone(input: {
   facts: Array<{ key: string; value: string | number }>
   tone: HookTone
   language: "en" | "es"
+  leagueId: string
+  userId: string
 }): Promise<string | null> {
-  const systemPrompt = `You rewrite one fantasy football league chat line in a requested tone.
+  const systemPrompt = `You rewrite one fantasy sports league chat line in a requested tone.
 RULES:
 - Use ONLY the facts given. Keep every team name and player name exactly as written.
 - Do not add any number that is not in the facts. Do not change any number.
@@ -293,18 +295,29 @@ RULES:
   const userPrompt = `Tone: ${TONE_BRIEF[input.tone]}
 Facts (JSON): ${JSON.stringify(input.facts)}
 Original line: ${input.text}`
-  const res = await openaiChatJson({
+  const res = await routeTextCall({
     messages: [
       { role: "system", content: systemPrompt },
       { role: "user", content: userPrompt },
     ],
     temperature: input.tone === "neutral" ? 0.2 : 0.7,
     maxTokens: 220,
+    skipCache: true,
+    feature: "storyline_rewrite",
+    userId: input.userId,
+    leagueId: input.leagueId,
   })
-  if (!res.ok) return null
-  const json = parseJsonContentFromChatCompletion(res.json)
-  const text = json && typeof json === "object" && typeof (json as { text?: unknown }).text === "string" ? (json as { text: string }).text.trim() : ""
-  return text ? text.slice(0, 400) : null
+  if (!res.ok || res.truncated) return null
+  // Providers may fence the JSON. Refuse partial or non-JSON replies.
+  const body = res.text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1")
+  try {
+    const parsed: unknown = JSON.parse(body)
+    if (!parsed || typeof parsed !== "object" || !("text" in parsed) || typeof parsed.text !== "string") return null
+    const text = parsed.text.trim()
+    return text && text.length <= 400 && !text.includes("@") ? text : null
+  } catch {
+    return null
+  }
 }
 
 /* ─── Season recap: written from the recap's facts (lib/season-recap) ──────────────────────── */
