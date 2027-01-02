@@ -1,7 +1,7 @@
 import type { LineupCheck, LineupCheckItem } from './lineupCheck'
 import type { LineupPlayer, LineupSlot } from './myTeam'
 import { canStartIn } from './seatEligibility'
-import type { LineupOptimization, LineupOptimizerChange } from '@/lib/decision-os/lineup/bestLineup'
+import { canStillPlay, lineupPoints, type LineupOptimization, type LineupOptimizerChange, type OptimizerPlayer, type OptimizerSeat } from '@/lib/decision-os/lineup/bestLineup'
 
 /**
  * ONE list of what to change, for the whole of My team (2026-12-15).
@@ -41,8 +41,11 @@ export type LineupStep = {
 
 export type LineupPlan = {
   steps: LineupStep[]
-  /** Out, on bye or empty, and nobody on the bench covers it. */
-  holes: LineupCheckItem[]
+  /**
+   * Out, on bye or empty, with no step that fills it. `bench` names who could, when somebody can but we cannot say he
+   * is the best answer: he has no projection, or another starter's missing one leaves the whole lineup unsolved.
+   */
+  holes: Array<LineupCheckItem & { bench?: Array<{ name: string; projected: number | null }> }>
   /** Listed questionable and still starting in the plan: have a backup ready. */
   watch: LineupCheckItem[]
   /** True when every step sits inside the projections' margin and nobody is certain to score zero. */
@@ -54,10 +57,10 @@ export type LineupPlan = {
 const round1 = (n: number) => Math.round(n * 10) / 10
 const idOf = (id: string | null | undefined, name: string) => id ?? name
 
-function stepsFromChanges(
+export function stepsFromChanges(
   changes: readonly LineupOptimizerChange[],
-  starters: readonly LineupSlot[],
-  bench: readonly LineupPlayer[],
+  starters: readonly OptimizerSeat[],
+  bench: readonly OptimizerPlayer[],
   sport: string | null | undefined,
 ): LineupStep[] {
   const incoming = new Map(changes.map((c) => [idOf(c.inId, c.inName), c]))
@@ -105,7 +108,7 @@ function stepsFromChanges(
         // Between two seats with the same name there is nothing to do.
         moves: moves.filter((mv) => mv.fromSlot !== mv.toSlot),
         fills: last.outName ? null : fills,
-        gain: round1(first.inProjected - (last.outProjected ?? 0)),
+        gain: first.inProjected == null ? null : round1(first.inProjected - (last.outProjected ?? 0)),
       }
     })
 }
@@ -136,6 +139,7 @@ export function lineupPlan(
   result: LineupOptimization | null,
   bench: readonly LineupPlayer[] = [],
   sport?: string | null,
+  now: number = Date.now(),
 ): LineupPlan {
   const steps = result?.state === 'improve'
     ? stepsFromChanges(result.changes, starters, bench, sport)
@@ -149,6 +153,13 @@ export function lineupPlan(
   const holes = items.filter((item) => {
     if (item.kind === 'empty') return !filled.has(Number(/^lineup-slot-(\d+)$/.exec(item.anchor)?.[1] ?? -1))
     return (item.kind === 'out' || item.kind === 'bye') && !leaves(item)
+  }).map((item) => {
+    const starting = new Set(steps.map((s) => s.start.id))
+    const could = bench
+      .filter((p) => canStillPlay(p, now) && !starting.has(p.sleeperId) && canStartIn(item.slotLabel, p, sport))
+      .map((p) => ({ name: p.name, projected: lineupPoints(p) }))
+      .sort((a, b) => (b.projected ?? 0) - (a.projected ?? 0))
+    return could.length ? { ...item, bench: could.slice(0, 2) } : item
   })
   const certain = holes.length > 0 || steps.some((s) => !s.sit || s.sit.why)
   return {

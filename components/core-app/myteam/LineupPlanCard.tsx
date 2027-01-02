@@ -99,7 +99,7 @@ function Step({ step, index, onSwap }: { step: LineupStep; index: number; onSwap
           <strong>{step.start.name}</strong>
           <span className="af-plan-slot">
             {g.planAt(step.slotLabel)}
-            {step.start.projected != null ? <> <span className="af-num af-plan-pts">{pts(step.start.projected)}</span></> : null}
+            {step.start.projected != null ? <> <span className="af-num af-plan-pts">{pts(step.start.projected)}</span></> : `, ${g.planNoProjection}`}
           </span>
         </p>
         {step.sit ? (
@@ -156,6 +156,13 @@ export function LineupPlanCard({ plan, check, review, data, platform, checkedAt,
     return c?.verdict === 'swap' && c.record && (c.benchId ?? c.benchName) === (c.benchId ? s.start.id : s.start.name) ? [{ name: s.start.name, record: c.record }] : []
   })
   const moved = plan.steps.some((s) => s.moves.length > 0)
+  // Nobody on the bench can play there, against somebody can but we cannot rank him: only the first needs a pickup.
+  const needs = plan.holes.filter((h) => !h.bench)
+  const covers = plan.holes.filter((h) => h.bench)
+  const totals = todo && result?.state === 'improve' && result.gain > 0
+  const added = new Set(plan.steps.filter((s) => s.start.projected == null).map((s) => s.start.name))
+  const noProjection = result?.noProjection ?? []
+  const leftOut = totals ? noProjection : noProjection.filter((name) => !added.has(name))
   const steps = (
     <ol className="af-plan-steps">
       {plan.steps.map((s, i) => (
@@ -172,7 +179,7 @@ export function LineupPlanCard({ plan, check, review, data, platform, checkedAt,
     >
       <header className="af-plan-head">
         <h2 id="af-mt-decision-title">{m.optimizerTitle}</h2>
-        {todo && result?.state === 'improve' ? (
+        {totals ? (
           <p className="af-plan-total af-num">
             <span>{g.planTotals(pts(result.currentTotal), pts(result.bestTotal))}</span>
             <b className="af-plan-gain">+{pts(result.gain)}</b>
@@ -196,16 +203,31 @@ export function LineupPlanCard({ plan, check, review, data, platform, checkedAt,
         </details>
       ) : null}
 
-      {plan.holes.length > 0 ? (
+      {leftOut.length > 0 ? <p className="af-plan-note" data-testid="mt-plan-left-out">{(totals ? g.planLeftOut : g.planKept)(leftOut.join(', '))}</p> : null}
+
+      {covers.length > 0 ? (
+        <div className="af-plan-holes" data-testid="mt-plan-cover">
+          <h3>{g.planCover}</h3>
+          <ul>
+            {covers.map((h) => (
+              <li key={h.anchor}>
+                <a href={`#${h.anchor}`}>{g.planHole(h.kind, h.slotLabel, h.name)}</a>
+                <p>{g.planCoverBy(h.bench!.map((p) => `${p.name} (${p.projected != null ? pts(p.projected) : g.planNoProjection})`).join(', '))}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {needs.length > 0 ? (
         <div className="af-plan-holes" data-testid="mt-plan-holes">
           <h3>{g.planHoles}</h3>
           <ul>
-            {plan.holes.map((h) => (
+            {needs.map((h) => (
               <li key={h.anchor}><a href={`#${h.anchor}`}>{g.planHole(h.kind, h.slotLabel, h.name)}</a></li>
             ))}
           </ul>
-          {plan.compared && review.unpriced === 0 ? <p>{g.planHolesWhy}</p> : null}
-          <FreeAgentFill holes={plan.holes} check={check} leagueId={data.league.id} />
+          {plan.compared && !data.unidentified?.bench ? <p>{g.planHolesWhy}</p> : null}
+          <FreeAgentFill holes={needs} check={check} leagueId={data.league.id} />
           <Link className="af-btn af-btn--ghost" href={`/core/waivers?league=${encodeURIComponent(data.league.id)}`}>{g.planPickup}</Link>
         </div>
       ) : null}

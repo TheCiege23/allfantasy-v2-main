@@ -43,12 +43,14 @@ export function WarPriorities({ leagueId, native }: { leagueId: string; native: 
           {plan.holes.map(h => <li key={h.anchor} data-kind="hole">
             <b>{h.slotLabel} · {h.name || 'Empty slot'}</b>
             {h.kind === 'bye' ? 'On bye. ' : h.kind === 'out' ? 'Out. ' : ''}
-            {plan.compared ? 'Check waivers for eligible cover.' : 'Check the bench before claiming a player.'}
+            {h.bench ? endSentence('On your bench: ' + h.bench.map(p => p.name + (p.projected == null ? ' (no projection)' : '')).join(', '))
+              : plan.compared ? 'Check waivers for eligible cover.' : 'Check the bench before claiming a player.'}
           </li>)}
           {plan.steps.map(s => <li key={s.key}>
             <b>Start {s.start.name} · {s.slotLabel}</b>
             {s.sit ? endSentence('Sit ' + s.sit.name) + ' ' : 'Fill the open slot. '}
             {s.moves.map(move => move.name + ' moves from ' + move.fromSlot + ' to ' + move.toSlot + '. ')}
+            {s.start.projected == null && 'No projection this week. '}
             {s.gain != null && <strong>{s.gain > 0 ? '+' : ''}{s.gain.toFixed(1)} projected pts</strong>}
           </li>)}
           {plan.watch.map(w => <li key={w.slot + w.name} data-kind="watch">

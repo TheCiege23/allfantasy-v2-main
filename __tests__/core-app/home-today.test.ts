@@ -52,6 +52,28 @@ describe('buildHomeToday', () => {
     expect(rowLock(row!, Date.parse('2027-01-03T19:00:00Z'))).toBeNull()
   })
 
+  it('drops a spot once its starter has kicked off, in a list built before the game', () => {
+    const early = { ...fix('2027-01-03T18:00:00Z'), sitAt: '2027-01-03T18:00:00Z' }
+    const late = { ...fix('2027-01-03T21:25:00Z'), sitAt: '2027-01-03T21:25:00Z' }
+    const list = [league('one', { hurtStarters: 1, fixes: [early] }), league('two', { hurtStarters: 2, fixes: [early, late] })]
+    expect(build(list)).toMatchObject({ phase: 'fix', count: 2 })
+    const after = build(list, { now: Date.parse('2027-01-03T18:30:00Z') })
+    expect(after).toMatchObject({ phase: 'fix', count: 1, lockAt: Date.parse('2027-01-03T21:25:00Z') })
+    expect(after.todo[0]).toMatchObject({ id: 'two', reasons: [{ kind: 'out', count: 1 }], fixes: [late] })
+    expect(ids(after.fine)).toEqual(['one'])
+    expect(build(list, { now: Date.parse('2027-01-03T22:00:00Z') })).toMatchObject({ phase: 'set', count: 0 })
+  })
+
+  it('stops naming a bench player who has kicked off, and still asks for someone', () => {
+    const swap = { ...fix('2027-01-03T18:00:00Z'), sitAt: '2027-01-05T01:15:00Z' }
+    const [row] = build([league('a', { hurtStarters: 1, fixes: [swap] })], { now: Date.parse('2027-01-03T18:30:00Z') }).todo
+    expect(row!.fixes).toEqual([{ ...swap, start: null, slide: null, lockAt: swap.sitAt }])
+    // An empty spot has no game of its own, so it stays open.
+    const empty = { ...fix('2027-01-03T18:00:00Z'), kind: 'empty' as const, sit: null, sitAt: null }
+    expect(build([league('b', { emptyStarters: 1, fixes: [empty] })], { now: Date.parse('2027-01-03T18:30:00Z') }))
+      .toMatchObject({ phase: 'fix', count: 1, lockAt: null })
+  })
+
   it('only questionable starters: lineups to check, not to fix', () => {
     expect(build([league('q', { chips: [{ label: '2 STARTERS FLAGGED', tone: 'warn' }] }), league('b')])).toMatchObject({ phase: 'check', count: 1 })
   })

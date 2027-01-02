@@ -34,10 +34,17 @@ import { startingSeats } from './slotEligibility'
 import { slateWeekLabel } from './slateWeekLabel'
 import { clubKey, indexFixturesByWeek, weekVerdict } from './lineupWeekFixtures'
 import { coverOptions, type CoverCandidate, type CoverOptions } from './lineupCover'
-import { lookupProjections } from './playerProjections'
-import { computeLeagueProjectedPoints, extractScoringSettings, hasScoringRules } from '@/lib/projections/leagueScoring'
+import { loadAfNflWeek } from '@/lib/af-projections/nflLeagueWeek'
+import { nflWeeklyWithFactors } from '@/lib/af-projections/nflWeeklyFactors'
+import { computeLeagueProjectedPoints, extractScoringSettings } from '@/lib/projections/leagueScoring'
+import { viewerHasAfIntelligence } from './afIntelligenceViewer'
+import { canStillPlay, optimizeLineup, type OptimizerPlayer } from '@/lib/decision-os/lineup/bestLineup'
+import { stepsFromChanges } from './lineupPlan'
+import { inferSlotLabel } from './positionLabels'
+import { startingSlotTemplate, storedStarterSlotLabels } from './rosterSlots'
+import { canStartIn } from './seatEligibility'
 import { lineupFixLink } from './platformLinks'
-import { buildLineupFixes, pickWatchGame, type OpenSpot, type WatchGame } from './lineupFixes'
+import { buildLineupFixes, pickWatchGame, type OpenSpot, type SpotAnswer, type WatchGame } from './lineupFixes'
 import { recordAdvice } from '@/lib/chimmy-advice/adviceStore'
 import { AF_TIP_SURFACE } from '@/lib/chimmy-advice/adviceSurfaces'
 import { mapWithConcurrency } from '@/lib/concurrency/mapWithConcurrency'
@@ -832,6 +839,8 @@ async function loadDash34Data(
       /** Starting slots Sleeper holds no player for — a guaranteed zero. */
       emptyStarters: number
       orderedStarters: string[]
+      /** Which spot each starter holds, for a platform that sends no list of spots (ESPN). */
+      starterSlotById?: unknown
       verification: LineupVerification | null
       leagueStatus?: string
       bestBall: boolean
@@ -857,6 +866,7 @@ async function loadDash34Data(
         taxi: new Set(taxi),
         emptyStarters: countEmptySlots(pd.starters),
         orderedStarters: Array.isArray(pd.starters) ? pd.starters.map(String) : [],
+        starterSlotById: pd.starter_slot_by_id,
         verification: (pd.verification as LineupVerification | undefined) ?? null,
         leagueStatus: typeof pd.leagueStatus === 'string' ? pd.leagueStatus : undefined,
         bestBall: pd.bestBall === true,
@@ -964,8 +974,14 @@ async function loadDash34Data(
    * rather than hiding an alert on the strength of missing data.
    */
   const fixturesByWeek = indexFixturesByWeek(nflFixtures)
+  /*
+   * Only Sleeper says which week its lineup is for. ESPN, Yahoo, MFL and AllFantasy lineups came with none, so none of
+   * their games could be read as over: a starter who was out on Thursday was still "replace him" on Friday. Theirs is
+   * the week of the next game on the schedule, which is the week every one of those platforms is playing.
+   */
+  const scheduleWeek = nflFixtures.find((g) => g.week != null)?.week ?? null
   function starterWeek(sport: string | null, team: string | null, week: number | null | undefined) {
-    return weekVerdict(fixturesByWeek, nflClubKey(sport, team), week)
+    return weekVerdict(fixturesByWeek, nflClubKey(sport, team), week ?? scheduleWeek)
   }
 
   /*
@@ -1296,10 +1312,11 @@ async function loadDash34Data(
       total++
       // In best ball the platform sets the lineup after the games; nobody there is "starting".
       const isStarter = !bestBallHere && roster.starters.has(pid)
-      if (isStarter) starting++
+      const thisWeek = isStarter ? starterWeek(d.sport, d.team, roster.verification?.week) : null
+      // Once his game is over his spot is settled: it is not a starter to replace, and not one to check either.
+      if (isStarter && thisWeek?.verdict !== 'done') starting++
       if (isUnavailable(d.status)) {
         unavailable++
-        const thisWeek = isStarter ? starterWeek(d.sport, d.team, roster.verification?.week) : null
         if (isStarter && thisWeek?.verdict !== 'done') {
           startingUnavailable++
           const kickoff = thisWeek?.verdict === 'plays' ? thisWeek.kickoff : kickoffFor(d.sport, d.team)
@@ -1817,11 +1834,13 @@ async function loadDash34Data(
    * first" silently fell back to alphabetical.
    */
   const coverIds = new Set<string>()
+  const coverLeagues = new Set<string>()
   for (const b of bookEntries) {
     for (const [leagueId, slot] of b.slotByLeague) {
       if (slot !== 'starter') continue
       const r = rosterByLeague.get(leagueId)
       if (!r || r.bestBall) continue
+      coverLeagues.add(leagueId)
       for (const pid of r.all) if (!r.starters.has(pid) && !r.reserve.has(pid) && !r.taxi.has(pid)) coverIds.add(pid)
     }
   }
@@ -1829,8 +1848,10 @@ async function loadDash34Data(
   for (const l of leagues) {
     const r = (l.emptyStarters ?? 0) > 0 ? rosterByLeague.get(l.id) : undefined
     if (!r || r.bestBall) continue
+    coverLeagues.add(l.id)
     for (const pid of r.all) if (!r.starters.has(pid) && !r.reserve.has(pid) && !r.taxi.has(pid)) coverIds.add(pid)
   }
+  const weekLinesRead = timing.read('projections', () => readWeekLines(coverLeagues))
   const valueBySleeperId = await timing.read('values', () => readPlayerValues(
     [...new Set([...bookEntries.map((b) => b.sleeperId), ...coverIds])].filter(Boolean),
     valueFormat,
@@ -1838,32 +1859,92 @@ async function loadDash34Data(
     options,
   ))
   /*
-   * This week's projections for the same cover candidates, in ONE batched read. Ranking cover by a
-   * dynasty price answered "who is worth more" when the card asks "who do I start Sunday". Scored
-   * under each league's own rules where the league carries them; the generic PPR line otherwise.
-   * A failed read leaves every candidate at `points: null`, which falls back to the market order.
+   * This week's projections, one shared read per NFL week. Ranking cover by a dynasty price answered
+   * "who is worth more" when the card asks "who do I start Sunday".
+   *
+   * 🛑 THE SAME NUMBERS AS MY TEAM (2027-01-02). This read the provider's own line, and its generic points when the
+   * league's rules could not score it, so the two pages named different players for one spot: +7.5 here for a linebacker
+   * My Team had at 2.4. Now it is the line, the league's rules and the plan check My Team prices its lineup with
+   * (`loadLeaguePlayerMetrics`). A player it has no number for has none here. A failed read leaves every candidate at
+   * `points: null`, which falls back to the market order.
    */
-  const projectionById = coverIds.size > 0
-    ? await timing.read('projections', () => lookupProjections([...coverIds]).catch(() => new Map()))
-    : new Map()
+  function weekKey(leagueId: string): string | null {
+    const week = rosterByLeague.get(leagueId)?.verification?.week ?? scheduleWeek
+    const season = Number(leagueRowById.get(leagueId)?.season)
+    return week != null && Number.isInteger(season) ? `${season}:${week}` : null
+  }
+  async function readWeekLines(leagueIds: ReadonlySet<string>) {
+    // The lines are NFL rows keyed by Sleeper id. A Sleeper NBA league's ids are another namespace and
+    // match NFL strangers, so a non-NFL league's cover is never priced from them (market order instead).
+    const keys = new Set([...leagueIds].flatMap((id) => (isKnownNonNflSport(sportByLeague.get(id)) ? [] : weekKey(id) ?? [])))
+    const lines = new Map<string, Awaited<ReturnType<typeof loadAfNflWeek>>>()
+    if (!keys.size) return { lines, afIntelligence: false }
+    const [afIntelligence] = await Promise.all([
+      viewerHasAfIntelligence(userId),
+      ...[...keys].map(async (key) => {
+        const [season, week] = key.split(':')
+        const rows = await Promise.resolve().then(() => loadAfNflWeek({ season: season!, week: Number(week) })).catch(() => null)
+        if (rows) lines.set(key, rows)
+      }),
+    ])
+    return { lines, afIntelligence }
+  }
+  const { lines: weekLines, afIntelligence } = await weekLinesRead
   const scoringByLeague = new Map<string, Record<string, unknown> | null>()
-  function pointsIn(leagueId: string, pid: string): number | null {
-    // The feed is NFL rows keyed by Sleeper id. A Sleeper NBA league's ids are another namespace and
-    // match NFL strangers, so a non-NFL league's cover is never priced from it (market order instead).
+  function weekPoints(leagueId: string, pid: string): number | null {
     if (isKnownNonNflSport(sportByLeague.get(leagueId))) return null
-    const proj = projectionById.get(pid)
-    if (!proj) return null
-    if (!scoringByLeague.has(leagueId)) {
-      const sc = extractScoringSettings(formatByLeague.get(leagueId)?.settings)
-      scoringByLeague.set(leagueId, sc && hasScoringRules(sc) ? sc : null)
-    }
-    const scoring = scoringByLeague.get(leagueId)
-    const scored = scoring ? computeLeagueProjectedPoints(proj.componentStats, scoring)?.points : null
-    const pts = scored ?? proj.projectedPoints
-    return typeof pts === 'number' && Number.isFinite(pts) ? Math.round(pts * 10) / 10 : null
+    const row = weekLines.get(weekKey(leagueId) ?? '')?.get(pid)
+    if (!row) return null
+    if (!scoringByLeague.has(leagueId)) scoringByLeague.set(leagueId, extractScoringSettings(formatByLeague.get(leagueId)?.settings))
+    const scored = computeLeagueProjectedPoints(row.componentStats, scoringByLeague.get(leagueId) ?? null)?.points ?? null
+    return nflWeeklyWithFactors(scored, row.afFactors, afIntelligence).weekly
+  }
+  function pointsIn(leagueId: string, pid: string): number | null {
+    const points = weekPoints(leagueId, pid)
+    return points == null ? null : Math.round(points * 10) / 10
   }
 
   /* ── What to change in each lineup ─────────────────────────────────────── */
+
+  /**
+   * My Team's best lineup for this league (`optimizeLineup`), read spot by spot, so the home sends you to change what
+   * My Team says to change. Null when there is no such answer, and the bench is then read one spot at a time.
+   */
+  function bestLineupAnswer(leagueId: string): ((spot: OpenSpot) => SpotAnswer | null) | null {
+    const roster = rosterByLeague.get(leagueId)
+    if (!roster || isKnownNonNflSport(sportByLeague.get(leagueId))) return null
+    const template = startingSlotTemplate(formatByLeague.get(leagueId)?.settings)
+      ?? (roster.verification?.slots?.length ? startingSlotTemplate({ roster_positions: roster.verification.slots }) : null)
+    const stored = template ? null : storedStarterSlotLabels(roster.starterSlotById, roster.orderedStarters)
+    const asPlayer = (pid: string): OptimizerPlayer | null => {
+      const p = playerById.get(pid)
+      if (!p) return null
+      const hurt = designationOf(pid)
+      const game = starterWeek(p.sport, p.team, roster.verification?.week)
+      const onBye = byePlayers.has(pid)
+      return {
+        sleeperId: pid, name: p.name, position: p.position, injuryStatus: hurt?.status ?? null,
+        ruledOut: Boolean(hurt && isUnavailable(hurt.status)), onBye, noTeam: !p.team?.trim(),
+        afProjectedPoints: weekPoints(leagueId, pid),
+        // His club has no game left this week: he is locked where he is, in the lineup or out of it.
+        kickoff: game.verdict === 'plays' ? game.kickoff : game.verdict === 'done' && !onBye ? new Date(0) : null,
+      }
+    }
+    const starters = roster.orderedStarters.map((pid, i) => {
+      const empty = !pid || pid === '0'
+      const player = empty ? null : asPlayer(pid)
+      return { slotLabel: template?.[i] ?? stored?.[i] ?? inferSlotLabel(player?.position ?? null, i), player, empty }
+    })
+    const bench = roster.all.flatMap((pid) => (roster.starters.has(pid) || roster.reserve.has(pid) || roster.taxi.has(pid) ? [] : asPlayer(pid) ?? []))
+    const result = optimizeLineup({ starters, bench, sport: 'NFL', now })
+    if (!result) return null
+    const steps = result.state === 'improve' ? stepsFromChanges(result.changes, starters, bench, 'NFL') : []
+    return (spot) => {
+      const step = steps.find((s) => (spot.out ? s.sit?.id === spot.out.id : s.fills?.slotIndex === spot.index))
+      if (step?.start.id) return { start: { id: step.start.id, points: step.start.projected == null ? null : Math.round(step.start.projected * 10) / 10 }, moves: step.moves }
+      return { start: null, moves: [], could: bench.some((p) => canStillPlay(p, now.getTime()) && canStartIn(starters[spot.index]?.slotLabel, p, 'NFL')) }
+    }
+  }
 
   const rowById = new Map(active.map((row) => [row.id, row]))
   for (const l of leagues) {
@@ -1878,9 +1959,11 @@ async function loadDash34Data(
       })),
       ...empty.slice(0, l.emptyStarters ?? 0).map((index) => ({ index, slot: slots?.[index] ?? null, out: null })),
     ]
+    const answerOf = bestLineupAnswer(l.id)
     l.fixes = buildLineupFixes({
       spots,
       canName: !isKnownNonNflSport(row.sport),
+      ...(answerOf ? { answerOf } : {}),
       coverOf: (spot, used) => {
         const id = spot.out?.id ?? 'empty-spot'
         const ordered = roster.orderedStarters.map((pid, i) => (i === spot.index ? id : pid))

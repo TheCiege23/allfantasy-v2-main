@@ -276,17 +276,19 @@ async function prepareSingleDecisionAnswer(args: DecisionArgs): Promise<ChimmyDe
         ? `My Team has no best lineup this week: ${result.unpricedStarters.map(p => p.name).join(', ')} ${result.unpricedStarters.length === 1 ? 'starts but has' : 'start but have'} no projection, so no honest total exists.`
         : 'My Team has no best lineup this week: no starting seat can still change, or the lineup has no seats.',
         result.unpricedStarters.length ? 'Check bye weeks, injuries and availability for those starters, then open My Team to set the lineup.' : 'Open My Team to review the lineup.')
+      const unpriced = result.best.slots.flatMap(s => s.player.points == null ? [s.player] : [])
       const call = singleSwapCall(result, provenLeagueId)
       return decisionAnswer({ kind, status: 'ready', leagueId: provenLeagueId, sources: ['league_rosters', 'league_scoring', 'weekly_projections'],
         ...(call ? { startCalls: [call] } : {}),
         // The same engine as the `optimize_my_lineup` tool, so a later lineup answer supersedes this one.
         answerKeys: [answerKey('optimize_my_lineup', provenLeagueId)],
         answer: [`Best projected lineup for week ${result.week.week}, ${result.week.season}:`,
-          ...result.best.slots.map(s => `${s.slot}: ${s.player.name} (${points(s.player.points)} projected points).`),
+          ...result.best.slots.map(s => `${s.slot}: ${s.player.name} (${s.player.points == null ? 'no projection' : `${points(s.player.points)} projected points`}).`),
           `Projected total: ${points(result.best.points)} under your league's scoring.`,
           ...(result.gain != null ? [`Change from current lineup: ${points(result.gain)} projected points.`] : ['The current lineup could not be fully priced for comparison.']),
           ...(result.current.emptySlots ? [`Your current lineup has ${result.current.emptySlots} empty slots.`] : []),
           ...result.unpricedStarters.map(p => `${p.name} starts currently but has no projection; check bye, injury and availability.`),
+          ...(unpriced.length ? [`No projection for ${names(unpriced)}, so the totals don't include them.`] : []),
           ...result.injuredStarters.map(p => `${p.name}: ${p.injury}. Check current availability.`),
           ...(result.unfilledSlots.length ? [`Unfilled slots: ${result.unfilledSlots.join(', ')}. No eligible player has a projection.`] : []),
           ...(result.unpricedActive ? [`${result.unpricedActive} active players lack projections and were excluded.`] : []),

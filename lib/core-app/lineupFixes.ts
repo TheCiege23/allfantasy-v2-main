@@ -15,6 +15,18 @@ export type FixPlayer = {
   imageUrl: string | null
 }
 
+type SlotMove = { name: string; toSlot: string; fromSlot: string }
+
+/**
+ * My Team's own answer for one spot. `start` is null when it names nobody; `could` is true when somebody on the bench
+ * fits all the same, so the home never says that nobody does.
+ */
+export type SpotAnswer = {
+  start: { id: string; points: number | null } | null
+  moves: Array<SlotMove & { id: string | null }>
+  could?: boolean
+}
+
 export type LineupFix = {
   kind: 'out' | 'empty'
   /** The league's own name for the spot ("RB", "SUPER_FLEX"), or null when its template is not on file. */
@@ -24,11 +36,15 @@ export type LineupFix = {
   /** Who to start instead. Null when nobody on the bench can, or we cannot say who. */
   start: (FixPlayer & { points: number | null }) | null
   /** A starter who has to move first, so that `start` has a spot to go to. */
-  slide: { name: string; toSlot: string; fromSlot: string } | null
+  slide: SlotMove | null
+  /** The other starters who have to move, when one is not enough. */
+  then?: SlotMove[]
   /** The bench was read and nobody on it can take the spot: the answer is a free agent. */
   benchEmpty: boolean
-  /** The last moment to make the change: the earlier kickoff of the two players. ISO, football only. */
+  /** The last moment to make the change: the earliest kickoff among everyone who has to move. ISO, football only. */
   lockAt: string | null
+  /** When `sit`'s own game starts. From then on this spot is settled, whoever was going to take it. */
+  sitAt?: string | null
 }
 
 export type OpenSpot = {
@@ -40,18 +56,17 @@ export type OpenSpot = {
 type Known = FixPlayer & { kickoff: Date | null }
 
 /** The first bench player not already used for another spot. A projection of zero means he is not expected to play. */
-function pick(cover: CoverOptions, used: ReadonlySet<string>) {
+function pick(cover: CoverOptions, used: ReadonlySet<string>): SpotAnswer {
   const direct = cover.direct.find((d) => d.id && !used.has(d.id) && d.points !== 0)
-  if (direct?.id) return { id: direct.id, points: direct.points ?? null, slide: null }
+  if (direct?.id) return { start: { id: direct.id, points: direct.points ?? null }, moves: [] }
   const chain = cover.chain
   if (chain?.fill && chain.fillId && !used.has(chain.fillId) && chain.fillPoints !== 0) {
     return {
-      id: chain.fillId,
-      points: chain.fillPoints ?? null,
-      slide: { name: chain.move, toSlot: chain.toSlot, fromSlot: chain.fromSlot },
+      start: { id: chain.fillId, points: chain.fillPoints ?? null },
+      moves: [{ id: chain.moveId ?? null, name: chain.move, toSlot: chain.toSlot, fromSlot: chain.fromSlot }],
     }
   }
-  return null
+  return { start: null, moves: [] }
 }
 
 const face = ({ name, position, team, imageUrl }: Known): FixPlayer => ({ name, position, team, imageUrl })
@@ -60,24 +75,33 @@ export function buildLineupFixes(args: {
   spots: readonly OpenSpot[]
   /** False for a sport whose games and projections this read does not hold: the spot is named, the swap is not. */
   canName: boolean
+  /** My Team's answer for this spot. Null when it has none, and then `coverOf` is asked. */
+  answerOf?: (spot: OpenSpot) => SpotAnswer | null
   coverOf: (spot: OpenSpot, used: ReadonlySet<string>) => CoverOptions
   player: (id: string) => Known | null
 }): LineupFix[] {
   const used = new Set<string>()
   const fixes = args.spots.map((spot): LineupFix => {
     const out = spot.out ? args.player(spot.out.id) : null
-    const choice = args.canName ? pick(args.coverOf(spot, used), used) : null
+    const answer = args.canName ? args.answerOf?.(spot) ?? pick(args.coverOf(spot, used), used) : null
+    const choice = answer?.start ?? null
     const start = choice ? args.player(choice.id) : null
     if (choice && start) used.add(choice.id)
-    const kickoffs = [out?.kickoff, start?.kickoff].flatMap((d) => (d ? [d.getTime()] : []))
+    // The starters who change spots have to move before their own games too.
+    const moves = start ? answer!.moves : []
+    const movers = moves.map((move) => (move.id ? args.player(move.id) : null))
+    const [slide, ...then] = moves.map(({ name, toSlot, fromSlot }) => ({ name, toSlot, fromSlot }))
+    const kickoffs = [out, start, ...movers].flatMap((p) => (p?.kickoff ? [p.kickoff.getTime()] : []))
     return {
       kind: spot.out ? 'out' : 'empty',
       slot: spot.slot,
       sit: spot.out && out ? { ...face(out), status: spot.out.status } : null,
       start: choice && start ? { ...face(start), points: choice.points } : null,
-      slide: choice && start ? choice.slide : null,
-      benchEmpty: args.canName && !choice,
+      slide: slide ?? null,
+      ...(then.length ? { then } : {}),
+      benchEmpty: args.canName && !choice && !answer?.could,
       lockAt: kickoffs.length ? new Date(Math.min(...kickoffs)).toISOString() : null,
+      sitAt: out?.kickoff?.toISOString() ?? null,
     }
   })
   return fixes.sort(compareFixes)

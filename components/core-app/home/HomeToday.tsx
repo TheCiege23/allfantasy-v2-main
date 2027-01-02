@@ -270,9 +270,10 @@ function Swap({ fix }: { fix: LineupFix }) {
       )}
       {start ? (
         <Person tone="good" photoOf={start.name} name={m.start(start.name)} imageUrl={start.imageUrl}
-          line={`${line(start.position, start.team)}. ${m.onBench}`} side={start.points != null ? start.points.toFixed(1) : null} sideNote={m.projected} />
+          line={`${line(start.position, start.team)}. ${start.points != null ? m.onBench : m.onBenchNoProjection}`} side={start.points != null ? start.points.toFixed(1) : null} sideNote={m.projected} />
       ) : <p className="af-td-note">{fix.benchEmpty ? m.noBench : m.pickOne}</p>}
       {slide && <p className="af-td-note">{m.slideFirst(slide.name, coverSlotLabel(slide.fromSlot), coverSlotLabel(slide.toSlot))}</p>}
+      {fix.then?.map((move) => <p key={move.name} className="af-td-note">{m.slideThen(move.name, coverSlotLabel(move.fromSlot), coverSlotLabel(move.toSlot))}</p>)}
     </>
   )
 }

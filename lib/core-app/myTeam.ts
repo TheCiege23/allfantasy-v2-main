@@ -1705,7 +1705,8 @@ async function loadMyTeamData(
    */
   const rosterIdsForMetrics = [...new Set([...starterIds, ...allIds, ...reserveIds, ...taxiIds])]
   async function priceLeaguePlayers(ids: string[], players: Map<string, LineupPlayer>) {
-    const board = await loadLeaguePlayerMetrics({ leagueId, rosterIds: ids,
+    // `rosterOnly`: no rank is read here, and it is the one that brings the roster's team defenses with it.
+    const board = await loadLeaguePlayerMetrics({ leagueId, rosterIds: ids, rosterOnly: true,
       week: sport === 'NFL' ? projectionWeek?.week : lineupPeriod?.week, includeTradeValues: false, limit: ids.length,
       afIntelligence: await afIntelligenceRead })
     const metricById = new Map(board?.rows.map((r) => [r.rosterPlayerId, r]))

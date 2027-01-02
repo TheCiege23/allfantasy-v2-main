@@ -50,6 +50,11 @@ export const myTeamGuideMessages = defineMessages({
     planHole: (kind: string, slot: string, name: string | null) =>
       kind === 'empty' ? `${slot} is empty` : `${slot}: ${name} is ${kind === 'bye' ? 'on bye' : 'out'}`,
     planHolesWhy: 'Nobody on your bench can fill in.',
+    planCover: 'Fill from your bench',
+    planCoverBy: (names: string) => `On your bench: ${names}`,
+    planNoProjection: 'no projection',
+    planLeftOut: (names: string) => `No projection for ${names}, so the totals don’t include them.`,
+    planKept: (names: string) => `No projection for ${names}, so we made no change there.`,
     planPickup: 'Find a pickup',
     planWatch: 'Questionable starters',
     planClose: 'Your lineup is fine as it is. The changes we found are too close to matter.',
@@ -116,6 +121,11 @@ export const myTeamGuideMessages = defineMessages({
     planHole: (kind: string, slot: string, name: string | null) =>
       kind === 'empty' ? `${slot} está vacío` : `${slot}: ${name} ${kind === 'bye' ? 'descansa' : 'está descartado'}`,
     planHolesWhy: 'Nadie de tu banca puede cubrirlo.',
+    planCover: 'Cubre con tu banca',
+    planCoverBy: (names: string) => `En tu banca: ${names}`,
+    planNoProjection: 'sin proyección',
+    planLeftOut: (names: string) => `Fuera de los totales por no tener proyección: ${names}.`,
+    planKept: (names: string) => `Sin proyección para ${names}: ahí no cambiamos nada.`,
     planPickup: 'Buscar refuerzo',
     planWatch: 'Titulares en duda',
     planClose: 'Tu alineación está bien así. Los cambios que encontramos son demasiado ajustados para importar.',

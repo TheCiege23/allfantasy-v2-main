@@ -62,6 +62,19 @@ export function forgetSleeperWeeksForTests() {
   lastKnownWeek.clear()
 }
 
+/**
+ * The week whose lineup is being played, or null when none is.
+ *
+ * ⚠ `post_season` IS A WEEK BEING PLAYED. Sleeper moves a league there when its playoffs start and keeps counting the
+ * week (`settings.leg`). This read `in_season` only, so every playoff lineup had no week (1,043 of 1,148 Sleeper leagues
+ * still playing on 2027-01-02), and the home could not tell a finished game from next week's: it said to replace a
+ * starter who had played on Thursday.
+ */
+function playingWeek(league: { status: string; settings?: { leg?: number } }): number | null {
+  const week = league.settings?.leg
+  return ['in_season', 'post_season'].includes(league.status) && Number.isInteger(week) && week! >= 1 && week! <= 53 ? week! : null
+}
+
 const matchupsPath = (leagueId: string, week: number) => `/league/${encodeURIComponent(leagueId)}/matchups/${week}`
 
 const readRosters = (leagueId: string) =>
@@ -97,10 +110,8 @@ export async function currentSleeperRoster(
       `/league/${encodeURIComponent(leagueId)}`,
     ).catch(() => null),
   ])
-  if (league) {
-    const leg = league.settings?.leg
-    rememberWeek(leagueId, league.status === 'in_season' && Number.isInteger(leg) && leg! >= 1 && leg! <= 53 ? leg! : null)
-  }
+  const week = league ? playingWeek(league) : null
+  if (league) rememberWeek(leagueId, week)
   if (!Array.isArray(rows) || !league) return null
   // An owner id is authoritative. Never fall through to a different owner's
   // roster just because an old roster number still matches after reassignment.
@@ -114,18 +125,22 @@ export async function currentSleeperRoster(
   // bye teams with a null matchup_id). Never fall back to the stale roster list.
   let currentStarters = row.starters
   let matchups: WeekMatchups | null = null
-  if (league.status === 'in_season') {
-    const week = league.settings?.leg
-    if (!Number.isInteger(week) || week! < 1 || week! > 53) return null
+  if (league.status === 'in_season' && week == null) return null
+  if (week != null) {
     // The guess is used only when it names the week the league itself reports.
     matchups =
       guessedMatchups && guessedWeek === week
         ? await guessedMatchups
-        : await sharedGet<WeekMatchups>(matchupsPath(leagueId, week!)).catch(() => null)
-    if (!Array.isArray(matchups)) return null
-    const weekly = weeklyStarters(matchups, row)
-    if (!weekly) return null
-    currentStarters = weekly
+        : await sharedGet<WeekMatchups>(matchupsPath(leagueId, week)).catch(() => null)
+    const weekly = Array.isArray(matchups) ? weeklyStarters(matchups, row) : null
+    if (league.status === 'in_season') {
+      if (!weekly) return null
+      currentStarters = weekly
+    } else if (weekly?.some((id) => id && id !== '0')) {
+      // In the playoffs a team may have no game, so no weekly lineup: its roster's own starters stand, as before.
+      currentStarters = weekly
+    }
+    if (!Array.isArray(matchups)) matchups = null
   }
   if (!startersAreActive(row, currentStarters)) return null
   const starters = normalizeStarters(currentStarters)
@@ -150,7 +165,7 @@ export async function currentSleeperRoster(
     eliminated: row.metadata?.eliminated === true || row.metadata?.eliminated === 'true' || row.metadata?.chopped === true,
     verification: {
     checkedAt: new Date().toISOString(), source: 'Sleeper',
-    week: league.status === 'in_season' ? league.settings!.leg! : null,
+    week,
     slots: (league.roster_positions ?? []).filter((s) => !['BN', 'IR', 'TAXI'].includes(s)),
   } }
 }

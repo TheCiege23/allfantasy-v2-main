@@ -1,7 +1,7 @@
 import type { LineupPlayer, LineupSlot } from './myTeam'
 
 /** A kickoff is evidence a game started, never proof of the provider's lineup lock. */
-export function hasStarted(player: LineupPlayer | null, now: number): boolean {
+export function hasStarted(player: Pick<LineupPlayer, 'gameDay' | 'kickoff'> | null, now: number): boolean {
   if (!player) return false
   if (player.gameDay && player.gameDay.state !== 'upcoming') return true
   const kickoff = player.kickoff == null ? NaN : new Date(player.kickoff).getTime()

@@ -110,6 +110,16 @@ describe('the verdict chip comes from the engine', () => {
     expect(decisionAnswerMeta(out!).answerKeys).toEqual(['optimize_my_lineup:league-1'])
     expect(decisionAnswerMeta(out!)).not.toHaveProperty('verdict')
   })
+
+  it('a lineup with an unprojected kicker says so, and that the totals leave him out', async () => {
+    const seat = (slot: string, name: string, points: number | null) => ({ slot, player: { playerId: name, name, points } })
+    h.lineup.mockResolvedValue({ status: 'ready', week: { week: 17, season: '2026' }, best: { slots: [seat('RB', 'Casey Runner', 12.4), seat('K', 'Owen Pratt', null)], points: 12.4 },
+      gain: 12.4, current: { emptySlots: 1 }, startInstead: [], benchInstead: [], unpricedStarters: [], injuredStarters: [], unfilledSlots: [], unpricedActive: 0 })
+    const { answer } = (await prepareChimmyDecisionAnswer({ question: 'Set my best lineup', leagueId: 'l1', userId: 'u1' }))!
+    expect(answer).toContain('K: Owen Pratt (no projection).')
+    expect(answer).toContain("No projection for Owen Pratt, so the totals don't include them.")
+    expect(answer).not.toContain('not computed')
+  })
 })
 
 /*

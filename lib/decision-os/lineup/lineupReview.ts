@@ -1,7 +1,7 @@
 import { BENCH_SWAP_POINTS } from '@/lib/core-app/rosterSlots'
 import type { MyTeamData, LineupSlot, LineupPlayer } from '@/lib/core-app/myTeam'
 import { hasStarted } from '@/lib/core-app/lineupDecision'
-import { lineupPoints, optimizeLineup, type LineupOptimization } from './bestLineup'
+import { lineupPoints, optimizeLineup, projectionBlocker, type LineupOptimization } from './bestLineup'
 
 /** Use the same snapshot and clock on the screen and in both Chimmy tools.
  * The stored answer gates availability. A kickoff can invalidate it while the page or chat stays open.
@@ -13,13 +13,16 @@ export function lineupReviewAt(data: MyTeamData, now: number) {
   const players = [...starters.flatMap(s => s.player ? [s.player] : []), ...bench]
   const uncertain = players.some(p => !p.sleeperId) || new Set(players.map(p => p.sleeperId)).size !== players.length
   const open = starters.filter(s => !hasStarted(s.player, now))
-  const missing = open.find(s => s.player && lineupPoints(s.player) == null)?.player
-  const unpriced = bench.filter(p => !hasStarted(p, now) && lineupPoints(p) == null).length + (data.unidentified?.bench ?? 0)
   const unknownKickoff = players.some(p => !hasStarted(p, now) && !p.onBye && !p.ruledOut &&
     (p.kickoff == null || !Number.isFinite(new Date(p.kickoff).getTime())))
   const result = !data.lineupOptimizer || bestBall ? null : optimizeLineup({
     starters, bench, sport: data.league.sport, now: new Date(now),
   })
+  // Whose projection is missing matters only when it is why there is no answer.
+  const missing = result ? null : projectionBlocker(starters, bench, data.league.sport, now)
+    ?? open.find(s => s.player && lineupPoints(s.player) == null)?.player
+  const offered = new Set(result?.state === 'improve' ? result.changes.map(c => c.inId) : [])
+  const unpriced = bench.filter(p => !hasStarted(p, now) && lineupPoints(p) == null && !offered.has(p.sleeperId)).length + (data.unidentified?.bench ?? 0)
   const reason = result ? null : bestBall ? 'auto' : !starters.length ? 'empty'
     : uncertain || starters.some(s => !s.empty && !s.player) ? 'identity'
     : !open.length ? 'locked' : missing ? 'projection' : 'unavailable'
