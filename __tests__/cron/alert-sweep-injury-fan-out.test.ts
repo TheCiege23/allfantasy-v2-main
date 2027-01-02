@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   outcome: vi.fn(),
   sendPush: vi.fn(),
   decidePush: vi.fn(),
+  claimed: vi.fn(async (_query: { where: { league: { season: { in: number[] } } } }) => [{ claimedByUserId: 'u1' }]),
 }))
 
 vi.mock('server-only', () => ({}))
@@ -29,7 +30,7 @@ vi.mock('@/lib/prisma', () => ({
     // Outside any game window, so the live Sleeper fold returns before it fetches anything.
     sportsGame: { count: async () => 0 },
     webPushSubscription: { findMany: async () => [] },
-    leagueTeam: { findMany: async () => [{ claimedByUserId: 'u1' }] },
+    leagueTeam: { findMany: h.claimed },
     appUser: { count: async () => 1 },
     platformNotification: { findFirst: h.findFirst },
     userProfile: { findMany: h.profiles, findUnique: h.language },
@@ -100,6 +101,19 @@ beforeEach(() => {
   h.runLineupCheck.mockResolvedValue({ ran: false, reason: 'early', week: null, mainSlate: null })
   h.runWaiverCheck.mockResolvedValue({ ran: false, reason: 'early', week: null, firstKickoff: null })
   h.runSportWaiverCheck.mockResolvedValue({ ran: false, reason: 'closed', day: '2026-09-29', sports: {} })
+})
+
+describe('alert sweep — who it looks at', () => {
+  it('🛑 in January it still looks at managers of the football season being played', async () => {
+    vi.useFakeTimers({ now: new Date('2027-01-02T15:00:00.000Z'), toFake: ['Date'] })
+    try {
+      h.detect.mockReturnValue([])
+      await call('')
+      expect(h.claimed.mock.calls[0]![0].where.league.season.in).toContain(2026)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('alert sweep — injury fan-out', () => {

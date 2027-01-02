@@ -140,7 +140,7 @@ import { digestCopy, fanOutCopy, groupAlertsByPlayer } from '@/lib/chimmy-alerts
 import { finalCallSms, injurySmsEnabled } from '@/lib/chimmy-alerts/finalCallSms'
 import { injuryAlertMessages } from '@/lib/chimmy-alerts/injuryAlertMessages'
 import { messagesFor } from '@/lib/i18n/messages'
-import { allSportsInjuryAlertsEnabled, onGameDay } from '@/lib/chimmy-alerts/gameDayScope'
+import { allSportsInjuryAlertsEnabled, onGameDay, sweepSeasons } from '@/lib/chimmy-alerts/gameDayScope'
 import { liveFirstSeen, planLiveFold, sleeperIdentities } from '@/lib/chimmy-alerts/liveStatusFold'
 import { sleeperIdWhere } from '@/lib/player-identity/externalIdNamespace'
 import type { ChimmyAlertContext } from '@/lib/chimmy-alerts/types'
@@ -762,18 +762,18 @@ async function handle(req: NextRequest) {
 
     // Push subscribers first (both channels), then everyone with a claimed team this season —
     // email is the channel that exists (see the header). The dispatcher gates each of them.
-    const season = new Date().getUTCFullYear()
     const [pushSubscribers, claimed] = singleUser
       ? [[], []]
       : await Promise.all([
           prisma.webPushSubscription.findMany({ select: { userId: true }, distinct: ['userId'], take: limit }),
           prisma.leagueTeam.findMany({
             /*
-             * season + 1 since every sport joined the sweep (2026-10-08): ESPN stores an NBA/NHL
+             * Next year's too since every sport joined the sweep (2026-10-08): ESPN stores an NBA/NHL
              * 2026-27 league as 2027, so a manager whose only team is one of those was outside the
-             * audience. Which of their leagues count is gameDayScope.isCurrentSeasonLeague's call.
+             * audience. And last year's until summer: a football league is still 2026 in January 2027
+             * (sweepSeasons). Which of their leagues count is gameDayScope.isCurrentSeasonLeague's call.
              */
-            where: { claimedByUserId: { not: null }, league: { season: { in: [season, season + 1] } } },
+            where: { claimedByUserId: { not: null }, league: { season: { in: sweepSeasons(new Date()) } } },
             select: { claimedByUserId: true },
             distinct: ['claimedByUserId'],
             take: limit,
