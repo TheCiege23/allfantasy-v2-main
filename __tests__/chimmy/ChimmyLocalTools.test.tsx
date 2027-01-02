@@ -6,14 +6,21 @@ import { ChimmyLocalTools } from '../../components/core-app/comms/ChimmyLocalToo
 
 const request = vi.fn()
 const insert = vi.fn()
-const props = { draft: 'Original draft', answer: 'The last reply', disabled: false, attached: null, onInsert: insert }
+const props = { draft: 'When do waivers clear?', answer: 'The last reply', disabled: false, attached: null, onInsert: insert }
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+function check(action: string) {
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(request).toHaveBeenCalledWith('/api/chimmy/tools', expect.objectContaining({
+    method: 'POST', credentials: 'same-origin', headers: expect.objectContaining({ 'x-chimmy-tool': action }),
+  }))
+  return request.mock.calls[0][1]
+}
 
 beforeEach(() => {
   vi.stubGlobal('fetch', request)
   vi.stubGlobal('React', React)
-  Object.defineProperty(HTMLDialogElement.prototype,'showModal',{configurable:true,value(){ this.open=true }})
-  Object.defineProperty(HTMLDialogElement.prototype,'close',{configurable:true,value(){ this.open=false; this.dispatchEvent(new Event('close')) }})
-  request.mockResolvedValueOnce(Response.json({service:'AllFantasyLocal'}))
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value() { this.open = true } })
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value() { this.open = false } })
 })
 afterEach(() => {
   cleanup()
@@ -22,88 +29,111 @@ afterEach(() => {
   request.mockReset()
   insert.mockReset()
 })
-const click = (name:string) => fireEvent.click(screen.getByRole('button',{name}))
-async function connect() {
-  click('Local tools')
-  expect(request).not.toHaveBeenCalled()
-  fireEvent.change(screen.getByLabelText('Pairing code'),{target:{value:'abc'}})
-  click('Connect')
-  await screen.findByText('Disconnect')
-  expect(request.mock.calls[0][1].credentials).toBe('omit')
-}
-describe('Chimmy local tools',()=>{
-  it('uses Spanish for pairing and tool actions', async () => {
-    render(<ChimmyLocalTools {...props} language="es" />)
-    click('Herramientas locales')
-    fireEvent.change(screen.getByLabelText('Código de conexión'), {target:{value:'abc'}})
-    click('Conectar')
-    await screen.findByText('Desconectar')
-    click('Nota de voz')
-    expect(screen.getByLabelText(/Audio en inglés/)).toBeTruthy()
-    click('Cerrar')
-  })
-  it('finds league notes and inserts only reviewed text',async()=>{
-    render(<ChimmyLocalTools {...props}/>)
-    await connect()
-    fireEvent.change(screen.getByLabelText(/League rules/),{target:{value:'Waivers run Wednesday'}})
-    request.mockResolvedValueOnce(Response.json({matches:[{source:'League notes',text:'Wednesday'}]}))
-    click('Search references')
-    const output=await screen.findByLabelText('Review before adding')
-    expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({text:props.draft,notes:'Waivers run Wednesday'})
+
+describe('Chimmy on demand', () => {
+  it('does nothing on load, searches the question on selection and only inserts reviewed text', async () => {
+    request.mockResolvedValue(Response.json({ text: 'Wednesday' }))
+    render(<ChimmyLocalTools {...props} />)
+    expect(request).not.toHaveBeenCalled()
+    expect(screen.queryByText(/pair|connect/i)).toBeNull()
+    click('Find rules')
+    const review = await screen.findByLabelText('Review before adding')
+    const body = JSON.parse(check('search').body)
+    expect(body.text).toBe(props.draft)
+    expect(body.rules.join(' ')).toMatch(/waiver/i)
     expect(insert).not.toHaveBeenCalled()
-    fireEvent.change(output,{target:{value:'Edited result'}})
+    fireEvent.change(review, { target: { value: 'Wednesday at noon' } })
     click('Add to draft')
-    expect(insert).toHaveBeenCalledWith('Edited result',null)
+    expect(insert).toHaveBeenCalledWith('Wednesday at noon', null)
   })
-  it('marks the original attachment for removal only when adding its extracted text',async()=>{
-    const file=new File(['image'],'roster.png',{type:'image/png'})
-    render(<ChimmyLocalTools {...props} attached={file}/>)
-    await connect()
-    request.mockResolvedValueOnce(Response.json({text:'Week 12'}))
-    click('Extract text')
-    await screen.findByDisplayValue('Week 12')
-    expect(request.mock.calls[1][1].body).toBe(file)
-    expect(insert).not.toHaveBeenCalled()
-    click('Add to draft')
-    expect(insert).toHaveBeenCalledWith('Week 12',file)
+
+  it('can search only the pasted rules', async () => {
+    request.mockResolvedValue(Response.json({ text: 'Friday' }))
+    render(<ChimmyLocalTools {...props} draft="" />)
+    click('Find rules')
+    expect(request).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('What rule are you looking for?'), { target: { value: 'When?' } })
+    fireEvent.change(screen.getByPlaceholderText(/Paste up to/), { target: { value: 'Friday\nNoon' } })
+    fireEvent.submit(screen.getByLabelText('What rule are you looking for?').closest('form')!)
+    expect(JSON.parse(check('search').body).rules).toEqual(['Friday', 'Noon'])
   })
-  it('keeps audio on the paired endpoint and cancels on scope change',async()=>{
-    const view=render(<ChimmyLocalTools key="league1" {...props}/>)
-    await connect()
+
+  it('starts recording, stops the mic and transcribes automatically', async () => {
+    const stop = vi.fn()
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop }] }) } })
+    vi.stubGlobal('MediaRecorder', class {
+      state = 'inactive'
+      ondataavailable = vi.fn()
+      onstop = vi.fn()
+      start() { this.state = 'recording' }
+      stop() {
+        this.state = 'inactive'
+        this.ondataavailable({ data: new Blob(['speech'], { type: 'audio/webm' }) })
+        this.onstop()
+      }
+    })
+    request.mockResolvedValue(Response.json({ text: 'Hello' }))
+    render(<ChimmyLocalTools {...props} />)
     click('Voice note')
-    const clip=new File(['clip'],'clip.wav',{type:'audio/wav'})
-    fireEvent.change(screen.getByLabelText(/English audio/),{target:{files:[clip]}})
-    request.mockImplementationOnce(()=>new Promise(()=>{}))
-    click('Transcribe audio')
-    const [url,opts]=request.mock.calls[1]
-    expect(url).toBe('http://127.0.0.1:18148/transcribe')
-    expect(opts.body).toBe(clip)
-    view.rerender(<ChimmyLocalTools key="league2" {...props}/>)
-    expect(opts.signal.aborted).toBe(true)
+    fireEvent.click(await screen.findByText('Stop and transcribe'))
+    await screen.findByDisplayValue('Hello')
+    expect(stop).toHaveBeenCalledOnce()
+    expect(check('transcribe').body.type).toBe('audio/webm')
     expect(insert).not.toHaveBeenCalled()
   })
-  it('reads only the selected excerpt and releases the player URL',async()=>{
-    const revoke=vi.fn()
-    vi.stubGlobal('URL',{createObjectURL:()=> 'blob:test',revokeObjectURL:revoke})
-    render(<ChimmyLocalTools {...props}/>)
-    await connect()
+
+  it('accepts a recording when access is denied and rejects empty files', async () => {
+    request.mockResolvedValue(Response.json({ text: 'My team' }))
+    render(<ChimmyLocalTools {...props} />)
+    click('Voice note')
+    const upload = await screen.findByLabelText('Choose a recording')
+    fireEvent.change(upload, { target: { files: [new File([], 'empty')] } })
+    expect(request).not.toHaveBeenCalled()
+    fireEvent.change(upload, { target: { files: [new File(['voice'], 'v.mp3', { type: 'audio/mpeg' })] } })
+    await screen.findByDisplayValue('My team')
+    check('transcribe')
+  })
+
+  it('reads the attached roster only on tap and replaces it only on approval', async () => {
+    const file = new File(['shot'], 'pic.png', { type: 'image/png' })
+    request.mockResolvedValue(Response.json({ text: 'QB' }))
+    render(<ChimmyLocalTools {...props} attached={file} />)
+    click('Scan roster')
+    await screen.findByDisplayValue('QB')
+    expect(check('ocr').body).toBe(file)
+    expect(insert).not.toHaveBeenCalled()
+    click('Add to draft')
+    expect(insert).toHaveBeenCalledWith('QB', file)
+  })
+
+  it('scans on file selection and cancels if the scope unmounts', () => {
+    request.mockImplementation(() => new Promise(() => {}))
+    const view = render(<ChimmyLocalTools {...props} />)
+    click('Scan roster')
+    expect(request).not.toHaveBeenCalled()
+    const file = new File(['shot'], 'pic.png', { type: 'image/png' })
+    fireEvent.change(screen.getByLabelText('Choose a roster image'), { target: { files: [file] } })
+    const { signal } = check('ocr')
+    view.unmount()
+    expect(signal.aborted).toBe(true)
+    expect(insert).not.toHaveBeenCalled()
+  })
+
+  it('requests just the latest reply on tap and respects usage limits', async () => {
+    request.mockResolvedValue(new Response(null, { status: 429 }))
+    const speak = vi.fn()
+    vi.stubGlobal('speechSynthesis', { speak })
+    render(<ChimmyLocalTools {...props} />)
     click('Read aloud')
-    request.mockResolvedValueOnce(new Response('WAV'))
-    click('Generate audio')
-    await screen.findByLabelText('Local reading')
-    expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({text:props.answer})
-    click('Disconnect')
-    await waitFor(()=>expect(revoke).toHaveBeenCalledWith('blob:test'))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('limit'))
+    expect(JSON.parse(check('speak').body)).toEqual({ text: props.answer })
+    expect(speak).not.toHaveBeenCalled()
   })
-  it('leaves the draft alone without cloud fallback if transcription fails',async()=>{
-    render(<ChimmyLocalTools {...props}/>)
-    await connect()
-    click('Voice note')
-    fireEvent.change(screen.getByLabelText(/English audio/),{target:{files:[new File(['x'],'clip.wav')]}})
-    request.mockResolvedValueOnce(new Response('',{status:503}))
-    click('Transcribe audio')
-    await screen.findByRole('alert')
-    expect(insert).not.toHaveBeenCalled()
-    expect(request).toHaveBeenCalledTimes(2)
+
+  it('uses the selected language and disables the tools while chat is busy', () => {
+    render(<ChimmyLocalTools {...props} language="es" disabled />)
+    click('Nota de voz')
+    expect(screen.getByText('Leer en voz alta')).toBeTruthy()
+    expect(request).not.toHaveBeenCalled()
   })
 })

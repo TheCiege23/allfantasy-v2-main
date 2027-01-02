@@ -99,7 +99,6 @@ export const CSP_REPORT_ONLY_DIRECTIVES: Record<string, string[]> = {
     ...AD_VENDOR_SCRIPTS,
   ],
   'connect-src': [
-    'http://127.0.0.1:18148', // Paired Chimmy bridge only. Never allow arbitrary loopback ports.
     "'self'", // also covers same-host ws(s): and PostHog, which is proxied via /ingest
     ...GOOGLE_ANALYTICS,
     ...META,
@@ -201,7 +200,7 @@ export function evalRollback(raw: string | undefined = process.env.CSP_ALLOW_EVA
 export const CSP_ENFORCED_DIRECTIVES: Record<string, string[]> = {
   ...CSP_REPORT_ONLY_DIRECTIVES,
   'script-src': [...CSP_REPORT_ONLY_DIRECTIVES['script-src'], ...evalRollback(), ...APEX_AND_WWW],
-  'connect-src': ["'self'", 'https:', 'wss:', 'http://127.0.0.1:18148'],
+  'connect-src': ["'self'", 'https:', 'wss:'],
   'frame-src': [...CSP_REPORT_ONLY_DIRECTIVES['frame-src'], 'https://hooks.stripe.com'],
   'form-action': ["'self'", 'https://www.facebook.com'],
   // Only meaningful in an ENFORCED header (browsers ignore it in Report-Only).

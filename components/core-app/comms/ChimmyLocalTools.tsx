@@ -1,115 +1,118 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { defineMessages, messagesFor } from '@/lib/i18n/messages'
 import styles from './ChimmyLocalTools.module.css'
 
-import { defineMessages, messagesFor } from '@/lib/i18n/messages'
-
-const tools = { search: 'MiniLM', transcribe: 'Whisper', ocr: 'PaddleOCR', speak: 'Kokoro' } as const
-const localToolsMessages = defineMessages({
+const copy = defineMessages({
   en: {
     search: 'Find rules',
-    searchAction: 'Search references',
     transcribe: 'Voice note',
-    transcribeAction: 'Transcribe audio',
-    ocr: 'Roster image',
-    ocrAction: 'Extract text',
+    ocr: 'Scan roster',
     speak: 'Read aloud',
-    speakAction: 'Generate audio',
-    badCode: 'Check your code or reconnect with the current one.',
-    busy: 'A local model is busy. Try again in a moment.',
-    lowMemory: 'Check the local service and available memory, then retry.',
-    invalidInput: 'The local tool could not process this input. Try a different file or shorter text.',
-    checkService: 'Check the local service.',
-    chooseFile: 'Choose a non-empty file up to 12 MB.',
-    formats: 'Use a PNG, JPEG or WebP image.',
-    enterText: 'Enter some text first.',
-    noText: 'No text found. Try a clearer file or a different query.',
-    truncated: 'Only the first 100 image regions were read.',
-    timedOut: 'Request timed out. Try again.',
-    startService: 'Start AllFantasy-Chimmy.cmd on this PC and allow local network access if prompted.',
-    unavailable: 'Local tools unavailable.',
-    tools: 'Local tools',
-    dialog: 'Chimmy local tools',
-    title: 'Chimmy · Local tools',
+    tools: 'Chimmy tools',
     close: 'Close',
-    setup: 'Open AllFantasy-Chimmy.cmd on this Windows PC and enter the code shown in its window.',
-    pairingCode: 'Pairing code',
-    localOnly: 'runs on this PC. Only what you send in chat goes to Chimmy.',
-    question: 'Question',
-    rules: 'League rules (optional)',
-    rulesHint: 'One rule per line, up to 20 rules',
-    references: 'Leave rules blank to search AllFantasy reference excerpts on waivers, trades, drafts and commissioner tools.',
-    textLabel: 'English text ·',
-    preview: 'Starts with the first 300 characters of the latest reply or your draft. Edit before playing.',
-    screenshot: 'Roster screenshot · PNG, JPEG or WebP',
-    audio: 'English audio · first 30 seconds',
-    selected: 'Selected: ',
-    limit: 'Up to 12 MB',
-    working: 'Working…',
-    connect: 'Connect',
-    disconnect: 'Disconnect',
-    loading: 'Loading locally. The first request can take a few minutes.',
-    reading: 'Local reading',
+    start: 'Start recording',
+    permission: 'Waiting for microphone access…',
+    noMic: 'Microphone unavailable. Allow microphone access or choose a recording.',
+    stop: 'Stop and transcribe',
+    recording: 'Recording…',
+    audioHint: 'English · first 30 seconds · up to 5 MB',
+    audio: 'Choose a recording',
+    image: 'Choose a roster image',
+    imageHint: 'PNG, JPEG or WebP · up to 5 MB',
+    attached: 'Scan attached screenshot',
+    processing: 'Processing in AllFantasy…',
     review: 'Review before adding',
-    checkDetails: 'Check names, numbers and sources.',
-    removeImage: 'Adding text will remove the original image from your draft.',
-    keepImage: 'Your original screenshot will stay attached.',
-    insert: 'Add to draft',
+    add: 'Add to draft',
+    replace: 'Adding this text removes the scanned attachment from your draft.',
+    empty: 'No text found. Try a clearer image or recording.',
+    truncated: 'Only part of the image could be read. Check names and numbers.',
+    invalid: 'Check the format and file size, then try again.',
+    unavailable: 'This tool is unavailable right now. You can still type in chat.',
+    locked: 'Check your plan for Chimmy access.',
+    signIn: 'Sign in again to use Chimmy.',
+    limit: 'You’ve reached a usage limit. Try again later.',
+    question: 'What rule are you looking for?',
+    custom: 'Search your own rules',
+    notes: 'Paste up to 20 rules, one per line.',
+    long: 'Use up to 20 rules of 600 characters each.',
+    general: 'General guidance. Your league settings may differ.',
+    match: 'Matches from your pasted rules',
+    text: 'Text to read in English',
+    play: 'Play',
+    playHint: 'Use the player below if playback doesn’t start.',
+    device: 'Reading with your device’s voice.',
+    more: 'Read next part',
+    privacy: 'AllFantasy processes the selected content. Review before sending it to chat.',
+    waivers: 'Waiver claims process on your league’s waiver schedule. Check the processing day and time before dropping a player.',
+    faab: 'In a FAAB league, bids use your free agent budget. Check your remaining balance, minimum bid and tiebreaker.',
+    trade: 'For trades, check the trade deadline, review period and any commissioner or league veto rules.',
+    draft: 'In a snake draft, the pick order reverses each round. A linear draft repeats the same order.',
+    lineup: 'Lineup locks can apply at each player’s game time or to your whole roster at a weekly deadline. Check your league’s lock setting.',
+    scoring: 'Scoring varies by league. In football, full PPR gives one point per reception and half PPR gives half a point.',
+    playoffs: 'For playoff qualification, check the number of teams, division winners, byes and standings tiebreakers.',
+    commissioner: 'Ask your commissioner about custom rules, scoring changes and disputes. Check the league bylaws before requesting a change.',
   },
   es: {
     search: 'Buscar reglas',
-    searchAction: 'Buscar referencias',
     transcribe: 'Nota de voz',
-    transcribeAction: 'Transcribir audio',
-    ocr: 'Imagen de plantilla',
-    ocrAction: 'Extraer texto',
+    ocr: 'Leer plantilla',
     speak: 'Leer en voz alta',
-    speakAction: 'Generar audio',
-    badCode: 'Comprueba el código o vuelve a conectarte con el código actual.',
-    busy: 'Un modelo local está ocupado. Vuelve a intentarlo en un momento.',
-    lowMemory: 'Comprueba el servicio local y la memoria disponible. Vuelve a intentarlo.',
-    invalidInput: 'Prueba con otro archivo o un texto más corto.',
-    checkService: 'Comprueba el servicio local.',
-    chooseFile: 'Elige un archivo que no esté vacío y que no supere los 12 MB.',
-    formats: 'Usa una imagen PNG, JPEG o WebP.',
-    enterText: 'Primero escribe algo.',
-    noText: 'No se encontró texto. Prueba con un archivo más claro u otra consulta.',
-    truncated: 'Solo se leyeron las primeras 100 zonas de la imagen.',
-    timedOut: 'Se agotó el tiempo de espera. Vuelve a intentarlo.',
-    startService: 'Ejecuta AllFantasy-Chimmy.cmd en este equipo y permite el acceso a la red local si se solicita.',
-    unavailable: 'Herramientas locales no disponibles.',
-    tools: 'Herramientas locales',
-    dialog: 'Herramientas locales de Chimmy',
-    title: 'Chimmy · Herramientas locales',
+    tools: 'Herramientas de Chimmy',
     close: 'Cerrar',
-    setup: 'Abre AllFantasy-Chimmy.cmd en este equipo con Windows e introduce el código que aparece en la ventana.',
-    pairingCode: 'Código de conexión',
-    localOnly: 'se ejecuta en este equipo. Chimmy solo recibe lo que envías por el chat.',
-    question: 'Pregunta',
-    rules: 'Reglas de la liga (opcional)',
-    rulesHint: 'Una regla por línea, hasta 20 reglas',
-    references: 'Deja las reglas en blanco para buscar referencias sobre agentes libres, intercambios, el draft y las herramientas del comisionado.',
-    textLabel: 'Texto en inglés ·',
-    preview: 'Puedes editar los primeros 300 caracteres de la última respuesta o del borrador antes de escucharlos.',
-    screenshot: 'Captura de la plantilla · PNG, JPEG o WebP',
-    audio: 'Audio en inglés · primeros 30 segundos',
-    selected: 'Archivo elegido: ',
-    limit: 'Hasta 12 MB',
-    working: 'Procesando…',
-    connect: 'Conectar',
-    disconnect: 'Desconectar',
-    loading: 'Cargando en este equipo. La primera solicitud puede tardar unos minutos.',
-    reading: 'Lectura local',
+    start: 'Grabar',
+    permission: 'Esperando permiso para usar el micrófono…',
+    noMic: 'Micrófono no disponible. Permite el acceso o elige una grabación.',
+    stop: 'Detener y transcribir',
+    recording: 'Grabando…',
+    audioHint: 'Inglés · primeros 30 segundos · hasta 5 MB',
+    audio: 'Elegir una grabación',
+    image: 'Elegir una imagen de la plantilla',
+    imageHint: 'PNG, JPEG o WebP · hasta 5 MB',
+    attached: 'Leer la captura adjunta',
+    processing: 'Procesando en AllFantasy…',
     review: 'Revisar antes de añadir',
-    checkDetails: 'Comprueba los nombres, las cifras y las fuentes.',
-    removeImage: 'Al añadir el texto se quitará la imagen original del borrador.',
-    keepImage: 'La captura original seguirá adjunta.',
-    insert: 'Añadir al borrador',
+    add: 'Añadir al borrador',
+    replace: 'Al añadir el texto se quitará la captura del borrador.',
+    empty: 'No se encontró texto. Prueba con una imagen o grabación más clara.',
+    truncated: 'Solo se pudo leer parte de la imagen. Revisa nombres y números.',
+    invalid: 'Revisa el formato y el tamaño del archivo e inténtalo de nuevo.',
+    unavailable: 'La herramienta no está disponible. Puedes seguir escribiendo en el chat.',
+    locked: 'Consulta el acceso a Chimmy en tu plan.',
+    signIn: 'Inicia sesión de nuevo para usar Chimmy.',
+    limit: 'Alcanzaste un límite de uso. Inténtalo más tarde.',
+    question: '¿Qué regla buscas?',
+    custom: 'Buscar en tus reglas',
+    notes: 'Pega hasta 20 reglas, una por línea.',
+    long: 'Usa hasta 20 reglas de 600 caracteres cada una.',
+    general: 'Orientación general. La configuración de tu liga puede variar.',
+    match: 'Resultados de tus reglas',
+    text: 'Texto para leer en inglés',
+    play: 'Reproducir',
+    playHint: 'Usa el reproductor si el audio no comienza.',
+    device: 'Leyendo con la voz de tu dispositivo.',
+    more: 'Leer la siguiente parte',
+    privacy: 'AllFantasy procesa el contenido seleccionado. Revísalo antes de enviarlo al chat.',
+    waivers: 'Las solicitudes de waivers se procesan según el calendario de tu liga. Revisa el día y la hora antes de soltar a un jugador.',
+    faab: 'En una liga FAAB, las ofertas usan tu presupuesto de agentes libres. Revisa el saldo, la oferta mínima y el desempate.',
+    trade: 'Para los intercambios, revisa la fecha límite, el plazo de revisión y las reglas de veto del comisionado o de la liga.',
+    draft: 'En un draft serpiente se invierte el orden cada ronda. En un draft lineal se repite el orden.',
+    lineup: 'La alineación puede bloquearse al empezar el partido de cada jugador o en una fecha semanal. Revisa la configuración de tu liga.',
+    scoring: 'La puntuación varía por liga. En fútbol americano, PPR completo otorga un punto por recepción y medio PPR otorga medio punto.',
+    playoffs: 'Para la clasificación a playoffs, revisa los cupos, ganadores de división, descansos y criterios de desempate.',
+    commissioner: 'Consulta al comisionado sobre reglas especiales, cambios de puntuación y disputas. Revisa el reglamento antes de pedir un cambio.',
   },
 })
 
-type Tool = keyof typeof tools
+// Match the action in the composer to exactly one server operation.
+const icons = {
+  transcribe: 'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 11v1a7 7 0 0 0 14 0v-1 M12 19v3',
+  ocr: 'M3 8V4h4 M17 4h4v4 M21 16v4h-4 M7 20H3v-4 M3 12h18 M8 8h8 M8 16h5',
+  search: 'M17 10a7 7 0 1 1-14 0a7 7 0 0 1 14 0 M15 15l6 6',
+  speak: 'M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8 M19 5q7 7 0 14',
+}
+type Tool = keyof typeof icons
 type Props = {
   language?: string | null
   draft: string
@@ -119,155 +122,308 @@ type Props = {
   onInsert: (text: string, replace: File | null) => void
 }
 
-async function request(m: typeof localToolsMessages.en, path: Tool | 'health', code: string, signal: AbortSignal, body?: BodyInit) {
-  const response = await fetch('http://127.0.0.1:18148/' + path, {
-    method: 'POST', headers: { Authorization: 'Bearer ' + code },
-    credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', signal, body,
-  })
-  if (!response.ok) {
-    const messages: Record<number, string> = {
-      401: m.badCode,
-      409: m.busy,
-      503: m.lowMemory,
-    }
-    throw Error(messages[response.status] || m.invalidInput)
+function segments(value: string) {
+  const parts: string[] = []
+  let rest = value.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[_*\x60>#]/g, ' ').replace(/\s+/g, ' ').trim()
+  while (rest) {
+    const space = rest.lastIndexOf(' ', 300)
+    const end = rest.length > 300 && space > 150 ? space : 300
+    parts.push(rest.slice(0, end))
+    rest = rest.slice(end).trimStart()
   }
-  return response
+  return parts
 }
 
 export function ChimmyLocalTools({ draft, answer, attached, disabled, onInsert, language }: Props) {
-  const m = messagesFor(localToolsMessages, language)
+  const m = messagesFor(copy, language)
   const dialog = useRef<HTMLDialogElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const player = useRef<HTMLAudioElement>(null)
   const pending = useRef<AbortController | null>(null)
-  const [code, setCode] = useState('')
-  const [paired, setPaired] = useState(false)
+  const microphone = useRef<MediaRecorder | null>(null)
   const [tool, setTool] = useState<Tool>('search')
-  const [query, setQuery] = useState('')
+  const [step, setStep] = useState<'idle' | 'permission' | 'recording' | 'busy'>('idle')
+  const [question, setQuestion] = useState('')
   const [notes, setNotes] = useState('')
+  const [parts, setParts] = useState<string[]>([])
   const [speech, setSpeech] = useState('')
-  const [file, setFile] = useState<File | null>(null)
-  const [result, setResult] = useState('')
   const [audio, setAudio] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<string | null>(null)
+  const [original, setOriginal] = useState<File | null>(null)
+  const [warning, setWarning] = useState('')
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
 
   useEffect(() => () => pending.current?.abort(), [])
-  useEffect(() => () => { if (audio) URL.revokeObjectURL(audio) }, [audio])
+  useEffect(() => {
+    if (audio && player.current) void player.current.play()?.catch(() => {})
+    return () => { if (audio) URL.revokeObjectURL(audio) }
+  }, [audio])
 
-  function clearOutput() {
-    setResult('')
-    setAudio('')
-    setError('')
-    setNotice('')
-  }
-  function reset() {
+  function close() {
     pending.current?.abort()
-    pending.current = null
-    setBusy(false)
-    clearOutput()
-    setFile(null)
+    dialog.current?.close()
+    setAudio('')
+    setStep('idle')
+    setOriginal(null)
+    setQuestion('')
     setNotes('')
-    setQuery('')
     setSpeech('')
-    if (!paired) setCode('')
+    setParts([])
+    setResult(null)
+    setError('')
+    setWarning('')
   }
-  function select(next: Tool) {
-    reset()
-    setTool(next)
-    setFile(next === 'ocr' ? attached : null)
-    setQuery(draft.slice(0, 1000))
-    setSpeech((answer || draft).slice(0, 300))
+
+  function start() {
+    pending.current?.abort()
+    pending.current = new AbortController()
+    setWarning('')
+    setError('')
+    setResult(null)
+    setAudio('')
+    return pending.current.signal
   }
-  const upload = tool === 'ocr' || tool === 'transcribe'
-  async function run() {
-    if (pending.current) return
-    clearOutput()
-    const controller = new AbortController()
-    pending.current = controller
-    setBusy(true)
-    const timer = window.setTimeout(() => controller.abort(), paired ? 730000 : 15000)
+
+  async function run(action: Tool, body: Blob | string, file: File | null = null) {
+    const signal = start()
+    setOriginal(file)
+    setStep('busy')
     try {
-      if (!paired) {
-        const health = await request(m, 'health', code.trim(), controller.signal)
-        if ((await health.json()).service !== 'AllFantasyLocal') throw Error(m.checkService)
-        if (!controller.signal.aborted) setPaired(true)
+      if (typeof body !== 'string' && (!body.size || body.size > 5 * 1024 * 1024)) {
+        setError(m.invalid)
         return
       }
-      if (upload && (!file || !file.size || file.size > 12 * 1024 * 1024)) throw Error(m.chooseFile)
-      if (tool === 'ocr' && !/^image\/(png|jpeg|webp)$/.test(file?.type || '')) throw Error(m.formats)
-      const text = (tool === 'speak' ? speech : query).trim()
-      if (!upload && !text) throw Error(m.enterText)
-      const body = upload ? file! : JSON.stringify(tool === 'search' ? { text, notes } : { text })
-      const response = await request(m, tool, code.trim(), controller.signal, body)
-      if (tool === 'speak') {
-        const blob = await response.blob()
-        if (!controller.signal.aborted) setAudio(URL.createObjectURL(blob))
-      } else {
-        const data = await response.json()
-        if (controller.signal.aborted) return
-        const output = tool === 'search'
-          ? data.matches.map((m: { source: string; text: string }) => m.source + '\n' + m.text).join('\n\n')
-          : data.text
-        if (!output?.trim()) throw Error(m.noText)
-        if (data.truncated) setNotice(m.truncated)
-        setResult(output.trim())
+      const response = await fetch('/api/chimmy/tools', {
+        method: 'POST', credentials: 'same-origin', redirect: 'error', signal, body,
+        headers: { 'x-chimmy-tool': action, 'content-type': typeof body === 'string' ? 'application/json' : body.type },
+      })
+      if (signal.aborted) return
+      if (!response.ok) {
+        if (action === 'speak' && [503, 504].includes(response.status) && window.speechSynthesis && window.SpeechSynthesisUtterance) {
+          const utterance = new SpeechSynthesisUtterance(JSON.parse(String(body)).text)
+          utterance.lang = 'en-US'
+          utterance.onerror = () => { if (!signal.aborted) setError(m.unavailable) }
+          signal.addEventListener('abort', () => window.speechSynthesis.cancel(), { once: true })
+          window.speechSynthesis.speak(utterance)
+          setWarning(m.device)
+          return
+        }
+        const messages: Record<number, string> = {
+          400: m.invalid, 401: m.signIn, 402: m.locked, 403: m.locked, 413: m.invalid,
+          415: m.invalid, 422: m.invalid, 429: m.limit,
+        }
+        setError(messages[response.status] || m.unavailable)
+        return
       }
-    } catch (e) {
-      if (pending.current === controller) setError(controller.signal.aborted ? m.timedOut :
-        e instanceof TypeError ? m.startService :
-        e instanceof Error ? e.message : m.unavailable)
+      if (action === 'speak') {
+        const blob = await response.blob()
+        if (!signal.aborted) setAudio(URL.createObjectURL(blob))
+        return
+      }
+      const data = await response.json()
+      if (signal.aborted) return
+      if (data.text?.trim()) setResult(data.text.trim())
+      else setError(m.empty)
+      if (data.truncated) setWarning(m.truncated)
+    } catch {
+      if (!signal.aborted) setError(m.unavailable)
     } finally {
-      window.clearTimeout(timer)
-      if (pending.current === controller) { pending.current = null; setBusy(false) }
+      if (!signal.aborted) setStep('idle')
     }
   }
 
-  return <>
-    <button type="button" className={styles.trigger} aria-haspopup="dialog" disabled={disabled}
-      onClick={() => { select(attached ? 'ocr' : 'search'); dialog.current?.showModal() }}>{m.tools}</button>
-    <dialog className={styles.panel + " ph-no-capture ph-mask"} ref={dialog} aria-label={m.dialog} onClose={reset}>
-      <div className={styles.row}><strong>{m.title}</strong>
-        <button type="button" onClick={() => dialog.current?.close()}>{m.close}</button></div>
-      {!paired ? <>
-        <p>{m.setup}</p>
-        <label>{m.pairingCode}<input type="password" autoComplete="off" maxLength={64} value={code}
-          onChange={e => setCode(e.target.value)} disabled={busy} /></label>
-      </> : <>
-        <div className={styles.tabs}>{(Object.keys(tools) as Tool[]).map(id =>
-          <button type="button" key={id} disabled={busy} aria-pressed={id === tool} onClick={() => { if (id !== tool) select(id) }}>{m[id]}</button>)}</div>
-        <p>{tools[tool]} {m.localOnly}</p>
-        <fieldset disabled={busy}>
-          {tool === 'search' ? <>
-            <label>{m.question}<textarea rows={2} maxLength={1000} value={query} onChange={e => { clearOutput(); setQuery(e.target.value) }} /></label>
-            <label>{m.rules}<textarea rows={3} placeholder={m.rulesHint} maxLength={12000} value={notes} onChange={e => { clearOutput(); setNotes(e.target.value) }} /></label>
-            <p>{m.references}</p>
-          </> : tool === 'speak' ? <>
-            <label>{m.textLabel} {speech.length}/300<textarea rows={5} value={speech} maxLength={300} onChange={e => { clearOutput(); setSpeech(e.target.value) }} /></label>
-            <p>{m.preview}</p>
-          </> : <>
-            <label>{tool === 'ocr' ? m.screenshot : m.audio}
-              <input key={tool} type="file" accept={tool === 'ocr' ? 'image/png,image/jpeg,image/webp' : 'audio/*'}
-                onChange={e => {clearOutput(); setFile(e.target.files?.[0] ?? null)}} /></label>
-            <p>{file ? m.selected + file.name : m.limit}</p>
-          </>}
-        </fieldset>
-      </>}
-      <div className={styles.row}>
-        <button type="button" className={styles.primary} disabled={busy || (!paired && !code.trim())} onClick={run}>
-          {busy ? m.working : paired ? m[`${tool}Action` as const] : m.connect}
-        </button>
-        {paired && <button type="button" onClick={() => { reset(); setCode(''); setPaired(false) }}>{m.disconnect}</button>}
+  async function record() {
+    const signal = start()
+    setStep('permission')
+    let stream: MediaStream | undefined
+    const stopTracks = () => stream?.getTracks().forEach(track => track.stop())
+    try {
+      if (!window.MediaRecorder) throw Error()
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (signal.aborted) return stopTracks()
+      const recorder = new MediaRecorder(stream)
+      microphone.current = recorder
+      const chunks: Blob[] = []
+      const timer = window.setTimeout(() => { if (recorder.state === 'recording') recorder.stop() }, 30000)
+      const release = () => {
+        window.clearTimeout(timer)
+        if (recorder.state === 'recording') recorder.stop()
+        stopTracks()
+        microphone.current = null
+      }
+      signal.addEventListener('abort', release, { once: true })
+      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
+      recorder.onstop = () => {
+        if (signal.aborted) return
+        signal.removeEventListener('abort', release)
+        release()
+        void run('transcribe', new Blob(chunks, { type: recorder.mimeType || chunks[0]?.type || 'audio/webm' }))
+      }
+      recorder.onerror = () => {
+        if (signal.aborted) return
+        pending.current?.abort()
+        setError(m.noMic)
+        setStep('idle')
+      }
+      recorder.start()
+      setStep('recording')
+    } catch {
+      stopTracks()
+      if (signal.aborted) return
+      pending.current?.abort()
+      setError(m.noMic)
+      setStep('idle')
+    }
+  }
+
+  function search(text: string, pasted: string) {
+    const lines = pasted.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+    if (lines.length > 20 || lines.some(line => line.length > 600)) return setError(m.long)
+    const rules = lines.length ? lines : [m.waivers, m.faab, m.trade, m.draft, m.lineup, m.scoring, m.playoffs, m.commissioner]
+    void run('search', JSON.stringify({ text: text.trim(), rules }))
+  }
+
+  function read(queue: string[]) {
+    const [text, ...remaining] = queue
+    setSpeech(text || '')
+    setParts(remaining)
+    if (text) void run('speak', JSON.stringify({ text }))
+  }
+
+  function choose(action: Tool) {
+    setTool(action)
+    dialog.current?.showModal()
+    if (action === 'transcribe') void record()
+    if (action === 'ocr') {
+      if (attached) void run('ocr', attached, attached)
+      else input.current?.click()
+    }
+    if (action === 'speak') read(segments(answer.trim() || draft))
+    if (action === 'search') {
+      const text = draft.trim().slice(0, 600)
+      setQuestion(text)
+      if (text) search(text, '')
+    }
+  }
+
+  const idle = step === 'idle'
+  return (
+    <>
+      <div className={styles.tools} role="group" aria-label={m.tools}>
+        {(Object.keys(icons) as Tool[]).map(action => (
+          <button type="button" key={action} disabled={disabled} onClick={() => choose(action)}
+            title={action === 'ocr' && attached ? m.attached : m[action]}>
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d={icons[action]} />
+            </svg>
+            {m[action]}
+          </button>
+        ))}
       </div>
-      {busy && <p role="status">{m.loading}</p>}
-      {error && <p role="alert">{error}</p>}
-      {audio && <audio controls src={audio} aria-label={m.reading} />}
-      {result && <>
-        <label>{m.review}<textarea rows={6} value={result} onChange={e => setResult(e.target.value)} /></label>
-        <p>{notice} {m.checkDetails} {file && file === attached ? m.removeImage : attached ? m.keepImage : ''}</p>
-        <button className={styles.primary} type="button" disabled={disabled || !result.trim()}
-          onClick={() => { onInsert(result.trim(), file === attached ? file : null); dialog.current?.close() }}>{m.insert}</button>
-      </>}
-    </dialog>
-  </>
+      <dialog ref={dialog} className={styles.panel} aria-label={m[tool]}
+        onCancel={event => { event.preventDefault(); close() }}>
+        <div className={styles.row}>
+          <strong>{m[tool]}</strong>
+          <button type="button" onClick={close}>{m.close}</button>
+        </div>
+        <p>{m.privacy}</p>
+        <input hidden ref={input} type="file" aria-label={m.image} accept="image/png,image/jpeg,image/webp"
+          onChange={event => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (file && dialog.current?.open) void run('ocr', file)
+          }} />
+        {tool === 'ocr' && (
+          <>
+            <p>{m.imageHint}</p>
+            <button type="button" disabled={!idle} onClick={() => input.current?.click()}>{m.image}</button>
+          </>
+        )}
+        {tool === 'transcribe' && (
+          <>
+            <p>{m.audioHint}</p>
+            {step === 'permission' && <p role="status">{m.permission}</p>}
+            {step === 'recording' && (
+              <div className={styles.row}>
+                <strong role="status">{m.recording}</strong>
+                <button type="button" className={styles.primary} onClick={() => {
+                  if (microphone.current?.state === 'recording') microphone.current.stop()
+                }}>{m.stop}</button>
+              </div>
+            )}
+            {idle && (
+              <>
+                <button type="button" onClick={record}>{m.start}</button>
+                <label>{m.audio}
+                  <input type="file" accept="audio/*,video/webm,video/mp4" onChange={event => {
+                    const file = event.target.files?.[0]
+                    event.target.value = ''
+                    if (file) void run('transcribe', file)
+                  }} />
+                </label>
+              </>
+            )}
+          </>
+        )}
+        {tool === 'search' && (
+          <form onSubmit={event => { event.preventDefault(); if (idle && question.trim()) search(question, notes) }}>
+            <fieldset disabled={!idle}>
+              <label>{m.question}
+                <input maxLength={600} value={question} onChange={event => {
+                  setQuestion(event.target.value)
+                  setResult(null)
+                }} />
+              </label>
+              <details>
+                <summary>{m.custom}</summary>
+                <textarea aria-label={m.notes} value={notes} placeholder={m.notes} rows={4} onChange={event => {
+                  setNotes(event.target.value)
+                  setResult(null)
+                }} />
+              </details>
+              <p>{notes.trim() ? m.match : m.general}</p>
+              <button type="submit" disabled={!question.trim()}>{m.search}</button>
+            </fieldset>
+          </form>
+        )}
+        {tool === 'speak' && (
+          <>
+            <label>{m.text}
+              <textarea rows={3} maxLength={300} disabled={!idle} value={speech} onChange={event => {
+                setSpeech(event.target.value)
+                setParts([])
+                setAudio('')
+              }} />
+            </label>
+            {audio && (
+              <>
+                <audio aria-label={m.speak} ref={player} src={audio} controls />
+                <p>{m.playHint}</p>
+              </>
+            )}
+            <div className={styles.row}>
+              {!audio && <button type="button" disabled={!idle || !speech.trim()}
+                onClick={() => read([speech, ...parts])}>{m.play}</button>}
+              {parts.length > 0 && <button type="button" disabled={!idle} onClick={() => read(parts)}>{m.more}</button>}
+            </div>
+          </>
+        )}
+        {step === 'busy' && <p role="status">{m.processing}</p>}
+        {warning && <p role="status">{warning}</p>}
+        {error && <p role="alert">{error}</p>}
+        {result !== null && (
+          <>
+            <label>{m.review}
+              <textarea rows={5} value={result} onChange={event => setResult(event.target.value)} />
+            </label>
+            {original && original === attached && <p>{m.replace}</p>}
+            <button type="button" className={styles.primary} disabled={disabled || !result.trim()} onClick={() => {
+              onInsert(result.trim(), original)
+              close()
+            }}>{m.add}</button>
+          </>
+        )}
+      </dialog>
+    </>
+  )
 }
