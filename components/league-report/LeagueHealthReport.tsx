@@ -173,6 +173,7 @@ export function LeagueHealthReport({ lang, signedIn }: { lang: Lang; signedIn: b
         }
         onSubmit={submit}
         m={m}
+        importHref={signedIn ? '/import' : `${signupUrlWithIntent('/import')}&from=import-health`}
       />
     )
   }
@@ -192,12 +193,15 @@ function UsernameStep({
   failure,
   onSubmit,
   m,
+  importHref,
 }: {
   initial: string
   loading: boolean
   failure: Failure | null
   onSubmit: (raw: string, form: { renderedAt: number; website: string }) => boolean
   m: LeagueReportMessages
+  /** The report reads Sleeper only; a league anywhere else still has somewhere to go. */
+  importHref: string
 }) {
   const [value, setValue] = useState(initial)
   const [invalid, setInvalid] = useState(false)
@@ -249,6 +253,9 @@ function UsernameStep({
       <p className="af-lr-note" role="status">
         {loading ? m.loadingLeagues(initial) : m.scope}
       </p>
+      <a className="af-lr-elsewhere" href={importHref} data-testid="league-health-elsewhere">
+        {m.elsewhere}
+      </a>
     </section>
   )
 }

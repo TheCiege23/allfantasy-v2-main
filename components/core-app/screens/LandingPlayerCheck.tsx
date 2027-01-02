@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { LandingPlayerCheckCopy } from '@/lib/i18n/landing-copy'
 import type { GuestPlayerStatus } from '@/lib/landing/guestPlayerStatus'
 import { rankGuestSuggestions, type GuestSuggestion } from '@/lib/landing/rankGuestSuggestions'
+import { ACQUISITION } from '@/lib/analytics/eventNames'
+import { sendFrontDoorEvent } from '@/lib/analytics/sendFrontDoorEvent'
 
 /**
  * The hero's guest player check: "Who’s playing tonight?" answered before any signup.
@@ -160,6 +162,12 @@ export function LandingPlayerCheck({
     setSport(nextSport)
   }
 
+  /** Counts a stranger's finished search: its sport and how it ended, never the words or the player. */
+  function searched(result: 'answered' | 'no_match' | 'failed', inSport = sport) {
+    if (signedIn) return
+    sendFrontDoorEvent({ event: ACQUISITION.PLAYER_SEARCHED, meta: { page: 'landing', result, ...(inSport ? { sport: inSport } : {}) } })
+  }
+
   async function check(player: Suggestion | undefined) {
     const seq = ++statusSeq.current
     setOpen(false)
@@ -168,6 +176,7 @@ export function LandingPlayerCheck({
     if (!player) {
       setResult(null)
       setMessage(q.trim().length >= 2 ? copy.noMatch : null)
+      if (q.trim().length >= 2) searched('no_match')
       return
     }
     // Any search still in flight must not land after the pick and reopen the list either.
@@ -181,16 +190,23 @@ export function LandingPlayerCheck({
       const asked = new URLSearchParams({ id: player.id, lang, tz: Intl.DateTimeFormat().resolvedOptions().timeZone ?? '' })
       const res = await fetch(`/api/players/status?${asked}`)
       if (seq !== statusSeq.current) return
+      if (!res.ok) searched('failed', player.sport)
       if (res.status === 429) {
         setMessage(copy.tooMany)
       } else if (!res.ok) {
         setMessage(copy.error)
       } else {
         const data = (await res.json()) as GuestPlayerStatus
-        if (seq === statusSeq.current) setResult(data)
+        if (seq === statusSeq.current) {
+          setResult(data)
+          searched('answered', player.sport)
+        }
       }
     } catch {
-      if (seq === statusSeq.current) setMessage(copy.error)
+      if (seq === statusSeq.current) {
+        setMessage(copy.error)
+        searched('failed', player.sport)
+      }
     } finally {
       if (seq === statusSeq.current) setLoading(false)
     }
@@ -211,6 +227,7 @@ export function LandingPlayerCheck({
     const found = await searchPlayers(term, coveredSports, sport)
     if (seq !== searchSeq.current) return
     setLoading(false)
+    if (found.kind !== 'rows') searched('failed')
     if (found.kind === 'limited') {
       setResult(null)
       return setMessage(copy.tooMany)
@@ -263,6 +280,11 @@ export function LandingPlayerCheck({
 
   return (
     <div className="af-lp-check">
+      {/* A visible label: the placeholder used to be the only name the box had, and it goes once you type. */}
+      <label htmlFor={inputId} className="af-lp-check-label" data-testid="landing-player-check-label">
+        {copy.placeholder}
+        {signedIn ? null : ` ${copy.noAccount}`}
+      </label>
       {sports?.length ? (
         <ul className="af-lp-sports-chips" aria-label={copy.filterLabel}>
           {[{ code: '', label: copy.allSports }, ...sports].map(({ code, label }) => (
@@ -274,10 +296,6 @@ export function LandingPlayerCheck({
           ))}
         </ul>
       ) : null}
-      {/* A visible label: the placeholder used to be the only name the box had, and it goes once you type. */}
-      <label htmlFor={inputId} className="af-lp-check-label" data-testid="landing-player-check-label">
-        {copy.placeholder}
-      </label>
       {/* No-JS fallback: a GET form drops any query string in `action`, so the ad tag rides as fields. */}
       <form ref={formRef} className="af-lp-check-form" onSubmit={onSubmit} action="/signup" method="get" role="search">
         <input type="hidden" name="from" value="alerts" />
@@ -301,7 +319,7 @@ export function LandingPlayerCheck({
           aria-activedescendant={listOpen && active >= 0 ? `${listId}-${active}` : undefined}
           data-testid="landing-player-check-input"
         />
-        <button type="submit" className="af-btn af-lp-check-btn" disabled={loading} data-testid="landing-player-check-submit">
+        <button type="submit" className="af-btn af-btn--ghost af-lp-check-btn" disabled={loading} data-testid="landing-player-check-submit">
           {loading ? copy.searching : copy.button}
         </button>
         {listOpen ? (

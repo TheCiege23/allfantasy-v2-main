@@ -1,8 +1,11 @@
+import { cookies, headers } from "next/headers";
 import { AuthPageShell } from "@/components/auth/AuthPageShell";
 import { AuthV4 } from "@/components/core-app/screens/AuthV4";
 import { LaunchOfferStrip } from "@/components/launch/LaunchOfferStrip";
-import { HolidaySaleStrip } from "@/components/launch/HolidaySaleStrip";
+import { campaignQuery } from "@/lib/analytics/attribution";
+import { readAttributionState } from "@/lib/analytics/attributionCookies";
 import { buildLaunchOfferView, foundingOfferBeforeLaunch } from "@/lib/monetization/foundingMember";
+import { inAppBrowserPlatform } from "@/lib/platform/inAppBrowser";
 
 
 
@@ -38,7 +41,14 @@ export const dynamic = "force-dynamic";
  * the production sign-up page. Commenting inside JSX requires wrapping the
  * block in braces; keeping it out here avoids the question entirely.
  */
-export default function SignupPage() {
+export default async function SignupPage() {
+  /*
+   * Opened inside YouTube, Reddit or another app, Google refuses to sign anyone in, so the form leads with
+   * email there. Decided here rather than in the browser so the first paint is already the right one.
+   */
+  const inApp = inAppBrowserPlatform((await headers()).get("user-agent"));
+  const jar = await cookies();
+  const { firstTouch, latestTouch } = readAttributionState((name) => jar.get(name)?.value);
   /*
    * The launch bar across the top: "Everything's free until Oct 15" with the countdown, and —
    * while founding pricing is switched on — that signing up now locks it in. The page is for people
@@ -56,11 +66,8 @@ export default function SignupPage() {
           <LaunchOfferStrip offer={launchOffer} surface="signup" />
         </div>
       ) : null}
-      {/* Black Friday → Cyber Monday only; renders nothing otherwise. */}
-      <div className="af-core af-hs-signup-wrap">
-        <HolidaySaleStrip surface="signup" />
-      </div>
-      <AuthV4 mode="signup" />
+      {/* No sale strip here (2027-01-02): creating an account is free, and the page has that one job. */}
+      <AuthV4 mode="signup" inApp={inApp} campaign={inApp ? campaignQuery(latestTouch ?? firstTouch) : ""} />
     </AuthPageShell>
   );
 }

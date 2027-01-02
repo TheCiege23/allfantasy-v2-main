@@ -13,6 +13,7 @@ import { getPlanPresentations, getMonthlyPriceRange } from '@/lib/monetization/p
 import { LandingStoreBadges } from '@/components/core-app/screens/LandingStoreBadges'
 import { LandingAlertCard } from '@/components/core-app/screens/LandingAlertCard'
 import { LandingPlayerCheck } from '@/components/core-app/screens/LandingPlayerCheck'
+import { LandingImportBar } from '@/components/core-app/screens/LandingImportBar'
 import { LandingReportExample, LandingReportForm } from '@/components/league-report/LandingReportHero'
 import { LaunchBanner } from '@/components/launch/LaunchBanner'
 import { HolidaySaleStrip } from '@/components/launch/HolidaySaleStrip'
@@ -174,6 +175,14 @@ export function LandingV4({
     : { href: alertsSignupHref, label: c.hero.ctaPrimary }
 
   /*
+   * Bringing in a league is what the page asks for (owner, 2027-01-02: people arrived and left without
+   * signing up). `from` tells the sign-up screen which of the three buttons was pressed, and the screen
+   * matches its headline to it.
+   */
+  const importHref = (from: 'import-hero' | 'import-bar' | 'import-section') =>
+    signedIn ? '/import' : `${signupUrlWithIntent('/import')}&from=${from}`
+
+  /*
    * 🛑 A SPORT CHIP IS A PROMISE THAT WE CAN SAY WHETHER HE PLAYS. Only sports an injury feed covers
    * get one (`injuryCoverageFor`): college sports and soccer have no source, so they never appear,
    * and the day a feed lands its chip appears with no copy change.
@@ -224,7 +233,8 @@ export function LandingV4({
               {c.nav.signIn}
             </Link>
           )}
-          <Link href={primaryCta.href} className="af-btn af-lp-cta" data-testid="landing-nav-primary">
+          {/* Outlined for a stranger: the one filled button on the first screen is the import below. */}
+          <Link href={primaryCta.href} className={signedIn ? 'af-btn af-lp-cta' : 'af-btn af-btn--ghost af-lp-cta'} data-testid="landing-nav-primary">
             {primaryCta.label}
           </Link>
         </div>
@@ -246,7 +256,7 @@ export function LandingV4({
           )}
           <Link
             href={primaryCta.href}
-            className="af-btn af-lp-mobile-primary"
+            className={signedIn ? 'af-btn af-lp-mobile-primary' : 'af-btn af-btn--ghost af-lp-mobile-primary'}
             data-testid="landing-mobile-primary"
           >
             {signedIn ? primaryCta.label : c.nav.getStartedShort}
@@ -276,7 +286,7 @@ export function LandingV4({
       </nav>
 
       {/*
-        ── Hero: one question and one action, answered before signup ──
+        ── Hero: one question, one main button, and one player answered before signup ──
         The question is every sport's (2026-12-31). From 2026-12-25 it was "Will your league survive the
         offseason?", whose form reads football leagues only; it is now the section right under this one.
       */}
@@ -292,6 +302,17 @@ export function LandingV4({
             {text.headline} <em>{text.tonight}</em>
           </h1>
           <p className="af-lp-sub">{c.hero.sub}</p>
+          <div className="af-lp-import">
+            <Link
+              href={importHref('import-hero')}
+              className={signedIn ? 'af-btn af-btn--ghost af-lp-import-btn' : 'af-btn af-lp-import-btn'}
+              data-import-cta
+              data-testid="landing-hero-import"
+            >
+              {signedIn ? text.importLeague : c.hero.importCta}
+            </Link>
+            {signedIn ? null : <p className="af-lp-import-note">{c.hero.importNote}</p>}
+          </div>
           <LandingPlayerCheck
             copy={c.hero.check}
             sports={alertSports}
@@ -302,7 +323,6 @@ export function LandingV4({
             coveredSports={GUEST_CHECK_SPORTS.filter((s) => injuryCoverageFor(s).covered)}
           />
           <div className="af-lp-hero-cta-line">
-            {signedIn ? null : <span className="af-lp-hero-free">{c.hero.checkFree}</span>}
             <a href="#league-health" className="af-lp-hero-link" data-testid="landing-hero-commish">
               {c.hero.commishLink} ↓
             </a>
@@ -382,7 +402,7 @@ export function LandingV4({
           </span>
         </figure>
         <div className="af-lp-commish-ctas">
-          <Link href={signedIn ? "/import" : signupUrlWithIntent("/import")} className="af-lp-commish-btn" data-testid="landing-commish-primary">
+          <Link href={importHref('import-section')} className="af-lp-commish-btn" data-import-cta data-testid="landing-commish-primary">
             {text.importLeague}
           </Link>
         </div>
@@ -510,6 +530,10 @@ export function LandingV4({
         <p className="af-lp-footer-compliance">{c.footer.compliance}</p>
         <p className="af-lp-footer-compliance" data-testid="landing-store-trademarks">{c.footer.storeTrademarks}</p>
       </footer>
+
+      {signedIn ? null : (
+        <LandingImportBar href={importHref('import-bar')} cta={c.hero.importCta} line={c.hero.importBarLine} />
+      )}
     </main>
   )
 }

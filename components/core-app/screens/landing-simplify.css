@@ -89,10 +89,73 @@
   text-decoration: underline;
 }
 
+/* ── The main button, and the bar that keeps it in reach ─────── */
+.af-lp-import {
+  max-width: 540px;
+  margin-top: 22px;
+}
+.af-core .af-btn.af-lp-import-btn {
+  min-height: 52px;
+  padding: 0 26px;
+  font-size: 16px;
+  text-decoration: none;
+}
+.af-lp-import-note {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.af-lp-import-bar {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 10px max(16px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  animation: af-lp-import-bar-in 0.2s ease-out;
+}
+.af-lp > .af-lp-import-bar {
+  margin-inline: 0;
+}
+.af-lp-import-bar-line {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+.af-core .af-lp-import-bar .af-lp-import-btn {
+  min-height: 48px;
+}
+@keyframes af-lp-import-bar-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+/* Above 720px the floating theme button shares this corner (GlobalModeToggle), so the sentence waits for room. */
+@media (max-width: 900px) {
+  .af-lp-import-bar-line {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .af-core .af-btn.af-lp-import-btn {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .af-lp-import-bar {
+    animation: none;
+  }
+}
+
 /* ── Guest player check ──────────────────────────────────────── */
 .af-lp-check {
   max-width: 540px;
-  margin-top: 22px;
+  margin-top: 26px;
 }
 .af-lp-check-label {
   display: block;

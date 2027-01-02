@@ -23,6 +23,7 @@ export const leagueReportMessages = defineMessages({
     submit: 'Check my league',
     submitting: 'Checking…',
     scope: 'Fantasy football leagues on Sleeper. We only read; we never change anything there.',
+    elsewhere: 'League on another site? Import it free',
     badUsername: 'Type your Sleeper username, the one you sign in with. Your team name won’t work.',
 
     loadingLeagues: (username: string) => `Finding @${username}’s leagues…`,
@@ -120,6 +121,7 @@ export const leagueReportMessages = defineMessages({
     submit: 'Revisar mi liga',
     submitting: 'Revisando…',
     scope: 'Ligas de fantasy football en Sleeper. Solo leemos; nunca cambiamos nada allí.',
+    elsewhere: '¿Tu liga está en otro sitio? Impórtala gratis',
     badUsername: 'Escribe tu usuario de Sleeper, el que usas para entrar. El nombre de tu equipo no sirve.',
 
     loadingLeagues: (username) => `Buscando las ligas de @${username}…`,

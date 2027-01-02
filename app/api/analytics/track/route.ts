@@ -7,6 +7,16 @@ import type { Prisma } from "@prisma/client";
 import { readAttributionFromCookieHeader } from "@/lib/analytics/attributionCookies";
 import { touchToMeta } from "@/lib/analytics/attribution";
 import { ACQUISITION } from "@/lib/analytics/eventNames";
+import {
+  FRONT_DOOR_COOKIE,
+  FRONT_DOOR_WINDOW_SECONDS,
+  frontDoorKind,
+  readKinds,
+  sanitizePlayerSearch,
+  sanitizeScroll,
+  sanitizeStoreTap,
+  writeKinds,
+} from "@/lib/analytics/frontDoor";
 import { classifyDevice } from "@/lib/observability/requestContext";
 import {
   LANDING_VIEW_DEDUPE_COOKIE,
@@ -32,6 +42,13 @@ const GATED_VIEWS: Record<string, { cookie: string; windowSeconds: number; sanit
   [ACQUISITION.SHARED_REPORT_OPENED]: { cookie: SHARED_REPORT_DEDUPE_COOKIE, windowSeconds: SHARED_REPORT_DEDUPE_WINDOW_SECONDS, sanitize: sanitizeLandingMeta },
   [ACQUISITION.PLAYER_PAGE_VIEWED]: { cookie: PLAYER_PAGE_DEDUPE_COOKIE, windowSeconds: PLAYER_PAGE_DEDUPE_WINDOW_SECONDS, sanitize: sanitizePlayerPageMeta },
   [ACQUISITION.SIGNUP_STARTED]: { cookie: SIGNUP_START_DEDUPE_COOKIE, windowSeconds: SIGNUP_START_DEDUPE_WINDOW_SECONDS, sanitize: sanitizeSignupStartMeta },
+};
+
+/** The same gates, but one counts per visitor per THING done: the cookie lists what was already counted. */
+const GATED_ACTIONS: Record<string, (raw: unknown) => Record<string, string>> = {
+  [ACQUISITION.PLAYER_SEARCHED]: sanitizePlayerSearch,
+  [ACQUISITION.STORE_BADGE_TAPPED]: sanitizeStoreTap,
+  [ACQUISITION.LANDING_SCROLLED]: sanitizeScroll,
 };
 
 /** Reads one cookie off a raw header; splits on the FIRST `=` so encoded values survive. */
@@ -105,6 +122,16 @@ export const POST = withApiUsage({ endpoint: "/api/analytics/track", tool: "Anal
     // three gates. Drops are reported as ok:true so a suppressed beacon never surfaces as a
     // client error or leaks the dedup mechanism to a caller probing the endpoint.
     const gate = Object.prototype.hasOwnProperty.call(GATED_VIEWS, event) ? GATED_VIEWS[event] : null;
+    const action = Object.prototype.hasOwnProperty.call(GATED_ACTIONS, event) ? GATED_ACTIONS[event] : null;
+    const actionMeta = action ? action(body?.meta) : null;
+    const counted = action ? readKinds(readCookieValue(req.headers.get("cookie"), FRONT_DOOR_COOKIE)) : [];
+    const kind = actionMeta ? frontDoorKind(actionMeta) : null;
+    if (action) {
+      const repeat = kind === null || counted.includes(kind);
+      if (classifyDevice(userAgent) === "bot" || !attribution.anonId || repeat) {
+        return NextResponse.json({ ok: true, dropped: true });
+      }
+    }
     if (gate) {
       // Crawlers run our JavaScript too: ad checks, link previews and page-speed tests all fire this beacon.
       if (classifyDevice(userAgent) === "bot") return NextResponse.json({ ok: true, dropped: true });
@@ -119,7 +146,7 @@ export const POST = withApiUsage({ endpoint: "/api/analytics/track", tool: "Anal
 
     // For a gated view the client's meta is replaced, not merged: only allowlisted,
     // query-stripped fields survive. Campaign data is read from cookies regardless.
-    const clientMeta = gate ? gate.sanitize(body?.meta) : sanitizeMeta(body?.meta);
+    const clientMeta = actionMeta ?? (gate ? gate.sanitize(body?.meta) : sanitizeMeta(body?.meta));
     // Server-derived attribution is spread LAST so a client-supplied meta key can never
     // shadow it. Absent cookies contribute nothing rather than a fabricated "direct".
     const meta = {
@@ -151,6 +178,15 @@ export const POST = withApiUsage({ endpoint: "/api/analytics/track", tool: "Anal
         secure: process.env.NODE_ENV === "production",
         path: "/",
         maxAge: gate.windowSeconds,
+      });
+    }
+    if (kind) {
+      res.cookies.set(FRONT_DOOR_COOKIE, writeKinds(counted, kind), {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: FRONT_DOOR_WINDOW_SECONDS,
       });
     }
     return res;

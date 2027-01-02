@@ -27,7 +27,7 @@ import { isTrustedWebActivity } from '@/lib/platform/isTrustedWebActivity'
  * (a Trusted Web Activity) — both sell through their store at the store's price, which this sale does
  * not change. The Android check needs the browser, so it runs after mount.
  */
-export type HolidaySaleSurface = 'pricing' | 'landing' | 'signup' | 'core'
+export type HolidaySaleSurface = 'pricing' | 'landing' | 'core'
 
 /** Pass the viewer's launch offer where it is known, so nobody is shown a sale checkout will not give them. */
 export function useHolidaySale(offer: LaunchOfferView | null = null): HolidaySaleView | null {

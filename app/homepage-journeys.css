@@ -1,6 +1,6 @@
 /* The field palette and lettering from screens/home-tour.css. Keep display
    type off controls, stats, text-heavy sections and the AllFantasy wordmark. */
-:is(.af-core.af-au, .af-core.af-hs-signup-wrap, .af-core.af-pr, .af-core.ch,
+:is(.af-core.af-au, .af-core.af-pr, .af-core.ch,
     .af-core.af-im, .af-core.af-pf, .af-core.af-lp:not(.af-field),
     .af-shell[data-demo-league], .af-shell[data-home-view], .af-core.af-sk-shell,
     .nocturne-settings.ns-root, main.af-legal, main.af-reading) {
@@ -18,7 +18,7 @@ html:is([data-mode='light'], [data-mode='af'], [data-mode='legacy']) :is(.af-cor
 html[data-mode='light'] :is(.af-core.af-au .af-au-title + .af-au-sub, .af-core.af-pr .af-pr-eyebrow) { color: var(--accent); }
 
 html:not([data-mode='light'], [data-mode='af'], [data-mode='legacy'])
-  :is(.af-core.af-au, .af-core.af-hs-signup-wrap, .af-core.af-pr, .af-core.ch,
+  :is(.af-core.af-au, .af-core.af-pr, .af-core.ch,
       .af-core.af-im, .af-core.af-pf, .af-core.af-lp:not(.af-field),
       .af-shell[data-demo-league], .af-shell[data-home-view], .af-core.af-sk-shell,
       .nocturne-settings.ns-root, main.af-reading),

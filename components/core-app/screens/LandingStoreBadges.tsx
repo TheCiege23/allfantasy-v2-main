@@ -5,6 +5,8 @@ import { APP_STORE_URL, PLAY_STORE_URL } from '@/lib/platform/appStoreLinks'
 import { isInIosAppClient } from '@/lib/platform/iosApp'
 import { isTrustedWebActivity } from '@/lib/platform/isTrustedWebActivity'
 import { track } from '@/lib/analytics/dataLayer'
+import { ACQUISITION } from '@/lib/analytics/eventNames'
+import { sendFrontDoorEvent } from '@/lib/analytics/sendFrontDoorEvent'
 import '@/components/core-app/screens/landing-store-badges.css'
 
 export type LandingStoreBadgesCopy = {
@@ -61,6 +63,11 @@ export function LandingStoreBadges({
     setInApp(isInIosAppClient() || isTrustedWebActivity())
   }, [])
   if (inApp) return null
+  // The tag manager's copy is for ads; ours is the one that can be read beside sign-ups.
+  const onTap = (store: 'app_store' | 'google_play') => {
+    track({ event: 'app_store_badge_click', store, page })
+    sendFrontDoorEvent({ event: ACQUISITION.STORE_BADGE_TAPPED, meta: { page, store } })
+  }
 
   return (
     <div
@@ -70,14 +77,14 @@ export function LandingStoreBadges({
       data-hide-in-ios-app
       data-testid={testId}
     >
-      {/* Tracking is a synchronous dataLayer push on click; it never delays opening the store. */}
+      {/* Tracking never delays opening the store: a synchronous push, and a request nobody waits for. */}
       <a
         className="af-lp-store"
         href={APP_STORE_URL}
         target="_blank"
         rel="noopener noreferrer"
         data-testid="landing-store-apple"
-        onClick={() => track({ event: 'app_store_badge_click', store: 'app_store', page })}
+        onClick={() => onTap('app_store')}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img className="af-lp-store-img" src={`/badges/app-store-${lang}.svg`} alt={copy.appStoreAlt} />
@@ -88,7 +95,7 @@ export function LandingStoreBadges({
         target="_blank"
         rel="noopener noreferrer"
         data-testid="landing-store-google"
-        onClick={() => track({ event: 'app_store_badge_click', store: 'google_play', page })}
+        onClick={() => onTap('google_play')}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img className="af-lp-store-img" src={`/badges/google-play-${lang}.png`} alt={copy.playAlt} />

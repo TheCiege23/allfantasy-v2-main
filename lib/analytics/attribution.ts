@@ -385,6 +385,27 @@ export function hasCampaign(touch: AttributionTouch): boolean {
 }
 
 /**
+ * The touch's own tags as a query string, for a link that leaves this browser for another one (an ad opens
+ * inside YouTube's app, and the person moves to Safari to sign up). Cookies do not travel; the address does.
+ * Empty when the link that brought them carried no tags: a referrer is never turned into a campaign.
+ */
+export function campaignQuery(touch: AttributionTouch | null): string {
+  if (!touch) return ""
+  const out = new URLSearchParams()
+  const tags: Array<[string, string | null]> = [
+    ["utm_source", touch.source],
+    ["utm_medium", touch.medium],
+    ["utm_campaign", touch.campaign],
+    ["utm_content", touch.content],
+    ["utm_term", touch.term],
+    ["af_cid", touch.campaignId],
+    ["ref", touch.referralCode],
+  ]
+  for (const [key, value] of tags) if (value) out.set(key, value)
+  return out.toString()
+}
+
+/**
  * Should a newly parsed touch replace the stored latest-touch?
  *
  * A bare external referrer (platform resolved purely from the referrer, no UTM at all)

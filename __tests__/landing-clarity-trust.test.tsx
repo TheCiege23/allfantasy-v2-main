@@ -113,14 +113,15 @@ describe('platforms: every sentence reads the live list', () => {
 })
 
 describe('the hero: one question and one action', () => {
-  it.each(LANDING_LANGS)('%s: the player check is the only form, and the words beside it hold one quiet link', (lang) => {
+  it.each(LANDING_LANGS)('%s: the player check is the only form, and the words beside it hold the import and one quiet link', (lang) => {
     const hero = page(lang).doc.querySelector('.af-lp-hero')!
     expect(hero.querySelectorAll('form')).toHaveLength(1)
     expect(hero.querySelector('form [data-testid="landing-player-check-input"]')).not.toBeNull()
     expect(hero.querySelectorAll('button[type="submit"]')).toHaveLength(1)
     // A commissioner is one tap from the form that was here before.
     const links = [...hero.querySelectorAll('.af-lp-hero-text a')]
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(['#league-health'])
+    expect(links.map((a) => a.getAttribute('href')?.split('?')[0])).toEqual(['/signup', '#league-health'])
+    expect(links[0]?.getAttribute('data-testid')).toBe('landing-hero-import')
     expect(hero.ownerDocument.querySelector('#league-health form')).not.toBeNull()
   })
 })

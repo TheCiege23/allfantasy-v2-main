@@ -293,6 +293,31 @@
 .af-core .af-au-email-open {
   align-self: center;
 }
+/* "Want to use Google?", under the email form when the page is open inside another app. */
+.af-au-browser {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.af-au-browser-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.af-au-browser .af-au-hint,
+.af-au-browser-help .af-au-hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.af-au-browser-help {
+  display: flex;
+  flex-direction: column;
+}
 /* The ad-matching line above the headline: says again what the visitor just clicked. */
 .af-au-strip {
   margin: 0 0 10px;

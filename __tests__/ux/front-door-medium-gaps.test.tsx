@@ -261,7 +261,7 @@ describe('landing player check — label, looking, nobody, tap outside', () => {
     const label = screen.getByTestId('landing-player-check-label')
     expect(label.tagName).toBe('LABEL')
     expect(label.getAttribute('for')).toBe(input.id)
-    expect(screen.getByLabelText(copy.placeholder)).toBe(input)
+    expect(screen.getByLabelText(copy.placeholder, { exact: false })).toBe(input)
   })
 
   it('while the search is out the list says it is looking; with nobody back it says no match', async () => {
