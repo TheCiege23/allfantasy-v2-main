@@ -1651,6 +1651,7 @@ export function ChimmyPanel({
       {userId && !publicMode && conversationReady ? (
         <ChimmyLocalTools
           leagueId={scope?.isCommissioner ? scope.id : undefined}
+          summarySeed={turns.slice(-8).map(turn => turn.text).join('\n').slice(-1800)}
           key={JSON.stringify([userId, threadKey(scopeId)])}
           disabled={busy}
           draft={draft}

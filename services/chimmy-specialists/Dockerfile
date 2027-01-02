@@ -11,7 +11,7 @@ RUN python hydrate.py
 ENV TORCH_FORCE_WEIGHTS_ONLY_LOAD=1 HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
 COPY server.py worker.py check.py ./
 USER nobody
-ENV HOME=/tmp
+ENV HOME=/tmp LD_LIBRARY_PATH=/app
 RUN python check.py
 EXPOSE 8080
 ENTRYPOINT ["python", "server.py"]

@@ -12,12 +12,13 @@ type Props = {
   language?: string | null
   initial?: Action
   seed?: string
+  summarySeed?: string
   leagueId?: string
   disabled?: boolean
   onInsert?: (text: string) => void
 }
 
-export function Studio({ language, initial, seed, leagueId, disabled, onInsert }: Props) {
+export function Studio({ language, initial, seed, summarySeed, leagueId, disabled, onInsert }: Props) {
   const m = messagesFor(studioCopy, language)
   const dialog = useRef<HTMLDialogElement>(null)
   const current = useRef<AbortController | null>(null)
@@ -26,6 +27,8 @@ export function Studio({ language, initial, seed, leagueId, disabled, onInsert }
   const [result, setResult] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const [pending, setPending] = useState(false)
+  const [open, setOpen] = useState(false)
+  useEffect(() => { if (open && !dialog.current?.open) dialog.current?.showModal() }, [open])
   useEffect(() => () => current.current?.abort(), [])
 
   function reset() {
@@ -40,10 +43,12 @@ export function Studio({ language, initial, seed, leagueId, disabled, onInsert }
   function close() {
     reset()
     dialog.current?.close()
+    setOpen(false)
   }
 
   function choose(value: Action) {
-    setNotes((seed ?? '').slice(0, 1800))
+    const source = value === 'summary' && summarySeed ? summarySeed : seed
+    setNotes((source ?? '').slice(0, 1800))
     setAction(value)
   }
 
@@ -79,18 +84,18 @@ export function Studio({ language, initial, seed, leagueId, disabled, onInsert }
 
   return <>
     <button type="button" className={initial ? styles.trigger : undefined} disabled={disabled}
-      aria-haspopup="dialog" onClick={() => { if (initial) choose(initial); dialog.current?.showModal() }}>
+      aria-haspopup="dialog" onClick={() => { if (initial) choose(initial); setOpen(true) }}>
       {!initial && <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 4v16M4 12h16" /></svg>}
       {initial ? m[initial] : m.menu}
     </button>
-    <dialog ref={dialog} className={styles.modal} onCancel={e => { e.preventDefault(); close() }}
+    {open && <dialog ref={dialog} className={styles.modal} onCancel={e => { e.preventDefault(); close() }}
       aria-label={action ? m[action] : m.title}>
       <div className={styles.line} role="group">
         {!initial && action && <button type="button" onClick={reset}>{m.back}</button>}
         <strong>{action ? m[action] : m.title}</strong>
         <button type="button" onClick={close}>{m.close}</button>
       </div>
-      {!action ? <div className={styles.menu}>
+      {!action ? !initial && <div className={styles.menu}>
         {actions.map(a => <button key={a} type="button" onClick={() => choose(a)}>{m[a]}</button>)}
         <a href="/create-league" target="_blank" rel="noopener noreferrer">{m.create}</a>
       </div> : action === 'art' ? <Badge m={m} leagueId={leagueId} /> : <>
@@ -114,6 +119,6 @@ export function Studio({ language, initial, seed, leagueId, disabled, onInsert }
         </>}
         {notice && <p role="status">{notice}</p>}
       </>}
-    </dialog>
+    </dialog>}
   </>
 }

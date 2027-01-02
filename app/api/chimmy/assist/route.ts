@@ -32,6 +32,16 @@ async function input(req: Request) {
   }
 }
 
+/** Only advertise optional generation when it can be used. Never expose a credential. */
+export async function GET() {
+  const session = await getServerSession(authOptions as never) as { user?: { id?: string } } | null
+  if (!session?.user?.id) return fail(401)
+  const cap = Number(process.env.CHIMMY_HF_IMAGES_PER_DAY ?? 25)
+  const artwork = isAiSpendEnabled() && process.env.CHIMMY_ECONOMY !== 'off' &&
+    !!process.env.HF_TOKEN?.trim() && Number.isSafeInteger(cap) && cap > 0
+  return Response.json({ artwork }, { headers })
+}
+
 export async function POST(req: Request) {
   const session = await getServerSession(authOptions as never) as { user?: { id?: string } } | null
   const userId = session?.user?.id
@@ -72,7 +82,7 @@ export async function POST(req: Request) {
   const response = await specialist('write', { text: prompt + '\nNotes:\n' + text }, req.signal)
   const answer = response?.text?.trim()
   const ok = !!answer && answer.length <= 1200 && !/@|https?:|<think/i.test(answer) &&
-    (answer.match(/\d+(?:[.,]\d+)?/g) || []).every(number => text.includes(number))
+    (answer.match(/\d+(?:[.,]\d+)?/g) || []).every(number => (text.match(/\d+(?:[.,]\d+)?/g) || []).some(n => n === number))
   recordLlmCall({ feature: 'chimmy_' + task, provider: 'railway', model: 'Qwen3.5-4B',
     userId, usage: providerTokens(response?.usage), durationMs: Date.now() - start, ok })
   return ok ? Response.json({ text: answer }, { headers }) : fail(503)

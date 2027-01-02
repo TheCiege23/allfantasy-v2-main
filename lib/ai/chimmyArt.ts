@@ -1,4 +1,5 @@
 import 'server-only'
+import { isAiSpendEnabled } from './aiSpendGuard'
 import { reserveHostedCall } from './hostedModelBudget'
 import { recordLlmCall } from '@/lib/telemetry/llm-usage'
 
@@ -13,6 +14,7 @@ export function artPrompt(animal: number, color: number) {
 
 /** Only an enum-based prompt leaves the app. Never send a user name, team name, photo or arbitrary URL. */
 export async function makeEmblem(prompt: string, userId: string, requestSignal: AbortSignal) {
+  if (!isAiSpendEnabled() || requestSignal.aborted) return null
   const key = await reserveHostedCall('image')
   if (!key) return null
   const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(45000)])

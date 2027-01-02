@@ -26,7 +26,7 @@ export function directFact(question: string, league: ChimmyLeagueSnapshot | null
 }
 
 export function opponentQuestion(question: string): boolean {
-  return /^(?:who (?:do i play|am i playing|is my (?:next )?opponent)(?: next)?|¿?contra quién juego(?: después)?)\??$/i.test(question.trim())
+  return /^(?:who (?:(?:do i play|am i playing)(?: next(?: week)?)?|is my (?:next )?opponent(?: next week)?)|¿?contra quién juego(?: después| la próxima semana)?)\??$/i.test(question.trim())
 }
 
 /** Only call with the snapshot returned by loadLeagueGroundingForUser for this user. */
@@ -34,7 +34,8 @@ export async function quickLeagueAnswer(question: string, league: ChimmyLeagueSn
   const answer = directFact(question, league, es)
   if (answer || !league || !opponentQuestion(question)) return answer
   const { directOpponent } = await import('./matchupPreviewGrounding')
-  const match = await directOpponent(league.id, userId)
+  const followingWeek = /(?:next week|la próxima semana)\??$/i.test(question.trim())
+  const match = await directOpponent(league.id, userId, undefined, followingWeek)
   if (!match) return null
   return es ? `En la semana ${match.week} juegas contra ${match.opponent}.`
     : `Your Week ${match.week} opponent is ${match.opponent}.`

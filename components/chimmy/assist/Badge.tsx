@@ -4,6 +4,12 @@ import { useEffect, useRef, useState } from 'react'
 import type { studioCopy } from './copy'
 import styles from './Studio.module.css'
 
+const shapes = ['shield', 'round', 'diamond'] as const
+const outlines = [
+  'M256 40L448 100V247Q446 385 256 478Q66 385 64 247V100Z',
+  'M256 42a214 214 0 1 1 0 428a214 214 0 1 1 0 -428Z',
+  'M256 24L498 256L256 488L14 256Z',
+]
 const colors = ['teal', 'gold', 'red', 'purple'] as const
 const palettes = [['#142646','#62eee1'], ['#111722','#ffcd5b'], ['#a61a38','#fffaf3'], ['#542986','#e4e6fc']]
 const animals = ['wolf','falcon','bear','tiger','dragon','shark'] as const
@@ -17,11 +23,20 @@ export function Badge({ m, leagueId }: { m: typeof studioCopy.en; leagueId?: str
   const task = useRef<AbortController | null>(null)
   const [name, setName] = useState('AF')
   const [color, setColor] = useState(0)
+  const [shape, setShape] = useState(0)
+  const [available, setAvailable] = useState(false)
   const [animal, setAnimal] = useState(0)
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<'avatar' | 'logo' | null>(null)
   const [note, setNote] = useState('')
-  useEffect(() => () => task.current?.abort(), [])
+  useEffect(() => {
+    const controller = new AbortController()
+    void fetch('/api/chimmy/assist', { cache: 'no-store', signal: controller.signal, redirect: 'error' })
+      .then(res => res.ok ? res.json() : null)
+      .then(data => { if (!controller.signal.aborted) setAvailable(data?.artwork === true) })
+      .catch(() => { /* Monograms work offline. */ })
+    return () => { controller.abort(); task.current?.abort() }
+  }, [])
 
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d')
@@ -29,10 +44,10 @@ export function Badge({ m, leagueId }: { m: typeof studioCopy.en; leagueId?: str
     const [bg, ink] = palettes[color]
     ctx.fillStyle = bg
     ctx.fillRect(0, 0, 512, 512)
-    ctx.fillStyle = ink
-    ctx.fill(new Path2D('M256 40L448 100V247Q446 385 256 478Q66 385 64 247V100Z'))
-    ctx.fillStyle = bg
-    ctx.fill(new Path2D('M256 62L428 115V247Q426 371 256 454Q86 371 84 247V115Z'))
+    ctx.strokeStyle = ink
+    ctx.lineWidth = 18
+    ctx.lineJoin = 'round'
+    ctx.stroke(new Path2D(outlines[shape]))
     ctx.fillStyle = ink
     ctx.fill(new Path2D('M256 100L266 125L293 127L273 145L279 172L256 157L233 172L239 145L219 127L246 125Z'))
     ctx.fill(new Path2D('M153 338L256 357L359 338L256 393Z'))
@@ -41,7 +56,7 @@ export function Badge({ m, leagueId }: { m: typeof studioCopy.en; leagueId?: str
     ctx.fillText(name.trim().toUpperCase().slice(0, 3) || 'AF', 256, 300, 286)
     setNote('')
     setPending(null)
-  }, [color, name, animal])
+  }, [color, name, animal, shape])
 
   async function generate() {
     const controller = new AbortController()
@@ -89,23 +104,26 @@ export function Badge({ m, leagueId }: { m: typeof studioCopy.en; leagueId?: str
   }
 
   return <>
-    <p>{m.badge}</p>
+    <p>{available ? m.badge : m.instant}</p>
     <canvas ref={canvas} width={512} height={512} aria-label={m.preview} />
     <div className={styles.line}>
       <label>{m.name}<input maxLength={3} disabled={busy} value={name} onChange={e => setName(e.target.value)} /></label>
       <label>{m.palette}<select value={color} disabled={busy} onChange={e => setColor(Number(e.target.value))}>
         {colors.map((c, i) => <option key={c} value={i}>{m[c]}</option>)}
       </select></label>
-      <label>{m.animal}<select value={animal} disabled={busy} onChange={e => setAnimal(Number(e.target.value))}>
-        {animals.map((a, i) => <option key={a} value={i}>{m[a]}</option>)}
+      <label>{m.shape}<select value={shape} disabled={busy} onChange={e => setShape(Number(e.target.value))}>
+        {shapes.map((s, i) => <option key={s} value={i}>{m[s]}</option>)}
       </select></label>
+      {available && <label>{m.animal}<select value={animal} disabled={busy} onChange={e => setAnimal(Number(e.target.value))}>
+        {animals.map((a, i) => <option key={a} value={i}>{m[a]}</option>)}
+      </select></label>}
     </div>
     {pending ? <div className={styles.actions}>
       <strong>{m[pending]}</strong>
       <button type="button" disabled={busy} onClick={() => setPending(null)}>{m.back}</button>
       <button type="button" disabled={busy} onClick={() => save(pending)}>{m.confirm}</button>
     </div> : <div className={styles.actions}>
-      <button type="button" disabled={busy} className={styles.primary} onClick={generate}>{m.generate}</button>
+      {available && <button type="button" disabled={busy} className={styles.primary} onClick={generate}>{m.generate}</button>}
       <button type="button" disabled={busy} onClick={() => save('download')}>{m.download}</button>
       <button type="button" disabled={busy} onClick={() => setPending('avatar')}>{m.avatar}</button>
       {leagueId && <button type="button" disabled={busy} onClick={() => setPending('logo')}>{m.logo}</button>}

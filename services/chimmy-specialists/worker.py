@@ -35,7 +35,7 @@ def write(text):
     process = subprocess.Popen(['/app/llama-server', '-m', 'qwen/Qwen3.5-4B-Q4_K_M.gguf',
                                 '--host', '127.0.0.1', '--port', '18931', '-t', '3', '-c', '2048',
                                 '-np', '1', '--no-warmup', '--reasoning', 'off'],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                               stdout=subprocess.DEVNULL, stderr=sys.stderr)
     try:
         for _ in range(140):
             if process.poll() is not None:

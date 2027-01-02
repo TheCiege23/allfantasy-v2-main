@@ -117,6 +117,7 @@ const icons = {
 type Tool = keyof typeof icons
 type Props = {
   leagueId?: string
+  summarySeed?: string
   language?: string | null
   draft: string
   answer: string
@@ -137,7 +138,7 @@ function segments(value: string) {
   return parts
 }
 
-export function ChimmyLocalTools({ draft, answer, attached, disabled, onInsert, language, leagueId }: Props) {
+export function ChimmyLocalTools({ draft, answer, attached, disabled, onInsert, language, leagueId, summarySeed }: Props) {
   const m = messagesFor(copy, language)
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -325,7 +326,7 @@ export function ChimmyLocalTools({ draft, answer, attached, disabled, onInsert, 
             {m[action]}
           </button>
         ))}
-        <Studio language={language} disabled={disabled} seed={draft} leagueId={leagueId} onInsert={text => onInsert(text, null)} />
+        <Studio language={language} disabled={disabled} seed={draft} summarySeed={summarySeed} leagueId={leagueId} onInsert={text => onInsert(text, null)} />
       </div>
       {tool && <dialog ref={dialog} className={styles.panel} aria-label={m[tool]}
         onCancel={event => { event.preventDefault(); close() }}>

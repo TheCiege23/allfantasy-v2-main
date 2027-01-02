@@ -78,7 +78,7 @@ async function compact(task: WriteTask): Promise<SmallAnswer | null> {
   const start = Date.now()
   const result = await openaiChatText({ messages, maxTokens, model, temperature: 0.35, signal: AbortSignal.timeout(6000) })
   const ok = result.ok && result.finishReason === 'stop' && valid(result.text, task)
-  recordLlmCall({ feature, provider: 'openai', model, userId, leagueId, maxTokens,
+  if (!result.ok || !result.cacheHit) recordLlmCall({ feature, provider: 'openai', model, userId, leagueId, maxTokens,
     ok, usage: result.ok ? result.usage : null, durationMs: Date.now() - start })
   return result.ok && ok ? { text: result.text.trim(), provider: 'openai', model } : null
 }

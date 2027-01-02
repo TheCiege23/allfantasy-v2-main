@@ -1760,7 +1760,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
    * question failed every time.
    */
   // A music request ("play some hype music") has no sports words; the music tool answers it.
-  if (!quickFact && !portfolioReport && !mockDraftBoard && !isMusicRequest(message) && !shorthand.matches.length && !parseStoredInjuryQuestion(message) && !publicSportsEvent && !hasSportsContent(domainInput, hasImage)) {
+  if (!portfolioReport && !mockDraftBoard && !isMusicRequest(message) && !shorthand.matches.length && !parseStoredInjuryQuestion(message) && !quickFact && !publicSportsEvent && !hasSportsContent(domainInput, hasImage)) {
     /*
      * ⚠ THIS DEFLECTION USED TO BE INDISTINGUISHABLE FROM AN ANSWER. It replied
      * "I'm Chimmy, your fantasy sports assistant. I can help with trades,
@@ -1823,11 +1823,13 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
    * fallback sentence TRUE for a caller who named a league they may not read — it says a league was
    * requested without saying which, so `not_member` and `not_found` stay indistinguishable here too.
    */
-  const deterministic = quickFact ? { kind: 'answer' as const, text: quickFact } : portfolioReport || (!publicSportsEvent && chimmyDecisionKind(asked))
+  const deterministic = portfolioReport || (!publicSportsEvent && chimmyDecisionKind(asked))
     ? null
-    : shorthand.definition
-      ? { kind: 'answer' as const, text: renderChimmyShorthandDefinition(shorthand.definition, requestLocale) }
-      : await tryDeterministicAnswerDetailed(scoreRoutingMessage, requestLocale, leagueSnapshot?.id ?? null, leagueId != null, publicSportsEvent)
+    : quickFact
+      ? { kind: 'answer' as const, text: quickFact }
+      : shorthand.definition
+        ? { kind: 'answer' as const, text: renderChimmyShorthandDefinition(shorthand.definition, requestLocale) }
+        : await tryDeterministicAnswerDetailed(scoreRoutingMessage, requestLocale, leagueSnapshot?.id ?? null, leagueId != null, publicSportsEvent)
   if (deterministic !== null) {
     /*
      * ⚠ A REFUSAL IS NOT A FINAL ANSWER — it is a statement that OUR DATABASE

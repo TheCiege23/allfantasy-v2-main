@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { costLane, canUseCompactWriter } from '@/lib/ai/chimmyCostPolicy'
 import { directFact, opponentQuestion } from '@/lib/chimmy/directLeagueFacts'
 import { describeLeague } from '@/lib/create-league-v2/describeLeague'
+import { aggregateCosts } from '@/lib/telemetry/chimmyCosts'
 import { measured, providerTokens } from '@/lib/telemetry/providerTokens'
 import { rankedRules } from '@/lib/ai/chimmySpecialist'
 import { economyWrite } from '@/lib/ai/economyWriter'
@@ -51,6 +52,7 @@ describe('bounded Chimmy work', () => {
     expect(directFact('How many teams in my league and who should I trade?', league, false)).toBeNull()
     expect(directFact('¿Qué formato de puntuación usamos?', league, true)).toContain('PPR')
     expect(opponentQuestion('Who do I play next?')).toBe(true)
+    expect(opponentQuestion('Who do I play next week?')).toBe(true)
     expect(opponentQuestion('Who do I play next and how can I win?')).toBe(false)
   })
   it('keeps unknown billing data distinct from a free cache hit', () => {
@@ -58,6 +60,22 @@ describe('bounded Chimmy work', () => {
     expect(measured(undefined, true)).toEqual({ cacheHit: true, tokensUsed: 0 })
     expect(measured(providerTokens({ prompt_tokens: 120, completion_tokens: 45, prompt_tokens_details: { cached_tokens: 30 } })))
       .toMatchObject({ tokensUsed: 165, usage: { inputTokens: 120, outputTokens: 45, cacheReadTokens: 30 } })
+  })
+  it('prices cache reads once and flags incomplete, failed and unknown provider usage', () => {
+    const sample = { kind: 'llm_call', provider: 'openai', model: 'gpt-4o-mini-2024-07-18',
+      inputTokens: 1000, cacheReadTokens: 600, outputTokens: 10 }
+    const row = { tool: 'test', ok: true, meta: sample }
+    const [claude, gpt, worker] = aggregateCosts([
+      row, { ...row, ok: false, meta: { ...sample, inputTokens: null } },
+      { ...row, meta: { ...sample, provider: 'anthropic', model: 'claude-sonnet-5', cacheWriteTokens: 50 } },
+      { ...row, meta: { ...sample, provider: 'railway', model: 'local' } },
+      { ...row, meta: null },
+    ])
+    expect(claude.input).toBe(1650)
+    expect(claude.cost).toBeCloseTo((2000 + 120 + 125 + 100) / 1e6, 9)
+    expect(gpt).toMatchObject({ calls: 2, priced: 1, failed: 1, measured: 1, input: 1000, cached: 600 })
+    expect(gpt.cost).toBeCloseTo((60 + 45 + 6) / 1e6, 9)
+    expect(worker).toMatchObject({ measured: 1, priced: 0 })
   })
   it('only reorders supplied rules and only generates preset art prompts', () => {
     expect(rankedRules(['one', 'two'], [1, 0])).toBe('two\n\none')
