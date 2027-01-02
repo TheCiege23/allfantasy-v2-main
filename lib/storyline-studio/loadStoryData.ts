@@ -1,3 +1,4 @@
+import { loadCallbacks } from './leagueEvidence'
 import type { PrismaClient } from '@prisma/client'
 
 import { importedChoppedProviderIds, importedGuillyFormat } from '@/lib/guillotine/importedGuillyHealth'
@@ -44,7 +45,7 @@ import type {
  *                   keyed on OUR League.id, `rosterId` a seat hashed from the redraft roster id. Only
  *                   FINALIZED rows are read — a live week is not a fact yet. They are read, never
  *                   recomputed here: two scoring implementations is the bug, not the fix.
- *   - draft picks:  none yet, so the draft steal stays empty for native leagues.
+ *   - draft picks:  completed redraft draft picks associated with this league and roster.
  *
  * ⚠ AMBIGUOUS ROSTER MAPS ARE DROPPED, NOT GUESSED. Older stored seasons can map two historical roster
  * ids onto one of today's teams (bracketPlacements.ts `storedHistoricalRosterId`). A season whose map
@@ -66,7 +67,7 @@ const SOURCES_NATIVE = {
   fixtures: 'redraft_matchups',
   playoffs: 'redraft_playoff_matchups',
   playerWeeks: 'league_player_weekly_scores (allfantasy)',
-  draftPicks: 'none',
+  draftPicks: 'redraft_draft_picks',
   standings: 'redraft_rosters',
 } as const
 
@@ -144,6 +145,10 @@ export async function loadStoryData(prisma: Db, leagueId: string, now = new Date
   })) as LoadedLeague | null
   if (!league) return null
   const data = isNativePlatform(league.platform) ? await loadNative(prisma, league, now) : await loadImported(prisma, league, now)
+  if (data) {
+    await loadCallbacks(prisma, data)
+    if (/^(playoffs|postseason|post_season)$/i.test(league.status ?? '')) data.playoffPhase = true
+  }
   return data ? { league, data } : null
 }
 
@@ -245,7 +250,7 @@ async function loadImported(prisma: Db, league: LoadedLeague, now: Date): Promis
 
   /* Player weeks — this season's played weeks and all of last season. */
   const playerWeeks: StoryPlayerWeek[] = []
-  for (const s of [season, season - 1]) {
+  for (const s of [season, season - 1, season - 2, season - 3]) {
     const providerId = providerIdBySeason.get(s)
     if (!providerId) continue
     const rows = await prisma.leaguePlayerWeeklyScore.findMany({
@@ -265,7 +270,7 @@ async function loadImported(prisma: Db, league: LoadedLeague, now: Date): Promis
 
   /* Draft picks for this season and last. */
   const draftRows = await prisma.draftFact.findMany({
-    where: { leagueId: league.id, season: { in: [season, season - 1] } },
+    where: { leagueId: league.id, season: { in: [season, season - 1, season - 2, season - 3] } },
     select: { season: true, round: true, pickNumber: true, playerId: true, managerId: true, metadata: true },
   })
   const playerNames = new Map<string, string>()
@@ -363,17 +368,17 @@ async function loadNative(prisma: Db, league: LoadedLeague, now: Date): Promise<
     }),
     prisma.redraftMatchup.findMany({
       where: { leagueId: league.id, isMedianMatchup: false, awayRosterId: { not: null } },
-      select: { id: true, seasonId: true, week: true, status: true, homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true },
+      select: { id: true, seasonId: true, week: true, status: true, homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true, homeProjected: true, awayProjected: true },
     }),
     prisma.redraftPlayoffMatchup.findMany({
-      where: { season: { leagueId: league.id }, winnerRosterId: { not: null } },
+      where: { season: { leagueId: league.id } },
       select: {
         seasonId: true,
         homeRosterId: true,
         awayRosterId: true,
         winnerRosterId: true,
         nextMatchupId: true,
-        round: { select: { roundNumber: true } },
+        round: { select: { roundNumber: true, status: true } },
       },
     }),
     Promise.resolve().then(() => prisma.leagueDivision.count({ where: { leagueId: league.id } })).catch(() => 1),
@@ -406,7 +411,7 @@ async function loadNative(prisma: Db, league: LoadedLeague, now: Date): Promise<
   const window = resolveStoryWindow(league, open.length ? Math.min(...open) : marker, now, current.status)
   const hasMatchups = window.format === 'head-to-head' || window.format === 'categories'
   const week = window.phase !== 'weekly' ? null : open.length ? Math.min(...open) : marker
-  const weekMatchups =
+  const weekMatchups: Array<{ a: string; b: string; matchupId?: string }> =
     week == null || !hasMatchups
       ? []
       : matchups
@@ -416,6 +421,24 @@ async function loadNative(prisma: Db, league: LoadedLeague, now: Date): Promise<
             const b = m.awayRosterId ? keyOfRoster.get(m.awayRosterId) : undefined
             return a && b && teams.has(a) && teams.has(b) ? [{ a, b, matchupId: m.id }] : []
           })
+
+  const playoffPhase = window.phase === 'weekly' && (/playoff|post_?season/i.test(current.status) ||
+    (week != null && current.playoffStartWeek > 0 && week >= current.playoffStartWeek))
+  const activePlayoffs = playoffRows.filter(p => p.seasonId === current.id && !p.winnerRosterId && p.homeRosterId && p.awayRosterId)
+  const round = Math.min(...activePlayoffs.map(p => p.round.roundNumber))
+  if (playoffPhase && hasMatchups && week != null && activePlayoffs.length) {
+    weekMatchups.length = 0
+    for (const p of activePlayoffs.filter(p => p.round.roundNumber === round)) {
+      const a = keyOfRoster.get(p.homeRosterId!), b = keyOfRoster.get(p.awayRosterId!)
+      if (a && b && a !== b && teams.has(a) && teams.has(b)) weekMatchups.push({ a, b })
+    }
+  }
+  const projections = new Map<string, [number, number]>()
+  for (const m of matchups) {
+    if (m.seasonId === current.id && m.week === week && m.homeProjected != null && m.awayProjected != null &&
+        Number.isFinite(m.homeProjected) && Number.isFinite(m.awayProjected) && (m.homeProjected || m.awayProjected))
+      projections.set(m.id, [m.homeProjected, m.awayProjected])
+  }
 
   // Title game: the season's last round, only when it holds exactly one decided game.
   const lastRound = new Map<string, number>()
@@ -450,7 +473,7 @@ async function loadNative(prisma: Db, league: LoadedLeague, now: Date): Promise<
    * Player weeks — this season and last, finalized rows only. A row's seat is resolved against THAT
    * season's rosters; a seat no roster of the season hashes to (or two do) is dropped, not guessed.
    */
-  const recent = seasons.filter((s) => s.season === current.season || s.season === current.season - 1)
+  const recent = seasons.filter((s) => s.season >= current.season - 3)
   const scoreRows = recent.length
     ? await prisma.leaguePlayerWeeklyScore.findMany({
         where: {
@@ -507,7 +530,7 @@ async function loadNative(prisma: Db, league: LoadedLeague, now: Date): Promise<
     teams,
     table, elimination,
     playoffCut: !divisions && league.playoffTeams && current.playoffStartWeek > 1 ? { slots: league.playoffTeams, starts: current.playoffStartWeek } : undefined,
-    matchups: weekMatchups,
+    matchups: weekMatchups, playoffPhase, projections,
     fixtures,
     playoffs,
     playerWeeks,

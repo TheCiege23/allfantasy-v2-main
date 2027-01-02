@@ -5,6 +5,7 @@ import { authOptions } from '@/lib/auth'
 import { getLeagueRole } from '@/lib/league/permissions'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { prisma } from '@/lib/prisma'
+import { publicationKey, digest } from '@/lib/storyline-studio/editorial'
 import { parseSettingsPatch } from '@/lib/storyline-studio/storylineSettings'
 import {
   postStoryline,
@@ -86,6 +87,12 @@ export async function PUT(req: Request, ctx: Ctx) {
   if (!turningOff && !(await storylineEntitled(g.userId))) {
     return NextResponse.json({ error: 'not_entitled' }, { status: 402 })
   }
+  if (parsed.patch.review) {
+    const view = await readStudioView(g.leagueId, g.userId, parsed.patch.language ?? 'en')
+    if (!view) return NextResponse.json({ error: 'not_found' }, { status: 404 })
+    const ids = new Set([...view.hooks.byMatchup.flatMap(m => m.hooks), ...view.hooks.league].map(h => h.reviewId))
+    if (parsed.patch.review.ids.some(id => !ids.has(id))) return NextResponse.json({ error: 'story_changed' }, { status: 409 })
+  }
   const result = await saveStudioSettings(g.leagueId, g.userId, parsed.patch)
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: SAVE_STATUS[result.error] })
   const { enabledByUserId, ...rest } = result.settings
@@ -101,11 +108,15 @@ export async function POST(req: Request, ctx: Ctx) {
   if (body.action !== 'post') return NextResponse.json({ error: 'invalid_action' }, { status: 400 })
   if (!(await storylineEntitled(g.userId))) return NextResponse.json({ error: 'not_entitled' }, { status: 402 })
 
+  let tag = false
+  let everyone = false
   let hook: StoryHook | null = null
   if (typeof body.hookId === 'string' && body.hookId) {
     const view = await readStudioView(g.leagueId, g.userId, langOf(body.lang))
     if (!view) return NextResponse.json({ error: 'not_found' }, { status: 404 })
     hook = [...view.hooks.byMatchup.flatMap((m) => m.hooks), ...view.hooks.league].find((h) => h.id === body.hookId) ?? null
+    tag = !!view.settings?.mentionManagers
+    everyone = !!view.settings?.everyoneTrades && view.phase === 'offseason' && (hook?.kind === 'completed_trade' || hook?.kind === 'draft_pick_trade')
     if (!hook) return NextResponse.json({ error: 'hook_not_found' }, { status: 404 })
   }
 
@@ -114,6 +125,11 @@ export async function POST(req: Request, ctx: Ctx) {
     userId: g.userId,
     text: typeof body.text === 'string' ? body.text : hook?.text ?? '',
     hook,
+    ...(hook?.reviewId ? {
+      historyKey: publicationKey(hook),
+      messageId: (hook.week == null ? 'storyline_offseason_' : 'storyline_' + g.leagueId + '_') + digest(g.leagueId + ':' + publicationKey(hook)),
+      teams: hook.matchup ? [hook.matchup.a, hook.matchup.b] : hook.teams, tag, everyone,
+    } : {}),
     matchupId: hook?.matchup?.matchupId ?? null,
     includePoll: body.includePoll === true,
   })

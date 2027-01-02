@@ -1,3 +1,4 @@
+import { feature, leagueFeatures } from './features'
 import { storyPressure } from './storyPressure'
 import type {
   HookFact,
@@ -773,13 +774,14 @@ function buildEventHooks(data: StoryData, lang: HookLanguage, matchup: StoryHook
           : event.kind === 'picks' ? event.round === 1
           : event.kind === 'waiver' ? (event.faab ?? 0) >= 15
           : ['world_role', 'news', 'exile_move', 'zombie_infection', 'zombie_tier', 'tournament_advance', 'prospect_move'].includes(event.kind)
-        hook.event = { key: event.source + ':' + event.id, at: event.at, significant, ...(event.sourceUrl ? { sourceUrl: event.sourceUrl } : {}) }
+        hook.event = { key: (event.source === 'af_league_trade_items' ? 'af_league_trades and af_league_trade_items'
+          : event.source === 'redraft_trade_assets' ? 'redraft_trade_proposals and redraft_trade_assets' : event.source) + ':' + event.id, at: event.at, significant, ...(event.sourceUrl ? { sourceUrl: event.sourceUrl } : {}) }
       }
       hooks.push(hook)
     }
     if (event.kind === 'trade') {
       const from = name(data, event.from)
-      if (!from || event.team === event.from || event.season < data.season - 1 || event.season > data.season) continue
+      if (!from || event.team === event.from || event.season < data.season - 3 || event.season > data.season) continue
       facts.push(fact('fromTeam', from), fact('tradeSeason', event.season))
       const teams = [event.from, event.team]
       const pastUsage = data.playerWeeks.filter((row) => row.playerId === event.playerId && row.starter
@@ -949,6 +951,9 @@ export function buildWeeklyHooks(data: StoryData, lang: HookLanguage = 'en'): We
   const matchupFormat = !window || (window.phase === 'weekly' && ['head-to-head', 'categories'].includes(window.format))
   const byMatchup = (matchupFormat ? data.matchups : []).map((m) => {
     const hooks = buildEventHooks(data, lang, m)
+    for (const h of data.highlights ?? []) {
+      if (h.matchup?.a === m.a && h.matchup?.b === m.b) hooks.push({ ...h, text: lang === 'es' ? h.spanish : h.text })
+    }
     // Category wins are not fantasy points. Keep result-based hooks and skip point-volume claims.
     const builders = window?.format === 'categories' ? [titleRematch, playoffHistory, rivalryRecord, streaks] : MATCHUP_BUILDERS
     for (const build of builders) {
@@ -958,6 +963,8 @@ export function buildWeeklyHooks(data: StoryData, lang: HookLanguage = 'en'): We
         // One bad builder must not cost the matchup its other hooks.
       }
     }
+    const story = feature(data, m, hooks, lang)
+    if (story && textIsSupportedByFacts(story.text, story.facts)) hooks.push(story)
     const seen = new Set<string>()
     return {
       matchup: m,
@@ -965,13 +972,22 @@ export function buildWeeklyHooks(data: StoryData, lang: HookLanguage = 'en'): We
     }
   })
   const league = buildEventHooks(data, lang)
+  for (const h of data.highlights ?? []) {
+    if (!h.matchup) league.push({ ...h, text: lang === 'es' ? h.spanish : h.text })
+  }
+  league.push(...leagueFeatures(data, lang))
+  for (const h of league) {
+    if (h.kind === 'completed_trade' || h.kind === 'draft_pick_trade') {
+      h.text += lang === 'es' ? ' ¿Quién ganó el intercambio y por qué?' : ' Who won the deal and why? Make your case in chat.'
+    }
+  }
   const finished = latestResult(data, lang)
   if (finished) league.push(finished)
   if (byMatchup.length === 0 && (!window || (window.phase === 'weekly' && window.format === 'head-to-head'))) {
     league.push(...draftSteals(data, null, lang, null))
   }
   league.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
-  return { season: data.season, week: data.week, byMatchup, league: league.slice(0, 8) }
+  return { season: data.season, week: data.week, byMatchup, league: [...new Map(league.map(h => [h.id, h])).values()] }
 }
 
 /** The single best hook of the week — what auto-post sends. */

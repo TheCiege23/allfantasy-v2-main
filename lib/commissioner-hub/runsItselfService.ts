@@ -114,16 +114,15 @@ async function formatRecord(leagueId: string, format: RunsItselfFormat, start: D
   return { events: { plunder: tally(rows.flatMap((r) => (r.transferredAt ? [{ createdAt: r.transferredAt }] : []))) }, chopped: [] }
 }
 
-/** The posts AllFantasy itself made in league chat. A storyline the commissioner posted by hand has an ordinary id. */
+/** Count scheduled posts in every phase, excluding manual Studio sends. */
 async function readPosts(leagueId: string, start: Date): Promise<Record<string, Tally>> {
-  const autoStoryline = `storyline_${leagueId}_`
   const rows = await prisma.$queryRaw<Array<{ kind: string; n: number; at: Date }>>`
     SELECT COALESCE(metadata->'chimmyMoment'->>'kind', metadata->>'commissionerRecipe', 'storyline') AS kind,
            COUNT(*)::int AS n, MAX("createdAt") AS at
     FROM league_chat_messages
     WHERE "leagueId" = ${leagueId} AND "createdAt" >= ${start}
       AND (metadata->'chimmyMoment'->>'kind' IS NOT NULL OR metadata->>'commissionerRecipe' IS NOT NULL
-           OR starts_with(id, ${autoStoryline}))
+           OR metadata->'storyline'->>'auto' = 'true')
     GROUP BY 1`
   return Object.fromEntries(rows.map((r) => [r.kind, { n: Number(r.n), at: new Date(r.at).toISOString() }]))
 }
@@ -231,7 +230,7 @@ export async function readRunsItself(leagueId: string, userId: string, now: Date
       locked: depth != null && !depth.unlocked,
     },
     deadlines: sendsDeadlines ? { on: readAutopilotSettings(league.settings).enabled, entitled: deadlinesEntitled } : null,
-    storyline: isAutoPostSweepDisabled() ? null : { on: storyline.autoPost, entitled: storyEntitled },
+    storyline: isAutoPostSweepDisabled() ? null : { on: storyline.autoPost, entitled: storyEntitled, mode: storyline.mode, offseason: !!storyline.offseasonAutoPostAt },
     record,
   })
 }

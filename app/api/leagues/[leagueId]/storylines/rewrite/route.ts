@@ -64,7 +64,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ leagueId: stri
   }
 
   const facts = hook.facts.map((f) => ({ key: f.key, value: f.value }))
-  const rewritten = await rewriteHookInTone({ text: hook.text, facts, tone, language: lang }).catch(() => null)
+  const rewritten = await rewriteHookInTone({ text: hook.text, facts, tone, language: lang, leagueId, userId }).catch(() => null)
   const check = rewritten ? validateHookRewrite(rewritten, facts, { hasProfanity }) : null
   if (!rewritten || !check?.passed) {
     return NextResponse.json({

@@ -9,6 +9,7 @@ import type { WeeklyFormat } from '@/lib/core-app/weeklyCapabilities'
  */
 
 export type HookKind =
+  | 'feature' | 'escape' | 'crown' | 'cap' | 'council' | 'raid' | 'house' | 'best_ball' | 'champion' | 'keeper' | 'defense'
   | 'rivalry_record'
   | 'playoff_history'
   | 'revenge_game'
@@ -108,7 +109,7 @@ type StoryEventBase = {
 
 export type StoryEvent = StoryEventBase & (
   | { kind: 'trade'; playerId: string; from: TeamKey; assetCount: number }
-  | { kind: 'picks'; from: TeamKey; pickYear: number; round: number }
+  | { kind: 'picks'; from: TeamKey; pickYear: number; round: number; pickNumber?: number }
   | { kind: 'waiver'; playerId: string; faab?: number }
   | { kind: 'lineup'; playerId: string; started: boolean; comparedWeek?: number }
   | { kind: 'news'; playerId: string; headline: string; publisher: string }
@@ -124,6 +125,11 @@ export type StoryEvent = StoryEventBase & (
 export type StoryTablePlace = { team: TeamKey; rank: number; source: string; total?: number }
 
 export type StoryData = {
+  highlights?: Array<StoryHook & { spanish: string }>
+  projections?: Map<string, [number, number]>
+  playoffPhase?: boolean
+  previousStories?: Array<{ teams: string[]; week: number; season: number; kind: string }>
+
   leagueId: string
   sport: string
   /** The season "this week" belongs to. */
@@ -165,6 +171,7 @@ export type HookFact = {
 }
 
 export type StoryHook = {
+  reviewId?: string
   /** Stable across reads of the same data: kind + teams + the deciding fact. */
   id: string
   kind: HookKind
