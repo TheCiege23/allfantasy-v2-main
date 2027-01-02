@@ -86,6 +86,8 @@ export function DraftReportCards({ leagueId }: { leagueId: string }) {
     }
   }, [leagueId])
 
+  // Nothing to grade here (another platform or sport), which is not "try again shortly".
+  if (data && !data.supported) return null
   const report = data && data.supported ? data.report : null
   const viewerId = data && data.supported ? data.viewerSleeperUserId : null
   const season = report

@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { WaiverReviewDetails } from './WaiverDecisionCard'
 import type { WaiverReview } from '@/lib/decision-os/waiver/claimReview'
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
+import { mayShowFantasyCalc } from '@/lib/fantasycalc-credit'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { Loader2, Sparkles } from 'lucide-react'
 import { z } from 'zod'
@@ -341,6 +343,8 @@ function LeagueWaiverRecommendationsPanel({
               </li>
             ))}
           </ul>
+          {/* In a football league the picks and their bids are priced on FantasyCalc's values. */}
+          {recommendations.length > 0 && mayShowFantasyCalc(sport) ? <FantasyCalcCredit /> : null}
 
           {/*
             A placeholder that saves nothing (it says so in its own copy). Kept where it was; NOT shown

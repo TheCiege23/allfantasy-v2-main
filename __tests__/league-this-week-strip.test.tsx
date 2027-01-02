@@ -103,6 +103,21 @@ describe('the four tiles', () => {
     expect(r.getByTestId('this-week-lineup').className).toContain('t-warn')
   })
 
+  it('names FantasyCalc under the tiles while the best add is one of them, and not otherwise', async () => {
+    stubFetch(FULL)
+    let r = render(<ThisWeekStrip leagueId={lid()} onOpenTab={() => {}} />)
+    await waitFor(() => expect(r.getByTestId('this-week-waivers').textContent).toContain('Top add'))
+    const link = r.getByRole('link', { name: 'FantasyCalc' })
+    expect(link.closest('button')).toBeNull()
+    cleanup()
+    // What an NBA league gets: the waiver clock, and no football player to add.
+    stubFetch({ ...FULL, matchup: { supported: false, platform: 'sleeper' }, intel: { supported: false, platform: 'sleeper' } })
+    r = render(<ThisWeekStrip leagueId={lid()} onOpenTab={() => {}} />)
+    expect((await r.findByTestId('this-week-waivers')).textContent).not.toContain('Top add')
+    expect(r.queryByTestId('this-week-matchup')).toBeNull()
+    expect(r.queryByRole('link', { name: 'FantasyCalc' })).toBeNull()
+  })
+
   it('🛑 Spanish says all of it in Spanish', async () => {
     h.language = 'es'
     stubFetch(FULL)

@@ -4,6 +4,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { getMatchupCenter } from '@/lib/matchup-intel/matchupCenterService'
+import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
 
 export const dynamic = 'force-dynamic'
 
@@ -21,10 +22,12 @@ export async function GET(req: NextRequest) {
       id: leagueId,
       OR: leagueMemberWhere(userId),
     },
-    select: { platform: true, platformLeagueId: true },
+    select: { platform: true, platformLeagueId: true, sport: true },
   })
   if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
-  if (league.platform !== 'sleeper' || !league.platformLeagueId) {
+  // The week and the projections are football's: an NBA league in week 11 read "week 17, projected 0.0". Its own
+  // matchup, with its own week, is on the Matchup tab.
+  if (league.platform !== 'sleeper' || !league.platformLeagueId || !usesNflPrices(league.sport)) {
     return NextResponse.json({ supported: false as const, platform: league.platform })
   }
 

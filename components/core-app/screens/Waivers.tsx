@@ -24,6 +24,7 @@ import type { SectionState } from '@/lib/core-app/leagueHome'
 import type { CoreDepthAccess } from '@/lib/core-app/coreDepthAccess'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { platformLabel, verifiedHandoff } from '@/lib/core-app/platformLinks'
+import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
 import { WaiverCompetitiveEdge, type WaiverEdgeState } from '@/components/core-app/screens/WaiverCompetitiveEdge'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
@@ -359,7 +360,7 @@ export function Waivers({ onManageClaims, data, comparison, edge = null, edgeAcc
             null or an explicit empty rather than a fabricated bid, so mounting it
             does not weaken the honesty rule the withheld panel was protecting.
           */}
-          {isFaab ? <WaiverIntel leagueId={data.league.id} surface="core" remaining={data.budget.available ? data.budget.data.faabRemaining : null} /> : null}
+          {isFaab && usesNflPrices(data.league.sport) ? <WaiverIntel leagueId={data.league.id} surface="core" remaining={data.budget.available ? data.budget.data.faabRemaining : null} /> : null}
 
           {/*
             Where claims are made is the button above and the banner over every league tab (2026-11-14).

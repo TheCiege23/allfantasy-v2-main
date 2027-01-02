@@ -455,3 +455,15 @@ describe('getDraftHqData — weighted lottery', () => {
     })
   })
 })
+
+describe('getDraftHqData — draft grades', () => {
+  it('asks for a football league’s grades only: picks are scored on football points', async () => {
+    const { getDraftReport } = await import('@/lib/draft-intel/draftReportService')
+    for (const [sport, reads] of [['NFL', 1], ['NBA', 0]] as const) {
+      vi.mocked(getDraftReport).mockClear()
+      db.answers['league.findUnique'] = () => ({ id: L, name: 'Kings', platform: 'sleeper', platformLeagueId: '99', sport, settings: {} })
+      expect(await getDraftHqData(L, U), sport).not.toBeNull()
+      expect(getDraftReport, sport).toHaveBeenCalledTimes(reads)
+    }
+  })
+})

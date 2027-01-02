@@ -7,6 +7,7 @@ import { getTradeFinder } from '@/lib/trade-intel/tradeFinderService'
 import { createLeagueTradeGrader, gradeDeal } from '@/lib/decision-os/trade/leagueTradeGrader'
 import { resolveCoreDepth } from '@/lib/core-app/corePaywall'
 import { finderTaste } from '@/lib/trade-finder/finderTaste'
+import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
 
 export const dynamic = 'force-dynamic'
 
@@ -40,13 +41,14 @@ export async function GET(req: NextRequest) {
       id: leagueId,
       OR: [{ userId: userId }, { teams: { some: { claimedByUserId: userId } } }],
     },
-    select: { id: true, platform: true, platformLeagueId: true },
+    select: { id: true, platform: true, platformLeagueId: true, sport: true },
   })
   if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
   // The commissioner's trade advice switch (lib/league/chimmyHelperSwitches.ts); membership is proven above.
   const helperOff = await chimmyHelperOffResponse(league.id, 'trade')
   if (helperOff) return helperOff
-  if (league.platform !== 'sleeper' || !league.platformLeagueId) {
+  // It matches rosters against the football board, so in any other sport "no fair trades right now" was never checked.
+  if (league.platform !== 'sleeper' || !league.platformLeagueId || !usesNflPrices(league.sport)) {
     return NextResponse.json({ supported: false as const, platform: league.platform })
   }
 

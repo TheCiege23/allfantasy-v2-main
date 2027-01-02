@@ -4,6 +4,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { getDraftReport } from '@/lib/draft-intel/draftReportService'
+import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -25,10 +26,12 @@ export async function GET(req: NextRequest) {
       id: leagueId,
       OR: leagueMemberWhere(userId),
     },
-    select: { id: true, platform: true, platformLeagueId: true },
+    select: { id: true, platform: true, platformLeagueId: true, sport: true },
   })
   if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
-  if (league.platform !== 'sleeper' || !league.platformLeagueId) {
+  // Picks are graded on football season points by Sleeper number: JaVale McGee was an NBA draft's steal on the points of
+  // the football player who shares his.
+  if (league.platform !== 'sleeper' || !league.platformLeagueId || !usesNflPrices(league.sport)) {
     return NextResponse.json({ supported: false as const, platform: league.platform })
   }
 

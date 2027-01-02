@@ -22,6 +22,7 @@ import { getTradeGrades, type GradeLetter } from '@/lib/trade-intel/sleeperTrade
 import { hasNoSignal } from '@/lib/trade-intel/tradeGradeEmail'
 import { hasUnusedPick } from '@/lib/trade-intel/tradeResult'
 import { getDraftReport } from '@/lib/draft-intel/draftReportService'
+import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
 
 const CACHE_PREFIX = 'career-card:v3:'
 const CACHE_TTL_MS = 60 * 60 * 1000
@@ -110,7 +111,7 @@ async function buildCareerCard(userId: string): Promise<CareerCardPayload | null
           platformLeagueId: { not: '' },
           OR: [{ userId }, { teams: { some: { claimedByUserId: userId } } }],
         },
-        select: { id: true, name: true, platformLeagueId: true },
+        select: { id: true, name: true, platformLeagueId: true, sport: true },
         take: MAX_LEAGUES,
       })
     : []
@@ -168,7 +169,8 @@ async function buildCareerCard(userId: string): Promise<CareerCardPayload | null
       withTimeout(getSleeperLeagueHistory(sid), 5000),
       withTimeout(getLeagueH2H(sid), 5000),
       withTimeout(getTradeGrades(sid), 5000),
-      withTimeout(getDraftReport(sid), 5000),
+      // Draft picks are graded on football points only.
+      usesNflPrices(league.sport) ? withTimeout(getDraftReport(sid), 5000) : Promise.resolve(null),
     ])
     let touched = false
 
@@ -253,7 +255,7 @@ async function buildCareerCard(userId: string): Promise<CareerCardPayload | null
           draftValueOver += card.currentScore
         }
       }
-    } else {
+    } else if (usesNflPrices(league.sport)) {
       missing.push(`${league.name}: draft grades`)
     }
 

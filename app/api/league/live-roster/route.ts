@@ -7,6 +7,7 @@ import { getLeagueContext } from '@/lib/league-context/leagueContextService'
 import { getSeasonBoard, type MarketPlayer } from '@/lib/sports-data/sleeperMarketService'
 import { pricesOnDynastyChart } from '@/lib/core-app/valueBook'
 import { liveDraftPicks, liveLeagueDrafts, liveLeagueRosters } from '@/lib/sleeper/liveLeagueFeed'
+import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
 
 export const dynamic = 'force-dynamic'
 
@@ -59,10 +60,12 @@ export async function GET(req: NextRequest) {
       id: leagueId,
       OR: leagueMemberWhere(userId),
     },
-    select: { platform: true, platformLeagueId: true },
+    select: { platform: true, platformLeagueId: true, sport: true },
   })
   if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
-  if (league.platform !== 'sleeper' || !league.platformLeagueId) {
+  // Names come from the football list by Sleeper number, and Sleeper reuses its numbers: an NBA roster was listed as
+  // the football players who share them.
+  if (league.platform !== 'sleeper' || !league.platformLeagueId || !usesNflPrices(league.sport)) {
     return NextResponse.json({ supported: false as const, platform: league.platform })
   }
   const sid = league.platformLeagueId

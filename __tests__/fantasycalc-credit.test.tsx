@@ -140,6 +140,7 @@ const SCREENS = [
   'components/core-app/commissioner/CommissionerSnapshot.tsx',
   'components/core-app/comms/TradeCardView.tsx',
   'components/core-app/comms/ChimmyTrades.tsx',
+  'components/core-app/comms/ChimmyScenario.tsx',
   'components/core-app/comms/LeagueActivityFeed.tsx',
   'components/feed/LeagueFeed.tsx',
   'components/app/commissioner/AICommissionerPanel.tsx',
@@ -147,6 +148,8 @@ const SCREENS = [
   'components/trade-review/TradeReviewPanel.tsx',
   'components/trades/TradeSettlementReview.tsx',
   'components/decide/WaiverIntel.tsx',
+  'components/decide/ThisWeekStrip.tsx',
+  'components/waivers/AIWaiverRecommendationsPanel.tsx',
   'components/decide/DraftIntelHome.tsx',
   'components/decide/TradeFinder.tsx',
   'components/decide/TradeLedgerGraded.tsx',
@@ -183,6 +186,10 @@ describe('every place that shows the values names the source', () => {
     // An import alone credits nobody.
     const used = read(file).replace(/^import .*$/gm, '')
     expect(used).toMatch(/<(?:FantasyCalcCredit|LinkedFantasyCalc)\b|\bFANTASYCALC_(?:CREDIT_TEXT|SITE)\b/)
+  })
+
+  it('takes the league deck’s own light ink: the deck stays navy in light mode, where the page’s ink is dark', () => {
+    expect(read('components/decide/broadcast-deck.css')).toMatch(/^\.bdx \[data-fantasycalc-credit\] \{ --text2: var\(--bdx-ink-mid\); \}/m)
   })
 
   it('every War Room tells its grade line the sport, so an NFL grade is credited', () => {

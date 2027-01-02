@@ -58,6 +58,7 @@ describe('realizedGradeDisplay', () => {
 
 /* ── The career résumé ───────────────────────────────────────────────────────────────────── */
 
+let leagueSport = 'NFL'
 const PRISMA = {
   userProfile: { findUnique: vi.fn(async () => ({ sleeperUserId: 'owner-1' })) },
   league: {
@@ -65,7 +66,7 @@ const PRISMA = {
       const platform = args?.where?.platform
       /* The Sleeper pass gets one league; the imported pass (`{ notIn: [...] }`) gets none. */
       if (platform === 'sleeper') {
-        return [{ id: 'L1', name: 'Test League', platformLeagueId: '123' }]
+        return [{ id: 'L1', name: 'Test League', platformLeagueId: '123', sport: leagueSport }]
       }
       return []
     }),
@@ -197,5 +198,20 @@ describe('the career card trade résumé', () => {
     expect(card!.trades.graded).toBe(1)
     expect(card!.trades.grades.A).toBe(1)
     expect(card!.trades.notYetGraded).toBe(0)
+  })
+})
+
+describe('the career card draft résumé', () => {
+  it('grades a football league’s drafts only, and does not call another sport’s a failed read', async () => {
+    const { getDraftReport } = await import('@/lib/draft-intel/draftReportService')
+    const { getCareerCard } = await import('@/lib/dashboard-intel/careerCardService')
+    gradesMock.mockResolvedValue(payload([]))
+    for (const [sport, reads] of [['NFL', 1], ['NBA', 0]] as const) {
+      leagueSport = sport
+      vi.mocked(getDraftReport).mockClear()
+      const card = await getCareerCard(`user-${sport}`)
+      expect(getDraftReport, sport).toHaveBeenCalledTimes(reads)
+      expect(card?.missing.includes('Test League: draft grades') ?? false, sport).toBe(reads === 1 && card != null)
+    }
   })
 })

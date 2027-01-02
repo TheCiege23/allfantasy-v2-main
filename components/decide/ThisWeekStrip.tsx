@@ -22,6 +22,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
+import { FantasyCalcCredit } from '@/components/attribution/FantasyCalcCredit'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { nextWaiverRunMs } from '@/lib/core-app/waiverRunClock'
 import type { ThisWeekPayload } from '@/lib/core-app/leagueThisWeek'
@@ -30,7 +31,7 @@ import { useWaiverIntel } from './useWaiverIntel'
 import './broadcast-deck.css'
 
 type Tone = 'warn' | 'ok' | 'info'
-type Tile = { key: string; label: string; value: string; detail: string[]; tone?: Tone; tab: string }
+type Tile = { key: string; label: string; value: string; detail: string[]; tone?: Tone; tab: string; priced?: boolean }
 
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
@@ -172,7 +173,7 @@ export function ThisWeekStrip({
           ? fill('decide.week.topAddBid', { name: top.name, bid: top.suggestedBid })
           : fill('decide.week.topAdd', { name: top.name }))
       }
-      out.push({ key: 'waivers', label: t('decide.week.waivers'), value: when(nextRun, now, language), detail, tone: 'info', tab: 'waivers' })
+      out.push({ key: 'waivers', label: t('decide.week.waivers'), value: when(nextRun, now, language), detail, tone: 'info', tab: 'waivers', priced: top != null })
     }
 
     /* ── Trade deadline ── */
@@ -202,9 +203,9 @@ export function ThisWeekStrip({
     }
 
     return out
-    // `fill` and `t` follow `language`, which is a dependency.
+    // `fill` follows `t`. `language` alone is not enough: the Spanish dictionary arrives after it, and the tiles stayed English.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [now, mc, center, week, wi, weekNo, language])
+  }, [now, mc, center, week, wi, weekNo, language, t])
 
   if (!loading && tiles.length === 0) return null
 
@@ -237,6 +238,8 @@ export function ThisWeekStrip({
           ))}
         </div>
       )}
+      {/* The best add and his bid are ranked on FantasyCalc's values. A link cannot sit inside the tile's button. */}
+      {tiles.some((tile) => tile.priced) ? <FantasyCalcCredit /> : null}
     </section>
   )
 }
