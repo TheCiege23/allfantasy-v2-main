@@ -15,8 +15,8 @@ const RULES = {
   ownership: 'Distinguish an announced agreement, approval, and completed sale. State the effective date when it is verified.',
   coaching: 'Distinguish interim and permanent appointments, and name the effective or announcement date.',
   retirement: 'Distinguish an official announcement or transaction record from a published report, speculation, or inactive status.',
-  draft: 'Use the actual league draft and year. For traded picks, establish each ownership change from dated evidence or say which link is missing.',
-  transaction: 'Distinguish an official signing, trade or transfer from an attributed report or rumor. Report contract terms, loan status and effective dates only where verified.',
+  draft: 'Verify the official event calendar, league, year, timezone and round. Separate lottery dates, odds, projections and confirmed order. Distinguish original and current owners, conditional picks, protections, forfeitures and swaps. Never infer ownership from standings. For traded picks, establish each ownership change from dated evidence or say which link is missing.',
+  transaction: 'For unspecified sports check NFL, NBA, MLB, NHL, NCAAF, NCAAB and soccer separately. List coverage gaps explicitly. Deduplicate by player, teams, move type and effective date. Separate publication from effective date, college portal entry from commitment and loan from transfer. Never imply a complete list from partial sources. Distinguish an official signing, trade or transfer from an attributed report or rumor. Report contract terms, loan status and effective dates only where verified.',
   breaking: 'Give dated developments for the requested sports. State which requested sports you could not check. Never claim comprehensive coverage from a partial set.',
 } as const
 
@@ -27,6 +27,18 @@ export const NO_VERIFIED_PUBLIC_EVENT = 'NO_VERIFIED_SPORTS_EVENT'
 export function detectPublicSportsEvent(question: string, hasNamedTeam: () => boolean): PublicSportsEvent | null {
   if (isPrivateSportsEventQuestion(question)) return null
   question = withoutAccents(question)
+  // Keep roster moves and fantasy boards out of public search, even from global chat.
+  if (/\b(?:league chat|our league|league mates?|leaguemates?|faab|waivers?|mock draft|draft room|trade block|pending trades?|trade offers?|startups?|rookie draft|superflex|team in my|roster|league trades?)\b/i.test(question)) return null
+  if (/\b(?:this|selected|private|in the) league\b/i.test(question)) return null
+  if (/\b(?:nba|nfl|nhl|mlb)\b/i.test(question) &&
+      /\b(?:lottery|draft (?:dates?|order|picks?|schedule|rounds?|time|night|start)|when (?:is|are|does).{0,48}draft|dates? of (?:the )?(?:nba|nfl|mlb|nhl) draft|picks? (?:do|does|owned|belong)|pick ownership|(?:nba|nfl|mlb|nhl) draft\s+(?:20\d{2}|date))\b/i.test(question) &&
+      !/\b(?:mock|rankings?|adp|strategy|advice|recommend|targets?|value|keep|drop|pick up|prospects?)\b/i.test(question)) return 'draft'
+  if (/\b(?:our|this|in the|my|private|selected) league\b|\b(?:league moves|league transactions|free agent budget|lineup|starting lineup|drops?|adds?|my team|who can i)\b/i.test(question)) return null
+  const moves = /\b(?:trades|traded|released?|releases|waived|pickups?|picked up|signings?|signed|transactions?|transfers?|claimed|cuts?|portal entries|designated for assignment)\b/i.test(question)
+  const roundup = /\b(?:today|yesterday|latest|tonight|this week|recent|last night)\b/i.test(question)
+  if (moves && !/\b(?:offer|accept|reject|evaluate|grade|proposal|recommend|trade ideas?|worth|available|target|add|best)\b/i.test(question) &&
+      ((roundup && (SPORTS_CONTEXT.test(question) || hasNamedTeam() || /\b(?:trades|transactions|across all sports)\b/i.test(question))) ||
+       (SPORTS_CONTEXT.test(question) && /\b(?:released|waived|picked up|signings|transactions)\b/i.test(question)))) return 'transaction'
   if (HEAD_COACH.test(question) && (SPORTS_CONTEXT.test(question) || PUBLIC_SCOPE.test(question) || hasNamedTeam())) return 'coaching'
   if (BREAKING.test(question) && (SPORTS_CONTEXT.test(question) || PUBLIC_SCOPE.test(question))) return 'breaking'
   if (PUBLIC_DRAFT.test(question) && DRAFT.test(question)) return 'draft'

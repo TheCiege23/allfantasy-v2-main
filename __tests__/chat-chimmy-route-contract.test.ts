@@ -45,6 +45,8 @@ const prismaRedraftMemberFindUniqueMock = vi.fn()
 const prismaRosterCountMock = vi.fn()
 const prismaLeagueTeamFindFirstMock = vi.fn()
 const prepareDecisionMock = vi.hoisted(() => vi.fn())
+const searchCalendar = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/ai/liveSportsAnswer', () => ({ answerSportsQuestionFromSearch: searchCalendar }))
 const previewSpendMock = vi.fn()
 const spendTokensForRuleMock = vi.fn()
 const refundSpendByLedgerMock = vi.fn()
@@ -54,6 +56,7 @@ vi.mock('@/lib/chimmy/planAllowance', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/chimmy/planAllowance')>(),
   readChimmyAnswerAllowance: readAnswerAllowanceMock,
   takeChimmyPlanAllowance: takeAnswerAllowanceMock,
+  releaseChimmyPlanAllowance: vi.fn().mockResolvedValue(undefined),
 }))
 vi.mock("@/lib/chimmy/tools/myRosterInjuriesTool", () => ({
   buildMyRosterInjuriesContext: buildMyRosterInjuriesMock,
@@ -1060,44 +1063,32 @@ describe("POST /api/chat/chimmy contract", () => {
     expect(runUnifiedOrchestrationMock).not.toHaveBeenCalled()
   })
 
-  it("does not require league grounding for global sports calendar questions", async () => {
-    buildChimmySportDataDigestMock.mockResolvedValueOnce({
-      text: "### NFL — Player news (DB / sports ingest)\n- NFL Draft starts April 30",
-      sources: ["player_news_NFL"],
-      freshness: {
-        overallLastSyncedAt: "2026-04-25T12:00:00.000Z",
-        perSource: {
-          player_news_NFL: "2026-04-25T12:00:00.000Z",
-        },
-      },
+  it.each([true, false])("answers the global draft calendar without a league (source available: %s)", async (available) => {
+    const citations = [{ label: "Draft calendar", url: "https://example.com/calendar" }]
+    searchCalendar.mockResolvedValueOnce(available
+      ? { text: "The draft starts April 30.", citations, provider: "claude" }
+      : null)
+    readAnswerAllowanceMock.mockResolvedValueOnce({
+      kind: "free", planName: "Free Chimmy", limit: 2, used: 0, remaining: 2,
+      resetsAt: "2026-10-26T00:00:00.000Z",
     })
-
     const formData = new FormData()
     formData.append("message", "when is the nfl draft?")
-    formData.append("confirmTokenSpend", "true")
-
     const { POST } = await import("@/app/api/chat/chimmy/route")
     const res = await POST(await buildMultipartRequest(formData) as any)
-
     expect(res.status).toBe(200)
     const body = await res.json()
-    expect(body.response).toContain("Accept the trade.")
-    expect(body.meta?.answerContract).toMatchObject({
-      answerType: "draft",
-      confidence: {
-        level: expect.any(String),
-      },
-    })
-    expect(body.meta?.syncFreshness).toMatchObject({
-      referenceTimezone: "America/New_York",
-      sportsDigest: {
-        overallLastSyncedAt: "2026-04-25T12:00:00.000Z",
-        perSource: {
-          player_news_NFL: "2026-04-25T12:00:00.000Z",
-        },
-      },
-    })
-    expect(runUnifiedOrchestrationMock).toHaveBeenCalled()
+    expect(searchCalendar).toHaveBeenCalledWith("when is the nfl draft?", expect.objectContaining({ event: expect.anything() }))
+    if (available) {
+      expect(body).toMatchObject({ source: "live_web_search", citations })
+      expect(body.response).toContain("The draft starts April 30.")
+      expect(body.response).toContain(citations[0].url)
+    } else {
+      expect(body).toMatchObject({ tokenSpend: null, meta: { free: true, confidencePct: 0, dataSources: [] } })
+      expect(body.response).toContain("verify")
+    }
+    expect(spendTokensForRuleMock).not.toHaveBeenCalled()
+    expect(runUnifiedOrchestrationMock).not.toHaveBeenCalled()
   })
 
   it("returns 412 with league choices when fuzzy league resolution is ambiguous", async () => {

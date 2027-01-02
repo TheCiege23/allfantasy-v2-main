@@ -55,7 +55,8 @@ export async function buildRealGameResults(args: Record<string, unknown>, now = 
       const score = (status === 'live' || status === 'final') && row.homeScore !== null && row.awayScore !== null
         ? 'away ' + row.awayScore + ', home ' + row.homeScore
         : 'score unverified'
-      const stale = status === 'live' && now.getTime() - row.fetchedAt.getTime() > 5 * 60_000
+      const age = now.getTime() - row.fetchedAt.getTime()
+      const stale = status === 'live' && (!Number.isFinite(age) || age < -60_000 || age > 5 * 60_000)
       return JSON.stringify({
         away: sanitizeUntrusted(row.awayTeam), home: sanitizeUntrusted(row.homeTeam),
         starts: row.startTime?.toISOString(), status: stale ? 'last reported live; current status unverified' : status,

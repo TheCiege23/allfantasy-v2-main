@@ -130,6 +130,10 @@ vi.mock('@/lib/prisma', () => ({
     aICustomRule: { findMany: h.aiCustomRuleFindMany },
     league: { findUnique: h.leagueFindUnique },
     redraftLeagueMember: { findUnique: h.redraftMemberFindUnique },
+    sportsGame: { findMany: vi.fn(async () => Array.from({length:18}, (_,i) => ({
+      sport: 'NBA', homeTeam:'Home '+i, awayTeam:'Away '+i, status:'scheduled',
+      startTime: new Date(Date.UTC(2026,10,12,18,i)), fetchedAt: new Date(),
+    }))) },
     roster: { count: h.rosterCount },
     leagueTeam: { findFirst: h.leagueTeamFindFirst },
   },
@@ -218,6 +222,27 @@ async function post(fields: Record<string, string> = {}) {
   const json = JSON.parse(await res.text())
   return { status: res.status, json }
 }
+
+describe('Private reads share the authenticated handler and never debit the wallet', () => {
+  it.each([
+    ['How many NBA games are tonight?', '18 listed games'],
+    ['How do I change my password?', 'Security'],
+    ['What is my subscription?', 'Free Chimmy'],
+  ])('%s', async (message, fragment) => {
+    const {status,json} = await post({message})
+    expect(status).toBe(200)
+    expect(json.response).toContain(fragment)
+    expect(json.meta.free).toBe(true)
+    expect(h.spendTokensForRule).not.toHaveBeenCalled()
+    expect(h.runChimmyToolLoop).not.toHaveBeenCalled()
+  })
+  it('does not expose a personal account summary in a public panel', async () => {
+    const {json} = await post({message:'What is my subscription?',chimmyVisibility:'public'})
+    expect(json.response).toContain('private Chimmy')
+    expect(json.helpTopic).toBeNull()
+    expect(h.spendTokensForRule).not.toHaveBeenCalled()
+  })
+})
 
 /** The two rows the route wrote, by role. */
 function writtenRows() {

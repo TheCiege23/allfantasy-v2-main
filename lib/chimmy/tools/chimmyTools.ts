@@ -54,6 +54,7 @@ import { sanitizeUntrusted } from '@/lib/chimmy/sanitizeUntrusted'
  */
 
 export type ChimmyToolContext = {
+  draftChecks?: Array<() => Promise<boolean>>
   /** Only verified owner reads can add a bracket evidence card. */
   bracketEvidence?: import('@/lib/chimmy/bracketEvidence').BracketEvidence[]
   /**
@@ -356,7 +357,7 @@ export const CHIMMY_TOOL_SPECS = [
     type: 'function' as const,
     function: {
       name: 'get_league_standings',
-      description:
+      description: 'For competitive parity, use only the measured spreads on complete standings. Commissioner health requires get_league_health. ' +
         "Current standings for the league the user is asking about. Use when the question involves records, rank, who is winning, or playoff position. Returns a sentence saying so if no standings are stored.",
       parameters: { type: 'object', properties: {}, required: [] },
     },
@@ -1526,7 +1527,7 @@ export async function executeChimmyTool(
         const league = await resolveNormalizedLeagueContext({ leagueId: ctx.leagueId, userId: ctx.userId })
         if (!league.ok) return 'Access to the selected league could not be verified.'
         const { buildDraftContext } = await import('@/lib/chimmy/draftGrounding')
-        return (await buildDraftContext(ctx.leagueId, ctx.userId)) ?? 'No current draft board could be read for the selected league.'
+        return (await (ctx.draftChecks ? buildDraftContext(ctx.leagueId, ctx.userId, { checks: ctx.draftChecks }) : buildDraftContext(ctx.leagueId, ctx.userId))) ?? 'No current draft board could be read for the selected league.'
       }
 
       case 'get_draft_pick_outlook': {

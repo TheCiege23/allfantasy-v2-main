@@ -1,3 +1,4 @@
+import { helpTopic, isCareerAsk, isSlateCount } from '@/lib/chimmy/intelligence'
 import { requireQuotedChimmyReceipt } from '@/lib/chimmy/quotedReceiptGuard'
 import { asksForFreeSummary, gateAnalysisAccess, usesAnalysisPreview } from '@/lib/chimmy/analysisAccess'
 import { analysisSummaryFromAnswer, buildFreeAnalysisSummary } from '@/lib/chimmy/deepAnalysisPreview'
@@ -1420,7 +1421,14 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
    * trophy room cannot disagree. Before this the only history Chimmy had was the Sleeper-only
    * import slice, which undercounts every ESPN, Yahoo, Fantrax, MFL and Fleaflicker season.
    */
-  const careerGroundingBlock = coreSurface === 'career' && userId ? await loadCareerGroundingBlock(userId) : null
+  const direct = !hasImage && !mockDraftBoard && !insightType && !/^@chimmy\s+(use|play)\b/i.test(message)
+  const help = direct ? helpTopic(message) : null
+  const career = direct && isCareerAsk(message)
+  const recordOnly = career && !help && /\b(?:record|wins?|losses|titles?|championships?)\b/i.test(message)
+    && !/\b(?:why|analyze|best|worst|how can|improve|compare my strategy|streak|playoffs?)\b/i.test(message)
+  const countGames = direct && !help && !career && isSlateCount(message)
+  const privateTab = formData.get('chimmyVisibility') !== 'public'
+  const careerGroundingBlock = privateTab && !recordOnly && (coreSurface === 'career' || career) && userId ? await loadCareerGroundingBlock(userId) : null
   const requestedAssistantMode = normalizeChimmyAssistantMode(
     mode ?? assistantMode ?? strategyMode ?? riskMode
   )
@@ -1439,7 +1447,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
    * English it was written from; anything a person typed is itself. The model is always given `message`.
    */
   let asked = chimmyQuestionInEnglish(message)
-  const portfolioTurn = !postWinPickup && !hasImage ? await preparePortfolioTurn({ userId, question: asked,
+  const portfolioTurn = !postWinPickup && !hasImage && !help && !recordOnly && !countGames ? await preparePortfolioTurn({ userId, question: asked,
     selectedLeagueId: leagueId, previous: readPortfolioState(formData.get('portfolioState')),
     refresh: formData.get('portfolioRefresh') === 'true' }) : null
   const portfolioReport = portfolioTurn?.kind === 'report' ? portfolioTurn.evidence : null
@@ -1449,11 +1457,11 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
     asked = portfolioTurn.question
   }
 
-  const publicSportsEvent = !postWinPickup && !hasImage && !portfolioTurn && !teamId && !insightType && !/trade|waiver|lineup/.test(source?.toLowerCase() ?? '')
+  const publicSportsEvent = !mockDraftBoard && !help && !career && !countGames && !postWinPickup && !hasImage && !portfolioTurn && !teamId && !insightType && !/trade|waiver|lineup/.test(source?.toLowerCase() ?? '')
     ? getPublicSportsEvent(message)
     : null
   const initialIntent = classifyPecrIntent(asked)
-  const leagueGroundingRequired = !portfolioReport && (postWinPickup || requiresLeagueGrounding({
+  const leagueGroundingRequired = !help && !career && !countGames && !portfolioReport && (postWinPickup || requiresLeagueGrounding({
     message: asked,
     intent: initialIntent,
     source,
@@ -1689,6 +1697,24 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
     explicitConversationId,
   })
   const sessionId = String(rawSessionId ?? `${userId}-${Date.now()}`)
+  if (!portfolioTurn && userId && (help || recordOnly || countGames || (!privateTab && career))) {
+    const { accountHelp, careerRecord, localSlate } = await import('@/lib/chimmy/intelligenceReads')
+    const topic = help || (career ? 'career' : 'schedule')
+    const restricted = !privateTab && topic !== 'schedule'
+    let readStatus = restricted ? 'blocked' : 'answered'
+    let answer: string
+    try {
+      answer = restricted ? 'Open private Chimmy chat to review your personal information.'
+        : help ? await accountHelp(help, message, userId, userEmail ?? null, leagueSnapshot ?? null, readPlanAllowance)
+        : career ? await careerRecord(message,userId) : await localSlate(message,userId)
+      if (!restricted) question.tools.push('read_' + topic)
+    } catch {
+      readStatus = 'unavailable'
+      answer = 'I could not verify this information right now. Please retry. No tokens were spent.'
+    }
+    return NextResponse.json({ response: answer, result: answer, source: 'chimmy_read', sessionId,
+      helpTopic: restricted ? null : topic, tokenSpend: null, meta: { readStatus, free: true, display: { cost: 0, mode: selectedAssistantMode } } })
+  }
   if (postWinPickup && leagueSnapshot && userId) {
     const { buildPostWinPickupAnswer } = await import('@/lib/chimmy/postWinPickupAdvice')
     const locale = resolveLanguage(req.cookies.get('af_lang')?.value)
@@ -1753,7 +1779,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
    * question failed every time.
    */
   // A music request ("play some hype music") has no sports words; the music tool answers it.
-  if (!portfolioReport && !mockDraftBoard && !isMusicRequest(message) && !shorthand.matches.length && !parseStoredInjuryQuestion(message) && !publicSportsEvent && !hasSportsContent(domainInput, hasImage)) {
+  if (!portfolioReport && !mockDraftBoard && !isMusicRequest(message) && !shorthand.matches.length && !parseStoredInjuryQuestion(message) && !publicSportsEvent && !career && !hasSportsContent(domainInput, hasImage)) {
     /*
      * ⚠ THIS DEFLECTION USED TO BE INDISTINGUISHABLE FROM AN ANSWER. It replied
      * "I'm Chimmy, your fantasy sports assistant. I can help with trades,
@@ -2532,7 +2558,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
     }),
   ])
   const userTemporalContext = buildUserTemporalContextForAI({
-    timezone: CHIMMY_REFERENCE_TIMEZONE,
+    timezone: profileClock?.timezone || CHIMMY_REFERENCE_TIMEZONE,
     preferredLanguage: profileClock?.preferredLanguage,
   })
   const personalizationDirectives = personalizationResult
@@ -3323,7 +3349,8 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
      * the HOLD / BID chip, and "Newer answer below". All from what the tools computed, never the prose.
      * `eliminationSettles` does the same for a decided guillotine week: SAFE / OUT.
      */
-    const toolContext = { leagueId: leagueSnapshot?.id ?? null, userId: userId ?? null, currentQuestion: message, startCalls: [] as ChatStartCall[], actionCards: [] as ChimmyActionCard[], tradeGrades: packetTradeGrades, faabPlans: [] as ChimmyFaabPlanRun[], toolRuns: [] as ChimmyToolRun[], eliminationSettles: [] as ChimmyEliminationSettleRun[], bracketEvidence: [] as BracketEvidence[], proToolsRefused: [] as string[], recalledPastChats: false as boolean, mockDraftBoard, mockQueueProposals: [] as MockQueueProposal[], musicCards: [] as MusicCard[] }
+    const draftChecks: Array<() => Promise<boolean>> = []
+    const toolContext = { leagueId: leagueSnapshot?.id ?? null, userId: userId ?? null, currentQuestion: message, startCalls: [] as ChatStartCall[], actionCards: [] as ChimmyActionCard[], tradeGrades: packetTradeGrades, faabPlans: [] as ChimmyFaabPlanRun[], toolRuns: [] as ChimmyToolRun[], eliminationSettles: [] as ChimmyEliminationSettleRun[], bracketEvidence: [] as BracketEvidence[], proToolsRefused: [] as string[], recalledPastChats: false as boolean, mockDraftBoard, mockQueueProposals: [] as MockQueueProposal[], musicCards: [] as MusicCard[], draftChecks }
     /*
      * ASKED FROM INSIDE THE DRAFT ROOM (stage 2 of drafts, 2026-11-16): the board is read up front and
      * handed to the loop, instead of costing the model a tool round trip first — which is several
@@ -3331,7 +3358,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
      * (`leagueSnapshot`), and a failed read just leaves the tool to do it as before.
      */
     const draftRoomBoard = insightType === 'draft' && leagueSnapshot && userId
-      ? await buildDraftContext(leagueSnapshot.id, userId).catch(() => null)
+      ? await buildDraftContext(leagueSnapshot.id, userId, { checks: draftChecks }).catch(() => null)
       : null
     const loopArgs = {
       /*
@@ -3350,7 +3377,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
        * the instructions because it changes every minute and Claude caches the instructions.
        */
       systemPrompt: CHIMMY_TOOL_LOOP_SYSTEM_PROMPT,
-      groundingLine: [selectedLeagueRules, decisionOsGrounding && leagueSnapshot
+      groundingLine: [coreSurfaceBlock, careerGroundingBlock ? careerGroundingBlock.split('\n').map(line => sanitizeUntrusted(line)).join('\n') : career ? 'No career data available. Never invent a record.' : null, selectedLeagueRules, decisionOsGrounding && leagueSnapshot
         ? `DECISION OS EVIDENCE for ${sanitizeUntrusted(leagueSnapshot.name ?? leagueSnapshot.id)} (${leagueSnapshot.id}). Respect its missing-data and authority limits. This snapshot applies only to this league; if you select another league, read that league's tools instead.\n${decisionOsGrounding}`
         : null, mockDraftBoardBlock, draftRoomBoard
         ? `THE USER IS ASKING FROM INSIDE THEIR DRAFT ROOM. This is the current board (the same read as get_current_draft_board, so do not call it again unless they ask to refresh). To queue, unqueue or reorder players use propose_draft_queue_change — a confirm card; never say a player was queued or drafted.\n${draftRoomBoard}`
@@ -3525,12 +3552,19 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
        */
       const loopModeRequested = [mode, assistantMode].some((v) => typeof v === 'string' && v.trim().length > 0)
       /* A trailing `[gif: mood]` line never reaches the user as text; in Fun mode it becomes a GIF. */
+      const invalidDraft = draftChecks.length > 0 &&
+        !(await Promise.all(draftChecks.map(check => check().catch(() => false)))).every(Boolean)
+      if (invalidDraft) {
+        loop.text = 'The draft moved or the board could not be verified. Refresh your draft room and ask again for the next pick.'
+        toolContext.actionCards.length = 0
+        toolContext.mockQueueProposals.length = 0
+      }
       const loopGifLine = extractChimmyGifMood(loop.text)
       const loopText = loopModeRequested
         ? buildChimmyResponseForAssistantMode({ mode: selectedAssistantMode, fullResponse: loopGifLine.text })
         : loopGifLine.text
       const loopGif = isFunModeTone(tone) && loopGifLine.mood ? await resolveChimmyGif(loopGifLine.mood).catch(() => null) : null
-      const loopDelivery = judgeChimmyDelivery({ modelOutputs: [{ raw: loop.text }], answer: loopText, contextBlocked: (toolContext as { portfolioBlocked?: boolean }).portfolioBlocked })
+      const loopDelivery = judgeChimmyDelivery({ modelOutputs: [{ raw: loop.text }], answer: loopText, contextBlocked: (toolContext as { portfolioBlocked?: boolean }).portfolioBlocked || invalidDraft })
       const settlement = await settleUndeliveredChimmyAnswer({
         delivery: loopDelivery, ledgerId: spendLedger?.id, included: Boolean(planIncluded && userId),
         refund: ({ spendLedgerId, idempotencyKey, reason }) => spendService.refundSpendByLedger({

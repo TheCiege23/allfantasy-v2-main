@@ -27,7 +27,7 @@ describe('an answer asked from the draft room starts with the board', () => {
   const route = read('app/api/chat/chimmy/route.ts')
 
   it('reads the board up front for the membership-proven league only', () => {
-    expect(route).toMatch(/const draftRoomBoard = insightType === 'draft' && leagueSnapshot && userId\s+\? await buildDraftContext\(leagueSnapshot\.id, userId\)\.catch\(\(\) => null\)/)
+    expect(route).toMatch(/const draftRoomBoard = insightType === 'draft' && leagueSnapshot && userId\s+\? await buildDraftContext\(leagueSnapshot\.id, userId, \{ checks: draftChecks \}\)\.catch\(\(\) => null\)/)
   })
 
   it('hands it to the tool loop with the queue-card rule', () => {

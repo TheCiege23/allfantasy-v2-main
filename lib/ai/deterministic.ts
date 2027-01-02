@@ -641,8 +641,12 @@ async function buildCurrentGamesAnswer(
     }
   }
 
-  const live = fixtures
-    .filter((game) => normalizeGameStatus(game.status) === 'live')
+  // Never let one fresh game certify another provider's frozen live row.
+  const reportedLive = fixtures.filter((game) => normalizeGameStatus(game.status) === 'live')
+  const live = reportedLive.filter((game) => {
+    const age = now.getTime() - (game.fetchedAt?.getTime() ?? NaN)
+    return age >= -60_000 && age <= LIVE_GAME_STALE_MS
+  })
     .sort((a, b) => (a.startTime?.getTime() ?? 0) - (b.startTime?.getTime() ?? 0))
 
   const describe = (game: CurrentGameRow) => {
@@ -653,11 +657,14 @@ async function buildCurrentGamesAnswer(
     return `- ${game.awayTeam} @ ${game.homeTeam}${score}`
   }
   const asOf = formatEt(newestFetchedAt)
+  if (reportedLive.length && !live.length) {
+    return { reliable: false, text: reliableUnavailable(locale)+' Current scores are stale or unverified.' }
+  }
 
   if (live.length > 0) {
     return {
       reliable: true,
-      text: `Live ${label} games as of ${asOf}:\n${live.slice(0, 20).map(describe).join('\n')}\nSource: AllFantasy live-score cache.`,
+      text: `Live ${label} games as of ${asOf}:\n${live.slice(0, 20).map(g => describe(g)+' • observed '+formatEt(g.fetchedAt!)).join('\n')}${reportedLive.length > live.length ? '\nUnverified live scores omitted.' : ''}${live.length > 20 ? '\nShowing 20 of '+live.length+' verified games.' : ''}\nSource: AllFantasy live-score cache.`,
     }
   }
 
@@ -673,10 +680,6 @@ async function buildCurrentGamesAnswer(
     reliable: true,
     text: `No live ${label} games are showing in the score feed as of ${asOf}.${next}\nSource: AllFantasy live-score cache.`,
   }
-}
-
-function isFinalStatus(status: string | null | undefined): boolean {
-  return /\b(final|completed|complete|ended|ft|full time|post|closed)\b/i.test(String(status ?? ''))
 }
 
 function teamFieldMatches(value: string | null | undefined, aliases: string[]): boolean {
@@ -728,13 +731,18 @@ async function buildTeamResultAnswer(message: string, locale?: string): Promise<
         ...team.aliases.map((alias) => ({ awayTeam: { contains: alias, mode: 'insensitive' as const } })),
       ],
     },
-    orderBy: { startTime: 'desc' },
-    take: 3,
+    orderBy: [{ startTime: 'desc' }, { fetchedAt: 'desc' }],
+    take: 30,
   }).catch(() => []) ?? []
 
-  const game = games.find((row: any) =>
+  const fixtures = dedupeFixtures<CurrentGameRow>(games.filter((row: CurrentGameRow) =>
     teamFieldMatches(row.homeTeam, team.aliases) || teamFieldMatches(row.awayTeam, team.aliases)
-  ) ?? games[0]
+  ))
+  const inProgress = fixtures.filter(row => normalizeGameStatus(row.status) === 'live')
+  if (inProgress.length > 1 || new Set(fixtures.map(row => row.sport)).size > 1) {
+    return 'More than one game matches. Please include the sport and both teams.'
+  }
+  const game = inProgress[0] ?? fixtures.find(row => normalizeGameStatus(row.status) === 'final') ?? fixtures[0]
   if (!game) {
     /*
      * Routed through `reliableUnavailable` like every other miss in this file, so that
@@ -745,6 +753,15 @@ async function buildTeamResultAnswer(message: string, locale?: string): Promise<
     return `${reliableUnavailable(locale)} I have no cached ${sport ?? 'sports'} score for ${team.canonical} from ${targetDay}.`
   }
 
+  const state = normalizeGameStatus(game.status)
+  const observed = game.fetchedAt ? new Date(game.fetchedAt).getTime() : NaN
+  const age = Date.now() - observed
+  if (state === 'live' && (!Number.isFinite(age) || age < -60_000 || age > LIVE_GAME_STALE_MS)) {
+    return reliableUnavailable(locale)+' The last score for '+team.canonical+' is too old to verify.'
+  }
+  if (state !== 'live' && state !== 'final') {
+    return game.awayTeam+' at '+game.homeTeam+' • '+state+'. No current score verified.'
+  }
   const homeScore = typeof game.homeScore === 'number' ? game.homeScore : null
   const awayScore = typeof game.awayScore === 'number' ? game.awayScore : null
   const scoreKnown = homeScore != null && awayScore != null
@@ -752,13 +769,16 @@ async function buildTeamResultAnswer(message: string, locale?: string): Promise<
     return `I found a cached ${sport ?? 'sports'} game for ${game.awayTeam} at ${game.homeTeam} on ${formatEt(game.startTime)}, but the final score is not cached yet. Status: ${game.status ?? 'unknown'}.`
   }
 
+  if (state === 'live') {
+    return game.awayTeam+' '+awayScore+' – '+game.homeTeam+' '+homeScore+' • in progress, observed '+formatEt(game.fetchedAt)+'. Source: AllFantasy live-score cache.'
+  }
   const isHomeTeam = teamFieldMatches(game.homeTeam, team.aliases)
   const teamScore = isHomeTeam ? homeScore : awayScore
   const opponentScore = isHomeTeam ? awayScore : homeScore
   const opponent = isHomeTeam ? game.awayTeam : game.homeTeam
   const won = teamScore > opponentScore
   const tied = teamScore === opponentScore
-  const finalNote = isFinalStatus(game.status) ? 'Final' : `Status: ${game.status ?? 'cached'}`
+  const finalNote = 'Final'
   return tied
     ? `${team.canonical} tied ${opponent} ${teamScore}-${opponentScore}. ${finalNote}. Source: cached SportsGame row.`
     : `${won ? 'Yes' : 'No'} — ${team.canonical} ${won ? 'beat' : 'lost to'} ${opponent} ${teamScore}-${opponentScore}. ${finalNote}. Source: cached SportsGame row.`
