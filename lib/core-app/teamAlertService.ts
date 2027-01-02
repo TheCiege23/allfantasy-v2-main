@@ -10,6 +10,7 @@ import { dispatchTeamNotification } from './teamDeliveryReceipts'
 import { createHash } from 'node:crypto'
 import { planPlayerNews, markPlayerNewsTold, playerNewsDispatches, type PlayerNewsSubject } from '@/lib/notifications/playerNewsGate'
 import { statusBucket } from '@/lib/notifications/playerNewsStatus'
+import { resolveUserTimezone } from '@/lib/time-engine/resolveTimezone'
 export async function readTeamAlerts(leagueId:string,userId:string){
   const [data,league]=await Promise.all([getMyTeamData(leagueId,userId,null,{savedRosterOnly:true,alertPreviewOnly:true}),prisma.league.findUnique({where:{id:leagueId},select:{settings:true,lastSyncedAt:true}})])
   if(!data||!league)return {available:false,alerts:[]}
@@ -38,7 +39,7 @@ async function teamAlertSubject(sport:string|null,a:{playerId:string|null;status
 export async function reconcileTeamAlertNotifications(leagueId:string,userId:string){
   const result=await readTeamAlerts(leagueId,userId)
   if(!result.available)return {evaluated:0,available:false}
-  const profile=await prisma.userProfile.findUnique({where:{userId},select:{preferredLanguage:true}}),es=profile?.preferredLanguage==='es'
+  const profile=await prisma.userProfile.findUnique({where:{userId},select:{preferredLanguage:true,timezone:true}}),es=profile?.preferredLanguage==='es'
   const activeKeys=new Set<string>(),activeTargets=new Map<string,string>(),prefix=`team-workspace:${leagueId}:`
   let evaluated=0
   for(const a of result.alerts){
@@ -54,7 +55,8 @@ export async function reconcileTeamAlertNotifications(leagueId:string,userId:str
     // A persisted claim prevents repeat email/push as well as duplicate bell entries.
     const claim=`team-alert:${sourceKey}`
     try{await prisma.automationAuditLog.create({data:{id:claim,userId,leagueId,action:'team_alert.delivery_claimed',entityType:'notification',entityId:sourceKey,message:'League-scoped alert evaluated for delivery.',metadata:{kind:a.kind,deadline:a.deadline}}})}catch(e){if((e as {code?:string}).code==='P2002')continue;throw e}
-    const deadline=new Intl.DateTimeFormat(es?'es-US':'en',{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'}).format(new Date(a.deadline))+' UTC'
+    // The manager's own clock, with the zone named. In UTC, a 1:00 PM kickoff read as 6:00 PM.
+    const deadline=new Intl.DateTimeFormat(es?'es-US':'en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short',timeZone:resolveUserTimezone(profile?.timezone)}).format(new Date(a.deadline))
     const title=a.kind==='injury'?`${a.playerName} · ${a.leagueName}`:`${a.label} · ${a.leagueName}`
     const body=a.kind==='injury'?(es?`Baja registrada (${a.status}). Plazo: ${deadline}. Reserva elegible: ${a.alternative??'ninguna verificada'}.`:`Recorded inactive (${a.status}). Deadline: ${deadline}. Eligible backup: ${a.alternative??'none verified'}.`):(es?`Plazo registrado: ${deadline}. Revisa las reglas de esta liga.`:`Recorded deadline: ${deadline}. Review this league's rules.`)
     const params={userIds:[userId],leagueId,category:a.kind==='injury'?'injury_alerts' as const:'lineup_reminders' as const,type:'team_workspace_alert',title,body,actionHref:href,actionLabel:a.kind==='injury'?(es?'Revisar titular y reservas':'Review starter and backups'):(es?'Revisar plazo':'Review deadline'),dedupePrefix:`${prefix}${digest}`,severity:'medium' as const,meta:{kind:a.kind,deadline:a.deadline,evidenceSource:a.source,evidenceAt:a.observedAt,alternative:a.alternative}}
