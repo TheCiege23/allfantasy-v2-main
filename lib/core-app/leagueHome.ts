@@ -33,7 +33,7 @@ import { latestProjectionWeek } from './playerProjections'
 import { createRenderTimer } from './renderTiming'
 import { getRecentTrades, gradeProviderRecentTrade, liveCompletedTrade, type RecentTrade } from './recentTrades'
 import { recordPendingOffers } from './urgencyBadges'
-import { scanPendingSleeperTrades } from '@/lib/provider-trades/scanPendingSleeperTrades'
+import { scanPendingSleeperTrades, startOfferScanReads } from '@/lib/provider-trades/scanPendingSleeperTrades'
 import { getMatchupData } from '@/lib/core-app/matchup'
 import { getRivalRecords, type RivalRow } from '@/lib/core-app/dash3aPanels'
 import { getDraftHqAll } from './draftHqAll'
@@ -525,6 +525,21 @@ export async function getLeagueHomeData(
    */
   const tradesTimer = createRenderTimer('league-home-trades')
   const recentTradesRead: Promise<RecentTrade[]> = tradesTimer.time('trades', (async () => {
+    /*
+     * The offer scan below waits for the trade check, because it uses that check's weekly lists again. Whose Sleeper
+     * account this is, and the teams, managers and week the scan reads, do not depend on it, so they start beside it.
+     * Only for a linked account: without one there is no scan, and nothing is asked. Each `lap` is one step of the
+     * list's wait, so a slow `league-home-trades` line says which step it was.
+     */
+    const ownerRead = String(league.platform).toLowerCase() === 'sleeper'
+      ? prisma.userProfile.findUnique({
+          where: { userId },
+          select: { sleeperUserId: true },
+        }).catch(() => null)
+      : Promise.resolve(null)
+    void ownerRead.then((owner) => {
+      if (owner?.sleeperUserId) startOfferScanReads({ platformLeagueId: league.platformLeagueId, sport: String(league.sport) })
+    }).catch(() => undefined)
     let recentTrades = await getRecentTrades(
       [{
         id: league.id,
@@ -537,11 +552,10 @@ export async function getLeagueHomeData(
       6,
       { viewerUserId: userId, reconcileLive: true, enrichLeagueContext: true },
     ).catch(() => [])
+    tradesTimer.lap('tradeCheck')
     if (String(league.platform).toLowerCase() === 'sleeper') {
-      const owner = await prisma.userProfile.findUnique({
-        where: { userId },
-        select: { sleeperUserId: true },
-      }).catch(() => null)
+      const owner = await ownerRead
+      tradesTimer.lap('account')
       if (owner?.sleeperUserId) {
         // Its 18 weekly lists are the ones the read above just brought back (`keepLists`). It asks only for a week
         // that read could not get, and again for the current weeks when that read took longer than 45 seconds.
@@ -550,7 +564,9 @@ export async function getLeagueHomeData(
           ownerSleeperId: owner.sleeperUserId,
           sport: String(league.sport),
           alertOnNewOffers: true,
+          lap: tradesTimer.lap,
         }).catch(() => null)
+        tradesTimer.lap('offerRest')
         /*
          * This scan already knows the offers waiting on you in this league; the Trades
          * urgency badge reads that instead of scanning again. Only an answered scan is
@@ -565,6 +581,7 @@ export async function getLeagueHomeData(
             }],
             new Date(),
           ).catch(() => undefined)
+          tradesTimer.lap('offersSaved')
         }
         /*
          * 🛑 THE GRADED COPY WINS (2026-09-27). This used to keep the LIVE copy and drop the loader's —
@@ -592,6 +609,7 @@ export async function getLeagueHomeData(
         // Only the fresh trades that survived the cut are graded — grading rows nobody sees is pure cost.
         const freshIds = new Set(fresh.map((trade) => trade.id))
         await Promise.all(recentTrades.filter((trade) => freshIds.has(trade.id)).map((trade) => gradeProviderRecentTrade(trade)))
+        tradesTimer.lap('newTradeGrades')
       }
     }
     return recentTrades

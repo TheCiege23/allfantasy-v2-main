@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
  * Best ball sets its own lineup, so "2 empty starter slots" is a warning about something nobody can fix.
  * This runs the real feed builder over one league; every engine it asks about other things is quiet.
  */
-const db = vi.hoisted(() => ({ lineupRow: null as Record<string, unknown> | null, lineupReads: 0, starters: [] as string[], sport: 'NFL', chartReads: 0 }))
+const db = vi.hoisted(() => ({ lineupRow: null as Record<string, unknown> | null, lineupReads: 0, starters: [] as string[], sport: 'NFL', chartReads: 0, matchupReads: 0 }))
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({
@@ -27,7 +27,7 @@ vi.mock('@/lib/prisma', () => ({
 }))
 vi.mock('@/lib/decision-os/league-pulse', () => ({ buildLeagueHomePulse: () => ({ status: 'healthy' }) }))
 vi.mock('@/lib/league-context/leagueContextService', () => ({ getLeagueContext: async () => ({ houseRules: {}, variant: { dynasty: false, keeper: false, superflex: false }, teams: 12, scoring: { format: 'ppr' } }) }))
-vi.mock('@/lib/matchup-intel/matchupCenterService', () => ({ getMatchupCenter: async () => null }))
+vi.mock('@/lib/matchup-intel/matchupCenterService', () => ({ getMatchupCenter: async () => { db.matchupReads += 1; return null } }))
 vi.mock('@/lib/trade-intel/marketValueService', () => ({ getMarketValues: async () => { db.chartReads += 1; return null }, playerValue: () => null }))
 vi.mock('@/lib/league-history/sleeperH2HService', () => ({ getLeagueH2H: async () => null }))
 vi.mock('@/lib/draft-intel/sleeperDraftIntelService', () => ({ listLeagueDrafts: async () => [] }))
@@ -46,6 +46,7 @@ beforeEach(() => {
   db.lineupReads = 0
   db.sport = 'NFL'
   db.chartReads = 0
+  db.matchupReads = 0
 })
 
 const lineupItems = async () => {
@@ -81,4 +82,12 @@ it('reads the football chart for a football roster only: Sleeper reuses its numb
   db.sport = 'NBA'
   await getCommandCenter('U1', { force: true })
   expect(db.chartReads).toBe(1)
+})
+
+it('reads football’s week of matchups for a football league only', async () => {
+  await getCommandCenter('U1', { force: true })
+  expect(db.matchupReads).toBe(1)
+  db.sport = 'NBA'
+  await getCommandCenter('U1', { force: true })
+  expect(db.matchupReads).toBe(1)
 })

@@ -6,6 +6,7 @@ import { ChimmyAnalysisPreview } from '@/components/chimmy/ChimmyAnalysisPreview
 import { BracketEvidenceCard } from '@/components/chimmy/BracketEvidenceCard'
 import { readBracketEvidence, type BracketEvidence } from '@/lib/chimmy/bracketEvidence'
 import { readDeepAnalysisPreview, type DeepAnalysisPreview } from '@/lib/chimmy/deepAnalysisPreview'
+import { ChimmyLocalTools } from './ChimmyLocalTools'
 import { ChimmyTrades } from './ChimmyTrades'
 import { LeagueScopePicker } from './LeagueScopePicker'
 import { readScreenshotPreview } from '@/lib/chimmy-chat/screenshotPreview'
@@ -20,7 +21,7 @@ import { chimmyTabMessages } from '@/lib/core-app/messages/chimmyTab'
 import { chimmyFollowUpText, chimmyNoteText } from '@/lib/chimmy/chimmyNoteText'
 import { ChimmyEvidenceBlock, type ChimmyEvidence } from './ChimmyEvidence'
 import { ChimmyRichText } from './ChimmyRichText'
-import { ChimmyScreenshot } from './ChimmyScreenshot'
+import { ChimmyPictureNotSaved, ChimmyScreenshot } from './ChimmyScreenshot'
 import { ChimmyScenarioCard } from './ChimmyScenario'
 import { ChimmyAdviceFollow, type ChimmyAdviceRef } from './ChimmyAdviceFollow'
 import { ChimmyAnswerRating } from './ChimmyAnswerRating'
@@ -166,6 +167,8 @@ type ChatTurn = {
   role: 'you' | 'chimmy'
   imagePreview?: string | null
   imageName?: string
+  /** A picture went out with this question and no saved copy came back (`ChimmyPictureNotSaved`). */
+  imageNotSaved?: boolean
   text: string
   /** League-tab answers are public and must say so. */
   isPublic?: boolean
@@ -262,6 +265,7 @@ function carryable(turns: ChatTurn[], fromThread: string): ChatTurn[] {
     role: t.role,
     text: t.text,
     portfolioState: readPortfolioState(t.portfolio?.state ?? t.portfolioState),
+    ...(t.imageNotSaved ? { imageNotSaved: true } : {}),
     carried: true,
   }))
 }
@@ -1009,9 +1013,25 @@ export function ChimmyPanel({
             ? reported
             : null
 
-        if (payload.meta?.screenshotAttachment?.url.startsWith('/api/chat/chimmy?attachment=')) {
-          const stored = payload.meta.screenshotAttachment
-          setTurns(all => all.map((turn, index) => index === all.length - 1 && turn.role === 'you' ? { ...turn, imagePreview: stored.url, imageName: stored.name } : turn))
+        /*
+         * The question's own picture: swapped for its saved copy, or marked as not saved. An answer
+         * that kept the picture always says where, so a picture sent and no address back means it is
+         * not kept anywhere, and the person is told.
+         * ⚠ The question is the last turn that is YOURS, not the last turn. A paid answer's preview
+         * sits under it, so its picture used to miss the swap and be gone after a reload.
+         */
+        const stored = payload.meta?.screenshotAttachment
+        const pictureSent = unlocking ? unlocking.form.get('image') : attached
+        const picture: Partial<ChatTurn> | null = stored?.url.startsWith('/api/chat/chimmy?attachment=')
+          ? { imagePreview: stored.url, imageName: stored.name }
+          : pictureSent
+            ? { imageNotSaved: true }
+            : null
+        if (picture) {
+          setTurns(all => {
+            const question = all.map(turn => turn.role).lastIndexOf('you')
+            return all.map((turn, index) => index === question ? { ...turn, ...picture } : turn)
+          })
         }
         analysisRequestRef.current = null
         const answer = payload.response ?? m.noMessage
@@ -1354,7 +1374,7 @@ export function ChimmyPanel({
                   {readProUpsell(t.proUpsell).length > 0 ? <ChimmyProUpsell tools={readProUpsell(t.proUpsell)} /> : null}
                 </>
               ) : (
-                <div><p className="af-cm-turn-text">{t.text}</p>{t.imagePreview ? <ChimmyScreenshot src={t.imagePreview} name={t.imageName} /> : null}</div>
+                <div><p className="af-cm-turn-text">{t.text}</p>{t.imagePreview ? <ChimmyScreenshot src={t.imagePreview} name={t.imageName} /> : null}{t.imageNotSaved ? <ChimmyPictureNotSaved showing={Boolean(t.imagePreview)} /> : null}</div>
               )}
 
               {t.role === 'chimmy' && t.choices?.length && t.retryQuestion ? (
@@ -1628,6 +1648,24 @@ export function ChimmyPanel({
           <button type="button" className="af-cm-quickbtn" onClick={() => setPendingScreenQuestion(null)}>{m.keepMine}</button>
         </aside>
       )}
+      {userId && !publicMode && conversationReady ? (
+        <ChimmyLocalTools
+          key={JSON.stringify([userId, threadKey(scopeId)])}
+          disabled={busy}
+          draft={draft}
+          language={language}
+          attached={screenshot}
+          answer={turns.find(turn => turn.id === lastChimmyId)?.text ?? ''}
+          onInsert={(text, original) => {
+            setDraft(current => current.trim() ? current.trimEnd() + '\n\n' + text : text)
+            if (original && original === screenshot) {
+              setScreenshot(null)
+              if (screenshotRef.current) screenshotRef.current.value = ''
+            }
+            requestAnimationFrame(() => inputRef.current?.focus())
+          }}
+        />
+      ) : null}
       {emojiOpen ? <EmojiPicker onSelect={insertEmoji} onClose={() => setEmojiOpen(false)} /> : null}
       <form
         className="af-cm-composer"

@@ -24,6 +24,7 @@ import {
   isIdp,
   isRookie,
 } from '@/lib/sports-data/sleeperMarketService'
+import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
 import { getMarketValues, playerValue } from '@/lib/trade-intel/marketValueService'
 
 const SLEEPER = 'https://api.sleeper.app/v1'
@@ -47,6 +48,8 @@ type SleeperDraft = {
   status: string
   type: string
   season: string
+  /** Sleeper's own word for it: 'nfl', 'nba'. */
+  sport?: string | null
   start_time: number | null
   metadata?: { name?: string | null } | null
   settings?: Record<string, number | undefined> | null
@@ -281,18 +284,20 @@ export async function getDraftIntel(
   const draft = await j<SleeperDraft>(`/draft/${draftId}`)
   if (!draft) return null
 
+  // The ADP board and the prices are football's. Read for an NBA draft they called Bijan Robinson the best available.
+  const footballDraft = usesNflPrices(draft.sport)
   const [picks, tradedPicks, leagueUsers, context, marketBoard] = await Promise.all([
     j<SleeperPick[]>(`/draft/${draftId}/picks`),
     j<SleeperTradedPick[]>(`/draft/${draftId}/traded_picks`),
     draft.league_id ? j<SleeperUser[]>(`/league/${draft.league_id}/users`) : Promise.resolve(null),
     draft.league_id ? getLeagueContext(draft.league_id) : Promise.resolve(null),
-    getSeasonBoard(draft.season),
+    footballDraft ? getSeasonBoard(draft.season) : Promise.resolve(null),
   ])
   if (!picks) missing.push('picks')
   if (!tradedPicks) missing.push('pick trades')
   if (draft.league_id && !leagueUsers) missing.push('managers')
   if (draft.league_id && !context) missing.push('league context (scoring/roster settings)')
-  if (!marketBoard) missing.push('market ADP board')
+  if (footballDraft && !marketBoard) missing.push('market ADP board')
 
   const teams = draft.settings?.teams ?? 0
   const rounds = draft.settings?.rounds ?? 0

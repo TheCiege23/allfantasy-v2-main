@@ -16,7 +16,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { commissionerAccessResponse } from '@/lib/league/commissionerAccess'
 import {
-  connectLeagueSafe, disconnectLeagueSafe, loadLeagueSafeView, readLeagueSafeConnectInput, setLeagueSafeMemberTeam,
+  allocateReceipt, connectLeagueSafe, disconnectLeagueSafe, loadLeagueSafeView, readLeagueSafeConnectInput, setLeagueSafeMemberTeam,
 } from '@/lib/leaguesafe/league-connection'
 
 export const dynamic = 'force-dynamic'
@@ -48,6 +48,10 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     const parsed = readLeagueSafeConnectInput(body)
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
     await connectLeagueSafe(c.leagueId, c.userId, parsed.input)
+  } else if (body.action === 'allocate') {
+    if (typeof body.receiptId !== 'string' || !(await allocateReceipt(c.leagueId, c.userId, body.receiptId, body.splits))) {
+      return NextResponse.json({ error: 'Assign the full amount to distinct seasons for a receipt in this league.' }, { status: 400 })
+    }
   } else if (body.action === 'match') {
     if (typeof body.memberId !== 'string' || !(body.teamId === null || typeof body.teamId === 'string')) {
       return NextResponse.json({ error: 'Pick a LeagueSafe member and a team.' }, { status: 400 })

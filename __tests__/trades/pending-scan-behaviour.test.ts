@@ -44,7 +44,7 @@ vi.mock('@/lib/api-cache/SleeperCacheLayer', async (importOriginal) => ({
   getSleeperState,
 }))
 
-import { SleeperHttpError } from '@/lib/api-cache/SleeperCacheLayer'
+import { SleeperHttpError, getAllPlayers } from '@/lib/api-cache/SleeperCacheLayer'
 import {
   RECENT_WEEK_MAX_AGE_MS,
   recentWeeksFromState,
@@ -118,6 +118,24 @@ describe('🛑 the current weeks are read fresh — a new offer lands in the wee
 
   it('the max age is under the trade screens’ 60 s refresh, so a refresh can see something new', () => {
     expect(RECENT_WEEK_MAX_AGE_MS).toBeLessThan(60_000)
+  })
+})
+
+describe('football’s player list is every player, 16 MB, so it is read only to name one', () => {
+  beforeEach(() => { vi.mocked(getAllPlayers).mockClear() })
+
+  it('no trade of yours: not read, even when others traded', async () => {
+    getLeagueTransactions.mockImplementation(async (_l: string, week: number) => (week === 3 ? [{ ...trade('theirs', 3), roster_ids: [5, 6] }] : []))
+    expect(await scanPendingSleeperTrades({ ...args, sport: 'NFL' })).toMatchObject({ scanned: true, trades: [] })
+    expect(getAllPlayers).not.toHaveBeenCalled()
+  })
+
+  it('a trade of yours: read once, and the player has his name', async () => {
+    vi.mocked(getAllPlayers).mockResolvedValueOnce({ '11': { full_name: 'Puka Nacua', position: 'WR', team: 'LAR' } })
+    getLeagueTransactions.mockImplementation(async (_l: string, week: number) => (week === 3 ? [{ ...trade('mine', 3), adds: { '11': 1 } }] : []))
+    const out = await scanPendingSleeperTrades({ ...args, sport: 'NFL' })
+    expect(out.trades[0]!.assetsReceived).toEqual([{ playerId: '11', playerName: 'Puka Nacua', position: 'WR', team: 'LAR' }])
+    expect(getAllPlayers).toHaveBeenCalledTimes(1)
   })
 })
 

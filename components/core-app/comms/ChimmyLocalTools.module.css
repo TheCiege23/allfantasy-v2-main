@@ -1,0 +1,69 @@
+.tools {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px 10px;
+  flex: none;
+  container-type: inline-size;
+}
+.tools button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 2px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.15;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 12px;
+  min-height: 44px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.tools button:hover { background: rgb(45 212 191 / 12%); }
+.tools svg { flex: none; }
+.tools button:disabled { opacity: .5; cursor: default; }
+.tools :focus-visible { outline: 2px solid currentColor; }
+@container (max-width: 490px) {
+  .tools button { flex-direction: column; font-size: 12px; gap: 3px; }
+}
+.panel:not([open]) { display: none; }
+.panel {
+  width: min(92vw, 460px);
+  max-height: 85dvh;
+  margin: auto;
+  padding: 20px;
+  color: #f2f7ff;
+  background: #101c2d;
+  border: 1px solid #405674;
+  border-radius: 18px;
+  text-align: left;
+  font: 15px/1.5 system-ui, sans-serif;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color-scheme: dark;
+}
+.panel::backdrop { background: rgb(3 9 19 / 72%); }
+.panel p { margin: 12px 0; color: #bfcfe5; overflow-wrap: anywhere; font-size: 14px; }
+.panel p[role=alert] { color: #ffbda9; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: space-between; }
+.panel summary { cursor: pointer; padding: 8px 0; }
+.panel fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
+.panel label, .panel audio { display: block; margin: 14px 0; width: 100%; }
+.panel button, .panel input, .panel textarea {
+  font: inherit;
+  border: 1px solid #465b75;
+  border-radius: 10px;
+  padding: 9px 12px;
+  background: #1b2b42;
+  color: inherit;
+}
+.panel input[hidden] { display: none; }
+.panel input:not([hidden]), .panel textarea { width: 100%; box-sizing: border-box; display: block; margin-top: 6px; font-size: 16px; background: #0a1422; }
+.panel button { cursor: pointer; min-height: 44px; }
+.panel .primary { background: #70ead9; color: #082b2b; font-weight: 600; }
+.panel button:disabled { opacity: .6; cursor: default; }
+.panel :focus-visible { outline: 2px solid #a6e0ff; outline-offset: 2px; }

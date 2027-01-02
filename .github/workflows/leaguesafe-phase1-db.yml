@@ -8,6 +8,10 @@ on:
       - 'prisma/schema.prisma'
       - 'prisma/migrations/**'
       - 'lib/leaguesafe/**'
+      - 'lib/dues/**'
+      - '__tests__/leaguesafe/**'
+      - 'app/api/commissioner/leagues/**/leaguesafe/**'
+      - 'app/api/integrations/leaguesafe/**'
       - '__tests__/leaguesafe-*.test.*'
       - '__tests__/fixtures/leaguesafe/**'
       - 'app/admin/leaguesafe/raw/**'
@@ -60,3 +64,24 @@ jobs:
           __tests__/leaguesafe-parse-action.test.ts
           __tests__/leaguesafe-admin.test.tsx
           --pool=threads --maxWorkers=1
+
+  season-flow:
+    name: Signed LeagueSafe payments, advance dues and refunds
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql://audit_user:localonly@127.0.0.1:55482/leaguesafe_test
+      DIRECT_URL: postgresql://audit_user:localonly@127.0.0.1:55482/leaguesafe_test
+      RUN_LS_DB: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/ci/start-postgres.sh 18 "$DATABASE_URL"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Create the isolated test schema
+        run: node scripts/prisma-cli-guard.cjs db push --skip-generate
+      - name: Exercise authenticated capture, ledger and commissioner Finance
+        run: npx vitest run __tests__/leaguesafe/season-flow-db.test.ts

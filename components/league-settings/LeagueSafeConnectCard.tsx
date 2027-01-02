@@ -12,7 +12,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 
 type Team = { id: string; teamName: string | null; ownerName: string | null }
+type Receipt = { id: string; occurredAt: string; amountCents: number; type: string; splits: { season: number; amountCents: number }[] }
 type Member = {
+  receipts: Receipt[]
+  balances: { season: number; paidCents: number; dueCents: number; status: Member['status'] }[]
   id: string
   name: string
   teamId: string | null
@@ -25,6 +28,8 @@ type Member = {
   status: 'paid' | 'partial' | 'unpaid' | 'overdue'
 }
 type View = {
+  season: number
+  collectionSeason?: number | null
   botAddress: string
   connection: { lsLeagueName: string; status: string; lastEmailAt: string | null; duesAmount: number; currency: string; dueDate: string | null } | null
   members: Member[]
@@ -35,11 +40,53 @@ const money = (cents: number) => `$${(cents / 100).toFixed(2)}`
 const field = 'mt-1 w-full rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-[13px] text-white'
 const button = 'min-h-[40px] rounded-lg border border-white/15 px-3 py-2 text-[12px] font-semibold text-white disabled:opacity-50'
 
+function ReceiptEditor({ receipt, season, save, busy }: {
+  receipt: Receipt; season: number; save: (body: Record<string, unknown>) => void; busy: boolean
+}) {
+  const { t } = useLanguage()
+  const [rows, setRows] = useState(() =>
+    (receipt.splits.length ? receipt.splits : [{ season, amountCents: receipt.amountCents }])
+      .map((s) => ({ year: String(s.season), dollars: (s.amountCents / 100).toFixed(2) })))
+  const splits = rows.map((r) => ({ season: Number(r.year), amountCents: Math.round(Number(r.dollars) * 100) }))
+  const valid = rows.every((r) => /^\d{4}$/.test(r.year) && Number(r.year) >= 1900 && /^\d+(\.\d{1,2})?$/.test(r.dollars) && Number(r.dollars) > 0)
+    && new Set(splits.map((s) => s.season)).size === rows.length
+    && splits.reduce((sum, s) => sum + s.amountCents, 0) === receipt.amountCents
+  return (
+    <details className="rounded-lg border border-white/10 p-2 text-xs text-white/80">
+      <summary className="cursor-pointer py-1">
+        {new Date(receipt.occurredAt).toLocaleDateString(readerLocale())} · {t(receipt.type === 'refund' ? 'ls.refund' : 'ls.payment')} {money(receipt.amountCents)} ·{' '}
+        {receipt.splits.length ? receipt.splits.map((s) => s.season + ' ' + money(s.amountCents)).join(' / ') : <strong className="text-amber-200">{t('ls.review')}</strong>}
+      </summary>
+      {rows.map((r, i) => (
+        <div key={i} className="mt-2 flex flex-wrap items-end gap-2">
+          <label className="min-w-20 flex-1">{t('ls.season')}
+            <input className={field} value={r.year} inputMode="numeric" maxLength={4}
+              onChange={(e) => setRows(rows.map((v, j) => i === j ? { ...v, year: e.target.value } : v))} />
+          </label>
+          <label className="min-w-24 flex-1">{t('ls.part')}
+            <input className={field} value={r.dollars} inputMode="decimal"
+              onChange={(e) => setRows(rows.map((v, j) => i === j ? { ...v, dollars: e.target.value } : v))} />
+          </label>
+          {rows.length > 1 && <button className={button} type="button" onClick={() => setRows(rows.filter((_, j) => i !== j))}>{t('ls.removeYear')}</button>}
+        </div>
+      ))}
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button className={button} type="button" disabled={busy || rows.length >= 100}
+          onClick={() => setRows([...rows, { year: String(Number(rows[rows.length - 1]!.year) + 1), dollars: '' }])}>{t('ls.addYear')}</button>
+        <button className={button} type="button" disabled={busy || !valid}
+          onClick={() => save({ action: 'allocate', receiptId: receipt.id, splits })}>{t('ls.apply')}</button>
+      </div>
+      {!valid && <p className="mt-2 text-amber-200">{t('ls.totalHelp')}</p>}
+    </details>
+  )
+}
+
 export function LeagueSafeConnectCard({ leagueId, onTrackerChanged }: { leagueId: string; onTrackerChanged?: () => void }) {
   const { t } = useLanguage()
   const endpoint = `/api/commissioner/leagues/${encodeURIComponent(leagueId)}/leaguesafe`
   const [view, setView] = useState<View | null>(null)
   const [name, setName] = useState('')
+  const [collection, setCollection] = useState('')
   const [dues, setDues] = useState('')
   const [dueDate, setDueDate] = useState('')
   const [busy, setBusy] = useState(false)
@@ -49,6 +96,7 @@ export function LeagueSafeConnectCard({ leagueId, onTrackerChanged }: { leagueId
 
   const adopt = useCallback((next: View) => {
     setView(next)
+    setCollection(next.collectionSeason ? String(next.collectionSeason) : '')
     if (next.connection) {
       setName(next.connection.lsLeagueName)
       setDues(String(next.connection.duesAmount))
@@ -119,11 +167,21 @@ export function LeagueSafeConnectCard({ leagueId, onTrackerChanged }: { leagueId
             <input className={field} type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
           </label>
         </div>
+        <label className="block text-[12px] text-white/75">
+          {t('ls.collection')}
+          <select className={field} value={collection} onChange={(e) => setCollection(e.target.value)}>
+            <option value="">{t('ls.follow')} ({view.season})</option>
+            {[...new Set([...(view.collectionSeason ? [view.collectionSeason] : []), ...Array.from({ length: 12 }, (_, i) => view.season + i - 1)])].sort().map((year) => (
+              <option value={year} key={year}>{year}</option>
+            ))}
+          </select>
+        </label>
+        <p className="text-xs text-white/65">{t('ls.assignHelp')}</p>
         <button
           type="button"
           className={`${button} bg-emerald-600/30`}
           disabled={busy || name.trim().length < 2 || dues === ''}
-          onClick={() => void send({ action: 'connect', lsLeagueName: name, duesAmount: Number(dues), dueDate: dueDate || null })}
+          onClick={() => void send({ action: 'connect', collectionSeason: collection ? Number(collection) : null, lsLeagueName: name, duesAmount: Number(dues), dueDate: dueDate || null })}
           data-testid="leaguesafe-save"
         >
           {busy ? t('ls.saving') : t('ls.save')}
@@ -169,9 +227,23 @@ export function LeagueSafeConnectCard({ leagueId, onTrackerChanged }: { leagueId
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[13px] font-medium text-white">{m.name}</span>
                       <span className={`text-[11px] ${m.status === 'paid' ? 'text-emerald-300' : m.status === 'overdue' ? 'text-red-300' : 'text-white/55'}`}>
-                        {statusLabel[m.status]} · {t('ls.paidOf').replace('{{paid}}', money(m.paidCents)).replace('{{due}}', money(m.dueCents))}
+                        {view.season} · {statusLabel[m.status]} · {t('ls.paidOf').replace('{{paid}}', money(m.paidCents)).replace('{{due}}', money(m.dueCents))}
                       </span>
                     </div>
+                    {m.balances?.filter((b) => b.season !== view.season).map((b) => (
+                      <p key={b.season} className="mt-1 text-xs text-white/75">
+                        {b.season} · {statusLabel[b.status]} · {t('ls.paidOf').replace('{{paid}}', money(b.paidCents)).replace('{{due}}', money(b.dueCents))}
+                      </p>
+                    ))}
+                    {m.receipts?.length > 0 && (
+                      <div className="my-2 space-y-1">
+                        <p className="text-xs text-white/60">{t('ls.receipts')}</p>
+                        {m.receipts.filter((r) => ['payment', 'refund'].includes(r.type)).map((receipt) => (
+                          <ReceiptEditor key={receipt.id + JSON.stringify(receipt.splits)} receipt={receipt}
+                            season={view.collectionSeason ?? view.season} save={send} busy={busy} />
+                        ))}
+                      </div>
+                    )}
                     {m.confirmed && m.teamId ? (
                       <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[12px] text-white/70">
                         <span>

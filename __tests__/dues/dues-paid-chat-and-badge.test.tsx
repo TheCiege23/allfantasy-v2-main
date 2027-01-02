@@ -5,7 +5,7 @@
 import React from 'react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 const lang = vi.hoisted(() => ({ language: 'en' as 'en' | 'es' }))
 vi.mock('@/components/i18n/LanguageProviderClient', async () => {
@@ -15,6 +15,7 @@ vi.mock('@/components/i18n/LanguageProviderClient', async () => {
 })
 import { duesPaidChatText, newlyPaidTeamIds } from '@/lib/dues/duesTracker'
 import { PaidBadge, usePaidTeamIds } from '@/components/league/dues/PaidBadge'
+import { LeagueSafeConnectCard } from '@/components/league-settings/LeagueSafeConnectCard'
 import { LeagueSafeFaq } from '@/components/league-settings/LeagueSafeFaq'
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
@@ -87,4 +88,33 @@ describe('LeagueSafe FAQ', () => {
     expect(screen.getByText('¿Cómo conecto LeagueSafe? (paso a paso)')).toBeTruthy()
     lang.language = 'en'
   })
+})
+
+it('lets a commissioner split a receipt between seasons only when every cent is accounted for', async () => {
+  lang.language = 'en'
+  const view = {
+    season: 2026, teams: [], botAddress: 'test@example.invalid',
+    connection: { status: 'active', lsLeagueName: 'Test', duesAmount: 25 },
+    members: [{ id: 'm', name: 'Payer', status: 'paid', dueCents: 2500, paidCents: 5000, balances: [],
+      receipts: [{ id: 'p', type: 'payment', amountCents: 5000, occurredAt: '2027-01-02', splits: [{ season: 2026, amountCents: 5000 }] }] }],
+  }
+  const fetchView = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true, json: async () => view }))
+  vi.stubGlobal('fetch', fetchView)
+  try {
+    render(<LeagueSafeConnectCard leagueId="test" />)
+    fireEvent.click(await screen.findByText(/Payment \$50\.00/))
+    fireEvent.click(screen.getByText('Split across seasons'))
+    const save = screen.getByText('Save allocation') as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    const fields = screen.getAllByLabelText('Amount ($)')
+    for (const input of fields) fireEvent.change(input, { target: { value: '25.00' } })
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    await waitFor(() => expect(fetchView).toHaveBeenCalledTimes(2))
+    expect(JSON.parse(String(fetchView.mock.calls[1]![1].body))).toEqual({
+      action: 'allocate', receiptId: 'p', splits: [{ season: 2026, amountCents: 2500 }, { season: 2027, amountCents: 2500 }],
+    })
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

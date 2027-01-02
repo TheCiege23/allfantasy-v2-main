@@ -154,6 +154,7 @@ export const SleeperLeagueMapper: IExternalLeagueMapper<SleeperImportPayload> = 
       playoff_reseed: toBoolFromNumeric(settings.playoff_reseed),
       division_count: toIntOrUndef(settings.divisions),
       playoff_teams: playoffTeams,
+      ...(Number(settings.type) === 2 ? { draft_rounds: toIntOrUndef(settings.draft_rounds) } : {}),
       trade_deadline_week: tradeDeadlineWeek,
       trade_review_days: tradeReviewDays,
       pick_trading: pickTrading,

@@ -9,6 +9,8 @@ import 'server-only'
  * the season (POST /api/leagues/[id]/season/start-new). Head commissioner only, as the redraft
  * wizard is. Native dynasty-family leagues only. All Postgres.
  */
+import { resolveBracketPlacements, storedBracketGames } from '@/lib/league-import/sleeper/bracketPlacements'
+import { storedFaabRolloverRule } from '@/lib/waiver-wire/faab-rollover'
 import { prisma } from '@/lib/prisma'
 import { hasAfCommissionerPlan } from '@/lib/entitlements/afCommissionerPlan'
 import { readBracketResult } from '@/lib/redraft/offseason/RedraftOffseasonService'
@@ -22,6 +24,7 @@ import {
 import { readLiveRookieOrderSettings } from '@/lib/rookie-order/liveRookieOrderService'
 import { activeSpecialRookieOrder } from '@/lib/rookie-order/specialRookieOrder'
 import { automaticRookieOrderMethod } from '@/lib/rookie-order/automaticRookieOrder'
+import { rolloverDues } from '@/lib/dues/duesTracker'
 import { readDuesTracker } from '@/lib/core-app/commissioner/health'
 import { readTaxiMaxYears } from '@/lib/taxi/taxiMaxYears'
 import { readPayoutsView } from '@/lib/payouts/payoutService'
@@ -88,7 +91,9 @@ export async function readDynastyRolloverView(
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
     select: {
-      name: true, userId: true, settings: true, lifecycleMetadata: true, leagueType: true, bestBallMode: true,
+      name: true, userId: true, settings: true, waiverType: true, waiverBudget: true,
+      waiverSettings: { select: { waiverType: true, faabBudget: true, waiverEngineConfig: true } },
+      lifecycleMetadata: true, leagueType: true, bestBallMode: true,
       taxiSlots: true, taxiAllowNonRookies: true, taxiYearsLimit: true,
       teams: { select: { id: true } },
     },
@@ -116,9 +121,26 @@ export async function readDynastyRolloverView(
   ])
 
   const bracketResult = readBracketResult(bracket?.structure ?? null)
-  const champion = bracketResult
+  const conversion = settings.nativeConversion as { playedOnHostThrough?: number; sleeperSeasonRosters?: Record<string, string> } | undefined
+  let championId = bracketResult?.championRosterId
+  let runnerUp: string | null = null
+  if (!championId && conversion?.playedOnHostThrough === outgoing.season && conversion.sleeperSeasonRosters) {
+    const history = await prisma.leagueDynastySeason.findUnique({
+      where: { uniq_league_dynasty_season_league_season: { leagueId, season: outgoing.season } },
+      select: { metadata: true },
+    })
+    const metadata = history?.metadata as { playoffStructure?: unknown } | null
+    const result = resolveBracketPlacements(storedBracketGames(metadata?.playoffStructure))
+    championId = conversion.sleeperSeasonRosters[String(result.championRosterId)]
+    const second = conversion.sleeperSeasonRosters[String(result.runnerUpRosterId)]
+    if (second) {
+      const team = await prisma.redraftRoster.findFirst({ where: { id: second, seasonId: outgoing.id }, select: { teamName: true, ownerName: true } })
+      runnerUp = team?.teamName?.trim() || team?.ownerName || null
+    }
+  }
+  const champion = championId
     ? await prisma.redraftRoster
-        .findUnique({ where: { id: bracketResult.championRosterId }, select: { teamName: true, ownerName: true } })
+        .findUnique({ where: { id: championId, seasonId: outgoing.id }, select: { teamName: true, ownerName: true } })
         .then((r) => r?.teamName?.trim() || r?.ownerName || null)
     : null
 
@@ -187,6 +209,12 @@ export async function readDynastyRolloverView(
     seasonOver,
     started,
     champion,
+    ...(runnerUp ? { runnerUp } : {}),
+    faab: [league.waiverType, league.waiverSettings?.waiverType, settings.waiver_type].includes('faab') ? {
+      reset: storedFaabRolloverRule(league.waiverSettings?.waiverEngineConfig) === 'reset',
+      budget: league.waiverSettings?.faabBudget ?? league.waiverBudget ?? 100,
+      applied: Boolean(incoming),
+    } : undefined,
     rookieDraft,
     draftOrder: { source, finalOrderSaved },
     taxi: {
@@ -253,7 +281,7 @@ export async function readDynastyRolloverView(
 export type SetDuesResult = { ok: true; response: Response } | { ok: false; status: 400; error: string }
 
 /**
- * Next season's dues: a fresh list, nobody marked paid, stamped with the season it is for. Free,
+ * Next season's dues: carry forward only confirmations for the year being collected. Free,
  * as the redraft renew's dues are. Through the settings patch, so the lock and audit apply.
  * Only between the seasons — a list cleared mid-season would lose who has paid.
  */
@@ -275,7 +303,7 @@ export async function setDynastyNextSeasonDues(
   const response = await executeLeagueSettingsPatch(userId, {
     leagueId,
     settingsMerge: {
-      dues_tracker: { ...current, enabled: amount != null, amount, entries: [], season: view.nextSeason },
+      dues_tracker: { ...rolloverDues(current, view.nextSeason), enabled: amount != null, amount },
     },
   })
   return { ok: true, response }

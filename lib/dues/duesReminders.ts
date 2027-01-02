@@ -31,8 +31,8 @@ export async function runDuesReminders(now = new Date(), limit = 200): Promise<{
         select: { name: true, season: true, isDynasty: true, settings: true, teams: { select: { id: true, claimedByUserId: true } } },
       })
       if (!league) continue
-      const season = league.season
-      const config = readDuesConfig(((league.settings as Record<string, unknown>) ?? {}).dues_tracker)
+      const config = readDuesConfig(((league.settings as Record<string, unknown>) ?? {}).dues_tracker, league.season)
+      const season = config.season ?? league.season
       const kind = reminderDue(config, season, now)
       if (!kind) continue
 

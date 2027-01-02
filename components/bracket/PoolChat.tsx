@@ -6,6 +6,7 @@ import { useUserTimezone } from "@/hooks/useUserTimezone"
 import { fetchGifs, gifSearchPlaceholder, type GifProvider } from "@/lib/rich-message/gifSearchClient"
 import { IdentityImageRenderer } from "@/components/identity/IdentityImageRenderer"
 import { MessageModerationMenu } from "@/components/moderation/MessageModerationMenu"
+import { PhotoMissing, usePhotoFailed } from "@/components/core-app/comms/PhotoMissing"
 
 type ChatMember = {
   id: string
@@ -44,6 +45,19 @@ type ChatMessage = {
       avatarUrl?: string | null
     profile?: { avatarPreset?: string | null } | null
   }
+}
+
+/** A picture someone posted. When it will not open, words stand in its place instead of an empty box. */
+function PoolPicture({ src, alt }: { src: string; alt: string }) {
+  const [failed, onError] = usePhotoFailed(src)
+  if (failed) {
+    return (
+      <div style={{ color: "rgba(255,255,255,0.7)" }}>
+        <PhotoMissing className="m-1.5 rounded-xl border border-dashed border-current px-3 py-2 text-[13px]" />
+      </div>
+    )
+  }
+  return <img src={src} alt={alt} className="max-w-full max-h-48 object-cover" loading="lazy" onError={onError} />
 }
 
 const QUICK_REACTIONS = ['🔥', '💀', '😂', '🏀', '👀', '💪', '❤️', '👏']
@@ -482,14 +496,14 @@ export function PoolChat({
                       <PollBubble msg={m} currentUserId={currentUserId} onVote={votePoll} />
                     ) : m.type === "image" && m.imageUrl ? (
                       <div className={`rounded-2xl overflow-hidden ${isMe ? "rounded-br-md" : "rounded-bl-md"}`} style={{ border: "1px solid rgba(255,255,255,0.06)" }}>
-                        <img src={m.imageUrl} alt="" className="max-w-full max-h-48 object-cover" loading="lazy" />
+                        <PoolPicture src={m.imageUrl} alt="" />
                         {m.message && m.message !== "" && (
                           <div className="px-3 py-1.5 text-xs" style={{ color: "rgba(255,255,255,0.7)" }}>{m.message}</div>
                         )}
                       </div>
                     ) : m.type === "gif" && m.imageUrl ? (
                       <div className={`rounded-2xl overflow-hidden ${isMe ? "rounded-br-md" : "rounded-bl-md"}`} style={{ border: "1px solid rgba(255,255,255,0.06)" }}>
-                        <img src={m.imageUrl} alt="GIF" className="max-w-full max-h-48 object-cover" loading="lazy" />
+                        <PoolPicture src={m.imageUrl} alt="GIF" />
                       </div>
                     ) : (
                       <div

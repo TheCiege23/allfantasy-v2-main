@@ -85,6 +85,8 @@ export const chimmyTabMessages = defineMessages({
     shotFull: (name: string | undefined) => 'Full screenshot: ' + (name ?? 'attachment'),
     shotDialog: 'Screenshot preview',
     closeShot: 'Close screenshot',
+    shotNotSaved: 'Chimmy couldn’t save this picture. It will be gone once you leave this chat.',
+    shotWasNotSaved: 'The picture you sent here couldn’t be saved.',
 
     /* ── Where it was read from ── */
     readFrom: (league: string | null) => `Read from ${league ?? 'your league'}`,
@@ -172,6 +174,8 @@ export const chimmyTabMessages = defineMessages({
     shotFull: (name) => `Captura completa: ${name ?? 'archivo adjunto'}`,
     shotDialog: 'Vista previa de la captura',
     closeShot: 'Cerrar la captura',
+    shotNotSaved: 'Chimmy no pudo guardar esta imagen. Ya no estará cuando salgas de este chat.',
+    shotWasNotSaved: 'No se pudo guardar la imagen que enviaste aquí.',
 
     readFrom: (league) => `Leído de ${league ?? 'tu liga'}`,
     neverSynced: 'nunca se sincronizó',

@@ -8,7 +8,11 @@
  *     in one visit;
  *   - "Not now" asks again later: at the next visit at least ASK_GAP_MS after the last ask, and at
  *     most MAX_ASKS times in total, after which we stop;
- *   - never on the sign-in, sign-up and onboarding screens, so it cannot interrupt them.
+ *   - never on the sign-in, sign-up and onboarding screens, so it cannot interrupt them. The league
+ *     import is one of those: a new account lands there straight from sign-up, and alerts are about
+ *     the players in a league they have not brought in yet. The question waits for the next screen
+ *     (owner, 2027-01-02: nearly everyone new was asked within a minute of signing up, before they
+ *     had a league of their own, and most closed it).
  *
  * Whether the browser can push, or has already answered, is decided by the push hooks, not here.
  * Pure and client-safe.
@@ -33,6 +37,7 @@ const SKIP_PATHS = [
   '/reset-password',
   '/choose-username',
   '/onboarding',
+  '/import',
   '/admin',
   '/admin-login',
   '/e2e',

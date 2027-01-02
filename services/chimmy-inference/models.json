@@ -1,0 +1,186 @@
+{
+  "MiniLM": {
+    "files": [
+      {
+        "rfilename": "README.md",
+        "blobId": "980ba38150c4c24f9858f3b585a1113ab01f47a2",
+        "size": 1767
+      },
+      {
+        "rfilename": "config.json",
+        "blobId": "72147e4ff4426ebedbfa2146c4a0999def51a313",
+        "size": 650
+      },
+      {
+        "rfilename": "onnx/model_quantized.onnx",
+        "blobId": "bdb02d11c4446148e92a9210ab4d1013b3450a72",
+        "size": 22972370,
+        "lfs": {
+          "sha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+          "size": 22972370,
+          "pointerSize": 133
+        }
+      },
+      {
+        "rfilename": "special_tokens_map.json",
+        "blobId": "a8b3208c2884c4efb86e49300fdd3dc877220cdf",
+        "size": 125
+      },
+      {
+        "rfilename": "tokenizer.json",
+        "blobId": "c17ed520ed8438736732a54957a69306b8822215",
+        "size": 711661
+      },
+      {
+        "rfilename": "tokenizer_config.json",
+        "blobId": "37fca74771bc76a8e01178ce3a6055a0995f8093",
+        "size": 366
+      }
+    ],
+    "revision": "751bff37182d3f1213fa05d7196b954e230abad9",
+    "repo": "Xenova/all-MiniLM-L6-v2"
+  },
+  "Kokoro": {
+    "files": [
+      {
+        "rfilename": "README.md",
+        "blobId": "5d63f29192b225a12302c16c31913cbf02fc687e",
+        "size": 10627
+      },
+      {
+        "rfilename": "config.json",
+        "blobId": "790faf216e7e3f490e71e8bc80df79ed8941101c",
+        "size": 44
+      },
+      {
+        "rfilename": "onnx/model_quantized.onnx",
+        "blobId": "995a961ac558648214322f12fc3fda09f30a7bac",
+        "size": 92361116,
+        "lfs": {
+          "sha256": "fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478",
+          "size": 92361116,
+          "pointerSize": 133
+        }
+      },
+      {
+        "rfilename": "tokenizer.json",
+        "blobId": "4280f55fc1c32211bc9bb4d55545759a00054ecd",
+        "size": 3497
+      },
+      {
+        "rfilename": "tokenizer_config.json",
+        "blobId": "5c81e9a3a06db9139900d6ee5b60e8bb701ccb0b",
+        "size": 113
+      },
+      {
+        "rfilename": "voices/af_heart.bin",
+        "blobId": "e256d26664ef513affbcf7bace1246bbcffea5c3",
+        "size": 522240,
+        "lfs": {
+          "sha256": "d583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b",
+          "size": 522240,
+          "pointerSize": 131
+        }
+      }
+    ],
+    "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+    "repo": "onnx-community/Kokoro-82M-v1.0-ONNX"
+  },
+  "Whisper": {
+    "files": [
+      {
+        "rfilename": "README.md",
+        "blobId": "0e2fbaa7c5f93e5170f4ece94304c59a2e0a6b17",
+        "size": 3213
+      },
+      {
+        "rfilename": "config.json",
+        "blobId": "8170b9ae19fe3eec3501b3179afafd2e09ea7731",
+        "size": 2202
+      },
+      {
+        "rfilename": "generation_config.json",
+        "blobId": "d390b4b113dc8cb9018e9f8e7f2616fa6f1f7af1",
+        "size": 1590
+      },
+      {
+        "rfilename": "onnx/decoder_model_merged_quantized.onnx",
+        "blobId": "38cefeada6c69d58f4eb0057459805437f3f4623",
+        "size": 30727382,
+        "lfs": {
+          "sha256": "dbb2e063b7fbc41d9803b9698f93ecb035c50cbb3fb87b56cb131e4a5eb99059",
+          "size": 30727382,
+          "pointerSize": 133
+        }
+      },
+      {
+        "rfilename": "onnx/encoder_model_quantized.onnx",
+        "blobId": "6346101a43d45ae14a97a45359b0fcfe702bbf79",
+        "size": 10124913,
+        "lfs": {
+          "sha256": "8cc3c6f8563d1b3fbd2c5af9f64c2bed8b020bc593c402d1ef53b9f08fbf1b90",
+          "size": 10124913,
+          "pointerSize": 133
+        }
+      },
+      {
+        "rfilename": "preprocessor_config.json",
+        "blobId": "91876762a536a746d268353c5cba57286e76b058",
+        "size": 339
+      },
+      {
+        "rfilename": "special_tokens_map.json",
+        "blobId": "82422c54759d0265bf97ba5a92a334d9eb747edf",
+        "size": 1717
+      },
+      {
+        "rfilename": "tokenizer.json",
+        "blobId": "ba4bb296bdaeeda36b8ce0e6e94c986a156090b2",
+        "size": 2128494
+      },
+      {
+        "rfilename": "tokenizer_config.json",
+        "blobId": "0009400790fd6ae115b0c4fa1e7bf19140bcc5fc",
+        "size": 835
+      }
+    ],
+    "revision": "79fb389fc764e7c395bd330e9531d9d32ada7049",
+    "repo": "Xenova/whisper-tiny.en"
+  },
+  "PaddleOCR": {
+    "files": [
+      {
+        "rfilename": "README.md",
+        "blobId": "7b95401dc46245ac339fc25059d4a56d90b4cde5",
+        "size": 31
+      },
+      {
+        "rfilename": "pp-ocrv5_mobile_det.onnx",
+        "blobId": "fed0b60db29342448271f463ff1298fe3fc19ee3",
+        "size": 4826518,
+        "lfs": {
+          "sha256": "1eb7b4f7ab657ebd1c66d5f79bca7497f29768a2e3c15e52daecbba1a8e4a039",
+          "size": 4826518,
+          "pointerSize": 132
+        }
+      },
+      {
+        "rfilename": "pp-ocrv5_mobile_rec.onnx",
+        "blobId": "4a85d3e2e64052ca9ee62e09e506a28b6dd94bbd",
+        "size": 16562373,
+        "lfs": {
+          "sha256": "243a0f06d826761323e9045e9b113ab2c191c3aa50565585e628300b8eda0224",
+          "size": 16562373,
+          "pointerSize": 133
+        }
+      },
+      {
+        "rfilename": "ppocrv5_dict.txt",
+        "blobId": "567898b49de2707853454682f05e0c504c0085b9",
+        "size": 74012
+      }
+    ],
+    "revision": "7f1ea9170f68d4f88bf8cb457399dedc9b2acd11",
+    "repo": "OllmOne/PP-OCRv5"
+  }
+}

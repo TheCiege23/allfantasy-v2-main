@@ -6,6 +6,7 @@ import { importedPlatformLabel, isNativePlatform } from '@/lib/dashboard/platfor
 import { canMoveToAllFantasy, cannotMoveCopy } from '@/lib/league/platformMovePolicy'
 import { readImportedPlayerMetadata } from '@/lib/league-import/importedPlayerMetadata'
 import { prepareSwitchReview, reviewPlatforms, type SwitchReview } from '@/lib/league/nativeSwitchReview'
+import { resolveBracketPlacements, storedBracketGames } from '@/lib/league-import/sleeper/bracketPlacements'
 import { hostSeasonPhase } from '@/lib/league/hostSeasonPhase'
 import { planImportedRosterLayout, savedInAllFantasy, savedNativeRosterSlots, sportScoringStore } from '@/lib/league/nativeScaffolding'
 import {
@@ -76,6 +77,7 @@ export type NativeReadinessItem = {
 
 export type NativeReadinessReport = {
   review?: SwitchReview
+  sleeperRefreshId?: string
   leagueId: string
   status: 'native' | 'ready' | 'blocked'
   /** "Sleeper", "ESPN"… null for a native league. */
@@ -126,7 +128,7 @@ function refusalMessage(error: unknown): string | null {
 export async function checkNativeReadiness(db: Db, leagueId: string, now: Date = new Date()): Promise<NativeReadinessReport | null> {
   const league = await db.league.findUnique({
     where: { id: leagueId },
-    select: { id: true, platform: true, platformLeagueId: true, season: true, sport: true, status: true, lifecycleState: true, lastSyncedAt: true, isDynasty: true, leagueType: true, settings: true, taxiSlots: true, irSlots: true },
+    select: { id: true, platform: true, platformLeagueId: true, season: true, sport: true, playoffTeams: true, status: true, lifecycleState: true, lastSyncedAt: true, isDynasty: true, leagueType: true, settings: true, taxiSlots: true, irSlots: true },
   })
   if (!league) return null
   const checkedAt = now.toISOString()
@@ -175,11 +177,43 @@ export async function checkNativeReadiness(db: Db, leagueId: string, now: Date =
       action: `Finish the draft on ${label} first.`,
     })
   }
-  if (hostSeasonPhase(league) === 'playing') {
+  const phase = hostSeasonPhase(league)
+  const sleeperDynasty = platform === 'sleeper' && sport === 'NFL' && (league.isDynasty || league.leagueType === 'dynasty')
+  if (phase === 'playing' || (sleeperDynasty && phase === 'unknown')) {
     items.push({
       code: 'season_in_progress', severity: 'blocker',
       title: 'The season is still being played',
       action: `Switch in the offseason, once your last game on ${label} is final.`,
+    })
+  }
+
+  // A stale lifecycle flag or a completed provider season without a decided final
+  // must never authorize a dynasty takeover. Check again under the conversion lock.
+  if (sleeperDynasty && phase === 'over' && Number(asRecord(league.settings).playoff_teams ?? league.playoffTeams) > 1) {
+    const saved = await db.leagueDynastySeason.findUnique({
+      where: { uniq_league_dynasty_season_league_season: { leagueId, season: league.season } },
+      select: { metadata: true, platformLeagueId: true },
+    })
+    const bracket = storedBracketGames(asRecord(saved?.metadata).playoffStructure)
+    const { titleGame, championRosterId, runnerUpRosterId } = resolveBracketPlacements(bracket)
+    const finalists = new Set([titleGame?.t1, titleGame?.t2])
+    const ids = new Set(teams.map(t => t.externalId))
+    if (saved?.platformLeagueId !== league.platformLeagueId || !championRosterId || !runnerUpRosterId ||
+        championRosterId === runnerUpRosterId || !finalists.has(championRosterId) || !finalists.has(runnerUpRosterId) ||
+        !ids.has(String(championRosterId)) || !ids.has(String(runnerUpRosterId)) || bracket.filter(g => g.p === 1).length > 1) {
+      items.push({
+        code: 'season_in_progress', severity: 'blocker',
+        title: 'The Sleeper championship is unconfirmed',
+        action: 'Refresh the league and its history after Sleeper confirms the champion and runner-up.',
+      })
+    }
+  }
+
+  if (sleeperDynasty && phase === 'over' && ['pending', 'running', 'failed'].includes(String(asRecord(league.settings).historicalBackfillStatus))) {
+    items.push({
+      code: 'source_unsupported', severity: 'blocker',
+      title: 'The championship history refresh has not finished',
+      action: 'Check again after the history refresh completes. Retry the refresh if it failed.',
     })
   }
 
@@ -354,7 +388,7 @@ export async function checkNativeReadiness(db: Db, leagueId: string, now: Date =
   if (syncedAt == null || now.getTime() - syncedAt > STALE_SYNC_MS) {
     const days = syncedAt == null ? null : Math.floor((now.getTime() - syncedAt) / STALE_SYNC_MS)
     items.push({
-      code: 'stale_sync', severity: 'heads_up',
+      code: 'stale_sync', severity: sleeperDynasty && phase === 'over' ? 'blocker' : 'heads_up',
       title: days == null ? `This league hasn't been refreshed from ${label} yet` : `Last refreshed from ${label} ${plural(days, 'day')} ago`,
       action: 'Refresh the import before you switch, so AllFantasy starts from your latest rosters.',
     })
@@ -364,6 +398,7 @@ export async function checkNativeReadiness(db: Db, leagueId: string, now: Date =
     leagueId,
     status: items.some((item) => item.severity === 'blocker') ? 'blocked' : 'ready',
     platformLabel: label,
+    ...(sleeperDynasty && league.platformLeagueId ? { sleeperRefreshId: league.platformLeagueId } : {}),
     sport,
     items,
     ...(review ? { review } : {}),

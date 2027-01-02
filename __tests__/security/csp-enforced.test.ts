@@ -10,6 +10,7 @@ import {
   CSP_ENFORCED_DIRECTIVES,
   CSP_ENFORCED_POLICY,
   CSP_REPORT_PATH,
+  buildNonceDirectives,
   cspMode,
   evalRollback,
 } from '@/lib/security/cspReportOnly'
@@ -49,7 +50,9 @@ describe('the ENFORCED policy', () => {
 
   it('lets beacons reach the regional and rotating hosts a host list cannot enumerate', () => {
     // www.google.es / .ca / .lk and *.a.run.app were all live in the log.
-    expect(CSP_ENFORCED_DIRECTIVES['connect-src']).toEqual(["'self'", 'https:', 'wss:'])
+    for (const policy of [CSP_ENFORCED_DIRECTIVES, buildNonceDirectives('sample')]) {
+      expect(policy['connect-src']).toEqual(["'self'", 'https:', 'wss:'])
+    }
   })
 
   it('lets the Meta pixel submit its form and Stripe open its 3-D Secure frame', () => {

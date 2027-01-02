@@ -428,7 +428,8 @@ async function buildCommandCenter(userId: string): Promise<CommandCenterPayload>
     }
 
     // ── Matchup model + Legacy rivalry (week strip; pirate-week warning) ──
-    const center = await withTimeout(getMatchupCenter(sid), 5000)
+    // Football's week and projections: any other sport would be shown the opponent of the wrong week.
+    const center = usesNflPrices(league.sport) ? await withTimeout(getMatchupCenter(sid), 5000) : null
     if (center) {
       const mine = sleeperUserId
         ? center.matchups.find((m) => m.a.ownerId === sleeperUserId || m.b.ownerId === sleeperUserId) ?? null

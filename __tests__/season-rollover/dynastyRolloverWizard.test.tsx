@@ -271,6 +271,13 @@ describe('the league read', () => {
     expect(v.extras).toBeNull()
   })
 
+  it('reports the selected budget policy and whether the incoming season exists', async () => {
+    const league = await m.prisma.league.findUnique()
+    m.prisma.league.findUnique.mockResolvedValue({ ...league, waiverType: 'faab', waiverBudget: 250,
+      waiverSettings: { waiverEngineConfig: { faab_rollover_rule: 'reset' } } })
+    expect((await readDynastyRolloverView('L', 'boss'))!.input.faab).toEqual({ reset: true, budget: 250, applied: true })
+  })
+
   it('a lottery league is ordered by its lottery, whatever the live order saved', async () => {
     m.prisma.dynastyLeagueConfig.findUnique.mockResolvedValue({ rookiePickOrderMethod: 'weighted_lottery' })
     expect((await readDynastyRolloverView('L', 'boss'))!.input.draftOrder.source).toBe('lottery')
@@ -317,7 +324,7 @@ describe('next season’s dues', () => {
     expect((await setDynastyNextSeasonDues('L', 'boss', VIEW(), 150)).ok).toBe(true)
     expect(m.patch).toHaveBeenCalledWith('boss', {
       leagueId: 'L',
-      settingsMerge: { dues_tracker: { enabled: true, amount: 150, paymentLink: 'https://pay', entries: [], season: 2027 } },
+      settingsMerge: { dues_tracker: { enabled: true, amount: 150, paymentLink: 'https://pay', entries: [expect.objectContaining({ teamId: 't1', paid: false, paidSeasons: [2026] })], season: 2027, dueDate: null, remindersSent: {} } },
     })
   })
   it('no dues is a choice too', async () => {
@@ -349,7 +356,7 @@ describe('the hub card', () => {
     const f = stub()
     render(<DynastyRolloverWizard leagueId="L" view={VIEW()} reload={reload} />)
     expect(screen.getByTestId('dyn-rollover-step-season').textContent).toContain('Aces won 2026.')
-    expect(screen.getByTestId('dyn-rollover-step-draft_order').textContent).toContain('Ordered by fewest points first')
+    expect(screen.getByTestId('dyn-rollover-step-draft_order').textContent).toContain('lowest Max PF')
     expect(screen.getByTestId('dyn-rollover-step-taxi').textContent).toContain('3 taxi spots, rookies only. Up to 2 seasons in the league.')
     expect(screen.getByTestId('dyn-rollover-step-taxi').textContent).toContain('2 taxi players no longer qualify')
     expect(screen.queryByTestId('dyn-rollover-step-contracts')).toBeNull()

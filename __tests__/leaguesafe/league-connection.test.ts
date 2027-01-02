@@ -57,9 +57,11 @@ vi.mock('@/lib/prisma', () => {
       update: async ({ where, data }: Row) => Object.assign(db.members.find((m) => m.id === where.id)!, data),
     },
     duesLedgerEntry: {
+      findFirst: async ({ where }: Row) => db.ledger.find((e) => e.id === where.id && db.connections.some((c) => c.id === e.connectionId && c.afLeagueId === where.connection.afLeagueId)),
+      update: async ({ where, data }: Row) => Object.assign(db.ledger.find((e) => e.id === where.id)!, data),
       create: async ({ data }: Row) => {
         if (db.ledger.some((e) => e.dedupeKey === data.dedupeKey)) throw uniqueViolation.make!()
-        db.ledger.push(data)
+        db.ledger.push({ id: 'r' + (db.ledger.length + 1), connection: db.connections.find((c) => c.id === data.connectionId), ...data })
         return data
       },
     },
@@ -74,7 +76,7 @@ vi.mock('@/lib/prisma', () => {
   return { prisma }
 })
 
-import { applyParsedLeagueSafeEmail, connectLeagueSafe, loadLeagueSafeView, setLeagueSafeMemberTeam } from '@/lib/leaguesafe/league-connection'
+import { allocateReceipt, applyParsedLeagueSafeEmail, connectLeagueSafe, loadLeagueSafeView, setLeagueSafeMemberTeam } from '@/lib/leaguesafe/league-connection'
 import { readDuesConfig } from '@/lib/dues/duesTracker'
 
 const payment = (id: string, league: string, payer: string, amountCents: number): Row => ({
@@ -169,5 +171,36 @@ describe('crediting a team', () => {
     await applyParsedLeagueSafeEmail('e2')
     const other = db.members.find((m) => m.lsDisplayName === 'Someone Else')!
     expect(await setLeagueSafeMemberTeam('L1', other.id, 't1')).toMatchObject({ ok: false, error: 'Another LeagueSafe member is already matched to that team.' })
+  })
+})
+
+describe('advance payments', () => {
+  it('corrects one season at a time without leaking a payment into another season', async () => {
+    db.league.isDynasty = true
+    const connect = { lsLeagueName: 'Road To Glory', duesAmountCents: 5000, dueAt: null }
+    await connectLeagueSafe('L1', 'commissioner', connect)
+    db.emails.push(payment('e1', connect.lsLeagueName, 'Pat Jones', 10000))
+    await applyParsedLeagueSafeEmail('e1')
+    const assign = (splits: unknown) => allocateReceipt('L1', 'commissioner', 'r1', splits)
+    expect(await assign([{ season: 2026, amountCents: 9999 }])).toBe(false)
+    expect(await assign([{ season: 2026, amountCents: 10000 }, { season: 2027, amountCents: 1 }])).toBe(false)
+    expect(await assign([{ season: 2026, amountCents: 5000 }, { season: 2027, amountCents: 5000 }])).toBe(true)
+    await setLeagueSafeMemberTeam('L1', 'm1', 't1')
+    const tracker = () => readDuesConfig(db.league.settings.dues_tracker).entries[0]!
+    expect(tracker().paidSeasons).toEqual([2026, 2027])
+    await connectLeagueSafe('L1', 'commissioner', { ...connect, duesAmountCents: 9000, collectionSeason: 2028 })
+    expect(tracker().paidSeasons).toEqual([2026, 2027])
+    await connectLeagueSafe('L1', 'commissioner', { ...connect, collectionSeason: 2027 })
+    const refund = payment('e2', connect.lsLeagueName, 'Pat Jones', 1)
+    Object.assign(refund.parsedPayload.details, { type: 'league_refund_processed', ownerDisplayText: 'Pat Jones' })
+    db.emails.push(refund)
+    await applyParsedLeagueSafeEmail('e2')
+    expect(tracker().paidSeasons).toEqual([2026])
+    const balances = (await loadLeagueSafeView('L1')).members[0]!.balances
+    expect(balances).toMatchObject([{ season: 2026, status: 'paid' }, { season: 2027, status: 'partial', owedCents: 1 }])
+    db.league.season = 2027
+    await applyParsedLeagueSafeEmail('e2')
+    expect(paidTeams()).toEqual([])
+    expect(tracker().paidSeasons).toEqual([2026])
   })
 })

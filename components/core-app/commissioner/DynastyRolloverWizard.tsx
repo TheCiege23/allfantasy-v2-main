@@ -208,11 +208,17 @@ export function DynastyRolloverWizard({ leagueId, view, reload }: { leagueId: st
   const announcement = view.extras ? view.extras.announcement[coreLang(language)] : ''
 
   return (
-    <section className="af-card af-ch-section af-rollover" aria-labelledby="ch-rollover-h" data-testid="dyn-rollover-wizard">
+    <section className="af-card af-ch-section af-rollover af-dynasty-rollover" aria-labelledby="ch-rollover-h" data-testid="dyn-rollover-wizard">
       <header className="af-ch-section-head af-rollover-head af-draft-dark">
         <h2 id="ch-rollover-h" className="af-label">{title}</h2>
         <span className="af-rollover-note">{input.started ? tx('note.started', vars) : `${input.season} → ${input.nextSeason}`}</span>
       </header>
+      {input.runnerUp && <p className="af-ch-muted">{tx('season.runnerUp', { team: input.runnerUp })}</p>}
+      {between && input.faab && (
+        <p className="af-ch-muted af-rollover-budget" data-testid="dyn-rollover-faab">
+          {input.faab.applied ? tx('faab.applied', vars) : input.faab.reset ? tx('faab.reset', { ...vars, budget: input.faab.budget }) : tx('faab.carry', vars)}
+        </p>
+      )}
       <ol className="af-ch-week-list">
         {plan.steps.map((s) => (
           <li key={s.key} className="af-ch-week-item" data-status={s.state} data-testid={`dyn-rollover-step-${s.key}`}>
