@@ -171,6 +171,8 @@ export async function loadSleeperTradePlayers(
   sport: string | null | undefined,
   trades: ReadonlyArray<Partial<Pick<SleeperTransaction, 'adds' | 'drops'>>>,
 ): Promise<Record<string, SleeperPlayerRow>> {
+  // No trade, nobody to name. Football's list is every player, 16 MB, and a scan that found no trade used to load it too.
+  if (trades.length === 0) return {}
   const sportKey = String(sport ?? 'NFL').toUpperCase()
   if (sportKey === 'NFL') return (await getAllPlayers().catch(() => ({}))) as Record<string, SleeperPlayerRow>
 
@@ -327,6 +329,22 @@ export type PendingTradeScan = {
 }
 
 /**
+ * Start what a scan reads besides the weekly lists: the teams, the managers and Sleeper's week.
+ *
+ * The league page's scan has to wait for the trade check, whose weekly lists it uses again. These three have nothing to
+ * do with that check, so started beside it they are in the Sleeper layer by the time the scan asks (2027-01-02).
+ *
+ * ⚠ IT RETURNS NOTHING ON PURPOSE. The scan still asks for each of them itself, under its own rules: what arrived is
+ * reused, what is still on its way is joined, and what FAILED IS ASKED AGAIN. So a failure here can never become "no
+ * offers". The player list is left out: it is 16 MB, and reading it would hold up the page being built beside it.
+ */
+export function startOfferScanReads(args: { platformLeagueId: string; sport?: string | null }): void {
+  const { platformLeagueId, sport } = args
+  if (!platformLeagueId?.trim()) return
+  void Promise.allSettled([getLeagueRosters(platformLeagueId), getLeagueUsers(platformLeagueId), getSleeperState(sport)])
+}
+
+/**
  * Scan one Sleeper league for pending trades involving `ownerSleeperId`, and
  * report whether the scan actually happened.
  *
@@ -344,6 +362,8 @@ export async function scanPendingSleeperTrades(args: {
    * never awaited, so the page never waits on it. Off for every non-screen caller.
    */
   alertOnNewOffers?: boolean
+  /** Told as each step ends, so a slow scan names the step it waited on (`RenderTimer.lap`). */
+  lap?: (step: string) => void
 }): Promise<PendingTradeScan> {
   const { platformLeagueId, ownerSleeperId } = args
   if (!platformLeagueId?.trim() || !ownerSleeperId?.trim()) {
@@ -375,6 +395,7 @@ export async function scanPendingSleeperTrades(args: {
       getLeagueRosters(platformLeagueId),
       getLeagueUsers(platformLeagueId).catch(() => []),
     ])
+    args.lap?.('offerTeams')
 
     const rosterRows = Array.isArray(rosters) ? (rosters as SleeperRosterRow[]) : []
     /*
@@ -437,6 +458,7 @@ export async function scanPendingSleeperTrades(args: {
     const WEEK_FETCH_CONCURRENCY = 6
     const fetched = new Array<SleeperTransaction[] | null>(weeks.length)
     const recent = await recentTransactionWeeks(args.sport)
+    args.lap?.('offerWeek')
     for (let start = 0; start < weeks.length; start += WEEK_FETCH_CONCURRENCY) {
       const slice = weeks.slice(start, start + WEEK_FETCH_CONCURRENCY)
       await Promise.all(
@@ -460,8 +482,11 @@ export async function scanPendingSleeperTrades(args: {
       )
     }
 
+    args.lap?.('offerLists')
+
     const tradeRows = fetched.flatMap(rows => (rows ?? []).filter(tx => tx.type === 'trade' && tx.roster_ids?.includes(userRosterId)))
     const players = await loadSleeperTradePlayers(args.sport, tradeRows)
+    args.lap?.('offerPlayers')
 
     for (let i = 0; i < weeks.length; i += 1) {
       const transactions = fetched[i]

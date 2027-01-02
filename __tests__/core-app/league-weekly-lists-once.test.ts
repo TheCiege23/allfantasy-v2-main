@@ -22,18 +22,23 @@ const h = vi.hoisted(() => ({
   /** How many more times each week refuses to answer. */
   refusals: new Map<number, number>(),
   asked: [] as number[],
+  /** Everything asked of Sleeper, in order. */
+  paths: [] as string[],
+  /** How many more times the teams list refuses to answer. */
+  teamRefusals: 0,
+  account: 'me' as string | null,
   scans: [] as unknown[],
   offers: vi.fn(),
   alert: vi.fn(),
   /** Runs while the saved history is being opened: after the first read was sent, before the scan. */
-  whileHistoryLoads: null as null | (() => void),
+  whileHistoryLoads: null as null | (() => void | Promise<void>),
 }))
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => {
   const fallback = (method: string) => (method === 'count' ? 0 : method === 'findMany' ? [] : null)
   const tables: Record<string, Record<string, (args: never) => Promise<unknown>>> = {
-    userProfile: { findUnique: async () => ({ sleeperUserId: 'me' }) },
+    userProfile: { findUnique: async () => ({ sleeperUserId: h.account }) },
     sportsDataCache: {
       findUnique: async (args: { where: { cacheKey: string } }) => h.saved.get(args.where.cacheKey) ?? null,
       upsert: async (args: { where: { cacheKey: string }; create: { data: unknown; expiresAt: Date } }) => {
@@ -54,7 +59,7 @@ vi.mock('@/lib/prisma', () => {
 vi.mock('@/lib/trade-intel/sleeperTradeGradeService', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   openTradeGrades: async () => {
-    h.whileHistoryLoads?.()
+    await h.whileHistoryLoads?.()
     return { saved: { version: 2, sport: 'nfl', trades: [], missing: [] } }
   },
 }))
@@ -92,8 +97,8 @@ const offer = (id: string, over: Wire = {}): Wire => ({
   roster_ids: [1, 2], adds: { '11': 1, '22': 2 }, drops: { '11': 2, '22': 1 }, draft_picks: [], waiver_budget: [], ...over,
 })
 
-/** Opens the league page and waits for its trades. Returns what the offer scan said. */
-async function openPage(): Promise<PendingTradeScan> {
+/** Opens the league page and waits for its trades. */
+async function openLeague(): Promise<void> {
   const league = {
     id: 'af-1', name: 'League', platform: 'sleeper', platformLeagueId: PL, sport: 'NFL', season: 2026,
     status: 'in_season', settings: {}, leagueSize: 2, lastSyncedAt: new Date(),
@@ -101,6 +106,10 @@ async function openPage(): Promise<PendingTradeScan> {
   const ctx = { leagueId: 'af-1', userId: 'u1', league: async () => league, claimedTeam: async () => null, claimedTeams: async () => [] }
   const page = await getLeagueHomeData('af-1', 'u1', null, ctx as never) as unknown as { buzzWithTrades: Promise<unknown> }
   await page.buzzWithTrades
+}
+/** The same, and returns what the offer scan said. */
+async function openPage(): Promise<PendingTradeScan> {
+  await openLeague()
   expect(h.scans).toHaveLength(1)
   return h.scans[0] as PendingTradeScan
 }
@@ -112,6 +121,9 @@ beforeEach(() => {
   h.weeks = {}
   h.refusals.clear()
   h.asked = []
+  h.paths = []
+  h.teamRefusals = 0
+  h.account = 'me'
   h.scans = []
   h.whileHistoryLoads = null
   h.offers.mockReset().mockResolvedValue(undefined)
@@ -120,6 +132,11 @@ beforeEach(() => {
   vi.setSystemTime(T0)
   vi.stubGlobal('fetch', async (input: string) => {
     const path = new URL(String(input)).pathname.replace('/v1', '')
+    h.paths.push(path)
+    if (path.endsWith('/rosters') && h.teamRefusals > 0) {
+      h.teamRefusals -= 1
+      return new Response('{}', { status: 503 })
+    }
     const week = path.startsWith(`/league/${PL}/transactions/`) ? Number(path.split('/').pop()) : null
     if (week != null) {
       h.asked.push(week)
@@ -210,6 +227,72 @@ describe('🛑 the current weeks are never read older than 45 seconds', () => {
     h.whileHistoryLoads = () => vi.setSystemTime(T0 + RECENT_WEEK_MAX_AGE_MS - 1_000)
     await openPage()
     expect(sorted(h.asked)).toEqual(ALL)
+  })
+})
+
+describe('the rest of what the offer scan reads starts beside the trade check, not after it', () => {
+  const beside = () => [`/league/${PL}/rosters`, `/league/${PL}/users`, '/state/nfl']
+  const count = (path: string) => h.paths.filter((p) => p === path).length
+  /** Parks the trade check until `ready`, or for two seconds, and returns what had been asked by then. */
+  const askedDuringTheCheck = (ready: () => boolean) => {
+    const seen: { paths: string[] } = { paths: [] }
+    h.whileHistoryLoads = async () => {
+      for (let i = 0; i < 200 && !ready(); i += 1) await new Promise((resolve) => setTimeout(resolve, 10))
+      seen.paths = [...h.paths]
+    }
+    return seen
+  }
+  // Sleeper's week is kept ten minutes for every league, so each test is an hour later than the one before.
+  let hours = 0
+  beforeEach(() => { vi.setSystemTime(T0 + (hours += 1) * 60 * 60_000) })
+
+  it('the teams, the managers and the week are asked for while the check is still running, and once each', async () => {
+    const seen = askedDuringTheCheck(() => beside().every((path) => h.paths.includes(path)))
+    expect(await openPage()).toMatchObject({ scanned: true, weeksAnswered: 18 })
+    expect(seen.paths).toEqual(expect.arrayContaining(beside()))
+    expect(beside().map(count)).toEqual([1, 1, 1])
+  })
+
+  it('🛑 a teams list that failed early is asked for again, and the offer is still found', async () => {
+    h.weeks[14] = [offer('after-a-failure')]
+    h.teamRefusals = 1
+    askedDuringTheCheck(() => h.teamRefusals === 0)
+    const scan = await openPage()
+    expect(scan.trades.map((t) => t.transactionId)).toEqual(['after-a-failure'])
+    expect(h.offers.mock.calls[0]![1]).toEqual([{ leagueId: 'af-1', waiting: 1 }])
+    expect(count(beside()[0]!)).toBe(2)
+  })
+
+  it('🛑 refused both times, it is "not checked": nothing is recorded as no offers', async () => {
+    h.weeks[14] = [offer('unseen')]
+    h.teamRefusals = 99
+    askedDuringTheCheck(() => h.teamRefusals < 99)
+    expect(await openPage()).toMatchObject({ scanned: false, unscannedKind: 'provider' })
+    expect(h.offers).not.toHaveBeenCalled()
+  })
+
+  it('without a linked Sleeper account there is no scan, so none of it is asked for', async () => {
+    h.account = null
+    await openLeague()
+    expect(h.scans).toEqual([])
+    expect(beside().map(count)).toEqual([0, 0, 0])
+  })
+
+  it('a slow list names every step it waited on', async () => {
+    let clock = 0
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += 1_000))
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    try {
+      await openPage()
+      const lines = info.mock.calls.filter(([tag]) => tag === '[render-timing]').map(([, json]) => JSON.parse(String(json)))
+      const line = lines.find((l) => l.scope === 'league-home-trades')
+      expect(Object.keys(line.laps)).toEqual([
+        'tradeCheck', 'account', 'offerTeams', 'offerWeek', 'offerLists', 'offerPlayers', 'offerRest', 'offersSaved', 'newTradeGrades',
+      ])
+    } finally {
+      now.mockRestore()
+      info.mockRestore()
+    }
   })
 })
 
