@@ -7,7 +7,7 @@ import {
   parsePaymentLink,
   readDuesConfig,
   reminderDue,
-  teamPaid,
+  teamPaid, reconcileLeagueSafe, rolloverDues,
 } from '@/lib/dues/duesTracker'
 import { LEAGUE_ENTRY_FEE_ENV_VAR, leagueMoneyRefusal } from '@/lib/monetization/leagueEntryFeeKillSwitch'
 
@@ -134,4 +134,19 @@ describe('🛑 the paid-join gate while AllFantasy holds no money', () => {
     const { assertPaidJoinAllowed } = await import('@/lib/league-finance/joinGate')
     expect(await assertPaidJoinAllowed({ leagueId: 'L1', userId: 'u1' })).toMatchObject({ ok: false, code: 'PAYMENT_REQUIRED' })
   })
+})
+
+it('preserves manual years through refunds and carries only prepaid teams into the new season', () => {
+  const initial = readDuesConfig({ season: 2026, entries: [
+    { teamId: 'a', paid: true, paidSeasons: [2026, 2028], confirmedBy: 'commissioner' },
+    { teamId: 'b', paid: true, paidSeasons: [2026], selfReportedAt: 'old' },
+  ] })
+  const funded = reconcileLeagueSafe(initial, new Map([['a', new Set([2026, 2027])]]), 2026, new Date())
+  const next = readDuesConfig(rolloverDues({ ...funded }, 2027))
+  expect(next.entries[0]).toMatchObject({ paid: true, leagueSafeSeasons: [2027] })
+  expect(next.entries[1]).toMatchObject({ paid: false, selfReportedAt: null })
+  const refunded = reconcileLeagueSafe(next, new Map(), 2027, new Date())
+  expect(refunded.entries[0]).toMatchObject({ paid: false, paidSeasons: [2026, 2028] })
+  expect(teamPaid(refunded, 'a', 2028, true)).toBe(true)
+  expect(teamPaid(funded, 'a', 2029, true)).toBe(false)
 })

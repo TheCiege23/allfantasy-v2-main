@@ -106,7 +106,7 @@ export function LeagueDuesTrackerPanel({ leagueId }: Props) {
     if (!isCommissioner) return
     setEntry(teamId, (e) => {
       const paid = !e.paid
-      return { ...e, paid, paidSeasons: paid ? (e.paidSeasons.length ? e.paidSeasons : [currentSeason]) : [], paidAt: paid ? new Date().toISOString() : null }
+      return { ...e, paid, paidSeasons: paid ? [...new Set([...e.paidSeasons, currentSeason])].sort() : e.paidSeasons.filter((y) => y !== currentSeason), paidAt: paid ? new Date().toISOString() : null }
     })
   }, [isCommissioner, currentSeason, setEntry])
 
@@ -114,9 +114,10 @@ export function LeagueDuesTrackerPanel({ leagueId }: Props) {
     if (!isCommissioner) return
     setEntry(teamId, (e) => {
       const seasons = e.paidSeasons.includes(season) ? e.paidSeasons.filter((s) => s !== season) : [...e.paidSeasons, season].sort()
-      return { ...e, paid: seasons.length > 0, paidSeasons: seasons, paidAt: seasons.length > 0 ? e.paidAt ?? new Date().toISOString() : null }
+      const paid = seasons.includes(currentSeason)
+      return { ...e, paid, paidSeasons: seasons, paidAt: paid ? e.paidAt ?? new Date().toISOString() : null }
     })
-  }, [isCommissioner, setEntry])
+  }, [isCommissioner, currentSeason, setEntry])
 
   const save = useCallback(async () => {
     setSaving(true); setError(null); setSuccess(null)
@@ -326,7 +327,7 @@ export function LeagueDuesTrackerPanel({ leagueId }: Props) {
         <p className="text-[11px] font-bold uppercase tracking-wider text-white/40">{t('dues.paymentStatus')}</p>
         {teams.map((team) => {
           const entry = getEntry(team.id)
-          const isPaid = entry.paid
+          const isPaid = teamPaid(config, team.id, currentSeason, isMultiSeason)
           const claims = !isPaid && Boolean(entry.selfReportedAt)
           return (
             <div key={team.id} className={`flex items-center gap-3 rounded-lg px-3 py-2.5 transition ${isPaid ? 'bg-emerald-950/15' : 'hover:bg-white/[0.02]'}`}>
@@ -370,6 +371,7 @@ export function LeagueDuesTrackerPanel({ leagueId }: Props) {
                         <button
                           key={year}
                           type="button"
+                          disabled={entry.leagueSafeSeasons?.includes(year)}
                           onClick={() => toggleSeasonPaid(team.id, year)}
                           className="flex w-full items-center justify-between px-3 py-1.5 text-[11px] text-white/70 hover:bg-white/[0.06]"
                         >
@@ -385,6 +387,7 @@ export function LeagueDuesTrackerPanel({ leagueId }: Props) {
               {isCommissioner && (
                 <button
                   type="button"
+                  disabled={entry.leagueSafeSeasons?.includes(currentSeason)}
                   onClick={() => togglePaid(team.id)}
                   className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[12px] font-bold transition ${
                     isPaid

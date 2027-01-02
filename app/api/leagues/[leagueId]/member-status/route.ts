@@ -41,10 +41,10 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
       ? { at: draftAt.toISOString(), calendarHref: `/api/leagues/${encodeURIComponent(leagueId)}/draft/calendar` }
       : null
 
-  const config = readDuesConfig(((league.settings as Record<string, unknown>) ?? {}).dues_tracker)
+  const config = readDuesConfig(((league.settings as Record<string, unknown>) ?? {}).dues_tracker, league.season)
   const myTeamId = league.teams.find((t) => t.claimedByUserId === userId)?.id ?? null
   const dues =
-    myTeamId && isTracking(config) && config.amount != null && !teamPaid(config, myTeamId, league.season, Boolean(league.isDynasty))
+    myTeamId && isTracking(config) && config.amount != null && !teamPaid(config, myTeamId, config.season ?? league.season, Boolean(league.isDynasty))
       ? {
           amount: formatAmount(config),
           dueDate: config.dueDate,

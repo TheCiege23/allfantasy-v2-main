@@ -16,10 +16,10 @@ export async function postDuesPaidToLeagueChat(leagueId: string, teamIds: string
   try {
     const league = await prisma.league.findUnique({
       where: { id: leagueId },
-      select: { userId: true, settings: true, teams: { select: { id: true, teamName: true, ownerName: true } } },
+      select: { userId: true, season: true, settings: true, teams: { select: { id: true, teamName: true, ownerName: true } } },
     })
     if (!league?.userId) return
-    const config = readDuesConfig(((league.settings as Record<string, unknown>) ?? {}).dues_tracker)
+    const config = readDuesConfig(((league.settings as Record<string, unknown>) ?? {}).dues_tracker, league.season)
     const names = teamIds
       .map((id) => league.teams.find((t) => t.id === id))
       .map((t) => t?.teamName || t?.ownerName || null)

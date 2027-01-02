@@ -46,20 +46,14 @@ export async function POST(request: Request) {
     const result = envelopeSchema.safeParse(decoded)
     if (!result.success) return respond({ error: "Invalid capture envelope" }, 400)
     const captured = await captureLeagueSafeEmail(result.data, config.domains)
-    /*
-     * Hands-off mode, off unless LS_AUTO_PROCESS=1: parse the notice and file it under its league as
-     * it arrives, so a payment reaches the dues tracker without an admin opening the capture viewer.
-     * It never changes the capture's answer; a failure here leaves the notice for the manual path.
-     */
-    if (process.env.LS_AUTO_PROCESS === "1" && !captured.duplicate && captured.processingStatus === "captured") {
-      try {
-        const outcome = await processLeagueSafeNotification(captured.id, config.domains)
-        if (outcome === "parsed") await applyParsedLeagueSafeEmail(captured.id)
-      } catch {
-        console.error("[leaguesafe] auto_process_failed")
-      }
+    // Retry from the durable capture, including a failed sync after a successful ledger write.
+    // The signed sender retries non-2xx responses with the same message ID.
+    if (!["0", "false", "off"].includes(process.env.LS_AUTO_PROCESS?.trim().toLowerCase() ?? "")) {
+      const status = captured.processingStatus === "captured"
+        ? await processLeagueSafeNotification(captured.id, config.domains)
+        : captured.processingStatus
+      if (status === "parsed") await applyParsedLeagueSafeEmail(captured.id)
     }
-    // Stored DKIM rejections are terminal receipts too; the admin can inspect them.
     return respond({ ok: true, stored: true, ...captured }, captured.duplicate ? 200 : 202)
   } catch (error) {
     if (error instanceof InboundBodyTooLarge) return respond({ error: "Email exceeds the 2 MiB request limit" }, 413)
