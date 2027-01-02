@@ -38,7 +38,8 @@ export type ThisWeekPayload = {
 export function lineupFrom(row: MyTeamRow | undefined): ThisWeekLineup | null {
   if (!row || row.archived || row.syncFailed) return null
   return {
-    week: row.week,
+    // Basketball, hockey and baseball set lineups by the day, so the board has week 0. The league's own week is the answer there.
+    week: row.week || null,
     lockAt: row.lockAt,
     locked: row.locked,
     automatic: Boolean(row.automatic || row.bestBall),

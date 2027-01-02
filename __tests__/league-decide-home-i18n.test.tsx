@@ -153,6 +153,22 @@ describe('🛑 the Decide home shows no card that cannot fill', () => {
   })
 })
 
+describe('the football panels are drawn for football only', () => {
+  afterEach(() => { vi.unstubAllGlobals(); cleanup() })
+  // The stub answers "supported" to everyone, so a panel another sport still draws is found here.
+  it.each(['NFL', 'NBA', 'NHL', 'MLB', 'NCAAB'])('%s', async (sport) => {
+    stubFetch()
+    const r = render(<DecideHome league={{ ...(LEAGUE as object), id: `L-${sport}`, sport } as never} teams={TEAMS} userTeamId="t1" isCommissioner onOpenTab={() => {}} />)
+    const football = sport === 'NFL' ? 1 : 0
+    // From the first draw: a loading box that vanishes a few seconds later is what this replaced.
+    expect(r.queryAllByText('Matchup center')).toHaveLength(football)
+    expect(r.queryAllByText('Trade finder')).toHaveLength(football)
+    await waitFor(() => expect(r.container.textContent).toContain('from P1'))
+    expect(r.queryAllByTestId('matchup-center')).toHaveLength(football)
+    expect(r.queryAllByTestId('trade-finder')).toHaveLength(football)
+  })
+})
+
 describe('points against: 0 is "not known", not a score', () => {
   afterEach(() => { vi.unstubAllGlobals(); cleanup() })
   const ZERO_PA = [{ ...(TEAMS as unknown as Array<Record<string, unknown>>)[0], pointsAgainst: 0 }, (TEAMS as unknown as unknown[])[1]] as never

@@ -36,6 +36,7 @@ import { isPreseason, useProjectedStandings } from '@/components/decide/useProje
 import { TradeFinder } from '@/components/decide/TradeFinder'
 import { MatchupCenter } from '@/components/decide/MatchupCenter'
 import { WaiverIntel } from '@/components/decide/WaiverIntel'
+import { usesNflPrices } from '@/lib/trade-intel/nflPrices'
 import { CommissionerPulse } from '@/components/decide/CommissionerPulse'
 import { ThisWeekStrip } from '@/components/decide/ThisWeekStrip'
 import { pointsAgainstText } from '@/components/decide/pointsAgainst'
@@ -501,14 +502,19 @@ export function DecideHome({
         </div>
       </div>
 
-      {/* ── Matchup center: this week's games + projection-model win prob ── */}
-      <MatchupCenter leagueId={league.id} />
+      {/* Football only: in another sport these would load, be told "not supported", and vanish. */}
+      {usesNflPrices(league.sport) ? (
+        <>
+          {/* ── Matchup center: this week's games + projection-model win prob ── */}
+          <MatchupCenter leagueId={league.id} />
 
-      {/* ── Trade finder: both-sides offer ideas from real rosters + market ── */}
-      <TradeFinder leagueId={league.id} onOpenTab={onOpenTab} />
+          {/* ── Trade finder: both-sides offer ideas from real rosters + market ── */}
+          <TradeFinder leagueId={league.id} onOpenTab={onOpenTab} />
 
-      {/* ── Waiver intelligence: league bid history + value-anchored bids ── */}
-      <WaiverIntel leagueId={league.id} />
+          {/* ── Waiver intelligence: league bid history + value-anchored bids ── */}
+          <WaiverIntel leagueId={league.id} />
+        </>
+      ) : null}
 
       {/* ── Commissioner pulse: inactivity flags (commissioner only) ── */}
       {isCommissioner ? <CommissionerPulse leagueId={league.id} /> : null}
