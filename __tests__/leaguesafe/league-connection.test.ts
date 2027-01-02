@@ -61,7 +61,7 @@ vi.mock('@/lib/prisma', () => {
       update: async ({ where, data }: Row) => Object.assign(db.ledger.find((e) => e.id === where.id)!, data),
       create: async ({ data }: Row) => {
         if (db.ledger.some((e) => e.dedupeKey === data.dedupeKey)) throw uniqueViolation.make!()
-        db.ledger.push({ id: 'r' + (db.ledger.length + 1), ...data })
+        db.ledger.push({ id: 'r' + (db.ledger.length + 1), connection: db.connections.find((c) => c.id === data.connectionId), ...data })
         return data
       },
     },
@@ -187,6 +187,8 @@ describe('advance payments', () => {
     expect(await assign([{ season: 2026, amountCents: 5000 }, { season: 2027, amountCents: 5000 }])).toBe(true)
     await setLeagueSafeMemberTeam('L1', 'm1', 't1')
     const tracker = () => readDuesConfig(db.league.settings.dues_tracker).entries[0]!
+    expect(tracker().paidSeasons).toEqual([2026, 2027])
+    await connectLeagueSafe('L1', 'commissioner', { ...connect, duesAmountCents: 9000, collectionSeason: 2028 })
     expect(tracker().paidSeasons).toEqual([2026, 2027])
     await connectLeagueSafe('L1', 'commissioner', { ...connect, collectionSeason: 2027 })
     const refund = payment('e2', connect.lsLeagueName, 'Pat Jones', 1)

@@ -72,7 +72,6 @@ export async function connectLeagueSafe(leagueId: string, userId: string, input:
           data: { afLeagueId: leagueId, createdBy: userId, botAddress: LS_BOT_ADDRESS, ...details },
           select: { id: true },
         })
-    // Notices that arrived before the league was connected are filed now.
     const rates = { ...policy.rates, [season]: { amountCents: details.duesAmountCents, dueAt: details.dueAt?.toISOString() ?? null } }
     await tx.league.update({ where: { id: leagueId }, data: { settings: {
       ...settings, leagueSafeCollection: { season: collectionSeason ?? null, rates },
@@ -311,14 +310,25 @@ export async function setLeagueSafeMemberTeam(leagueId: string, memberId: string
 
 export async function allocateReceipt(leagueId: string, userId: string, receiptId: string, input: unknown) {
   const saved = await prisma.$transaction(async (tx) => {
-    await lockLeague(tx, leagueId)
+    const league = await lockLeague(tx, leagueId)
     const row = await tx.duesLedgerEntry.findFirst({
       where: { id: receiptId, type: { in: ["payment", "refund"] }, connection: { afLeagueId: leagueId, status: { not: "disconnected" } } },
-      select: { id: true, amountCents: true, notes: true },
+      select: { id: true, amountCents: true, notes: true, connection: { select: { duesAmountCents: true } } },
     })
     if (!row) return false
     const splits = validateSplits(input, row.amountCents)
     if (!splits) return false
+    // Pin the assessment used for a prepayment. Changing a different season's
+    // fee later must not silently change an already assigned year's balance.
+    const settings = isRecord(league.settings) ? league.settings : {}
+    const policy = collection(settings)
+    const rates = { ...policy.rates }
+    for (const split of splits) {
+      rates[split.season] ??= { amountCents: row.connection.duesAmountCents, dueAt: null }
+    }
+    await tx.league.update({ where: { id: leagueId }, data: { settings: {
+      ...settings, leagueSafeCollection: { season: policy.season ?? null, rates },
+    } as Prisma.InputJsonValue } })
     await tx.duesLedgerEntry.update({ where: { id: row.id }, data: { notes: allocationNotes(splits, userId, row.notes) } })
     return true
   })
@@ -350,8 +360,10 @@ export async function syncDuesTrackerFromLeagueSafe(leagueId: string, now = new 
         }
       }
     }
-    const amount = policy.rates[season]?.amountCents ?? connection.duesAmountCents
-    const seeded = before.amount == null && amount > 0 ? { ...before, amount: amount / 100 } : before
+    const rate = policy.rates[season]
+    const amount = rate?.amountCents ?? (policy.season && policy.season !== season ? 0 : connection.duesAmountCents)
+    const seeded = (before.amount == null || rate) && amount > 0 && before.amount !== amount / 100
+      ? { ...before, amount: amount / 100 } : before
     const after = reconcileLeagueSafe(seeded, credits, season, now)
     // A season change can alter the stored current-year flag even if no ledger entry changed.
     if (after === before && isRecord(settings.dues_tracker) && settings.dues_tracker.season === season) return []
