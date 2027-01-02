@@ -1,7 +1,7 @@
 import { requireQuotedChimmyReceipt } from '@/lib/chimmy/quotedReceiptGuard'
 import { asksForFreeSummary, gateAnalysisAccess, usesAnalysisPreview } from '@/lib/chimmy/analysisAccess'
 import { analysisSummaryFromAnswer, buildFreeAnalysisSummary } from '@/lib/chimmy/deepAnalysisPreview'
-import { storeChimmyScreenshot, readChimmyScreenshot } from '@/lib/chimmy-chat/privateScreenshot'
+import { storeChimmyScreenshot, readChimmyScreenshot, screenshotDisplay } from '@/lib/chimmy-chat/privateScreenshot'
 import { FUN_MODE_DIRECTIVE, isFunModeTone } from '@/lib/chimmy/funMode'
 import { extractChimmyGifMood, resolveChimmyGif } from '@/lib/chimmy/chimmyGif'
 import { parseScreenshotWithVision } from '@/lib/chimmy/screenshotVision'
@@ -1169,6 +1169,7 @@ function readStoredDisplay(meta: unknown): Record<string, unknown> {
   if (typeof source.mode === 'string' && source.mode) out.mode = source.mode
   if (typeof source.imagePreview === 'string' && source.imagePreview.startsWith('/api/chat/chimmy?attachment=')) out.imagePreview = source.imagePreview
   if (typeof source.imageName === 'string') out.imageName = source.imageName.slice(0, 180)
+  if (source.imageNotSaved === true) out.imageNotSaved = true
   /*
    * The answer's polish (`lib/chimmy/answerPolish.ts`), through the SAME readers the drawer uses on a
    * live answer — a stored row is never trusted to be well-formed. Restored unlike `advice`/`scenario`
@@ -3079,7 +3080,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
     const screenshotAttachment = userId && imageFile ? await storeChimmyScreenshot(userId, imageFile) : null
     if (userId) await Promise.allSettled([
       appendChatHistory({ conversationId, role: 'user', content: message || '[image-only request]', userId, leagueId: decisionAnswer.leagueId,
-        meta: screenshotAttachment ? { display: { imagePreview: screenshotAttachment.url, imageName: screenshotAttachment.name } } : undefined }),
+        meta: screenshotDisplay(Boolean(imageFile), screenshotAttachment) }),
       appendChatHistory({ conversationId, role: 'assistant', content: decisionAnswer.answer, userId, leagueId: decisionAnswer.leagueId,
         meta: { display: { grounding: decisionAnswer.leagueId ? tradeTargetGrounding : { grounded: false, leagueId: null }, cost: 0, mode: selectedAssistantMode } } }),
     ])
@@ -3270,7 +3271,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
     const screenshotAttachment = userId && imageFile ? await storeChimmyScreenshot(userId, imageFile) : null
     if (userId) await Promise.allSettled([
       appendChatHistory({ conversationId, role: 'user', content: message || '[image-only request]', userId, leagueId: decisionAnswer.leagueId,
-        meta: screenshotAttachment ? { display: { imagePreview: screenshotAttachment.url, imageName: screenshotAttachment.name } } : undefined }),
+        meta: screenshotDisplay(Boolean(imageFile), screenshotAttachment) }),
       appendChatHistory({ conversationId, role: 'assistant', content: decisionAnswer.answer, userId, leagueId: decisionAnswer.leagueId,
         /* The chip and answer keys stored too, so a reload shows START / SIT / COUNTER as the live answer did. */
         meta: { display: { grounding: tradeTargetGrounding, cost: spendLedger && tokenPreview ? tokenPreview.tokenCost : planMeta ? null : 0, mode: selectedAssistantMode,
@@ -3708,7 +3709,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
         const rowLeagueId = boundLeague?.id ?? null
         await Promise.allSettled([
           appendChatHistory({ conversationId, role: 'user', content: message || '[image-only request]', userId, leagueId: rowLeagueId,
-            meta: loopScreenshot ? { display: { imagePreview: loopScreenshot.url, imageName: loopScreenshot.name } } : undefined }),
+            meta: screenshotDisplay(Boolean(imageFile), loopScreenshot) }),
           appendChatHistory({ conversationId, role: 'assistant', content: loopText, userId, leagueId: rowLeagueId,
             meta: {
               toolsUsed: loop.toolsUsed,
@@ -4913,7 +4914,7 @@ ${describedTradeCtx}`
           conversationId,
           role: 'user',
           content: message || '[image-only request]',
-          meta: screenshotAttachment ? { display: { imagePreview: screenshotAttachment.url, imageName: screenshotAttachment.name } } : undefined,
+          meta: screenshotDisplay(Boolean(imageFile), screenshotAttachment),
           userId,
           leagueId: leagueId ?? null,
         }),

@@ -817,6 +817,12 @@ html[data-mode='light'] .ch [data-status='shipped'] { --tone: #065f46; }
 }
 .ch-attach-img img { width: 100%; height: 100%; object-fit: cover; transition: transform .2s ease; }
 .ch-attach-img:hover img { transform: scale(1.03); }
+/* The words that stand in for a photo that will not open, in the photo's own place. */
+.ch-attach-missing {
+  display: grid; place-items: center; min-height: 96px; margin: 0; padding: 10px;
+  border: 1px dashed var(--line2); border-radius: 12px; color: var(--muted);
+  font-size: 13px; line-height: 1.35; text-align: center;
+}
 .ch-attach-docs { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .ch-attach-doc {
   display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px;

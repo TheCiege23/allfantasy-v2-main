@@ -7,8 +7,9 @@ import { formatBytes, type IdeaAttachmentView } from '@/lib/community/attachment
 import type { CommunityAuthor, IdeaView, PostSummary } from '@/lib/community/service'
 import { AuthorLine, TagPills } from './CommunityBits'
 import { UpvoteButton } from './IdeaClient'
+import { IdeaPhoto } from './IdeaPhoto'
 
-/** Display pieces for League Lab ideas. Server components; the upvote is the only client part. */
+/** Display pieces for League Lab ideas. Server components; the upvote and an attached photo are the client parts. */
 
 export function IdeaStatusPill({ status }: { status: IdeaStatus | null }) {
   if (!status) return <span className="ch-pill">Open</span>
@@ -105,10 +106,7 @@ export function IdeaAttachments({ files }: { files: IdeaAttachmentView[] }) {
       {images.length > 0 && (
         <div className="ch-attach-grid">
           {images.map((f) => (
-            <a key={f.id} href={f.href} target="_blank" rel="noopener noreferrer" className="ch-attach-img" title={f.fileName}>
-              {/* eslint-disable-next-line @next/next/no-img-element -- streamed from our own route, not optimisable */}
-              <img src={f.href} alt={f.fileName} loading="lazy" />
-            </a>
+            <IdeaPhoto key={f.id} href={f.href} fileName={f.fileName} />
           ))}
         </div>
       )}
