@@ -12,7 +12,7 @@ describe('daily lineups by default', () => {
     }
   })
 
-  it('[control] never for football, never for a category league, and other formats are unchanged', () => {
+  it('[control] never for football, never for a Guilly league on categories (it has none), and other formats are unchanged', () => {
     expect(defaultsToDailyLineups({ sport: 'NFL', leagueType: 'guillotine', scoringMode: 'points' })).toBe(false)
     expect(defaultsToDailyLineups({ sport: 'NBA', leagueType: 'guillotine', scoringMode: 'h2h_category' })).toBe(false)
     expect(defaultsToDailyLineups({ sport: 'NBA', leagueType: 'redraft', scoringMode: 'points' })).toBe(true)

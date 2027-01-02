@@ -110,6 +110,47 @@ describe('NativeLineupScreen', () => {
     expect(screen.getByText('Replace Tyjae Spears')).toBeTruthy()
   })
 
+  const dailyDay = (d: string, status: string, points: Record<string, number>, over: object = {}) => ({
+    day: d, status, slots: { qb1: 'QB', rb1: 'RB', rb2: 'bench' }, points, starterPoints: 0, startedIds: [], ...over,
+  })
+  const withDaily = (over: object) => ({
+    '/api/league/roster': {
+      ...roster([wire('qb1', 'Jalen Hurts', 'QB', 22.4), wire('rb1', 'Tyjae Spears', 'RB', 8.8), wire('rb2', 'Bijan Robinson', 'RB', 19.2)]),
+      dailyLineups: {
+        week: 1, today: '2026-10-21', weekPoints: 31.5, startedPoints: {},
+        days: [dailyDay('2026-10-20', 'past', { qb1: 20 }), dailyDay('2026-10-21', 'today', {})],
+        ...over,
+      },
+    },
+    '/claims': { claims: [] }, '/state': { state: {} }, '/settings': {},
+  })
+
+  it('a Lock-In league says one game counts and how to lock one in; a daily league does not', async () => {
+    stubFetch(withDaily({ lockIn: true }))
+    const { unmount } = render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
+    expect((await screen.findByTestId('lineup-lock-in-help')).textContent).toMatch(/one game per starter counts.*before his next one starts.*Bench him first/)
+    expect(screen.getByTestId('daily-day-picker').textContent).toContain('pts from the games that count')
+    unmount()
+    stubFetch(withDaily({}))
+    render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
+    expect((await screen.findByTestId('daily-day-picker')).textContent).toContain("pts from each day's starters")
+    expect(screen.queryByTestId('lineup-lock-in-help')).toBeNull()
+  })
+
+  it('a category league reads its week and each past day in categories, never in points', async () => {
+    stubFetch(withDaily({
+      categories: [{ id: 'pts', label: 'PTS', value: '103' }, { id: 'fg', label: 'FG%', value: '.514' }],
+      days: [dailyDay('2026-10-20', 'past', { qb1: 20 }, { lines: { qb1: '24 PTS · .529 FG%' } }), dailyDay('2026-10-21', 'today', {})],
+    }))
+    render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
+    expect((await screen.findByTestId('daily-week-categories')).textContent?.replace(/\u00a0/g, ' ')).toBe('Week 1 so far: 103 PTS · .514 FG%')
+    const picker = screen.getByTestId('daily-day-picker')
+    expect(picker.textContent).not.toMatch(/31\.5|\bpts\b/)
+    fireEvent.click(within(picker).getAllByRole('button')[0]!)
+    expect(await screen.findByText('24 PTS · .529 FG%')).toBeTruthy()
+    expect(screen.queryByText('20.0')).toBeNull()
+  })
+
   it('a daily-lineup league gets a day picker: today is editable, a past day shows what scored', async () => {
     const day = (d: string, status: string, slots: Record<string, string>, points: Record<string, number>, starterPoints: number) => ({ day: d, status, slots, points, starterPoints })
     const calls = stubFetch({

@@ -4,16 +4,29 @@ import { resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonS
 import { normalizeRedraftSeasonStatus, REDRAFT_SEASON_STATUS } from '@/lib/redraft/seasonStatus'
 import { isDailyLineupScoringEnabled } from './dailyLineups'
 import { DAILY_LINEUP_LOCK_SPORTS } from './lineupLock'
+import { GAMES_COUNT_BEST_N_KEY, GAMES_COUNT_MODE_KEY, isGamesCountSport, readGamesCountSetting } from './gamesCount'
 
 /**
- * The commissioner's "Lineups: Daily / Weekly" switch for NBA, NHL and MLB leagues
- * (docs/DAILY_LINEUPS_DESIGN.md, phase E).
+ * The commissioner's "Lineups: Daily / Weekly / Lock-In" switch for NBA, NHL and MLB leagues (NCAAB: daily or
+ * weekly) — docs/DAILY_LINEUPS_DESIGN.md, phase E.
  *
  * Daily is the three-part gate `isDailyLineupScoringEnabled` reads — `sportConfig.lineupLockType:
  * 'daily'` AND `sportConfig.dailyLineupsEnabled: true` AND a daily sport. The switch writes BOTH
  * fields together (`withLineupMode`), so a league is never left with one half of the gate. Weekly is
- * every other state. A NEW NBA or NHL redraft points league is created daily (`defaultsToDailyLineups`,
- * read by league creation); nothing turns an existing league daily on its own.
+ * every other state. New leagues are created daily where `defaultsToDailyLineups` says so, unless the
+ * commissioner picked another mode on the create screen; nothing switches an existing league on its own.
+ *
+ * LOCK-IN (owner, 2027-01-02: "the 'lock' system that Sleeper uses for NBA") is one game per starting spot per
+ * week. It is the DAILY lineup plus `gamesCountMode: 'lock_in'` (lib/redraft/gamesCount.ts), written and removed
+ * together here:
+ *   - a starter's finished game can be locked in until his next game starts; a lock cannot be undone;
+ *   - a locked-in player stays in his spot until the week ends (lineupLock.ts);
+ *   - a starter who is NOT locked in can still be swapped out, and then none of his games count: only a
+ *     locked-in player, or one still starting when the week ends, scores (`lockInEligibleDays`);
+ *   - a starter nobody locks in gets his last game of the week.
+ * The daily lineup is what makes the swap possible: a weekly lineup holds each player from his first game.
+ *
+ * Client-safe: the create screen and the settings control import it, so it must not import the Prisma client.
  *
  * 🛑 THE SWITCH IS REFUSED WHILE A SEASON IS UNDER WAY, NOT DEFERRED TO THE NEXT WEEK. Daily-sport
  * weeks are back to back (seven days from the opener), so "between weeks" is an instant, and a
@@ -31,13 +44,19 @@ import { DAILY_LINEUP_LOCK_SPORTS } from './lineupLock'
  * with `to_regclass`, so it opens by itself once the migration is applied.
  */
 
-export type LineupMode = 'daily' | 'weekly'
+export type LineupMode = 'daily' | 'weekly' | 'lock_in'
 
-export const LINEUP_MODES: readonly LineupMode[] = ['daily', 'weekly']
+export const LINEUP_MODES: readonly LineupMode[] = ['daily', 'weekly', 'lock_in']
 
 export function parseLineupMode(raw: unknown): LineupMode | null {
   const v = String(raw ?? '').trim().toLowerCase()
-  return v === 'daily' || v === 'weekly' ? v : null
+  return (LINEUP_MODES as readonly string[]).includes(v) ? (v as LineupMode) : null
+}
+
+/** What a commissioner may pick for a sport. Lock-In needs per-game stats, which NCAAB does not keep. Empty = no choice. */
+export function lineupModesForSport(sport: string | null | undefined): readonly LineupMode[] {
+  if (!supportsDailyLineups(sport)) return []
+  return isGamesCountSport(sport) ? LINEUP_MODES : ['daily', 'weekly']
 }
 
 export function supportsDailyLineups(sport: string | null | undefined): boolean {
@@ -45,8 +64,8 @@ export function supportsDailyLineups(sport: string | null | undefined): boolean 
 }
 
 /**
- * Sports whose NEW native redraft points leagues start in daily lineups (owner, 2026-10-27: NBA and NHL).
- * Category and roto leagues keep their one-lineup-a-week lock (a category week is one team total).
+ * Sports whose NEW native leagues start in daily lineups (owner, 2026-10-27: NBA and NHL redraft points).
+ * Category and roto leagues joined 2027-01-02 (owner: "default to daily"); until then they had one lineup a week.
  *
  * MLB and NCAAB joined 2026-11-29 (owner: "all 4 start daily"). ⚠ For MLB that REVERSES the 2026-10-27
  * call, which kept MLB weekly by default; the owner was shown it. NCAAB became a daily-lineup sport the
@@ -63,6 +82,17 @@ export const DAILY_LINEUP_DEFAULT_SPORTS: readonly string[] = ['NBA', 'NHL', 'ML
  */
 export const DAILY_LINEUP_DEFAULT_LEAGUE_TYPES: ReadonlySet<string> = new Set(['redraft', 'guillotine'])
 
+/** Every league type a category or roto league can be created as (lib/league-creation-preset/scoring-presets.ts). */
+export const DAILY_LINEUP_DEFAULT_CATEGORY_LEAGUE_TYPES: ReadonlySet<string> = new Set(['redraft', 'keeper', 'dynasty'])
+
+/** League types whose commissioner picks the lineup mode on the create screen; the others keep their default. */
+export const LINEUP_MODE_CREATE_LEAGUE_TYPES: ReadonlySet<string> = new Set(['redraft', 'keeper', 'dynasty'])
+
+function isCategoryScoringMode(scoringMode: string | null | undefined): boolean {
+  const mode = String(scoringMode ?? 'points').trim().toLowerCase()
+  return mode === 'h2h_category' || mode === 'roto'
+}
+
 export function defaultsToDailyLineups(args: {
   sport: string | null | undefined
   leagueType: string | null | undefined
@@ -70,13 +100,15 @@ export function defaultsToDailyLineups(args: {
 }): boolean {
   return (
     DAILY_LINEUP_DEFAULT_SPORTS.includes(String(args.sport ?? '').trim().toUpperCase()) &&
-    DAILY_LINEUP_DEFAULT_LEAGUE_TYPES.has(String(args.leagueType ?? '').trim().toLowerCase()) &&
-    String(args.scoringMode ?? 'points').trim().toLowerCase() === 'points'
+    (isCategoryScoringMode(args.scoringMode) ? DAILY_LINEUP_DEFAULT_CATEGORY_LEAGUE_TYPES : DAILY_LINEUP_DEFAULT_LEAGUE_TYPES).has(
+      String(args.leagueType ?? '').trim().toLowerCase(),
+    )
   )
 }
 
 /** The mode a league is in now — exactly what the scorer and the lock read. */
 export function readLineupMode(leagueSettings: unknown, sport: string | null | undefined): LineupMode {
+  if (readGamesCountSetting(leagueSettings, sport).mode === 'lock_in') return 'lock_in'
   return isDailyLineupScoringEnabled(leagueSettings, sport) ? 'daily' : 'weekly'
 }
 
@@ -85,19 +117,38 @@ export function readLineupMode(leagueSettings: unknown, sport: string | null | u
  * stored lock type is `'daily'`, names the lock it has always behaved as (`per_player_kickoff`); any
  * other lock type (a category league's `first_game_of_week`, `manual`) is kept.
  * `weeklyLockType` lets the lock-mode route name the weekly lock the commissioner chose.
+ *
+ * Lock-In writes the daily gate AND the one-game rule. Daily and weekly take the one-game rule off again and
+ * leave a best-N rule alone (that is the separate "which games count" setting).
  */
 export function withLineupMode(
   sportConfig: Record<string, unknown>,
   mode: LineupMode,
   weeklyLockType?: string,
 ): Record<string, unknown> {
-  if (mode === 'daily') return { ...sportConfig, lineupLockType: 'daily', dailyLineupsEnabled: true }
+  const base: Record<string, unknown> = { ...sportConfig }
+  if (mode === 'lock_in') {
+    delete base[GAMES_COUNT_BEST_N_KEY]
+    return { ...base, lineupLockType: 'daily', dailyLineupsEnabled: true, [GAMES_COUNT_MODE_KEY]: 'lock_in' }
+  }
+  if (base[GAMES_COUNT_MODE_KEY] === 'lock_in') base[GAMES_COUNT_MODE_KEY] = 'all'
+  if (mode === 'daily') return { ...base, lineupLockType: 'daily', dailyLineupsEnabled: true }
   const stored = String(sportConfig.lineupLockType ?? '').trim().toLowerCase()
   const lineupLockType = weeklyLockType ?? (stored === 'daily' ? 'per_player_kickoff' : sportConfig.lineupLockType)
-  const next: Record<string, unknown> = { ...sportConfig, dailyLineupsEnabled: false }
+  const next: Record<string, unknown> = { ...base, dailyLineupsEnabled: false }
   if (lineupLockType === undefined) delete next.lineupLockType
   else next.lineupLockType = lineupLockType
   return next
+}
+
+/**
+ * The lock a league gets when it LEAVES daily or Lock-In lineups for weekly ones. A category or roto week is one team
+ * total, so the whole lineup locks at the week's first game, as a weekly category league has always been created.
+ * Undefined keeps `withLineupMode`'s own rule (points leagues; a league that is weekly already).
+ */
+export function weeklyLockForLeague(leagueSettings: unknown, sport: string | null | undefined): string | undefined {
+  const scoringMode = (leagueSettings as { scoring_mode?: string } | null | undefined)?.scoring_mode
+  return readLineupMode(leagueSettings, sport) !== 'weekly' && isCategoryScoringMode(scoringMode) ? 'first_game_of_week' : undefined
 }
 
 /**
@@ -138,7 +189,7 @@ export function lineupModeSwitchTimingRefusal(
       status: 409,
       code: 'lineup_mode_season_in_progress',
       message:
-        `Lineups can switch between daily and weekly only before the season's first week starts or after the ` +
+        `How lineups work can change only before the season's first week starts or after the ` +
         `season ends. The ${s.season} season is under way, and a week must be scored under one mode.`,
     }
   }
@@ -158,10 +209,21 @@ export async function dailyLineupTablesExist(db: Pick<LineupSwitchDb, '$queryRaw
   }
 }
 
+/** True when both Lock-In tables exist (per-game stats and the managers' locks); the same check by effect. */
+export async function lockInTablesExist(db: Pick<LineupSwitchDb, '$queryRaw'>): Promise<boolean> {
+  try {
+    const rows = await db.$queryRaw<Array<{ ok: boolean }>>`SELECT (to_regclass(format('%I.%I', current_schema(), 'player_week_game_scores')) IS NOT NULL
+        AND to_regclass(format('%I.%I', current_schema(), 'redraft_games_count_choices')) IS NOT NULL) AS ok`
+    return rows?.[0]?.ok === true
+  } catch {
+    return false
+  }
+}
+
 /**
  * Whether the league may move from `from` to `to` now. `null` = allowed (including no change).
- * Refusals: 400 for a sport without daily lineups, 409 while the per-day tables are missing (turning
- * daily ON only) or while a season is under way.
+ * Refusals: 400 for a sport without that mode, 409 while the tables it needs are missing (turning daily or
+ * Lock-In ON only) or while a season is under way.
  */
 export async function lineupModeSwitchRefusal(
   db: LineupSwitchDb,
@@ -171,11 +233,25 @@ export async function lineupModeSwitchRefusal(
     return {
       status: 400,
       code: 'lineup_mode_sport_unsupported',
-      message: 'Daily and weekly lineups can only be chosen in NBA, NHL and MLB leagues.',
+      message: 'Daily and weekly lineups can only be chosen in NBA, NHL, MLB and college basketball leagues.',
+    }
+  }
+  if (!lineupModesForSport(args.sport).includes(args.to)) {
+    return {
+      status: 400,
+      code: 'lineup_mode_lock_in_unsupported',
+      message: 'Lock-In is only available in NBA, NHL and MLB leagues.',
     }
   }
   if (args.from === args.to) return null
-  if (args.to === 'daily' && !(await dailyLineupTablesExist(db))) {
+  if (args.to === 'lock_in' && !(await lockInTablesExist(db))) {
+    return {
+      status: 409,
+      code: 'lineup_mode_unavailable',
+      message: 'Lock-In is not available yet on this server.',
+    }
+  }
+  if (args.to !== 'weekly' && !(await dailyLineupTablesExist(db))) {
     return {
       status: 409,
       code: 'lineup_mode_unavailable',

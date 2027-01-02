@@ -1,4 +1,5 @@
 import { convertibleSleeperNba } from '@/lib/redraft/importedProScoring'
+import { withLineupMode } from '@/lib/redraft/lineupModeSwitch'
 import { NBA_CONFIG } from '@/lib/sportConfig/configs/nba'
 import { ensureGuillyConfigRow, GUILLY_SETUP_COLUMNS, planNativeGuillySetup } from '@/lib/guillotine/nativeGuillySetup'
 import { randomUUID } from 'node:crypto'
@@ -632,7 +633,8 @@ async function convertInTransaction(
       settingsPatch.sleeperNbaConversionWeights = weights
       scoring = 'converted'
     }
-    settingsPatch.sportConfig = { ...asRecord(settings.sportConfig), ...(scoring === 'converted' ? { categoryPoints: {} } : {}), gamesCountMode: 'lock_in' }
+    // Sleeper's Lock-In: the daily lineup and the one-game rule together (lib/redraft/lineupModeSwitch.ts).
+    settingsPatch.sportConfig = withLineupMode({ ...asRecord(settings.sportConfig), ...(scoring === 'converted' ? { categoryPoints: {} } : {}) }, 'lock_in')
   }
   const nflScoring = reviewedScoring(source.nflScoring, readiness.review?.scoring)
   if (scoring !== 'kept_af' && sport === 'NFL' && nflScoring) {

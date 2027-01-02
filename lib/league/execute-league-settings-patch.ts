@@ -137,6 +137,7 @@ import {
   lineupModeSwitchRefusal,
   parseLineupMode,
   readLineupMode,
+  weeklyLockForLeague,
   withLineupMode,
   type LineupMode,
 } from '@/lib/redraft/lineupModeSwitch'
@@ -511,9 +512,17 @@ export async function executeLeagueSettingsPatch(
   {
     const storedSportConfig = (league.settings as { sportConfig?: unknown } | null)?.sportConfig
     const merge = body.settingsMerge as { sportConfig?: unknown } | null | undefined
-    if (body.sportConfig !== undefined) body.sportConfig = keepGamesCountFields(storedSportConfig, body.sportConfig)
+    // Lock-In is part of how lineups work, so only the Lineups switch (`lineupMode`, below) turns it on or off: a
+    // blob keeps the stored lineup mode, whatever it says (lib/redraft/lineupModeSwitch.ts `keepLineupModeFields`).
+    const keepStoredRules = (incoming: unknown) => {
+      const kept = keepGamesCountFields(storedSportConfig, incoming)
+      return kept && typeof kept === 'object' && !Array.isArray(kept)
+        ? keepLineupModeFields(asPlainObject(storedSportConfig), kept as Record<string, unknown>, league.sport)
+        : kept
+    }
+    if (body.sportConfig !== undefined) body.sportConfig = keepStoredRules(body.sportConfig) as typeof body.sportConfig
     if (merge && typeof merge === 'object' && !Array.isArray(merge) && 'sportConfig' in merge) {
-      body.settingsMerge = { ...merge, sportConfig: keepGamesCountFields(storedSportConfig, merge.sportConfig) }
+      body.settingsMerge = { ...merge, sportConfig: keepStoredRules(merge.sportConfig) }
     }
     const from = gamesCountSettingOf(storedSportConfig, league.sport)
     for (const sportConfig of [body.sportConfig, (body.settingsMerge as { sportConfig?: unknown } | null | undefined)?.sportConfig]) {
@@ -813,14 +822,14 @@ export async function executeLeagueSettingsPatch(
   }
 
   /*
-   * Lineups: daily or weekly (NBA/NHL/MLB; lib/redraft/lineupModeSwitch.ts). Checked here, before the
-   * first write below, so a refused switch leaves the rest of the save unapplied too. Refused (400) for
+   * Lineups: daily, weekly or Lock-In (NBA/NHL/MLB/NCAAB; lib/redraft/lineupModeSwitch.ts). Checked here, before
+   * the first write below, so a refused switch leaves the rest of the save unapplied too. Refused (400) for
    * any other sport, and (409) while a season is under way — a week is scored under one mode.
    */
   let lineupModeToStore: LineupMode | null = null
   if (body.lineupMode !== undefined) {
     const mode = parseLineupMode(body.lineupMode)
-    if (!mode) return jsonError("lineupMode must be 'daily' or 'weekly'", 400)
+    if (!mode) return jsonError("lineupMode must be 'daily', 'weekly' or 'lock_in'", 400)
     const refusal = await lineupModeSwitchRefusal(prisma, {
       leagueId,
       sport: league.sport,
@@ -853,7 +862,7 @@ export async function executeLeagueSettingsPatch(
       // Daily or weekly is decided by the lineup switch above (a sportConfig blob cannot change it).
       const modeAfter = lineupModeToStore ?? readLineupMode(league.settings, league.sport)
       // The pitcher starts maximum alone also works with weekly lineups (lib/redraft/gamesLimits.ts, rule 4).
-      if (parsed.value && modeAfter !== 'daily' && !weeklyLineupCompatibleLimits(parsed.value)) {
+      if (parsed.value && modeAfter === 'weekly' && !weeklyLineupCompatibleLimits(parsed.value)) {
         return jsonError('Games-played caps, goalie minimums and innings limits need daily lineups to be on for this league.', 400)
       }
       gamesLimitsToStore = parsed.value
@@ -877,7 +886,15 @@ export async function executeLeagueSettingsPatch(
         400,
       )
     }
-    if (limitsAfter && gamesCountSettingOf(sportConfigAfter, sport).mode !== 'all') {
+    // The lineup switch writes the Lock-In rule on or off itself, so read the rule as it will be stored.
+    const gamesCountAfter = lineupModeToStore ? withLineupMode(asPlainObject(sportConfigAfter), lineupModeToStore) : sportConfigAfter
+    if (limitsAfter && gamesCountSettingOf(gamesCountAfter, sport).mode !== 'all') {
+      if (gamesCountSettingOf(gamesCountAfter, sport).mode === 'lock_in') {
+        return jsonError(
+          'Games-played caps, goalie minimums and innings limits can’t be combined with Lock-In lineups. Turn the limits off, or choose daily lineups.',
+          400,
+        )
+      }
       return jsonError(
         'Games-played caps, goalie minimums and innings limits can’t be combined with a “which games count” rule yet. Set games count to All games, or turn the limits off.',
         400,
@@ -1384,7 +1401,7 @@ export async function executeLeagueSettingsPatch(
       data: {
         settings: {
           ...prev,
-          sportConfig: withLineupMode(asPlainObject(prev.sportConfig), lineupModeToStore),
+          sportConfig: withLineupMode(asPlainObject(prev.sportConfig), lineupModeToStore, weeklyLockForLeague(prev, league.sport)),
         } as Prisma.InputJsonValue,
       },
     })

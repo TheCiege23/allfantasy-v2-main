@@ -12,6 +12,7 @@ import { KOTH_DEFAULT_TEAMS, KOTH_TEAM_COUNTS, kothStartingBonus } from '@/lib/k
 import { defaultMaxKeepers } from '@/lib/keeper/keeperSportDefaults'
 import { SURVIVOR_TWIST_PRESET_DEFAULT, type SurvivorTwistPresetId } from '@/lib/survivor/survivorTwistPresets'
 import type { LeagueTypeId, DraftTypeId } from '@/lib/league-creation-wizard/types'
+import type { LineupMode } from '@/lib/redraft/lineupModeSwitch'
 import { analyzeCreateLeagueCompletion } from '@/lib/create-league-v2/form-completion'
 import {
   BEST_BALL_DRAFT_MODES,
@@ -227,6 +228,8 @@ export interface CreateLeagueV2State {
   medianGame: boolean
   /** Guilly only: lineups set themselves — every team plays its best lineup (lib/guillotine/guillotineBestBall.ts). */
   guillotineBestBall: boolean
+  /** NBA, NHL, MLB, NCAAB: daily, weekly or Lock-In lineups. Null or absent = the default (lib/create-league-v2/scoringAndLineups.ts). */
+  lineupMode?: LineupMode | null
   /** Dynasty only: lineups set themselves — every team plays its best lineup (lib/dynasty/dynastyBestBall.ts). */
   dynastyBestBall: boolean
   /** The league skin picked at creation (lib/league/leagueCustomSkin.ts); null = the standard look. AF Commissioner. */
@@ -461,6 +464,7 @@ export const DEFAULT_V2_STATE: CreateLeagueV2State = {
   medianGame: false,
   guillotineBestBall: false,
   dynastyBestBall: false,
+  lineupMode: null,
   leagueSkin: null,
   draftDate: '',
   draftTime: '',

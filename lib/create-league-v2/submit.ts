@@ -14,6 +14,7 @@ import { createPositionLimits } from './positionLimits'
 import { survivorGuillySeasonForWizard } from './survivorGuillySeason'
 import { getEffectiveLeagueType, isDynastyConcept, kingOfTheHillRulesFor, resolveBestBallSetupForWizard } from './state'
 import { bestBallCompetitionOf } from './bestBallWizard'
+import { lineupChoiceForWizard } from './scoringAndLineups'
 import { finalizeCanonicalCreatePayload } from '@/lib/league-creation/normalizeCreateLeaguePayload'
 import { resolveEffectiveDraftType, isThirdRoundReversalAvailable } from '@/lib/create-league-v2/rules-engine'
 import { buildPostCreateLeagueHomeHref } from '@/lib/league/post-create-navigation'
@@ -136,6 +137,11 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
   if (lt === 'guillotine' && state.guillotineBestBall === true) {
     conceptSetup.guillotineBestBall = true
   }
+  // Daily, weekly or Lock-In lineups: sent only when the commissioner picked one. Without it the server applies the
+  // same default the screen showed.
+  const lineups = lineupChoiceForWizard(state)
+  if (lineups?.picked) conceptSetup.lineupMode = lineups.mode
+
   // Dynasty best ball (lib/dynasty/dynastyBestBall.ts): sent only when chosen, so every other dynasty body is unchanged.
   if (lt === 'dynasty' && state.dynastyBestBall === true) {
     conceptSetup.dynastyBestBall = true

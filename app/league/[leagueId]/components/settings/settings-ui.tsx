@@ -114,7 +114,7 @@ export function SettingsRadioGroup<T extends string>({
             />
             <span>
               <span className="block text-[13px] font-semibold text-white">{opt.title}</span>
-              {opt.description ? <span className="mt-1 block text-[12px] text-white/45">{opt.description}</span> : null}
+              {opt.description ? <span className="mt-1 block text-[12px] text-white/60">{opt.description}</span> : null}
             </span>
           </label>
         )

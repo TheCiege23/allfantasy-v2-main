@@ -62,9 +62,10 @@ describe('weekByPlayer', () => {
     v.days[0].startedIds = ['ava']
     v.startedPoints = { ava: 6, cal: 2.5 }
     const ben = weekByPlayer(v)!.rows.find((r) => r.playerId === 'ben')!
-    expect(ben.cells[0].counted).toBe(false)
+    expect(ben.cells[0]).toMatchObject({ counted: false, started: true })
     expect(ben.week).toBe(0)
-    expect(ben.bench).toBe(7)
+    // Only the day he sat is "left on your bench": on Monday he started, and the game did not count.
+    expect(ben.bench).toBe(4)
   })
 
   it('falls back to slot names for a view built before startedIds existed', () => {
@@ -84,6 +85,16 @@ describe('weekByPlayer', () => {
 })
 
 describe('WeekByPlayerCard', () => {
+  it('a start that did not count is marked as that, never as a bench day', () => {
+    const v = view()
+    v.days[0].startedIds = ['ava']
+    v.startedPoints = { ava: 6, cal: 2.5 }
+    render(<WeekByPlayerCard data={weekByPlayer(v)!} renderName={(id) => <span>{id}</span>} />)
+    const ben = screen.getByTestId('week-by-player-ben')
+    expect(within(ben).getAllByLabelText('on bench')).toHaveLength(1)
+    expect(within(ben).getAllByTitle('This game did not count this week').length).toBeGreaterThan(0)
+  })
+
   it('shows each player, his week total, his bench points and the day totals', () => {
     render(<WeekByPlayerCard data={weekByPlayer(view())!} renderName={(id) => <span>{id.toUpperCase()}</span>} />)
     const card = screen.getByTestId('week-by-player')

@@ -17,6 +17,9 @@ import { SettingsSection } from './ui'
  * the same `sportConfig` blob that panel autosaves. A separate save would race the panel's own copy of
  * the blob and one of the two would silently undo the other. The server refuses any invalid value
  * (`gamesCountSportConfigError` in the settings PATCH); this control offers only valid ones.
+ *
+ * Lock-In is not offered here: it is one of the league's lineup modes ("Lineups: Daily / Weekly / Lock-In",
+ * LineupModeSetting.tsx), and one game already counts there. A Lock-In league gets one line saying so.
  */
 export function GamesCountSettingControl({
   sport,
@@ -33,11 +36,19 @@ export function GamesCountSettingControl({
   if (!isGamesCountSport(sport)) return null
   const setting = readGamesCountSetting({ sportConfig }, sport)
   const n = setting.mode === 'best_n' ? setting.n : 2
-  const modes: GamesCountMode[] = ['all', 'best_n', 'lock_in']
+  const modes: GamesCountMode[] = ['all', 'best_n']
 
   const choose = (mode: GamesCountMode) => {
     if (mode === 'best_n') onPatch({ [GAMES_COUNT_MODE_KEY]: 'best_n', [GAMES_COUNT_BEST_N_KEY]: n })
     else onPatch({ [GAMES_COUNT_MODE_KEY]: mode, [GAMES_COUNT_BEST_N_KEY]: null })
+  }
+
+  if (setting.mode === 'lock_in') {
+    return (
+      <SettingsSection title={t('gamesCount.title')}>
+        <p className="text-[13px] text-white/80" data-testid="games-count-lock-in">{t('gamesCount.lockInNote')}</p>
+      </SettingsSection>
+    )
   }
 
   return (

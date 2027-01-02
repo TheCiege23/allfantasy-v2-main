@@ -18,9 +18,12 @@ import {
   loadDailyLineups,
 } from './dailyLineups'
 import { normalizeLockTeam } from './lineupLock'
+import { categoryStatLine } from '@/lib/category-scoring/categoryLine'
+import { nativeCategoryScoringContext } from '@/lib/category-scoring/nativeCategoryScoringContext'
 import { isSealedWeek } from './weekSealed'
 import {
   compareGamesChronologically,
+  lockInEligibleDays,
   readGamesCountSetting,
   selectCountingGames,
   type GamesCountSetting,
@@ -41,7 +44,8 @@ import { gamesCountDb, gamesCountTablesExist, loadWeekGameScores, warnGamesCount
  *   - pick: wrong mode (409), more than N or no games (400), a game that is not one of his started
  *     games this week (400);
  *   - lock: wrong mode (409), already locked (409), not one of his started games (400), the game has not
- *     finished (409), or his NEXT game has already started (409).
+ *     finished (409), or his NEXT game has already started (409). In a daily-lineup league he must also have
+ *     stayed in the lineup since that game (`lockInEligibleDays`): benching him gave his spot away.
  *
  * 🛑 "HIS NEXT GAME HAS STARTED" IS WHAT MAKES LOCK-IN A DECISION AND NOT HINDSIGHT. Without it a
  * manager could watch the next game and then lock the earlier one, which turns lock-in into best-of-all.
@@ -62,10 +66,14 @@ type GamesCountGameView = {
   day: string
   startTime: string | null
   points: number
+  /** Category and roto leagues: the game in the league's own categories ("24 PTS · 8 REB"); null in a points league. */
+  line: string | null
   finished: boolean
   /** On a day he was started (always, in a weekly-lineup league). Only eligible games can count. */
   eligible: boolean
   counted: boolean
+  /** Lock-In: the manager can lock this game in right now — the same checks the lock itself makes, so no button is refused. */
+  lockable: boolean
 }
 
 export type GamesCountState = {
@@ -104,6 +112,8 @@ type Context = {
   games: (WeekGame & { stats: Record<string, number> })[]
   schedule: Map<string, ScheduleGame> | null
   choice: { pickedGameIds: string[]; lockedGameId: string | null }
+  /** A category or roto league's categories; null in a points league. */
+  categories: NonNullable<ReturnType<typeof nativeCategoryScoringContext>>['categories'] | null
   db: GamesCountDb
 }
 
@@ -180,6 +190,18 @@ async function loadContext(args: {
   }
 
   const db = args.db ?? gamesCountDb()
+  const choiceRow = await db.redraftGamesCountChoice.findUnique({
+    where: { rosterId_season_week_playerId: { rosterId, season: season.season, week, playerId: rosterPlayer.playerId } },
+  })
+  if (setting.mode === 'lock_in' && isDailyLineupScoringEnabled(league.settings, sport)) {
+    // The scorer's own rule (scoringEngine.ts), so a game offered here is one the scorer will count.
+    const startedKeys = new Set(startedDays.map((d) => dayKey(d)))
+    startedDays = lockInEligibleDays({
+      days: daysInWindow(window),
+      started: (d) => startedKeys.has(dayKey(d)),
+      lockedGameId: choiceRow?.lockedGameId,
+    })
+  }
   const stored =
     (await loadWeekGameScores(db, { playerIds: [rosterPlayer.playerId], sport: rosterPlayer.sport, season: season.season, week })).get(
       rosterPlayer.playerId,
@@ -194,9 +216,6 @@ async function loadContext(args: {
       points: await calculateScoreFromSportConfig(leagueId, rosterPlayer.playerId, week, g.stats, rosterPlayer.position),
     })
   }
-  const choiceRow = await db.redraftGamesCountChoice.findUnique({
-    where: { rosterId_season_week_playerId: { rosterId, season: season.season, week, playerId: rosterPlayer.playerId } },
-  })
   const scheduleGames = await readRiScheduleWindow(prisma as never, { sport, season: season.season, window })
 
   return {
@@ -212,6 +231,7 @@ async function loadContext(args: {
     games,
     schedule: scheduleGames ? new Map(scheduleGames.map((g) => [g.gameId, g])) : null,
     choice: { pickedGameIds: choiceRow?.pickedGameIds ?? [], lockedGameId: choiceRow?.lockedGameId ?? null },
+    categories: nativeCategoryScoringContext(league.settings, sport)?.categories ?? null,
     db,
   }
 }
@@ -221,8 +241,9 @@ function isFinished(ctx: Context, gameId: string): boolean {
   return Boolean(g && normalizeGameStatus(g.status) === 'final')
 }
 
-function view(ctx: Context): GamesCountState {
+function view(ctx: Context, now: Date): GamesCountState {
   const eligible = ctx.games.filter((g) => ctx.startedDays.has(g.day))
+  const canLock = ctx.setting.mode === 'lock_in' && !ctx.choice.lockedGameId && !ctx.weekFinal
   const counted = selectCountingGames(ctx.setting, eligible, ctx.choice)
   const countedIds = new Set(counted.countedGameIds)
   return {
@@ -238,9 +259,11 @@ function view(ctx: Context): GamesCountState {
       day: g.day,
       startTime: g.startTime,
       points: Math.round(g.points * 100) / 100,
+      line: ctx.categories ? categoryStatLine(g.stats, ctx.categories) : null,
       finished: isFinished(ctx, g.gameId),
       eligible: ctx.startedDays.has(g.day),
       counted: countedIds.has(g.gameId),
+      lockable: canLock && ctx.startedDays.has(g.day) && isFinished(ctx, g.gameId) && nextGameStartedReason(ctx, g, now) == null,
     })),
     countedGameIds: counted.countedGameIds,
     points: Math.round(counted.points * 100) / 100,
@@ -280,11 +303,12 @@ export async function getGamesCountState(args: {
   userId: string
   playerIds: readonly string[]
   week?: unknown
+  now?: Date
   db?: GamesCountDb
 }): Promise<GamesCountState | GamesCountRefusal> {
   const ctx = await loadContext(args)
   if ('ok' in ctx) return ctx
-  return view(ctx)
+  return view(ctx, args.now ?? new Date())
 }
 
 export async function applyGamesCountAction(args: {
@@ -299,7 +323,12 @@ export async function applyGamesCountAction(args: {
   const ctx = await loadContext({ leagueId: args.leagueId, userId: args.userId, playerIds: [args.playerId], week: args.week, db: args.db })
   if ('ok' in ctx) return ctx
   if (ctx.weekFinal) return refuse(409, 'week_final', 'This week is final; its scores can no longer change.')
-  if (ctx.startedDays.size === 0) return refuse(409, 'not_started', 'He was not in your starting lineup this week.')
+  if (ctx.startedDays.size === 0) {
+    // Lock-In: he may well have started on Tuesday. Benching him gave his spot away, so say that, not that he never started.
+    return refuse(409, 'not_started', ctx.setting.mode === 'lock_in'
+      ? 'He is not in your starting lineup now, so none of his games can be locked in.'
+      : 'He was not in your starting lineup this week.')
+  }
 
   const now = args.now ?? new Date()
   const eligible = new Map(ctx.games.filter((g) => ctx.startedDays.has(g.day)).map((g) => [g.gameId, g]))
@@ -325,7 +354,7 @@ export async function applyGamesCountAction(args: {
       create: { ...base, pickedGameIds: picked, updatedByUserId: args.userId },
       update: { pickedGameIds: picked, updatedByUserId: args.userId },
     })
-    return view({ ...ctx, choice: { ...ctx.choice, pickedGameIds: picked } })
+    return view({ ...ctx, choice: { ...ctx.choice, pickedGameIds: picked } }, now)
   }
 
   if (input.action === 'lock') {
@@ -342,7 +371,7 @@ export async function applyGamesCountAction(args: {
       create: { ...base, lockedGameId: gameId, lockedAt: now, updatedByUserId: args.userId },
       update: { lockedGameId: gameId, lockedAt: now, updatedByUserId: args.userId },
     })
-    return view({ ...ctx, choice: { ...ctx.choice, lockedGameId: gameId } })
+    return view({ ...ctx, choice: { ...ctx.choice, lockedGameId: gameId } }, now)
   }
 
   return refuse(400, 'bad_action', 'action must be pick, clear_picks or lock')

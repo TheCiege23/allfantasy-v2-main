@@ -39,7 +39,7 @@ import {
   loadPlayerDailyStats,
   type PlayerDailyStats,
 } from './dailyLineups'
-import { gamesCountActive } from './gamesCount'
+import { gamesCountActive, lockInEligibleDays } from './gamesCount'
 import { resolveDailySportSeasonStart, resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
 import { ensureDailySportSeasonStart } from '@/lib/season-week/deriveDailySportSeasonStart'
 import { warnDailyBestBallWaitingForSchedule } from '@/lib/bestball/dailyScheduleStatus'
@@ -797,7 +797,16 @@ export async function scoreRosterStartersDaily(
     const rosterRow = args.preLeague && heldFromSeasonStart(p) ? { addedAt: null, droppedAt: p.droppedAt } : p
     const onRoster = daysOnRoster(rosterRow, days, lockStartOnFor(lockStarts, p))
     const slotOn = (day: Date) => dailySlotFor(dailyLineups, args.rosterId, p.playerId, day) ?? weekSlotType(p, weekLineups)
-    const startedDays = onRoster.filter((d) => isScoringStarterSlot(slotOn(d)))
+    let startedDays = onRoster.filter((d) => isScoringStarterSlot(slotOn(d)))
+    if (gamesCount?.setting.mode === 'lock_in') {
+      // One game per starting spot: a starter swapped out before he was locked in counts for nothing.
+      const startedKeys = new Set(startedDays.map((d) => dayKey(d)))
+      startedDays = lockInEligibleDays({
+        days,
+        started: (d) => startedKeys.has(dayKey(d)),
+        lockedGameId: gamesCount.choices.get(p.playerId)?.lockedGameId,
+      })
+    }
     const benchDays = args.includeBench || args.collectPlayerPoints
       ? onRoster.filter((d) => {
           const slot = slotOn(d)

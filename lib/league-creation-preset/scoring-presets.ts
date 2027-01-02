@@ -141,6 +141,13 @@ function ncaafPreset(
   }
 }
 
+/** What the record mode of a category preset means, in one line: the end of its hint on the create screen. */
+const CATEGORY_RECORD_HINT: Record<'each' | 'most' | 'roto', string> = {
+  each: 'Every category you win counts as a win.',
+  most: 'Win the most categories to win the week.',
+  roto: 'Teams are ranked in each category all season. No weekly matchups or playoffs.',
+}
+
 const RULES: PresetRule[] = [
   ncaafPreset('ncaaf_standard', 'College Standard', 'No PPR for college football.', { ppr: 'standard' }),
   ncaafPreset('ncaaf_standard_college', 'College Standard', 'No PPR for college football.', { ppr: 'standard' }),
@@ -280,7 +287,7 @@ const RULES: PresetRule[] = [
   ...(['mlb_5x5', 'mlb_6x6'] as const).flatMap(preset => (['each', 'most', 'roto'] as const).map(recordMode => ({
     id: `${preset}_${recordMode}`,
     label: `${preset === 'mlb_5x5' ? '5×5' : '6×6'} ${recordMode === 'roto' ? 'Rotisserie' : `H2H (${recordMode === 'each' ? 'each category' : 'most categories'})`}`,
-    hint: 'Weekly lineups. AVG uses total hits / at bats; ERA and WHIP use total pitching outs. 6×6 adds total bases and holds.',
+    hint: `${preset === 'mlb_5x5' ? 'Hitters: R, HR, RBI, SB, AVG. Pitchers: W, SV, K, ERA, WHIP.' : 'Hitters: R, HR, RBI, SB, AVG, TB. Pitchers: W, SV, K, ERA, WHIP, HLD.'} ${CATEGORY_RECORD_HINT[recordMode]}`,
     matches: (ctx: PresetCtx) => ctx.sport === 'MLB' && !ctx.idpSelected && ['redraft', 'dynasty', 'keeper'].includes(ctx.leagueType),
     build: () => ({ scoring: 'default', isSuperflex: false, scoringSettings: {
       preset, source: 'af', scoringMode: recordMode === 'roto' ? 'roto' : 'h2h_category', categoryPresetId: preset, categoryRecordMode: recordMode,
@@ -290,8 +297,8 @@ const RULES: PresetRule[] = [
   // modes as MLB. Read from the NHL engine's own weekly stats, so no new ingestion.
   ...(['each', 'most', 'roto'] as const).map(recordMode => ({
     id: `nhl_cats_${recordMode}`,
-    label: recordMode === 'roto' ? 'Categories — Rotisserie' : `Categories H2H (${recordMode === 'each' ? 'each category' : 'most categories'})`,
-    hint: 'Weekly lineups. G, A, +/-, PIM, PPP, SOG, HIT, BLK; goalies W, GAA, SV%, SO. GAA and SV% use team totals.',
+    label: recordMode === 'roto' ? 'Rotisserie' : `Categories H2H (${recordMode === 'each' ? 'each category' : 'most categories'})`,
+    hint: `Skaters: G, A, +/-, PIM, PPP, SOG, HIT, BLK. Goalies: W, GAA, SV%, SO. ${CATEGORY_RECORD_HINT[recordMode]}`,
     matches: (ctx: PresetCtx) => ctx.sport === 'NHL' && !ctx.idpSelected && ['redraft', 'dynasty', 'keeper'].includes(ctx.leagueType),
     build: () => ({ scoring: 'default', isSuperflex: false, scoringSettings: {
       preset: `nhl_cats_${recordMode}`, source: 'af', scoringMode: recordMode === 'roto' ? 'roto' : 'h2h_category', categoryPresetId: 'nhl_standard', categoryRecordMode: recordMode,

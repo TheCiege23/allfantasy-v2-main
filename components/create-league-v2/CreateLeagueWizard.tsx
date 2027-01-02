@@ -103,6 +103,8 @@ import { LEAGUE_TYPE_MEDIA, SPORT_MEDIA } from '@/lib/create-league-v2/theme'
 import { getClientLeagueCreateOptionsCatalog } from '@/lib/create-league-v2/options-catalog-client'
 import { timezoneLabel, timezoneOptions } from '@/lib/create-league-v2/device-timezone'
 import { CheckBox, HelpTip } from '@/components/create-league-v2/WizardControls'
+import { LineupModePicker, ScoringKindPicker, lineupModeLabel } from '@/components/create-league-v2/ScoringAndLineupOptions'
+import { lineupChoiceForWizard, scoringKindOf, scoringKindsOf } from '@/lib/create-league-v2/scoringAndLineups'
 import { SelectionCheck } from '@/components/ui/selection-check'
 import { TE_PREMIUM_MAX_POINTS, TE_PREMIUM_POINT_OPTIONS, normalizeTePremiumPoints, sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
 import { DEFAULT_STARTUP_CAP_BY_SPORT } from '@/lib/salary-cap/constants'
@@ -414,6 +416,8 @@ export function nextStateForSport(state: CreateLeagueV2State, sport: SupportedSp
     // choice that changes nothing.
     soccerPipeline: sport === 'SOCCER' ? (state.soccerPipeline ?? 'euro') : null,
     scoringPresetId,
+    // Like the scoring: a pick made for another sport or format does not follow, the new one starts on its own default.
+    lineupMode: null,
     teamCount: getTeamCountOptions(sport, leagueType, state.soccerPipeline).includes(state.teamCount)
       ? state.teamCount : getDefaultTeamCount(sport, leagueType, state.soccerPipeline),
     ...(leagueType === 'survivor' ? { survivorTribeCount: chooseSurvivorTribeCount(
@@ -460,6 +464,7 @@ export function nextStateForLeagueType(state: CreateLeagueV2State, leagueType: L
     // Picking a format tile leaves King of the Hill; its own tile puts the crown back (below).
     kingOfTheHill: null,
     scoringPresetId,
+    lineupMode: null,
     draftType,
     // Zombie and Survivor Guilly open on their own default size rather than keeping the last
     // format's: both seasons are designed around it (a 22-team Survivor Guilly is the default rules).
@@ -2095,18 +2100,37 @@ export function DraftStep({
   const dynasty = leagueType === 'dynasty'
   const copy = DYNASTY_CREATION_OPTIONS_COPY[dynastyFormatLang(language)]
   const selectedScoring = scoringPresets.find((preset) => preset.id === state.scoringPresetId)
+  // Basketball, baseball and hockey: points, categories or roto first, then only that kind's presets.
+  const scoringKinds = scoringKindsOf(scoringPresets)
+  const scoringKind = scoringKindOf(selectedScoring?.id ?? scoringPresets[0]?.id)
+  const presetsOfKind = scoringKinds.length > 1 ? scoringPresets.filter((preset) => scoringKindOf(preset.id) === scoringKind) : scoringPresets
+  const lineups = lineupChoiceForWizard(state)
   const scoringSummary = [
     selectedScoring ? scoringPresetLabel(t, selectedScoring) : null,
     sportOffersTePremium(state.sport) && state.tePremium && state.tePremiumPoints != null
       ? `TEP +${state.tePremiumPoints}`
       : null,
+    lineups ? `${t('lineupMode.title')}: ${lineupModeLabel(t, lineups.mode)}` : null,
   ].filter(Boolean).join(' · ')
   const reversalPicker = isThirdRoundReversalAvailable(state.draftType)
     ? <ReversalRoundPicker state={state} onChange={onChange} />
     : null
   const scoringOptions = (
     <>
+        {scoringKinds.length > 1 ? (
+          <ScoringKindPicker
+            kinds={scoringKinds}
+            value={scoringKind}
+            onChange={(kind) => {
+              const first = scoringPresets.find((preset) => scoringKindOf(preset.id) === kind)
+              if (first) onChange({ scoringPresetId: first.id })
+            }}
+            t={t}
+          />
+        ) : null}
         <div className="grid gap-4 md:max-w-sm">
+          {/* One preset of this kind (basketball and hockey roto): nothing to pick, the line below says what it is. */}
+          {presetsOfKind.length > 1 || scoringKinds.length < 2 ? (
           <label className="space-y-2">
             <span className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">
               {t('createLeague.g30.scoring.label')}
@@ -2119,7 +2143,7 @@ export function DraftStep({
               aria-invalid={Boolean(fieldErrors?.scoringPreset) || undefined}
               data-testid="g30-scoring-preset"
             >
-              {scoringPresets.map((preset) => (
+              {presetsOfKind.map((preset) => (
                 <option key={preset.id} value={preset.id}>
                   {scoringPresetLabel(t, preset)}
                 </option>
@@ -2127,6 +2151,12 @@ export function DraftStep({
             </select>
             <FieldError message={fieldErrors?.scoringPreset} />
           </label>
+          ) : (
+            <div>
+              <p className="text-sm font-bold" data-testid="g30-scoring-preset-only">{presetsOfKind[0] ? scoringPresetLabel(t, presetsOfKind[0]) : null}</p>
+              <FieldError message={fieldErrors?.scoringPreset} />
+            </div>
+          )}
           {/* What makes the chosen preset different from the others, in one line. */}
           {(() => {
             const chosen = scoringPresets.find((preset) => preset.id === state.scoringPresetId)
@@ -2145,6 +2175,8 @@ export function DraftStep({
             size="md"
           />
         </div>
+
+        {lineups ? <LineupModePicker choice={lineups} onChange={(mode) => onChange({ lineupMode: mode })} t={t} /> : null}
 
         <DynastySportPresetPicker state={state} onChange={onChange} />
 
@@ -2589,6 +2621,12 @@ export function ReviewCreateStep({
 }) {
   const { t } = useLanguage()
   const edit = (step: WizardStep) => (onEditStep ? () => onEditStep(step) : undefined)
+  // The sports with a lineup choice say here how they are scored and how lineups work; both are set on the draft step.
+  const lineups = lineupChoiceForWizard(state)
+  const dailySportScoring = lineups
+    ? getScoringPresetOptionsForSelection({ leagueType: getEffectiveLeagueType(state) ?? 'redraft', sport: state.sport, idpSelected: false })
+        .find((preset) => preset.id === state.scoringPresetId)
+    : undefined
 
   return (
     <section className="space-y-5" data-testid="g30-review-step">
@@ -2610,6 +2648,8 @@ export function ReviewCreateStep({
           <FaabBudgetReviewTile state={state} onEdit={edit('basics')} />
           <PositionLimitsReviewTile state={state} onEdit={edit('basics')} />
           <SummaryTile label={t('createLeague.summary.draft')} value={draftWhenLabel(t, state)} onEdit={edit('draft')} testId="g30-review-edit-draft" />
+          {dailySportScoring ? <SummaryTile label={t('createLeague.summary.scoring')} value={scoringPresetLabel(t, dailySportScoring)} onEdit={edit('draft')} testId="g30-review-edit-scoring" /> : null}
+          {lineups ? <SummaryTile label={t('lineupMode.title')} value={lineupModeLabel(t, lineups.mode)} onEdit={edit('draft')} testId="g30-review-edit-lineups" /> : null}
           <DynastyReviewTiles state={state} />
         </div>
       </div>
@@ -2693,6 +2733,7 @@ export function LeaguePreviewCard({
     idpSelected: state.idpSelected,
     kothSelected: isKingOfTheHillSelected(state),
   }).find((option) => option.id === state.scoringPresetId)
+  const lineups = lineupChoiceForWizard(state)
 
   return (
     <section
@@ -2729,6 +2770,7 @@ export function LeaguePreviewCard({
           <PreviewRow label={t('createLeague.summary.draft')} value={draftWhenLabel(t, state)} />
           <PreviewRow label={t('createLeague.g30.timezone.label')} value={timezoneLabel(state.timezone)} />
           <PreviewRow label={t('createLeague.summary.scoring')} value={scoring ? scoringPresetLabel(t, scoring) : t('createLeague.g30.empty')} />
+          {lineups ? <PreviewRow label={t('lineupMode.title')} value={lineupModeLabel(t, lineups.mode)} /> : null}
           <PreviewRow label={t('createLeague.g30.preview.language')} value={language.toUpperCase()} />
           <PreviewRow label={t('createLeague.g30.preview.advanced')} value={enabledPremiumCount > 0 ? String(enabledPremiumCount) : t('createLeague.g30.preview.advancedNone')} />
         </div>

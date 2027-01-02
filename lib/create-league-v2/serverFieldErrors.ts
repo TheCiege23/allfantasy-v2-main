@@ -24,6 +24,7 @@ const WIZARD_KEY_FOR_PATH: Readonly<Record<string, string>> = {
   'conceptSetup.draftTime': 'draftTime',
   'conceptSetup.draftTimezone': 'timezone',
   'conceptSetup.tePremiumPoints': 'tePremium',
+  'conceptSetup.lineupMode': 'scoringPreset',
   'conceptSetup.faabBudget': 'faabBudget',
   'conceptSetup.positionLimits': 'positionLimits',
 }

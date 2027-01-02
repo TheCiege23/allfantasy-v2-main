@@ -7,9 +7,11 @@
  *   - `all`      every game (the DEFAULT, and exactly the behaviour before this setting existed);
  *   - `best_n`   N games (N = 2 or 3). The manager may pick which N; any slot he leaves unpicked is
  *                filled by his best remaining game, so a manager who never picks gets his best N;
- *   - `lock_in`  one game. After a game finishes, and before his next game starts, the manager may lock
- *                that game's score in; his later games that week then do not count. A manager who never
- *                locks in gets the player's LAST game of the week.
+ *   - `lock_in`  one game per starting spot. After a game finishes, and before his next game starts, the
+ *                manager may lock that game's score in; his later games that week then do not count. A
+ *                manager who never locks in gets the player's LAST game of the week. A starter swapped out
+ *                before he was locked in counts for nothing (`lockInEligibleDays`). Chosen under the
+ *                commissioner's "Lineups" setting, never here alone (lib/redraft/lineupModeSwitch.ts).
  *
  * Stored in `League.settings.sportConfig` as `gamesCountMode` and `gamesCountBestN`, the same blob the
  * league settings modal saves, and read ONLY through `readGamesCountSetting`. Anything that is not a
@@ -146,6 +148,29 @@ export function lastGame<T extends Pick<WeekGame, 'gameId' | 'day' | 'startTime'
   let last: T | null = null
   for (const g of games) if (!last || compareGamesChronologically(g, last) > 0) last = g
   return last
+}
+
+/**
+ * LOCK-IN IS ONE GAME PER STARTING SPOT, NOT ONE PER PLAYER. A daily lineup can put several players through the
+ * same spot in a week; counting a game for each would give that spot three games. So, until he is locked in, a
+ * player's games count only on the days of his unbroken run as a starter that reaches the week's LAST day:
+ *   - swapped out and never put back: no days, nothing counts — the spot belongs to whoever replaced him;
+ *   - swapped out and put back: only the days since he came back. Without this a manager could start three
+ *     players on three nights, see all three scores, and put the best one back on Sunday.
+ * Once a game is locked in he cannot be moved (lib/redraft/lineupLock.ts), so every day he started stands.
+ *
+ * `days` is the whole week in order. A day still to come holds the slot he has now (every save writes through the
+ * week's last day), so mid-week the same answer means "the games he could still lock in, or be left with".
+ */
+export function lockInEligibleDays<T>(args: {
+  days: readonly T[]
+  started: (day: T) => boolean
+  lockedGameId: string | null | undefined
+}): T[] {
+  if (args.lockedGameId) return args.days.filter(args.started)
+  let from = args.days.length
+  while (from > 0 && args.started(args.days[from - 1]!)) from -= 1
+  return args.days.slice(from)
 }
 
 type CountedGames = { countedGameIds: string[]; points: number }

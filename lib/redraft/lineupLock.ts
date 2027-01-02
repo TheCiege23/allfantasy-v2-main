@@ -20,6 +20,9 @@
  *                                   Eastern day and is movable again the next day. Honoured only
  *                                   with `sportConfig.dailyLineupsEnabled === true`; see
  *                                   `readLineupLockSettings` and docs/DAILY_LINEUPS_DESIGN.md.
+ * A LOCK-IN league (lib/redraft/lineupModeSwitch.ts) uses `daily` and adds one lock of its own: a player whose
+ * game his manager locked in stays where he is until the week ends, because that game fills his spot
+ * (`loadLockedInPlayers`). He cannot be benched, dropped or traded away from it.
  * Emergency commissioner unlocks (postponements/data errors) always win.
  */
 import type { PrismaClient } from '@prisma/client'
@@ -34,6 +37,7 @@ import { cfbdScheduleTeamKeys } from '@/lib/sports-data/collegeTeamNames'
 // The pure cache reader, NOT riSeasonSchedule.ts: that module imports the server-only RI client, and
 // this file is in client bundles (teamDefenseIdentity -> the league Team tab).
 import { readRiScheduleWindow } from '@/lib/sports-data/riScheduleCache'
+import { readGamesCountSetting } from './gamesCount'
 
 /** `RedraftSeason.sport` stores the config key `NCAAFB`; every other layer says `NCAAF`. */
 function isNcaafLockSport(sport: string): boolean {
@@ -697,10 +701,27 @@ async function loadLockContext(
   }
 }
 
+/**
+ * `rosterId|playerId` for every player locked in this week, or an empty set outside a Lock-In league — without
+ * a query, so no other league touches the table. Read through the client the caller passed (this file is in
+ * client bundles and must not import one).
+ */
+async function loadLockedInPlayers(
+  prisma: PrismaClient,
+  args: { sport: string; season: number; week: number; leagueSettings: unknown; rosterIds: readonly string[] },
+): Promise<ReadonlySet<string>> {
+  if (args.rosterIds.length === 0 || readGamesCountSetting(args.leagueSettings, args.sport).mode !== 'lock_in') return new Set()
+  const rows = await prisma.redraftGamesCountChoice.findMany({
+    where: { rosterId: { in: [...args.rosterIds] }, season: args.season, week: args.week, lockedGameId: { not: null } },
+    select: { rosterId: true, playerId: true },
+  })
+  return new Set(rows.map((r) => `${r.rosterId}|${r.playerId}`))
+}
+
 function stampLineupLock<T extends LockablePlayer>(
   player: T,
   ctx: LockContext,
-  scope: { week: number; rosterId: string; now: Date },
+  scope: { week: number; rosterId: string; now: Date; lockedIn: ReadonlySet<string> },
 ): T {
   const emergencyUnlocked = ctx.overrides.some(
     (o) =>
@@ -734,7 +755,8 @@ function stampLineupLock<T extends LockablePlayer>(
     manualLocked: ctx.manualLocked,
     emergencyUnlocked,
   })
-  return { ...player, isLocked }
+  const lockedIn = !emergencyUnlocked && scope.lockedIn.has(`${scope.rosterId}|${player.playerId}`)
+  return { ...player, isLocked: isLocked || lockedIn }
 }
 
 /**
@@ -761,7 +783,8 @@ export async function hydrateRedraftLineupLocks<T extends LockablePlayer>(
 ): Promise<{ players: T[]; warnings: string[] }> {
   const now = args.now ?? new Date()
   const ctx = await loadLockContext(prisma, args)
-  const players = args.players.map((p) => stampLineupLock(p, ctx, { week: args.week, rosterId: args.rosterId, now }))
+  const lockedIn = await loadLockedInPlayers(prisma, { ...args, rosterIds: [args.rosterId] })
+  const players = args.players.map((p) => stampLineupLock(p, ctx, { week: args.week, rosterId: args.rosterId, now, lockedIn }))
   return { players, warnings: ctx.kickoffs.warnings }
 }
 
@@ -786,6 +809,7 @@ export async function hydrateRedraftLineupLocksForRosters<T extends LockablePlay
   if (args.players.length === 0) return { players: [], warnings: [] }
   const now = args.now ?? new Date()
   const ctx = await loadLockContext(prisma, args)
-  const players = args.players.map((p) => stampLineupLock(p, ctx, { week: args.week, rosterId: p.rosterId, now }))
+  const lockedIn = await loadLockedInPlayers(prisma, { ...args, rosterIds: [...new Set(args.players.map((p) => p.rosterId))] })
+  const players = args.players.map((p) => stampLineupLock(p, ctx, { week: args.week, rosterId: p.rosterId, now, lockedIn }))
   return { players, warnings: ctx.kickoffs.warnings }
 }

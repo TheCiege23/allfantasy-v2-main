@@ -931,6 +931,11 @@ a.af-pc-news-t:hover {
   gap: 6px;
 }
 
+.af-pc-games-count .af-pc-label,
+.af-pc-games-count .af-pc-basis {
+  font-size: 12px;
+}
+
 .af-pc-games-count-list {
   display: grid;
   gap: 4px;
@@ -943,15 +948,28 @@ a.af-pc-news-t:hover {
 
 .af-pc-games-count-list li {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line, #303344);
+}
+
+/* The day over his line, so a long category line never runs into the next game or the button. */
+.af-pc-games-count-game {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 2px;
+  min-width: 0;
+}
+
+.af-pc-games-count-list li > :not(.af-pc-games-count-game) {
+  flex: none;
 }
 
 .af-pc-games-count-list button,
 .af-pc-games-count-actions button {
-  min-height: 32px;
-  padding: 4px 10px;
+  min-height: 44px;
+  padding: 4px 14px;
   border: 1px solid currentColor;
   border-radius: 8px;
   background: transparent;

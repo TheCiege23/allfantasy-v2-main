@@ -204,15 +204,15 @@ describe('daily-lineup league: the rule applies across the days he STARTED', () 
     expect(r.points).toBe(round((await pts(30)) + (await pts(14, 'SG'))))
   })
 
-  it('lock-in with no lock takes the last STARTED game', async () => {
+  it('lock-in: a starter benched before he was locked in counts for nothing — his spot is his replacement\'s', async () => {
     arrange({ sportConfig: { ...DAILY, gamesCountMode: 'lock_in' } })
     db.redraftDailyLineup.findMany.mockResolvedValue([
       { rosterId: 'r1', playerId: 'a', scoringDay: day('2026-10-20'), slotType: 'PG' },
       { rosterId: 'r1', playerId: 'a', scoringDay: day('2026-10-23'), slotType: 'BN' },
     ])
     const r = await score()
-    // a's last STARTED game is g2 (the 22nd); his later game on the 24th fell on a bench day.
-    expect(r.points).toBe(round((await pts(30)) + (await pts(4, 'SG'))))
+    // a was benched on the 23rd with no game locked in. Counting his game of the 22nd as well would give one spot two games.
+    expect(r.points).toBe(round(await pts(4, 'SG')))
   })
 
   it('all games in a daily league still never reads the new tables', async () => {

@@ -203,6 +203,21 @@ describe('lock-in', () => {
     expect(db.redraftGamesCountChoice.upsert).not.toHaveBeenCalled()
   })
 
+  it('🛑 only a game the lock would accept is offered: not an earlier one, not once his next game starts, not twice', async () => {
+    const offered = async (now = NOW) => {
+      const s = await getGamesCountState({ leagueId: 'L1', userId: 'u1', playerIds: ['p1'], now })
+      return s.ok ? s.games.filter((g) => g.lockable).map((g) => g.gameId) : s
+    }
+    arrange(LOCK)
+    // g1 is over too, but he has played since: locking it now would be hindsight, and the lock refuses it.
+    expect(await offered()).toEqual(['g2'])
+    expect(await offered(new Date('2026-10-24T23:45:00.000Z'))).toEqual([])
+    arrange(LOCK, { choice: { pickedGameIds: [], lockedGameId: 'g1' } })
+    expect(await offered()).toEqual([])
+    arrange(BEST2)
+    expect(await offered()).toEqual([])
+  })
+
   it('locks a finished game before his next one starts', async () => {
     arrange(LOCK)
     const r = await act({ action: 'lock', gameId: 'g2' })
@@ -215,13 +230,27 @@ describe('lock-in', () => {
     expect(await act({ action: 'lock', gameId: 'g2' })).toMatchObject({ status: 409, code: 'already_locked' })
   })
 
-  it('daily-lineup league: a game on a day he was benched cannot be locked', async () => {
+  it('daily-lineup league: once he is benched nothing can be locked in, and the refusal says why', async () => {
     arrange({ sportConfig: { lineupLockType: 'daily', dailyLineupsEnabled: true, gamesCountMode: 'lock_in' } })
     db.redraftDailyLineup.findMany.mockResolvedValue([
       { rosterId: 'r1', playerId: 'p1', scoringDay: day('2026-10-20'), slotType: 'PG' },
       { rosterId: 'r1', playerId: 'p1', scoringDay: day('2026-10-22'), slotType: 'BN' },
     ])
-    expect(await act({ action: 'lock', gameId: 'g2' })).toMatchObject({ status: 400, code: 'game_not_eligible' })
+    for (const gameId of ['g1', 'g2']) {
+      expect(await act({ action: 'lock', gameId })).toMatchObject({ status: 409, code: 'not_started', error: expect.stringContaining('not in your starting lineup now') })
+    }
+    expect(db.redraftGamesCountChoice.upsert).not.toHaveBeenCalled()
+  })
+
+  it('daily-lineup league: back in the lineup, only the games since he came back can be locked', async () => {
+    arrange({ sportConfig: { lineupLockType: 'daily', dailyLineupsEnabled: true, gamesCountMode: 'lock_in' } })
+    db.redraftDailyLineup.findMany.mockResolvedValue([
+      { rosterId: 'r1', playerId: 'p1', scoringDay: day('2026-10-20'), slotType: 'PG' },
+      { rosterId: 'r1', playerId: 'p1', scoringDay: day('2026-10-21'), slotType: 'BN' },
+      { rosterId: 'r1', playerId: 'p1', scoringDay: day('2026-10-22'), slotType: 'PG' },
+    ])
+    expect(await act({ action: 'lock', gameId: 'g1' })).toMatchObject({ status: 400, code: 'game_not_eligible' })
+    expect(await act({ action: 'lock', gameId: 'g2' })).toMatchObject({ ok: true, countedGameIds: ['g2'] })
   })
 })
 
