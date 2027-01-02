@@ -34,7 +34,7 @@ import { guillotineHealthAlerts } from '@/lib/guillotine/guillotineHealthSignals
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
 import { commissionerOperationsMessages } from '@/lib/core-app/messages/commissionerOperations'
 import { commissionerSnapshotMessages } from '@/lib/core-app/messages/commissionerSnapshot'
-import { commissionerWords, COMMISSIONER_WORD_KEYS } from '@/lib/core-app/messages/commissionerWords'
+import { commissionerWords, COMMISSIONER_WORD_KEYS } from '@/lib/core-app/commissionerWords'
 import { sleeperBoard } from '@/lib/rookie-order/sleeperBoard'
 
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
@@ -413,6 +413,7 @@ describe('the words files', () => {
   it('both catalogs are complete', () => {
     expect(missingMessages(commissionerSnapshotMessages, 'es')).toEqual([])
     expect(missingMessages(commissionerOperationsMessages, 'es')).toEqual([])
+    expect(COMMISSIONER_WORD_KEYS.filter((key) => !commissionerWords('es', key).trim())).toEqual([])
   })
 
   it('every literal those screens look up has a translation', () => {
