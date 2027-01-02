@@ -132,7 +132,12 @@ describe(`no stylesheet declares text below ${FLOOR_PX}px`, () => {
 })
 
 /** Tracked .ts/.tsx under the roots that render UI. */
-const SOURCES = execFileSync('git', ['ls-files', '*.ts', '*.tsx'], { cwd: process.cwd(), encoding: 'utf8' })
+const SOURCES = execFileSync('git', ['ls-files', '*.ts', '*.tsx'], {
+  cwd: process.cwd(),
+  encoding: 'utf8',
+  // The tracked TypeScript paths alone now exceed Node's default 1 MiB.
+  maxBuffer: 8 * 1024 * 1024,
+})
   .split('\n')
   .map((l) => l.trim())
   .filter((f) => f.startsWith('components/') || f.startsWith('app/') || f.startsWith('lib/'))
