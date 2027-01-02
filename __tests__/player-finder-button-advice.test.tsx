@@ -123,6 +123,22 @@ const only = (d: PlayerDetail, pro = true): Card => {
 
 const LINEUP = 'Set lineup in Sleeper'
 
+/** The same league in the laptop table: what its last column offers, and the line under its name. */
+type Row = { action: string; filled: boolean; say: string | null; tone: string | null; chip: string | null }
+const tableOf = (c: HTMLElement): Row[] =>
+  [...c.querySelectorAll('.af-pf-table tbody tr')].map((tr) => ({
+    action: tr.querySelector('.af-pf-table-action')!.textContent ?? '',
+    filled: Boolean(tr.querySelector('.af-pf-table-action .af-btn')),
+    say: tr.querySelector('.af-pf-row-say')?.textContent ?? null,
+    tone: tr.getAttribute('data-tone'),
+    chip: tr.querySelector('.af-pf-slot')!.getAttribute('data-tone'),
+  }))
+const onlyRow = (d: PlayerDetail, pro = true, extra: Partial<React.ComponentProps<typeof PlayerFinder>> = {}): Row => {
+  const [row] = tableOf(show(d, pro, extra))
+  cleanup()
+  return row!
+}
+
 afterEach(() => {
   cleanup()
   lang.language = 'en'
@@ -263,6 +279,12 @@ describe.each(SPORTS)('%s: the button says what the advice says', (sport) => {
             const verb = !card.filled ? 'nothing' : card.button!.startsWith('Start ') ? 'start' : card.button!.startsWith('Bench ') ? 'sit' : card.button
             const where = `${sport} ${JSON.stringify({ status, team, live, league })} -> ${JSON.stringify(card)}`
             expect(verb, where).toBe(call === 'sit' || call === 'start' ? call : 'nothing')
+            // The laptop table: the same button for the same change, and never a settled word over one.
+            const [row] = tableOf(c)
+            if (card.filled) {
+              expect(row, where).toEqual({ action: card.button, filled: true, say: card.say, tone: 'bad', chip: 'bad' })
+              expect(c.textContent, where).not.toMatch(/Nothing to do|He is in your lineup in all/)
+            } else expect(row!.filled, where).toBe(false)
             // The moves box and the table must not send him into a lineup the card keeps him out of.
             if (verb !== 'start' && league.place === 'BENCH') expect(c.textContent, where).not.toMatch(/Swap (Weaker|Stronger) out for Example/)
             compared += 1
@@ -443,5 +465,80 @@ describe.each(SPORTS)('%s: his numbers, when he scores none', (sport) => {
     expect(card({ place: 'STARTER', idle: 'week', bench: [{ name: 'Tank Bigsby', delta: 12 }] })).toMatch(/No juega esta semana.*Tank Bigsby proyecta/)
     expect(card({ place: 'STARTER', locked: 'week', bench: [] })).not.toMatch(/locked|started/i)
     expect(cardsOf(show(detail(sport, [], { status: 'Doubtful' }), true, { freeAgentBids: FREE as never }))[0]!.say).toBe('Es muy dudoso, así que probablemente no juegue.')
+  })
+})
+
+/*
+ * The laptop's screen, 2027-01-01. Its league table worked out its own word, and had none for a starter who should
+ * come out: a man ruled out in your lineup read "Nothing to do" in green, in every sport, while the phone said to
+ * bench him. So did the two boxes beside it.
+ */
+describe.each(SPORTS)('%s: the laptop table says what the phone card says', (sport) => {
+  const bench = [{ name: 'Tank Bigsby', delta: -4 }]
+
+  it('🛑 ruled out in your lineup: take him out, in red, in all leagues and in one', () => {
+    const out = detail(sport, [{ place: 'STARTER', bench }], { status: 'Out' })
+    const want = { action: 'Bench Example in Sleeper', filled: true, say: 'Take him out and start Tank Bigsby.', tone: 'bad', chip: 'bad' }
+    expect(onlyRow(out)).toEqual(want)
+    expect(onlyRow(out, true, { selectedLeagueId: 'L0' })).toEqual(want)
+  })
+
+  it('🛑 the verdict and the moves box do not call that lineup right', () => {
+    const c = show(detail(sport, [{ place: 'STARTER', bench }, { place: 'STARTER', bench: [] }], { status: 'Out' }))
+    expect(c.querySelector('.af-pf-verdict-headline')!.textContent).toBe('Your lineup needs a change in 2 of 2 leagues.')
+    // Its list of leagues wears the same color as the table, not green for every starter.
+    expect([...c.querySelectorAll('.af-pf-verdict-row')].map((r) => r.getAttribute('data-need'))).toEqual(['change', 'change'])
+    expect(c.querySelector('.af-pf-moves')).toBeNull()
+    expect(c.textContent).not.toMatch(/Nothing to do/)
+    cleanup()
+    const one = show(detail(sport, [{ place: 'STARTER', bench }], { status: 'Out' }), true, { selectedLeagueId: 'L0' })
+    expect(one.querySelector('.af-pf-verdict-headline')!.textContent).toBe('Take him out and start Tank Bigsby.')
+  })
+
+  it('healthy and right where he is: still "Nothing to do", in green, with no extra line', () => {
+    const c = show(detail(sport, [{ place: 'STARTER', bench }]))
+    expect(tableOf(c)[0]).toEqual({ action: 'Nothing to do', filled: false, say: null, tone: 'good', chip: 'good' })
+    expect(c.querySelector('.af-pf-moves')!.textContent).toContain('Nothing to do')
+    expect(c.querySelector('.af-pf-verdict-headline')!.textContent).toBe('He is in your lineup in all 1 league you roster him.')
+  })
+
+  it('questionable: keep him, with somebody ready, in amber', () => {
+    expect(onlyRow(detail(sport, [{ place: 'STARTER', bench }], { status: 'Questionable' }))).toMatchObject({ action: LINEUP, filled: false, say: expect.stringContaining('have Tank Bigsby ready'), tone: 'warn', chip: 'warn' })
+  })
+
+  it('on IR: off it once he can play, left there while he is out', () => {
+    expect(onlyRow(detail(sport, [{ place: 'IR SLOT' }]))).toMatchObject({ action: 'Move Example off IR in Sleeper', filled: true, tone: 'warn' })
+    expect(onlyRow(detail(sport, [{ place: 'IR SLOT' }], { status: 'Out' }))).toMatchObject({ action: 'On IR — no report says otherwise', filled: false, say: null })
+  })
+
+  it('without AF Pro: he has to come out, and not a word on who for', () => {
+    const c = show(detail(sport, [{ place: 'STARTER', bench }], { status: 'Out' }), false)
+    expect(tableOf(c)[0]).toMatchObject({ action: 'Bench Example in Sleeper', filled: true, say: 'Take him out of your lineup.' })
+    expect(c.querySelector('.af-pf-table')!.textContent).not.toMatch(/Bigsby/)
+  })
+})
+
+describe('the laptop table, across leagues', () => {
+  it('the league that needs a change is the first row', () => {
+    const c = show(detail('NBA', [{ place: 'STARTER', bench: [{ name: 'Lower', delta: -3 }] }, { place: 'STARTER', bench: [{ name: 'Higher', delta: 3 }] }]))
+    expect(tableOf(c).map((r) => r.tone)).toEqual(['bad', 'good'])
+    expect(c.querySelector('.af-pf-verdict-headline')!.textContent).toBe('Your lineup needs a change in 1 of 2 leagues.')
+  })
+
+  it('best ball has no lineup to set, and a game that has started locks him', () => {
+    expect(onlyRow(detail('NFL', [{ place: 'STARTER', bestBall: true }], { status: 'Out' }))).toMatchObject({ action: 'Nothing to do', filled: false, say: null })
+    const live = { nextGames: { available: true, data: { kind: 'daily', games: [], gamesThisWeek: 3, live: { startTime: NOW, opponent: 'BOS', home: true } } } } as never
+    expect(onlyRow(detail('NBA', [{ place: 'STARTER' }], live))).toMatchObject({ action: 'Nothing to do', say: 'His game has started, so this spot is locked.' })
+  })
+
+  it('Spanish, and no other manager gets advice about his own lineup', () => {
+    lang.language = 'es'
+    const d = detail('NHL', [{ place: 'STARTER', bench: [{ name: 'Tank Bigsby', delta: -4 }] }, { place: 'STARTER' }], { status: 'Out' })
+    if (d.leagues.available) d.leagues.data[1] = { ...d.leagues.data[1]!, isYours: false }
+    if (d.impact.available) d.impact.data.pop()
+    const c = show(d)
+    expect(tableOf(c)[0]).toMatchObject({ action: 'Mandar a Example a la banca en Sleeper', say: 'Sácalo y alinea a Tank Bigsby.', tone: 'bad' })
+    expect(tableOf(c)[1]).toMatchObject({ say: null, tone: 'other' })
+    expect(c.querySelector('.af-pf-verdict-headline')!.textContent).toBe('Tu alineación necesita un cambio en 1 de 1 liga.')
   })
 })

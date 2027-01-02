@@ -17,6 +17,7 @@ import { finderGuideMessages } from '@/lib/core-app/messages/finderGuide'
 import '@/components/core-app/player-finder/af-finder-guide.css'
 import type { SectionState } from '@/lib/core-app/leagueHome'
 import { lockState } from '@/lib/core-app/lineupLock'
+import { isDatedGamesSport } from '@/lib/core-app/datedSports'
 import { reportedLabel } from '@/lib/core-app/injuryReport'
 import { playerRef } from '@/lib/core-app/playerRef'
 
@@ -44,6 +45,13 @@ import { playerRef } from '@/lib/core-app/playerRef'
  */
 export const FINDER_LIST_PREVIEW = 5
 
+/** The Monday of this week, so a list with no week number still clears its "opened" marks every week. */
+function mondayOf(nowIso: string): string {
+  const d = new Date(nowIso)
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7))
+  return d.toISOString().slice(0, 10)
+}
+
 export function GameDayTriage({ state, nowIso, leagueCount }: { state: SectionState<Triage>; nowIso: string; leagueCount: number }) {
   const { language } = useOptionalLanguage()
   const m = useMessages(playerFinderMessages)
@@ -67,7 +75,7 @@ export function GameDayTriage({ state, nowIso, leagueCount }: { state: SectionSt
   const notRead = state.data.leaguesNotRead ?? 0
   const unsupported = state.data.unsupportedLeagues ?? 0
   const weekLabel = week ? m.triageWeek(week.week) : m.triageThisWeek
-  const weekKey = week ? `${week.season}-${week.week}` : 'current'
+  const weekKey = week ? `${week.season}-${week.week}` : mondayOf(nowIso)
   const ages = splitRosterAges(state.data, nowIso)
 
   return (
@@ -132,6 +140,7 @@ export function GameDayTriage({ state, nowIso, leagueCount }: { state: SectionSt
             const locked = r.kickoff ? lockState(r.kickoff, nowIso).state === 'locked' : false
             const detail = chipDetail(r.status?.label ?? null, r.description)
             const count = r.leagues.length
+            const byDate = isDatedGamesSport(r.player.sport)
             return (
               <li key={`${r.player.sport}:${r.player.sleeperId}`} className="af-pf-triage-row" data-tone={r.status?.tone ?? 'none'} data-nogame={r.noGame ? 'true' : undefined} data-locked={locked ? 'true' : undefined}>
                 <Link href={href} className="af-pf-triage-link">
@@ -172,10 +181,10 @@ export function GameDayTriage({ state, nowIso, leagueCount }: { state: SectionSt
                   </span>
                   <span className="af-pf-triage-lock">
                     {r.kickoff ? (
-                      <LockClock kickoffIso={r.kickoff} nowIso={nowIso} />
+                      <LockClock kickoffIso={r.kickoff} nowIso={nowIso} byDate={byDate} />
                     ) : (
                       <span className="af-chip af-num af-pf-lock" data-lock="nogame">
-                        {r.bye ? m.triageBenchBeforeLock : m.triageNoKickoff}
+                        {r.bye ? m.triageBenchBeforeLock : byDate ? m.triageNoNextGame : m.triageNoKickoff}
                       </span>
                     )}
                   </span>

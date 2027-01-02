@@ -338,15 +338,16 @@ describe('Player Finder — the screen’s own words, in Spanish', () => {
     expect(out).toContain('Todas las plataformas, todas las ligas')
     expect(out).toContain('Puesto y estado tal como están ahora')
     const actions = [...container.querySelectorAll('.af-pf-table-action')].map((a) => a.textContent)
-    expect(actions).toEqual(
-      expect.arrayContaining([
-        'Nada que hacer',
-        'Dónde corregirlo →',
-        'La banca es lo correcto',
-        'Sin decisión: sin valorar',
-        'Intercambiar por Kincaid →',
-      ]),
-    )
+    // Your leagues show the phone card's button (2027-01-01), so the two screens cannot disagree.
+    expect(actions).toEqual([
+      'Alinear a Kincaid en Sleeper',
+      'Abrir liga en ESPN',
+      'La banca es lo correcto',
+      'Ajustar alineación en Sleeper',
+      'Abrir liga en Yahoo',
+      'Intercambiar por Kincaid →',
+      'Intercambiar por Kincaid →',
+    ])
     expect(out).toContain('Jake Ferguson tiene más proyección en ese puesto')
     expect(out).toContain('el proveedor de proyecciones de esta semana no incluye a este jugador')
     expect(out).toContain('lo tiene @tashaR')
@@ -994,9 +995,9 @@ describe('Player Finder — English is unchanged', () => {
       'Offensive snaps · 8 games',
       'Every platform, every league',
       'Slot and status as they stand right now',
-      'Where to fix it →',
+      'Start Kincaid in Sleeper',
       'Bench is right',
-      'No call — unpriced',
+      'Set lineup in Sleeper',
       'Trade for Kincaid →',
       'rostered by @tashaR',
       'rostered by another manager',

@@ -17,7 +17,7 @@ import { messagesFor } from '@/lib/i18n/messages'
  * same ones Game Plan uses — and the bare kickoff clock through `kickoffText`. The provider starts at
  * English on server and client alike, so the first paint still agrees.
  */
-export function LockClock({ kickoffIso, nowIso, big = false }: { kickoffIso: string; nowIso: string; big?: boolean }) {
+export function LockClock({ kickoffIso, nowIso, big = false, byDate = false }: { kickoffIso: string; nowIso: string; big?: boolean; byDate?: boolean }) {
   const { language } = useOptionalLanguage()
   const m = messagesFor(coreTriageMessages, language)
   const [now, setNow] = useState(nowIso)
@@ -29,7 +29,7 @@ export function LockClock({ kickoffIso, nowIso, big = false }: { kickoffIso: str
   const clock = kickoffText(s.clock, language)
   // The row chip stays short once locked — the kickoff is in the tooltip and on the banner; a long chip pushed the table past the card.
   const text = !big && s.state === 'locked' ? m.lockClockLocked : coreUiCopy(s.label, language)
-  const title = s.state === 'locked' ? m.lockClockLockedTitle(clock, s.clock) : m.lockClockLocksTitle(clock, s.clock)
+  const title = s.state === 'locked' ? (byDate ? m.lockClockStartedTitle : m.lockClockLockedTitle)(clock, s.clock) : m.lockClockLocksTitle(clock, s.clock)
   return (
     <span className={big ? 'af-num af-pf-lock-big' : 'af-chip af-num af-pf-lock'} data-lock={s.state} title={title}>
       {text}

@@ -109,7 +109,7 @@ describe('suggestPlayers', () => {
       'Tyler Skinner', // contains only — even though he is yours
     ])
     // The catalog is told which ids anyone rosters, so it reads those first.
-    expect(mockSearchPlayers).toHaveBeenCalledWith('kin', 24, { preferIds: expect.arrayContaining(['10236', '77', '9', '50', '60']) })
+    expect(mockSearchPlayers).toHaveBeenCalledWith('kin', 24, { known: [], preferIds: expect.arrayContaining(['10236', '77', '9', '50', '60']) })
     // How many rosters across AllFantasy hold each: the fixture's Kincaid twice, Suamataia and Skinner once.
     expect(got.map((s) => s.rostered)).toEqual([2, 1, 0, 0, 1])
   })

@@ -5449,3 +5449,42 @@
     padding-bottom: calc(16px + var(--af-tabbar-height, calc(56px + env(safe-area-inset-bottom, 0px))));
   }
 }
+
+/* ── A league row's advice, on the table laptops and tablets see (2027-01-01) ── */
+.af-core .af-pf-row-say {
+  margin: 6px 0 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: normal;
+}
+/* The phone card's button. Its words wrap: the column is narrow, and "Bench Antetokounmpo in Sleeper" is not. */
+.af-core .af-pf-table-action .af-pf-row-go {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+}
+.af-core .af-pf-table-action .af-pf-link[data-kind] {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+/* Red on a red chip on a red row fell to 4.1:1. The row carries the tint; the chip keeps its border. */
+.af-core .af-pf-table tr[data-tone='bad'] .af-pf-slot[data-tone='bad'] {
+  background: transparent;
+}
+/* The verdict's list: a starter who should come out was green, and a man rightly on the bench was red. */
+.af-core .af-pf-verdict-row[data-need='settled'][data-starting='false'] .af-pf-verdict-slot {
+  color: var(--text2);
+}
+.af-core .af-pf-verdict-row[data-need='check'] .af-pf-verdict-slot {
+  color: var(--warn);
+}
+.af-core .af-pf-verdict-row[data-need='change'] .af-pf-verdict-slot {
+  color: var(--bad);
+}

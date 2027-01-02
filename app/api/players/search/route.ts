@@ -7,6 +7,9 @@ import { asHeadshotUrl } from '@/lib/core-app/playerIdentityCompose';
 import { withoutDetectablyWrongHeadshots } from '@/lib/player-assets/playerImageStore';
 import { sideOfBall } from '@/lib/player-match/verifiedNameMatch';
 import { normalizePlayerName } from '@/lib/team-abbrev';
+import { samePersonInAnotherFeed } from '@/lib/landing/rankGuestSuggestions';
+import { findKnownPlayers } from '@/lib/player-search/knownPlayers';
+import { knownPlaceOf, knownPlayersWhere } from '@/lib/player-search/matchKnownPlayers';
 
 const querySchema = z.object({
   q: z.string().min(2),
@@ -49,7 +52,14 @@ export async function GET(req: Request) {
   const { q, limit, sport } = parsed.data;
   const sportUpper = sport?.toUpperCase();
 
-  const found = await (prisma as any).sportsPlayer.findMany({
+  // The sport's best players with a name like this, by id. The read below is alphabetical and stops early, so on
+  // its own "curry" never reached Stephen Curry (2027-01-01).
+  const known = findKnownPlayers(q, sportUpper ?? null, limit).then(async (players) => ({
+    players,
+    rows: players.length ? ((await (prisma as any).sportsPlayer.findMany({ where: knownPlayersWhere(players), select: SEARCH_SELECT })) as SearchRow[]) : [],
+  })).catch(() => ({ players: [], rows: [] as SearchRow[] }));
+
+  const byName = (prisma as any).sportsPlayer.findMany({
     where: {
       ...(sportUpper ? { sport: sportUpper } : {}),
       // NFL pages use Sleeper ids. Other sports use source-qualified external ids.
@@ -63,26 +73,28 @@ export async function GET(req: Request) {
         { position: { contains: q, mode: 'insensitive' } },
       ],
     },
-    // `externalId` is what the Player Finder's links are keyed on (sport-qualified,
-    // see lib/core-app/playerRef.ts); additive, every earlier caller ignores it.
-    select: { id: true, externalId: true, source: true, name: true, sport: true, position: true, team: true, imageUrl: true, sleeperId: true, age: true, number: true, college: true },
+    select: SEARCH_SELECT,
     // Over-fetch: one person is stored once PER PROVIDER (Sleeper, Rolling Insights,
     // TheSportsDB…), so `limit` rows can be as few as limit/3 people. See collapse below.
     take: Math.min(limit * PROVIDER_ROWS_PER_PERSON, 200),
     orderBy: [{ name: 'asc' }, { id: 'asc' }],
-  });
+  }) as Promise<SearchRow[]>;
+  const [stars, named] = await Promise.all([known, byName]);
+  const starIds = new Set(stars.rows.map((r) => r.id));
+  const found = [...stars.rows, ...named.filter((r) => !starIds.has(r.id))];
   // `asHeadshotUrl` checks only the shape; the image cron's unvetted copies in this column can be
   // another person's photo, and those are served as no image.
-  const players: SearchRow[] = await withoutDetectablyWrongHeadshots(found as SearchRow[]);
+  const players: SearchRow[] = await withoutDetectablyWrongHeadshots(found);
 
-  const withSlug = collapseSamePerson(
+  const people = collapseSamePerson(
     players.map((p: SearchRow) => ({
       ...p,
       // 959 NFL rows carry a bare filename, not a URL; a `src` of that 404s
       // against the current route. Null is the honest value for those.
       imageUrl: asHeadshotUrl(p.imageUrl),
     }))
-  )
+  );
+  const withSlug = starsFirst(people, (p) => knownPlaceOf(stars.players, p))
     .map((p) => ({ ...p, slug: playerSlug(p) }))
     // Belt-and-suspenders: the where-clause already requires sleeperId, but
     // playerSlug also refuses an unknown sport or an unkebabable name — a hit
@@ -94,6 +106,10 @@ export async function GET(req: Request) {
 }
 
 const PROVIDER_ROWS_PER_PERSON = 4;
+
+// `externalId` is what the Player Finder's links are keyed on (sport-qualified,
+// see lib/core-app/playerRef.ts); additive, every earlier caller ignores it.
+const SEARCH_SELECT = { id: true, externalId: true, source: true, name: true, sport: true, position: true, team: true, imageUrl: true, sleeperId: true, age: true, number: true, college: true } as const;
 
 type SearchRow = {
   id: string;
@@ -108,7 +124,31 @@ type SearchRow = {
   age: number | null;
   number: number | null;
   college: string | null;
+  /** One of his sport's best players. Set only on those, so a screen that sorts the list again can keep them on top. */
+  known?: true;
 };
+
+/**
+ * The sport's best players on top, best first, then everyone else in name order. A star's rows from other feeds are
+ * the same man, so they only fill in what his own row lacks.
+ */
+function starsFirst(people: SearchRow[], placeOf: (p: SearchRow) => number): SearchRow[] {
+  const stars = people
+    .map((p) => ({ place: placeOf(p), row: { ...p, known: true as const } }))
+    .filter((s) => s.place >= 0)
+    .sort((a, b) => a.place - b.place)
+    .map((s) => s.row);
+  const rest: SearchRow[] = [];
+  for (const p of people) {
+    if (placeOf(p) >= 0) continue;
+    const star = stars.find((s) => samePersonInAnotherFeed(s, p));
+    if (!star) rest.push(p);
+    else for (const field of FILLABLE) if (star[field] == null) (star as Record<string, unknown>)[field] = p[field];
+  }
+  return [...stars, ...rest];
+}
+
+const FILLABLE = ['position', 'team', 'imageUrl', 'age', 'number', 'college'] as const;
 
 /**
  * One result per person. `SportsPlayer` holds a row per provider, so "Caleb Williams"
@@ -147,7 +187,7 @@ function collapseSamePerson(rows: SearchRow[]): SearchRow[] {
   for (const group of groups.values()) {
     const lead = group.find((r) => r.imageUrl) ?? group[0]!;
     const merged = { ...lead };
-    for (const field of ['position', 'team', 'imageUrl', 'age', 'number', 'college'] as const) {
+    for (const field of FILLABLE) {
       if (merged[field] != null) continue;
       const donor = group.find((r) => r[field] != null);
       if (donor) (merged as Record<string, unknown>)[field] = donor[field];

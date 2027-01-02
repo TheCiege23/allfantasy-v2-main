@@ -1675,7 +1675,7 @@ const spanishPatterns: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   // Lineup lock labels (lib/core-app/lineupLock.ts `lockState`) — Game Plan, Player Finder. The weekday
   // and date inside go through `kickoffText`, the shared kickoff translator. "locks in" before "locks".
   [/^locks in (.+)$/, (m) => `se bloquea en ${m[1]}`],
-  [/^locked · kicked off (.+)$/, (m) => `bloqueado · empezó ${kickoffText(m[1]!, 'es')}`],
+  [/^locked · (?:kicked off|started) (.+)$/, (m) => `bloqueado · empezó ${kickoffText(m[1]!, 'es')}`],
   [/^locks (.+)$/, (m) => `se bloquea ${kickoffText(m[1]!, 'es')}`],
   // A LOCKED player's read from lib/core-app/swapLegality.ts `playerLock` — "kicked off Sun 1:00p ET" (Player
   // Finder's swap candidates; the league calls splice it into a sentence, matched whole below).
