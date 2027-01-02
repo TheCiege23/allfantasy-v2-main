@@ -233,6 +233,15 @@ describe('the lineup tile only takes a row the My Team board would vouch for', (
     expect(lineupFrom(row)).toMatchObject({ toFix: 3, questionable: 3, automatic: false })
     expect(lineupFrom({ ...(row as object), bestBall: true } as never)?.automatic).toBe(true)
   })
+  it('week 0 (a sport that sets lineups by the day) is no week, so the strip names the league\'s own', async () => {
+    expect(lineupFrom(row)?.week).toBe(5)
+    const lineup = lineupFrom({ ...(row as object), week: 0, locked: true } as never)
+    expect(lineup?.week).toBeNull()
+    stubFetch({ thisWeek: { lineup, waivers: null, tradeDeadline: null }, matchup: { supported: false, platform: 'sleeper' }, intel: { supported: false, platform: 'sleeper' } })
+    const r = render(<ThisWeekStrip leagueId={lid()} currentWeek={11} onOpenTab={() => {}} />)
+    await r.findByTestId('this-week-lineup')
+    expect(r.getByTestId('this-week-strip').textContent).toContain('week 11 · the clocks that matter')
+  })
   it('🛑 a failed sync or a prior-season roster is no tile — its zeros would read "Lineup set"', () => {
     expect(lineupFrom({ ...(row as object), syncFailed: true } as never)).toBeNull()
     expect(lineupFrom({ ...(row as object), archived: true } as never)).toBeNull()
