@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreLocale } from '@/lib/core-app/messages/coreLocale'
+import { keepStatsTogether } from '@/lib/category-scoring/categoryLine'
 import type { GamesCountState } from '@/lib/redraft/gamesCountService'
 
 /**
@@ -89,6 +90,10 @@ export default function GamesCountWeekPanel({ leagueId, playerIds }: { leagueId:
   const n = setting.mode === 'best_n' ? setting.n : 1
   const canAct = !state.weekFinal && !busy
   const picks = draft ?? state.choice.pickedGameIds
+  // A category or roto league has no fantasy points: each game reads in the league's own categories.
+  const inCategories = state.games.some((g) => g.line != null)
+  const gameText = (g: ApiState['games'][number]) =>
+    g.line != null ? keepStatsTogether(g.line || t('gamesCount.player.noStats')) : tInterpolate('gamesCount.player.pts', { points: g.points })
   const locked = state.choice.lockedGameId
 
   return (
@@ -96,8 +101,7 @@ export default function GamesCountWeekPanel({ leagueId, playerIds }: { leagueId:
       <div className="af-pc-label">{t('gamesCount.player.title')}</div>
       <p className="af-pc-basis">
         {setting.mode === 'best_n' ? tInterpolate('gamesCount.player.ruleBestN', { n }) : t('gamesCount.player.ruleLockIn')}
-        {' · '}
-        {tInterpolate('gamesCount.player.total', { points: state.points })}
+        {inCategories ? null : ` · ${tInterpolate('gamesCount.player.total', { points: state.points })}`}
       </p>
       {state.games.length === 0 ? <p className="af-pc-basis">{t('gamesCount.player.noGames')}</p> : null}
       <ul className="af-pc-games-count-list">
@@ -105,9 +109,11 @@ export default function GamesCountWeekPanel({ leagueId, playerIds }: { leagueId:
           const picked = picks.includes(g.gameId)
           return (
             <li key={g.gameId} data-testid={`games-count-game-${g.gameId}`} data-counted={g.counted ? 'true' : 'false'}>
-              <span>{dayLabel(g.day, language)}</span>
-              <span>{tInterpolate('gamesCount.player.pts', { points: g.points })}</span>
-              {!g.eligible ? <span>{t('gamesCount.player.notStarted')}</span> : null}
+              <div className="af-pc-games-count-game">
+                <b>{dayLabel(g.day, language)}</b>
+                <span>{gameText(g)}</span>
+                {!g.eligible ? <span>{t('gamesCount.player.notStarted')}</span> : null}
+              </div>
               {g.counted ? <strong>{t('gamesCount.player.counts')}</strong> : null}
               {setting.mode === 'best_n' && g.eligible ? (
                 <label>
@@ -121,12 +127,15 @@ export default function GamesCountWeekPanel({ leagueId, playerIds }: { leagueId:
                 </label>
               ) : null}
               {setting.mode === 'lock_in' && locked === g.gameId ? <strong>{t('gamesCount.player.lockedIn')}</strong> : null}
-              {setting.mode === 'lock_in' && !locked && g.eligible && g.finished ? (
+              {g.lockable ? (
                 <button
                   type="button"
                   disabled={!canAct}
                   onClick={() => {
-                    if (typeof window !== 'undefined' && !window.confirm(tInterpolate('gamesCount.player.lockConfirm', { points: g.points }))) return
+                    const ask = g.line != null
+                      ? tInterpolate('gamesCount.player.lockConfirmLine', { line: gameText(g) })
+                      : tInterpolate('gamesCount.player.lockConfirm', { points: g.points })
+                    if (typeof window !== 'undefined' && !window.confirm(ask)) return
                     void post({ action: 'lock', gameId: g.gameId })
                   }}
                 >

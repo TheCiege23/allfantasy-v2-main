@@ -70,7 +70,7 @@ import { defaultTradeDeadlineWeek } from '@/lib/trade-deadline/tradeDeadlineDefa
 import { maxPlayoffStartWeekFor } from '@/lib/redraft/regularSeasonCap'
 import { planStartupDrafts, STARTUP_COLLEGE_DRAFT_SETTINGS_KEY, supportsSeparateStartupDrafts } from '@/lib/draft-defaults/startupCollegeDraft'
 import { planSplitStartup, STARTUP_ROOKIE_DRAFT_SETTINGS_KEY, STARTUP_VETERAN_DRAFT_LABEL, wantsSplitStartup } from '@/lib/draft-defaults/startupRookieDraft'
-import { dailyLineupTablesExist, defaultsToDailyLineups, withLineupMode } from '@/lib/redraft/lineupModeSwitch'
+import { dailyLineupTablesExist, defaultsToDailyLineups, lineupModesForSport, lockInTablesExist, parseLineupMode, withLineupMode } from '@/lib/redraft/lineupModeSwitch'
 import { DEVY_COLLEGE_SCORING_KEY } from '@/lib/c2c/collegeLineupLeague'
 import { planCollegeSidePatch } from '@/lib/c2c/campusSeason/collegeSideSettings'
 import { sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
@@ -323,7 +323,8 @@ export async function createCanonicalLeagueInTransaction(
     if (!isScoringPresetValidForContext(body.scoringPreset!, ctx)) throw new Error(`${sport} category scoring requires redraft, dynasty or keeper.`)
     Object.assign(foundationDefaults.scoringSettings, buildScoringFromPresetId(body.scoringPreset!, ctx).scoringSettings)
   }
-  // Category leagues lock one lineup per week, as MLB and NBA do: a category week is one team total.
+  // The lock a category league uses when its lineups are WEEKLY: the whole lineup, at the week's first game. New ones
+  // start daily (owner, 2027-01-02; the lineup mode is written below), which reads the daily lock instead.
   if (
     (sport === 'NBA' && foundationDefaults.scoringSettings.scoringMode === 'h2h_category') ||
     (sport === 'NHL' && ['h2h_category', 'roto'].includes(String(foundationDefaults.scoringSettings.scoringMode)))
@@ -582,20 +583,32 @@ export async function createCanonicalLeagueInTransaction(
   }
 
   /*
-   * DAILY LINEUPS ARE THE DEFAULT FOR A NEW NBA OR NHL REDRAFT POINTS LEAGUE (owner, 2026-10-27): both
-   * halves of the daily gate, written by the same helper the commissioner's switch uses. Only new
-   * leagues — nothing here touches one that exists. Without the per-day tables a daily league fails
-   * every lineup save (P2021), so the default stays weekly until the migration is applied, exactly as
-   * the switch refuses daily then.
+   * HOW LINEUPS WORK: what the commissioner picked on the create screen (`conceptSetup.lineupMode`: daily,
+   * weekly or Lock-In; validateCreatePayload already checked it), else the default. Daily is the default for a new
+   * NBA, NHL, MLB or NCAAB redraft or guillotine points league, and for every category or roto league
+   * (`defaultsToDailyLineups`). Written by the same helper the commissioner's switch uses, so both halves of the
+   * daily gate land together. Only new leagues — nothing here touches one that exists. Without the per-day tables
+   * a daily league fails every lineup save (P2021), so it stays weekly until the migration is applied, exactly as
+   * the switch refuses daily then. A dynasty best ball league sets its own lineups, so it has no mode to pick.
    */
+  const lineupsSetThemselves = formatId === 'dynasty' && body.conceptSetup?.dynastyBestBall === true
+  const pickedLineupMode = parseLineupMode(body.conceptSetup?.lineupMode)
+  const lineupMode = lineupsSetThemselves
+    ? null
+    : pickedLineupMode && lineupModesForSport(sport).includes(pickedLineupMode)
+      ? pickedLineupMode
+      : defaultsToDailyLineups({ sport, leagueType: formatId, scoringMode: String(mergedSettings.scoring_mode ?? 'points') })
+        ? 'daily'
+        : null
   if (
-    defaultsToDailyLineups({ sport, leagueType: formatId, scoringMode: String(mergedSettings.scoring_mode ?? 'points') }) &&
-    (await dailyLineupTablesExist(tx))
+    lineupMode &&
+    (lineupMode === 'weekly' || (await dailyLineupTablesExist(tx))) &&
+    (lineupMode !== 'lock_in' || (await lockInTablesExist(tx)))
   ) {
     const sportConfig = mergedSettings.sportConfig
     mergedSettings.sportConfig = withLineupMode(
       sportConfig && typeof sportConfig === 'object' && !Array.isArray(sportConfig) ? (sportConfig as Record<string, unknown>) : {},
-      'daily',
+      lineupMode,
     )
   }
 

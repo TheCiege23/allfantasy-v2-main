@@ -263,6 +263,17 @@ describe('the lineup lock', () => {
     expect(lines(nfl({ lineupLockType: 'manual' }))).toContain('Your commissioner locks lineups each week.')
   })
 
+  it('a Lock-In league explains it in both languages, in place of the daily line', () => {
+    const lockIn = ruleSnapshotFromLeague({ ...NBA_REDRAFT, settings: { scoring_mode: 'points', sportConfig: { lineupLockType: 'daily', dailyLineupsEnabled: true, gamesCountMode: 'lock_in' } } })
+    expect(lockIn.lineupMode).toBe('lock_in')
+    const en = lines(lockIn).filter((l) => /lineups:/i.test(l))
+    expect(en).toHaveLength(1)
+    expect(en[0]).toMatch(/^Lock-In lineups: one game per starter counts each week\..*bench before locking him in counts for nothing\.$/)
+    const es = lines(lockIn, 'es')
+    expectClean(es)
+    expect(es.filter((l) => l.startsWith('Alineaciones Lock-In: cuenta un partido por titular cada semana.'))).toHaveLength(1)
+  })
+
   it('daily lineups say it once, in their own line; soccer is not locked, so says nothing', () => {
     const daily = ruleSnapshotFromLeague({ ...NBA_REDRAFT, settings: { scoring_mode: 'points', sportConfig: { lineupLockType: 'daily', dailyLineupsEnabled: true } } })
     expect(daily.lineupMode).toBe('daily')

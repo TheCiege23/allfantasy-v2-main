@@ -1,6 +1,7 @@
 import { convertibleSleeperNba } from '@/lib/redraft/importedProScoring'
 import { NBA_CONFIG } from '@/lib/sportConfig/configs/nba'
 import { gamesCountTablesExist } from '@/lib/redraft/gamesCountStore'
+import { dailyLineupTablesExist } from '@/lib/redraft/lineupModeSwitch'
 import type { Prisma } from '@prisma/client'
 import { importedPlatformLabel, isNativePlatform } from '@/lib/dashboard/platform-label'
 import { canMoveToAllFantasy, cannotMoveCopy } from '@/lib/league/platformMovePolicy'
@@ -240,7 +241,7 @@ export async function checkNativeReadiness(db: Db, leagueId: string, now: Date =
   }
   const dynasty = league.isDynasty || String(league.leagueType).toLowerCase() === 'dynasty'
   const sleeperBasketball = dynasty && platform === 'sleeper' && sport === 'NBA'
-  if (sleeperBasketball && !(await gamesCountTablesExist(db))) {
+  if (sleeperBasketball && !((await gamesCountTablesExist(db)) && (await dailyLineupTablesExist(db)))) {
     items.push({ code: 'scoring_unconvertible', severity: 'blocker', title: 'Lock-In scoring is unavailable',
       action: 'Wait for per-game scoring storage before moving this league.' })
   }

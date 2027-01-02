@@ -120,7 +120,8 @@ export async function POST(req: NextRequest) {
       }
       const from = readLineupMode(settings, season.sport)
       const to = mode === 'daily' ? 'daily' : 'weekly'
-      if (mode === 'daily' || from === 'daily') {
+      // Leaving daily or Lock-In lineups, or turning daily on, is a lineup mode switch and gets its checks.
+      if (mode === 'daily' || from !== 'weekly') {
         const refusal = await lineupModeSwitchRefusal(prisma, { leagueId: season.leagueId, sport: season.sport, from, to })
         if (refusal) return NextResponse.json({ error: refusal.message, code: refusal.code }, { status: refusal.status })
         Object.assign(sportConfig, withLineupMode(sportConfig, to, mode === 'daily' ? undefined : mode))

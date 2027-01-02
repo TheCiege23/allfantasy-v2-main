@@ -163,6 +163,47 @@ describe('timing rule: refused while a season is under way', () => {
   })
 })
 
+describe('settings PATCH: Lock-In', () => {
+  it('turns on before the season, and back off to daily or weekly', async () => {
+    league({ seasonStatus: 'active' })
+    expect((await patch({ lineupMode: 'lock_in' })).status).toBe(200)
+    expect(readLineupMode(settingsInDb, 'NBA')).toBe('lock_in')
+    expect(scoredDaily()).toBe(true)
+    expect((await patch({ lineupMode: 'weekly' })).status).toBe(200)
+    expect(readLineupMode(settingsInDb, 'NBA')).toBe('weekly')
+    expect(sc().gamesCountMode).toBe('all')
+  })
+
+  it('a category league that leaves it for weekly locks the whole lineup at the week\'s first game', async () => {
+    league({ sportConfig: { ...DAILY_SC, gamesCountMode: 'lock_in' } })
+    settingsInDb.scoring_mode = 'h2h_category'
+    expect((await patch({ lineupMode: 'weekly' })).status).toBe(200)
+    expect(sc().lineupLockType).toBe('first_game_of_week')
+  })
+
+  it('is refused mid-season, in college basketball, and before its tables exist', async () => {
+    vi.setSystemTime(MID_WEEK_1)
+    league({ seasonStatus: 'active' })
+    expect((await (await patch({ lineupMode: 'lock_in' })).json()).code).toBe('lineup_mode_season_in_progress')
+    vi.setSystemTime(PRESEASON)
+    league({ sport: 'NCAAB' })
+    const college = await patch({ lineupMode: 'lock_in' })
+    expect(college.status).toBe(400)
+    expect((await college.json()).code).toBe('lineup_mode_lock_in_unsupported')
+    league()
+    tablesExist = false
+    expect((await (await patch({ lineupMode: 'lock_in' })).json()).code).toBe('lineup_mode_unavailable')
+    expect(m.prisma.league.update).not.toHaveBeenCalled()
+  })
+
+  it('the lineup-lock route cannot take a Lock-In league off it mid-season either', async () => {
+    vi.setSystemTime(MID_WEEK_1)
+    league({ sportConfig: { ...DAILY_SC, gamesCountMode: 'lock_in' }, seasonStatus: 'active' })
+    expect((await setMode('per_player_kickoff')).status).toBe(409)
+    expect((await setMode('daily')).status).toBe(409)
+  })
+})
+
 describe('settings PATCH: lineupMode', () => {
   it('turns an NBA league daily before the season, writing both fields and keeping the rest', async () => {
     league({ seasonStatus: 'active' })

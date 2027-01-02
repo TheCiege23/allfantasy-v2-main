@@ -41,20 +41,34 @@ describe('LineupModeSetting', () => {
   it('every key it uses exists in English AND Spanish', () => {
     const src = readFileSync(SRC, 'utf8')
     const keys = new Set([...src.matchAll(/['"](lineupMode\.[A-Za-z.]+)['"]/g)].map((x) => x[1]!))
+    for (const mode of ['daily', 'weekly', 'lockIn']) keys.add(`lineupMode.${mode}`).add(`lineupMode.${mode}Desc`)
     expect(keys.size).toBeGreaterThanOrEqual(10)
     for (const k of keys) {
       expect(translations.en[k], `en ${k}`).toBeTruthy()
       expect(translations.es[k], `es ${k}`).toBeTruthy()
-      expect(translations.es[k]).not.toBe(translations.en[k])
+      // "Lock-In" is the feature's name, the same word in both.
+      if (k !== 'lineupMode.lockIn') expect(translations.es[k]).not.toBe(translations.en[k])
     }
   })
 
-  it('shows both modes with a one-line explanation, weekly selected by default', () => {
+  it('shows the three modes with a one-line explanation, weekly selected by default', () => {
     render(<LineupModeSetting leagueId="L" sport="NBA" initialMode={null} canEdit />)
     expect(radio(/Weekly/)).toBeChecked()
     expect(radio(/Daily/)).not.toBeChecked()
+    expect(radio(/Lock-In/)).not.toBeChecked()
     expect(screen.getByText(/only the days he starts count/)).toBeTruthy()
     expect(screen.getByText(/each starter scores his full week/)).toBeTruthy()
+    expect(screen.getByText(/One game per starter counts each week/)).toBeTruthy()
+  })
+
+  it('Lock-In saves, and is not offered in college basketball', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) })
+    const { unmount } = render(<LineupModeSetting leagueId="L" sport="NBA" initialMode="daily" canEdit />)
+    fireEvent.click(radio(/Lock-In/))
+    await waitFor(() => expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ leagueId: 'L', lineupMode: 'lock_in' }))
+    unmount()
+    render(<LineupModeSetting leagueId="L" sport="NCAAB" initialMode="daily" canEdit />)
+    expect(screen.queryByRole('radio', { name: /Lock-In/ })).toBeNull()
   })
 
   it('reads in Spanish', () => {

@@ -50,6 +50,7 @@ import { planSafeLineup } from '@/lib/guillotine/safeLineup'
 import { Card, FootballRosterLegend, InjuryFlag, NflDraftDeclarationBadge, PosPill, ScreenHead, Segmented, OpponentRankChip, PlayerAvatar, PlayerNameButton, WeatherChip, rankedOpponentText, useNativePlayerCard } from './NativeScreenParts'
 import { pendingFootballDraftDeclarations } from '@/lib/league/collegePro/footballDraftDeclarations'
 import { WeekByPlayerCard, WeekStripCells, WeekStripHead } from './WeekByPlayerCard'
+import { keepStatsTogether } from '@/lib/category-scoring/categoryLine'
 import { GoalieStartChip, useGoalieStarts } from './GoalieStartChip'
 import { weekByPlayer } from '@/lib/league/native/weekByPlayer'
 import { AutoBenchByeToggle } from './AutoBenchByeToggle'
@@ -452,13 +453,15 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
   const offDay = useMemo(() => (rd && data?.dailyLineups ? dailyOffDayIds(data.unifiedRoster as Array<{ id: string; periodOpponent?: string | null }> | undefined) : new Set<string>()), [rd, data])
   const slots = useMemo(() => data?.starterSlots ?? [], [data])
   const daily = data?.dailyLineups ?? null
-  const weekRows = useMemo(() => weekByPlayer(daily), [daily])
+  // A category or roto league has no fantasy points, so the week reads in its categories, never as points a day.
+  const weekCategories = daily?.categories ?? null
+  const weekRows = useMemo(() => (daily?.categories ? null : weekByPlayer(daily)), [daily])
   /*
    * The week on each lineup row (owner, 2026-12-02: one view, "a combination of sleeper, fantrax and AF"): the days of
    * this week for the strip, even before anyone has a stat line (the cells are then blank), and each player's row.
    */
   const stripDays = useMemo(
-    () => weekRows?.days ?? daily?.days.map((d) => ({ day: d.day, status: d.status, starterPoints: d.starterPoints })) ?? null,
+    () => (daily?.categories ? null : weekRows?.days ?? daily?.days.map((d) => ({ day: d.day, status: d.status, starterPoints: d.starterPoints })) ?? null),
     [weekRows, daily],
   )
   const weekRowById = useMemo(() => new Map((weekRows?.rows ?? []).map((r) => [r.playerId, r])), [weekRows])
@@ -801,16 +804,16 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
           <PosPill label={slotCategory(d.slots[id]) === 'starter' ? d.slots[id] : slotCategory(d.slots[id]) === 'bench' ? 'BN' : d.slots[id].toUpperCase()} />
           <div className="nls-pl">
             <PlayerAvatar name={players[id]?.name} headshotUrl={players[id]?.headshotUrl ?? players[id]?.imageUrl} teamLogoUrl={players[id]?.teamLogoUrl} team={players[id]?.team} sport={league.sport} empty={!players[id]} />
-            <div className="nls-player"><strong>{players[id]?.name ?? 'Unknown player'}</strong><small>{d.points[id] != null ? 'Played' : 'No game'}</small></div>
+            <div className="nls-player"><strong>{players[id]?.name ?? 'Unknown player'}</strong><small data-line={d.lines?.[id] ? 'true' : undefined}>{d.points[id] != null ? keepStatsTogether(d.lines?.[id] || 'Played') : 'No game'}</small></div>
           </div>
-          <span className="nls-proj">{d.points[id] != null ? fmt1(d.points[id]) : '—'}</span>
+          <span className="nls-proj">{weekCategories ? null : d.points[id] != null ? fmt1(d.points[id]) : '—'}</span>
         </div>
       </li>
     )
     return (
       <>
         <section className="nls-card nls-card-flush" aria-label={`Starters on ${dayLabel(d.day)}`}>
-          <h3 className="nls-label nls-card-head"><span>Starters · {dayLabel(d.day)}</span><span>{fmt1(d.starterPoints)} pts</span></h3>
+          <h3 className="nls-label nls-card-head"><span>Starters · {dayLabel(d.day)}</span><span>{weekCategories ? null : `${fmt1(d.starterPoints)} pts`}</span></h3>
           <ul className="nls-rows">{starters.length ? starters.map(row) : <li><div className="nls-lrow nls-lrow-empty"><span>No lineup was recorded for this day.</span></div></li>}</ul>
         </section>
         {others.length ? (
@@ -1302,7 +1305,12 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                   onChange={setPickedDay}
                   options={daily.days.map((d) => ({ id: d.day, label: d.status === 'today' ? 'Today' : dayLabel(d.day) }))}
                 />
-                <p className="nls-muted">Week {daily.week} so far: <strong>{fmt1(daily.weekPoints)}</strong> pts from each day&apos;s starters.</p>
+                {weekCategories ? (
+                  <p className="nls-muted" data-testid="daily-week-categories">Week {daily.week} so far: <strong>{weekCategories.map((c) => `${c.value}\u00a0${c.label}`).join(' · ')}</strong></p>
+                ) : (
+                  <p className="nls-muted">Week {daily.week} so far: <strong>{fmt1(daily.weekPoints)}</strong> {daily.lockIn ? 'pts from the games that count.' : <>pts from each day&apos;s starters.</>}</p>
+                )}
+                {daily.lockIn ? <p className="nls-muted" data-testid="lineup-lock-in-help">Lock-In: one game per starter counts. Tap a starter&apos;s name to lock in a finished game before his next one starts. Bench him first and none of his games count.</p> : null}
               </div>
             ) : null}
 

@@ -22,6 +22,9 @@ function dayHead(day: string): { dow: string; date: string } {
   }
 }
 
+/** Lock-In and best-N leagues: he started, but this game is not one of those that count. */
+const STARTED_NOT_COUNTED = 'This game did not count this week'
+
 export function WeekByPlayerCard({
   data,
   renderName,
@@ -71,6 +74,8 @@ export function WeekByPlayerCard({
                     <td key={c.day} className="nls-wbp-none">·</td>
                   ) : c.counted ? (
                     <td key={c.day}>{fmt1(c.pts)}</td>
+                  ) : c.started ? (
+                    <td key={c.day} className="nls-wbp-bench" title={STARTED_NOT_COUNTED}>{fmt1(c.pts)}</td>
                   ) : (
                     <td key={c.day} className="nls-wbp-bench" title="Scored on your bench — did not count">
                       {fmt1(c.pts)}
@@ -138,6 +143,8 @@ export function WeekStripCells({ row, days }: { row: WeekByPlayer['rows'][number
         if (c.pts == null) return <span key={d.day} className="nls-wk-day" data-state="none" data-today={d.status === 'today' || undefined}>{label}·</span>
         return c.counted ? (
           <span key={d.day} className="nls-wk-day" data-state="counted" data-today={d.status === 'today' || undefined}>{label}{fmt1(c.pts)}</span>
+        ) : c.started ? (
+          <span key={d.day} className="nls-wk-day" data-state="bench" data-today={d.status === 'today' || undefined} title={STARTED_NOT_COUNTED}>{label}{fmt1(c.pts)}</span>
         ) : (
           <span key={d.day} className="nls-wk-day" data-state="bench" data-today={d.status === 'today' || undefined} title="Scored on your bench — did not count">{label}{fmt1(c.pts)}<small>BN</small></span>
         )

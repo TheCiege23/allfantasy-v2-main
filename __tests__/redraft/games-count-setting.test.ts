@@ -129,27 +129,35 @@ describe('the commissioner settings PATCH', () => {
 
   it('409 games_count_storage_unavailable leaving "All games" before the tables exist — and writes nothing', async () => {
     m.prisma.$queryRaw.mockResolvedValue([{ ok: false }])
-    for (const sc of [{ gamesCountMode: 'lock_in' }, { gamesCountMode: 'best_n', gamesCountBestN: 2 }]) {
-      const res = await patchMode(sc)
-      expect(res.status).toBe(409)
-      expect((await res.json()).code).toBe('games_count_storage_unavailable')
-    }
+    const res = await patchMode({ gamesCountMode: 'best_n', gamesCountBestN: 2 })
+    expect(res.status).toBe(409)
+    expect((await res.json()).code).toBe('games_count_storage_unavailable')
     // The probe throwing (no such function, no connection) is "missing" too.
     m.prisma.$queryRaw.mockRejectedValue(new Error('boom'))
-    expect((await patchMode({ gamesCountMode: 'lock_in' })).status).toBe(409)
+    expect((await patchMode({ gamesCountMode: 'best_n', gamesCountBestN: 2 })).status).toBe(409)
     expect(m.prisma.league.update).not.toHaveBeenCalled()
   })
 
   it('going back to "All games" is always allowed without the tables', async () => {
     m.prisma.$queryRaw.mockResolvedValue([{ ok: false }])
-    settingsInDb = { sportConfig: { gamesCountMode: 'lock_in' } }
+    settingsInDb = { sportConfig: { gamesCountMode: 'best_n', gamesCountBestN: 2 } }
     const res = await patchMode({ gamesCountMode: 'all', gamesCountBestN: null })
     expect(res.status).toBe(200)
     expect(readGamesCountSetting(settingsInDb, 'NBA')).toEqual({ mode: 'all' })
   })
 
+  it('a sportConfig save never turns Lock-In on or off: that is the Lineups switch (lib/redraft/lineupModeSwitch.ts)', async () => {
+    // A page opened before the switch still holds the old blob; saving something else from it must not undo the switch.
+    settingsInDb = { sportConfig: { lineupLockType: 'daily', dailyLineupsEnabled: true, gamesCountMode: 'lock_in' } }
+    expect((await patchMode({ gamesCountMode: 'all', gamesCountBestN: null, enableIDP: false })).status).toBe(200)
+    expect(readGamesCountSetting(settingsInDb, 'NBA')).toEqual({ mode: 'lock_in' })
+    settingsInDb = { sportConfig: { lineupLockType: 'daily', dailyLineupsEnabled: true } }
+    expect((await patchMode({ gamesCountMode: 'lock_in' })).status).toBe(200)
+    expect(readGamesCountSetting(settingsInDb, 'NBA')).toEqual({ mode: 'all' })
+  })
+
   it('probes with to_regclass for BOTH tables', async () => {
-    await patchMode({ gamesCountMode: 'lock_in' })
+    await patchMode({ gamesCountMode: 'best_n', gamesCountBestN: 2 })
     const sql = (m.prisma.$queryRaw.mock.calls[0][0] as TemplateStringsArray).join('')
     expect(sql).toContain("to_regclass(format('%I.%I', current_schema(), 'player_week_game_scores')) IS NOT NULL")
     expect(sql).toContain("to_regclass(format('%I.%I', current_schema(), 'redraft_games_count_choices')) IS NOT NULL")
@@ -180,7 +188,6 @@ describe('the commissioner settings PATCH', () => {
         m.prisma.redraftSeason.findMany.mockResolvedValue(season('active'))
         settingsInDb = { sportConfig: { gamesCountMode: 'best_n', gamesCountBestN: 2 } }
         for (const sc of [
-          { gamesCountMode: 'lock_in' },
           { gamesCountMode: 'best_n', gamesCountBestN: 3 },
           { gamesCountMode: 'all', gamesCountBestN: null },
         ]) {
@@ -204,7 +211,7 @@ describe('the commissioner settings PATCH', () => {
       try {
         vi.setSystemTime(BEFORE)
         m.prisma.redraftSeason.findMany.mockResolvedValue(season('active'))
-        expect((await patchMode({ gamesCountMode: 'lock_in' })).status).toBe(200)
+        expect((await patchMode({ gamesCountMode: 'best_n', gamesCountBestN: 2 })).status).toBe(200)
         vi.setSystemTime(AFTER)
         m.prisma.redraftSeason.findMany.mockResolvedValue(season('complete'))
         expect((await patchMode({ gamesCountMode: 'best_n', gamesCountBestN: 3 })).status).toBe(200)

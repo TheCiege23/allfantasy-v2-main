@@ -21,6 +21,8 @@ export type WeekByPlayerCell = {
   pts: number | null
   /** His points counted toward the matchup that day. */
   counted: boolean
+  /** He was in the starting lineup that day. A start that did not count happens only when some games count (Lock-In, best-N). */
+  started: boolean
   /** He was on the roster that day. */
   onRoster: boolean
 }
@@ -30,7 +32,7 @@ export type WeekByPlayerRow = {
   cells: WeekByPlayerCell[]
   /** Points that counted — his share of the matchup total. */
   week: number
-  /** Points he scored on days they did not count (benched, IR, taxi). */
+  /** Points he scored while benched, on IR or on the taxi squad. */
   bench: number
   /** Days his points counted. */
   daysCounted: number
@@ -61,23 +63,24 @@ export function weekByPlayer(view: DailyLineupView | null | undefined): WeekByPl
   for (const d of view.days) for (const id of Object.keys(d.slots)) ids.add(id)
 
   const rows: WeekByPlayerRow[] = [...ids].map((playerId) => {
-    let all = 0
+    let benched = 0
     let daysCounted = 0
     let countedSum = 0
     const cells = view.days.map((d) => {
       const onRoster = Object.hasOwn(d.slots, playerId)
       const pts = onRoster && d.points[playerId] != null ? d.points[playerId] : null
       const counted = onRoster && pts != null && countedOn(d, playerId)
-      if (pts != null) all += pts
+      const started = onRoster && (counted || slotCategory(d.slots[playerId]) === 'starter')
+      if (pts != null && !started) benched += pts
       if (counted) {
         daysCounted += 1
         countedSum += pts!
       }
-      return { day: d.day, pts, counted, onRoster }
+      return { day: d.day, pts, counted, started, onRoster }
     })
     // The scorer's own breakdown when present; the day-by-day sum otherwise (they agree to rounding).
     const week = round2(view.startedPoints?.[playerId] ?? countedSum)
-    return { playerId, cells, week, bench: round2(Math.max(0, all - countedSum)), daysCounted }
+    return { playerId, cells, week, bench: round2(Math.max(0, benched)), daysCounted }
   })
 
   // Before anyone has a line this week every cell is blank: nothing to show yet.

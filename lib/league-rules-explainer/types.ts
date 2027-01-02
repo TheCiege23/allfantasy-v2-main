@@ -97,8 +97,8 @@ export type RuleSnapshot = {
   /** Processing days of an enabled daily claim schedule (mon…sun). */
   waiverDays?: string[] | null
   waiverProcessHour?: number | null
-  /** NBA / NHL only. */
-  lineupMode?: 'daily' | 'weekly' | null
+  /** NBA, NHL, MLB (and daily or weekly in NCAAB). */
+  lineupMode?: 'daily' | 'weekly' | 'lock_in' | null
   /**
    * When a weekly lineup locks, as the lock enforces it (`readLineupLockSettings`): each player at his
    * team's first game of the week, the whole lineup at the week's first game, or by the commissioner.

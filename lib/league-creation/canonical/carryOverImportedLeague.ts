@@ -1,6 +1,7 @@
 import { convertibleSleeperNba } from '@/lib/redraft/importedProScoring'
 import { NBA_CONFIG } from '@/lib/sportConfig/configs/nba'
 import { gamesCountTablesExist } from '@/lib/redraft/gamesCountStore'
+import { dailyLineupTablesExist, withLineupMode } from '@/lib/redraft/lineupModeSwitch'
 import { savedInAllFantasy, sportScoringStore } from '@/lib/league/nativeScaffolding'
 import type { Prisma } from '@prisma/client'
 import { importedGamesPerWeekSettings, importedMlbLeagueColumns, importedMlbSettings, importedNflSettings, writeImportedMlbScoringTables } from './importedScoringSettings'
@@ -133,7 +134,7 @@ export async function carryOverImportedLeague(tx: Tx, args: {
   const nba = dynasty && source.platform === 'sleeper' && args.sport === 'NBA'
   const keepScoring = dynasty && savedInAllFantasy(sportScoringStore(target.settings, args.sport))
   const weights = nba && !keepScoring ? convertibleSleeperNba(source.settings, NBA_CONFIG.scoringCategories) : null
-  if (nba && !(await gamesCountTablesExist(tx))) refuse('Lock-In storage must be available before switching.')
+  if (nba && !((await gamesCountTablesExist(tx)) && (await dailyLineupTablesExist(tx)))) refuse('Lock-In storage must be available before switching.')
   if (dynasty && !mlbScoring && !weights &&
       (!nflScoring || nflScoring.notScored.length || nflScoring.approximated.length) &&
       !keepScoring) {
@@ -246,7 +247,8 @@ export async function carryOverImportedLeague(tx: Tx, args: {
       ...(nflScoring && !keepScoring ? importedNflSettings(asRecord(target.settings), nflScoring, args.creatorUserId) : {}),
       ...importedGamesPerWeekSettings(source.settings),
       ...(nba ? {
-        sportConfig: { ...asRecord(asRecord(target.settings).sportConfig), ...(weights ? { categoryPoints: {} } : {}), gamesCountMode: 'lock_in' },
+        // Sleeper's Lock-In: the daily lineup and the one-game rule together (lib/redraft/lineupModeSwitch.ts).
+        sportConfig: withLineupMode({ ...asRecord(asRecord(target.settings).sportConfig), ...(weights ? { categoryPoints: {} } : {}) }, 'lock_in'),
         ...(weights ? { sleeperNbaConversionWeights: weights } : {}),
       } : {}),
       importCarryover: { sourceLeagueId: args.sourceLeagueId, sourceSeason: source.season, history, teamCount: teams.length, playerCount: picks.length,

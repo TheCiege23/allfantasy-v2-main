@@ -578,7 +578,7 @@ describe('NHL category leagues are created as category leagues', () => {
     ['nhl_cats_each', 'h2h_category', 'each'],
     ['nhl_cats_most', 'h2h_category', 'most'],
     ['nhl_cats_roto', 'roto', 'roto'],
-  ])('%s stores %s / nhl_standard / %s with weekly lineups', async (scoringPreset, mode, recordMode) => {
+  ])('%s stores %s / nhl_standard / %s, and locks weekly where there is no per-day storage', async (scoringPreset, mode, recordMode) => {
     const tx = buildTx()
     await createCanonicalLeagueInTransaction(tx as any, 'app-user-1', buildBody({ sport: 'NHL', scoringPreset }), buildEngine())
     expect(settingsOf(tx)).toMatchObject({
@@ -631,7 +631,8 @@ describe('a new Guilly league', () => {
 
 /*
  * Daily lineups are the default for a NEW NBA or NHL redraft points league (owner, 2026-10-27), and
- * only once the per-day tables exist — the same gate the commissioner's switch uses.
+ * only once the per-day tables exist — the same gate the commissioner's switch uses. Category and roto leagues
+ * joined on 2027-01-02, and the commissioner may pick daily, weekly or Lock-In on the create screen.
  */
 describe('new NBA and NHL redraft leagues start in daily lineups', () => {
   const settingsOf = (tx: ReturnType<typeof buildTx>) => tx.league.create.mock.calls[0]?.[0].data.settings
@@ -668,10 +669,45 @@ describe('new NBA and NHL redraft leagues start in daily lineups', () => {
     expect(readLineupMode(settingsOf(tx), sport)).toBe('weekly')
   })
 
-  it('[control] an NHL category league keeps its weekly lock', async () => {
+  it.each([
+    ['NBA', 'nba_9cat', 'redraft'],
+    ['NBA', 'nba_9cat_roto', 'keeper'],
+    ['NHL', 'nhl_cats_each', 'redraft'],
+    ['NHL', 'nhl_cats_roto', 'dynasty'],
+    ['MLB', 'mlb_5x5_most', 'dynasty'],
+    ['MLB', 'mlb_5x5_roto', 'redraft'],
+    ['MLB', 'mlb_6x6_roto', 'keeper'],
+  ])('🛑 %s %s %s is created daily: category and roto leagues no longer lock for the week', async (sport, scoringPreset, concept) => {
+    const { readLineupMode } = await import('@/lib/redraft/lineupModeSwitch')
     const tx = withTables(true)
-    await createCanonicalLeagueInTransaction(tx as any, 'app-user-1', buildBody({ sport: 'NHL', scoringPreset: 'nhl_cats_each' }), buildEngine())
-    expect(settingsOf(tx).sportConfig).toMatchObject({ lineupLockType: 'first_game_of_week' })
+    await createCanonicalLeagueInTransaction(tx as any, 'app-user-1', buildBody({ sport, scoringPreset, concept }), buildEngine({ leagueFormatId: concept }))
+    expect(readLineupMode(settingsOf(tx), sport)).toBe('daily')
+    expect(settingsOf(tx).scoring_mode).toBe(scoringPreset.endsWith('roto') ? 'roto' : 'h2h_category')
+  })
+
+  it.each([
+    ['NBA', 'nba_9cat', 'redraft', 'weekly', { lineupLockType: 'first_game_of_week', dailyLineupsEnabled: false }],
+    ['NBA', 'nba_9cat', 'redraft', 'lock_in', { lineupLockType: 'daily', dailyLineupsEnabled: true, gamesCountMode: 'lock_in' }],
+    ['MLB', 'mlb_5x5_roto', 'redraft', 'weekly', { lineupLockType: 'first_game_of_week', dailyLineupsEnabled: false }],
+    ['NHL', 'nhl_points', 'dynasty', 'daily', { lineupLockType: 'daily', dailyLineupsEnabled: true }],
+    ['NBA', 'nba_points', 'redraft', 'weekly', { dailyLineupsEnabled: false }],
+  ])('%s %s %s: the commissioner picked %s', async (sport, scoringPreset, concept, lineupMode, stored) => {
+    const { readLineupMode } = await import('@/lib/redraft/lineupModeSwitch')
+    const tx = withTables(true)
+    await createCanonicalLeagueInTransaction(
+      tx as any, 'app-user-1', buildBody({ sport, scoringPreset, concept, conceptSetup: { lineupMode } }), buildEngine({ leagueFormatId: concept }),
+    )
+    expect(settingsOf(tx).sportConfig).toMatchObject(stored)
+    expect(readLineupMode(settingsOf(tx), sport)).toBe(lineupMode)
+  })
+
+  it('a dynasty best ball league sets its own lineups, so it is not put on daily', async () => {
+    const tx = withTables(true)
+    await createCanonicalLeagueInTransaction(
+      tx as any, 'app-user-1',
+      buildBody({ sport: 'NBA', scoringPreset: 'nba_9cat', concept: 'dynasty', conceptSetup: { dynastyBestBall: true } }),
+      buildEngine({ leagueFormatId: 'dynasty' }),
+    )
     expect(settingsOf(tx).sportConfig?.dailyLineupsEnabled).not.toBe(true)
   })
 

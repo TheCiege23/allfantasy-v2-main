@@ -105,6 +105,8 @@
 .nls-player strong { overflow: hidden; color: var(--text); font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .nls-player small { overflow: hidden; color: var(--muted); font: 12px var(--nl-mono); text-overflow: ellipsis; white-space: nowrap; }
 .nls-player small[data-live=true] { color: var(--accent); }
+/* A category league's stat line for a past day: it wraps, because the end of it is a category too. */
+.nls-player small[data-line=true] { overflow: visible; font-size: 12px; line-height: 1.5; text-overflow: clip; white-space: normal; }
 .nls-player .nls-player-pos { color: var(--muted); font-weight: 500; }
 .nls-flag { display: inline-grid; place-items: center; min-width: 22px; height: 20px; margin-left: 8px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent); border-radius: 4px; color: var(--warn); font: 600 11px/1 var(--nl-mono); vertical-align: 2px; }
 .nls-flag[data-tone=bad] { border-color: color-mix(in srgb, var(--bad) 50%, transparent); color: var(--bad); }

@@ -54,6 +54,7 @@ import {
 } from '@/lib/bestball/rules'
 import { isSupportedDevyCreateDraftType } from '@/lib/league-concepts/devyDefaults'
 import { receptionPointsForScoringPresetId } from '@/lib/league-creation-preset/scoring-presets'
+import { LINEUP_MODE_CREATE_LEAGUE_TYPES, lineupModesForSport, parseLineupMode } from '@/lib/redraft/lineupModeSwitch'
 import {
   PROSPECT_STASH_UNAVAILABLE_CODE,
   PROSPECT_STASH_UNAVAILABLE_MESSAGE,
@@ -490,6 +491,21 @@ export function validateCreatePayload(
         ? 'TE premium is available for NFL and college football leagues'
         : `TE premium must be more than 0 and at most ${TE_PREMIUM_MAX_POINTS} points per catch, to two decimals`
       return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.tePremiumPoints', message }] }
+    }
+  }
+
+  // Daily, weekly or Lock-In lineups (lib/redraft/lineupModeSwitch.ts). Absent = the sport's default.
+  const lineupMode = data.conceptSetup?.lineupMode
+  if (lineupMode !== undefined && lineupMode !== null) {
+    const mode = parseLineupMode(lineupMode)
+    const modes = LINEUP_MODE_CREATE_LEAGUE_TYPES.has(formatId) ? lineupModesForSport(sport) : []
+    if (!mode || !modes.includes(mode)) {
+      const message = !modes.length
+        ? 'Daily, weekly and Lock-In lineups are a choice in NBA, NHL, MLB and college basketball redraft, keeper and dynasty leagues'
+        : !mode
+          ? 'Lineups must be daily, weekly or lock_in'
+          : 'Lock-In is only available in NBA, NHL and MLB leagues'
+      return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.lineupMode', message }] }
     }
   }
 

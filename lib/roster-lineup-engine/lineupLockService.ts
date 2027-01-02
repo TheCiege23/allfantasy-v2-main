@@ -13,6 +13,7 @@ import { resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonS
 import { ensureDailySportSeasonStart } from '@/lib/season-week/deriveDailySportSeasonStart'
 import { hydrateRedraftLineupLocks } from '@/lib/redraft/lineupLock'
 import { isDailyLineupScoringEnabled } from '@/lib/redraft/dailyLineups'
+import { readLineupMode } from '@/lib/redraft/lineupModeSwitch'
 import { resolveEffectiveRedraftWeek } from '@/lib/season-week/effectiveRedraftWeek'
 import { survivorLineupWeek } from '@/lib/survivor/survivorLineupWeek'
 import { editableTournamentGameSport } from '@/lib/tournament/seasonGameLineupEvidence'
@@ -213,10 +214,13 @@ export async function resolveDailySportWeeklyLocks(
   })
   const lockedPlayerIds: string[] = []
   const reasons: Record<string, string> = {}
+  const lockIn = readLineupMode(args.settings, sport) === 'lock_in'
   for (const p of stamped) {
     if (!p.isLocked) continue
     lockedPlayerIds.push(p.playerId)
-    reasons[p.playerId] = isDailyLineupScoringEnabled(args.settings, sport)
+    reasons[p.playerId] = lockIn
+      ? "This player is locked. If you locked in one of his games, he keeps his spot until the week ends; otherwise his game today has started and he unlocks tomorrow."
+      : isDailyLineupScoringEnabled(args.settings, sport)
       ? "This player's game today has started; he is locked until tomorrow."
       : "This player's first game of the fantasy week has started; he is locked until the week ends."
   }
