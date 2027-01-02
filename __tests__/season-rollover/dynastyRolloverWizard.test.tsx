@@ -271,6 +271,13 @@ describe('the league read', () => {
     expect(v.extras).toBeNull()
   })
 
+  it('reports the selected budget policy and whether the incoming season exists', async () => {
+    const league = await m.prisma.league.findUnique()
+    m.prisma.league.findUnique.mockResolvedValue({ ...league, waiverType: 'faab', waiverBudget: 250,
+      waiverSettings: { waiverEngineConfig: { faab_rollover_rule: 'reset' } } })
+    expect((await readDynastyRolloverView('L', 'boss'))!.input.faab).toEqual({ reset: true, budget: 250, applied: true })
+  })
+
   it('a lottery league is ordered by its lottery, whatever the live order saved', async () => {
     m.prisma.dynastyLeagueConfig.findUnique.mockResolvedValue({ rookiePickOrderMethod: 'weighted_lottery' })
     expect((await readDynastyRolloverView('L', 'boss'))!.input.draftOrder.source).toBe('lottery')

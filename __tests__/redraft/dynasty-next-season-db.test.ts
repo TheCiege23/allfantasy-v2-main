@@ -94,6 +94,8 @@ describe.runIf(enabled)('dynasty next-season shell in PostgreSQL', () => {
       await prisma.league.create({ data: {
         id: leagueId, userId: head, platform: 'manual', platformLeagueId: leagueId, name: 'Rollover',
         sport: 'NFL', leagueType: 'dynasty', isDynasty: true, season: 2026, leagueSize: 4,
+        waiverBudget: 250,
+        ...(mode === 'skip' ? { waiverSettings: { create: { faabBudget: 250, waiverEngineConfig: { faab_rollover_rule: 'reset' } } } } : {}),
         lifecycleState: 'offseason', status: 'complete',
       } })
       const season = await prisma.redraftSeason.create({ data: {
@@ -111,7 +113,7 @@ describe.runIf(enabled)('dynasty next-season shell in PostgreSQL', () => {
         await prisma.redraftRosterPlayer.create({ data: {
           rosterId: roster.id, playerId, playerName: teamName + ' QB', sport: 'NFL', position: 'QB', slotType: 'bench',
         } })
-        const generic = await prisma.roster.create({ data: { leagueId, platformUserId: ownerId, playerData: { players: [playerId] }, redraftRosterId: roster.id } })
+        const generic = await prisma.roster.create({ data: { leagueId, platformUserId: ownerId, faabRemaining: i * 35, waiverPriority: i + 1, playerData: { players: [playerId] }, redraftRosterId: roster.id } })
         ids.push(generic.id)
         const team = await prisma.leagueTeam.create({ data: {
           leagueId, externalId: generic.id, platformUserId: ownerId, claimedByUserId: ownerId, teamName, ownerName: teamName,
@@ -123,7 +125,7 @@ describe.runIf(enabled)('dynasty next-season shell in PostgreSQL', () => {
       const pick = { leagueId, round: 1, originalRosterId: ids[0]!, currentOwnerId: ids[2]!, traded: true }
       await prisma.futureDraftPick.createMany({ data: [2027, 2028].map(pickSeason => ({ ...pick, pickSeason })) })
       const history = () => prisma.redraftRoster.findMany({ where: { seasonId: season.id }, orderBy: { id: 'asc' }, select: {
-        ownerId: true, wins: true, losses: true, pointsFor: true, players: { select: { playerId: true, droppedAt: true } },
+        ownerId: true, faabBalance: true, waiverPriority: true, wins: true, losses: true, pointsFor: true, players: { select: { playerId: true, droppedAt: true } },
       } })
       const before = await history()
       expect((await start(null)).status).toBe(401)
@@ -137,6 +139,33 @@ describe.runIf(enabled)('dynasty next-season shell in PostgreSQL', () => {
       expect(next).toMatchObject({ playersCarried: 4, season: 2027 })
       const incoming = await prisma.redraftRoster.findMany({ where: { seasonId: next!.id } })
       const team = (i: number) => incoming.find(r => r.ownerId === users[i])!.id
+      const balances = users.map((_, i) => mode === 'skip' ? 250 : i * 35)
+      const verifyWaivers = async () => {
+        const live = await prisma.roster.findMany({ where: { leagueId } })
+        const seasonal = await prisma.redraftRoster.findMany({ where: { seasonId: next!.id } })
+        for (const [i, id] of ids.entries()) {
+          expect(live.find(r => r.id === id)).toMatchObject({ faabRemaining: balances[i], waiverPriority: i + 1 })
+          expect(seasonal.find(r => r.id === team(i))).toMatchObject({ faabBalance: balances[i], waiverPriority: i + 1 })
+        }
+      }
+      await verifyWaivers()
+      const { applyTradeAssetsInTransaction } = await import('@/lib/league-trade-engine/tradeProcessor')
+      const transfer = (amount: number) => prisma.$transaction(tx => applyTradeAssetsInTransaction(tx, {
+        leagueId, proposerRosterId: ids[1]!, receiverRosterId: ids[2]!,
+        assets: [{ itemType: 'faab', faabAmount: amount, fromRosterId: ids[1]!, toRosterId: ids[2]! }],
+      }))
+      await expect(transfer(999)).rejects.toThrow(/Insufficient FAAB/)
+      await verifyWaivers()
+      await transfer(5)
+      balances[1] = balances[1]! - 5
+      balances[2] = balances[2]! + 5
+      await verifyWaivers()
+      // A retry after an offseason debit must not issue a second budget.
+      balances[1] = balances[1]! - 9
+      await prisma.roster.update({ where: { id: ids[1]! }, data: { faabRemaining: balances[1] } })
+      await prisma.redraftRoster.update({ where: { id: team(1) }, data: { faabBalance: balances[1] } })
+      await ensureDynastyNextSeason(leagueId, season.id)
+      await verifyWaivers()
       await prisma.redraftRosterPlayer.updateMany({ where: { rosterId: team(0), playerId: players[0] }, data: { rosterId: team(1) } })
       await prisma.redraftRosterPlayer.updateMany({ where: { rosterId: team(2), playerId: players[2] }, data: { droppedAt: new Date() } })
       const co = await prisma.leagueTeam.findFirstOrThrow({ where: { leagueId, isCoCommissioner: true } })
@@ -209,6 +238,7 @@ describe.runIf(enabled)('dynasty next-season shell in PostgreSQL', () => {
           expect(receiver.playerData).toMatchObject({ players: [rookie] })
         }
       }
+      await verifyWaivers()
       expect(await history()).toEqual(before)
       expect(await prisma.redraftSeason.count({ where: { leagueId } })).toBe(2)
     } finally {

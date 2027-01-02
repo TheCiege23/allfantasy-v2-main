@@ -40,7 +40,11 @@ export { NATIVE_PICK_YEARS, NATIVE_PICK_YEARS_MAX, NATIVE_PICK_YEARS_MIN, resolv
 import { resolveNativePickYears } from './nativePickYears'
 
 /** The league's rookie-draft round count, clamped exactly as `createNextLeagueDraft` clamps it. */
-export function resolveRookieDraftRounds(configured: number | null | undefined): number {
+export function resolveRookieDraftRounds(configured: number | null | undefined, settings?: unknown): number {
+  // The trade inventory and draft must agree about every imported round.
+  const source = settings as { draft_rounds?: unknown; nativeConversion?: { sleeperSeasonRosters?: unknown } } | null
+  const rounds = Number(source?.draft_rounds)
+  if (configured == null && source?.nativeConversion?.sleeperSeasonRosters && Number.isInteger(rounds) && rounds > 0) configured = rounds
   return Math.min(Math.max(1, configured ?? DYNASTY_DEFAULT_ROOKIE_DRAFT_ROUNDS), 10)
 }
 
@@ -120,7 +124,7 @@ export type NativeFuturePicks = {
 export async function loadNativeFuturePicks(leagueId: string, db: Db = prisma): Promise<NativeFuturePicks | null> {
   const league = await db.league.findUnique({
     where: { id: leagueId },
-    select: { platform: true, leagueType: true, isDynasty: true, season: true },
+    select: { platform: true, leagueType: true, isDynasty: true, season: true, settings: true },
   })
   if (!league || !isNativeFuturePickLeague(league)) return null
 
@@ -132,7 +136,7 @@ export async function loadNativeFuturePicks(leagueId: string, db: Db = prisma): 
   if (start == null || rosters.length === 0) return null
 
   const seasons = Array.from({ length: resolveNativePickYears(dynasty?.futurePicksYearsOut) }, (_, i) => start + i).filter(year => !exceedsPickHorizon(league.season, year))
-  const rounds = resolveRookieDraftRounds(dynasty?.rookieDraftRounds)
+  const rounds = resolveRookieDraftRounds(dynasty?.rookieDraftRounds, league.settings)
   const stored = await db.futureDraftPick.findMany({
     where: { leagueId, status: 'active', pickSeason: { in: seasons } },
     select: { pickSeason: true, round: true, originalRosterId: true, currentOwnerId: true },

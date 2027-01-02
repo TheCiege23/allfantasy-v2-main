@@ -9,6 +9,8 @@ import 'server-only'
  * the season (POST /api/leagues/[id]/season/start-new). Head commissioner only, as the redraft
  * wizard is. Native dynasty-family leagues only. All Postgres.
  */
+import { resolveBracketPlacements, storedBracketGames } from '@/lib/league-import/sleeper/bracketPlacements'
+import { storedFaabRolloverRule } from '@/lib/waiver-wire/faab-rollover'
 import { prisma } from '@/lib/prisma'
 import { hasAfCommissionerPlan } from '@/lib/entitlements/afCommissionerPlan'
 import { readBracketResult } from '@/lib/redraft/offseason/RedraftOffseasonService'
@@ -88,7 +90,9 @@ export async function readDynastyRolloverView(
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
     select: {
-      name: true, userId: true, settings: true, lifecycleMetadata: true, leagueType: true, bestBallMode: true,
+      name: true, userId: true, settings: true, waiverType: true, waiverBudget: true,
+      waiverSettings: { select: { waiverType: true, faabBudget: true, waiverEngineConfig: true } },
+      lifecycleMetadata: true, leagueType: true, bestBallMode: true,
       taxiSlots: true, taxiAllowNonRookies: true, taxiYearsLimit: true,
       teams: { select: { id: true } },
     },
@@ -116,9 +120,26 @@ export async function readDynastyRolloverView(
   ])
 
   const bracketResult = readBracketResult(bracket?.structure ?? null)
-  const champion = bracketResult
+  const conversion = settings.nativeConversion as { playedOnHostThrough?: number; sleeperSeasonRosters?: Record<string, string> } | undefined
+  let championId = bracketResult?.championRosterId
+  let runnerUp: string | null = null
+  if (!championId && conversion?.playedOnHostThrough === outgoing.season && conversion.sleeperSeasonRosters) {
+    const history = await prisma.leagueDynastySeason.findUnique({
+      where: { uniq_league_dynasty_season_league_season: { leagueId, season: outgoing.season } },
+      select: { metadata: true },
+    })
+    const metadata = history?.metadata as { playoffStructure?: unknown } | null
+    const result = resolveBracketPlacements(storedBracketGames(metadata?.playoffStructure))
+    championId = conversion.sleeperSeasonRosters[String(result.championRosterId)]
+    const second = conversion.sleeperSeasonRosters[String(result.runnerUpRosterId)]
+    if (second) {
+      const team = await prisma.redraftRoster.findFirst({ where: { id: second, seasonId: outgoing.id }, select: { teamName: true, ownerName: true } })
+      runnerUp = team?.teamName?.trim() || team?.ownerName || null
+    }
+  }
+  const champion = championId
     ? await prisma.redraftRoster
-        .findUnique({ where: { id: bracketResult.championRosterId }, select: { teamName: true, ownerName: true } })
+        .findUnique({ where: { id: championId, seasonId: outgoing.id }, select: { teamName: true, ownerName: true } })
         .then((r) => r?.teamName?.trim() || r?.ownerName || null)
     : null
 
@@ -187,6 +208,12 @@ export async function readDynastyRolloverView(
     seasonOver,
     started,
     champion,
+    ...(runnerUp ? { runnerUp } : {}),
+    faab: [league.waiverType, league.waiverSettings?.waiverType, settings.waiver_type].includes('faab') ? {
+      reset: storedFaabRolloverRule(league.waiverSettings?.waiverEngineConfig) === 'reset',
+      budget: league.waiverSettings?.faabBudget ?? league.waiverBudget ?? 100,
+      applied: Boolean(incoming),
+    } : undefined,
     rookieDraft,
     draftOrder: { source, finalOrderSaved },
     taxi: {

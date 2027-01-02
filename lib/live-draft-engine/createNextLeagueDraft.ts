@@ -389,7 +389,8 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
         select: { rookieDraftRounds: true, rookieDraftType: true, rookiePickOrderMethod: true },
       })
       .catch(() => null)
-    rounds = resolveRookieDraftRounds(dynasty?.rookieDraftRounds)
+    const imported = leagueSettings as { nativeConversion?: { playedOnHostThrough?: number; sleeperSeasonRosters?: unknown } } | null
+    rounds = resolveRookieDraftRounds(dynasty?.rookieDraftRounds, leagueSettings)
     draftType = dynasty?.rookieDraftType === 'auction' ? 'auction' : dynasty?.rookieDraftType === 'snake' ? 'snake' : 'linear'
     if (combined) {
       rounds = combined.rounds
@@ -496,6 +497,9 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
               console.warn('[next-draft] rookie order engine unavailable', { leagueId, error: String(error) })
               return null
             })
+      if (!fromEngine && imported?.nativeConversion?.sleeperSeasonRosters && imported.nativeConversion.playedOnHostThrough === incoming.season - 1 && method !== 'weighted_lottery') {
+        return { ok: false, code: 'ROOKIE_ORDER_UNAVAILABLE', message: 'Review the imported results and rookie order before opening the draft.' }
+      }
       const order = fromEngine ?? rookieOrderFromStandings(standings, { method, ...(await championAndRunnerUp(outgoingId)) })
       const byId = new Map(standings.map((r) => [r.id, r]))
       const entries = order.map((id, i) => {

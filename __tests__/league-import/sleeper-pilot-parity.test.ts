@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { importedNflSettings } from '@/lib/league-creation/canonical/importedScoringSettings'
 import { sleeperHostScoring } from '@/lib/nfl-scoring/sleeperHost'
 import { buildLeagueStatScorer } from '@/lib/redraft/scoringEngine'
 import { countTradedPicks } from '@/lib/league-import/ImportedLeaguePreviewBuilder'
@@ -15,6 +16,18 @@ describe('connected Sleeper dynasty', () => {
     const score = buildLeagueStatScorer(league)!
     expect(score({ rec: 4, rec_yds: 50 }, 'TE')).toBe(11)
     expect(score({ rec: 4, rec_yds: 50 }, 'WR')).toBe(9)
+  })
+  it('scores the same stat lines after conversion, including a correction across a defense threshold', () => {
+    const native = { sport: 'NFL', platform: 'manual', settings: importedNflSettings({}, sleeperHostScoring(league)!, 'commissioner') }
+    for (const side of [league, native]) {
+      const score = buildLeagueStatScorer(side)!
+      expect(score({ pass_yds: 250, pass_td: 2, pass_int: 1, fum: 1, fum_lost: 1 }, 'QB')).toBe(14)
+      expect(score({ rec: 4, rec_yds: 50 }, 'TE')).toBe(11)
+      expect(score({ rec: 4, rec_yds: 50 }, 'WR')).toBe(9)
+      expect(score({ fg_40_49: 1, fg_50_plus: 1, xp_made: 2, fg_miss: 1 }, 'K')).toBe(10)
+      expect(score({ def_pa_21_27: 1, def_sack: 3, def_int: 1 }, 'DEF')).toBe(5)
+      expect(score({ def_pa_28_34: 1, def_sack: 3, def_int: 1 }, 'DEF')).toBe(4)
+    }
   })
   it('counts distinct outstanding slots in the same three drafts as inventory', () => {
     const rows = (season: number, count: number, returned: number) => Array.from({ length: count }, (_, i) => ({

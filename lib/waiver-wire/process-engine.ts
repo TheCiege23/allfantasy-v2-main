@@ -47,6 +47,8 @@ import { recordChopReleaseClaim } from '@/lib/guillotine/choppedReleases'
 import { CHOP_AUCTION_WAIVER_MESSAGE, loadChopAuctionHeldPlayerIds } from '@/lib/guillotine/chopAuctionHold'
 import { loadWaiverRunPhaseGate } from './season-phase-gate'
 import { DROPPER_RECLAIM_MESSAGE, droppedPlayerHoldPolicy, loadDroppedPlayerHolds, maxHoldHours, type DroppedPlayerHold } from './dropped-player-waivers'
+import { currentSeasonRosterId } from '@/lib/league-runtime/seasonRosterLink'
+import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
 import { copyGenericFaabToRedraft } from '@/lib/league/faabMirror'
 import { isRedraftLeagueMovesLocked } from '@/lib/redraft/tradeMoveLock'
 import { ensureSeasonRosterLinksBeforeMove } from '@/lib/league-runtime/reconcileRosterRedraftLinks'
@@ -88,6 +90,7 @@ type ClaimRow = {
   roster: {
     id: string
     platformUserId: string
+    redraftRosterId?: string | null
     playerData: unknown
     faabRemaining: number | null
     waiverPriority: number | null
@@ -223,7 +226,7 @@ async function processWaiverClaimsForLeagueLocked(
     getEffectiveLeagueWaiverSettings(leagueId),
     (prisma as any).league.findUnique({
       where: { id: leagueId },
-      select: { id: true, name: true, season: true, rosterSize: true, leagueType: true, leagueVariant: true, guillotineMode: true, sport: true, settings: true, timezone: true, waiverHours: true, platform: true, irSlots: true },
+      select: { id: true, name: true, season: true, rosterSize: true, leagueType: true, isDynasty: true, leagueVariant: true, guillotineMode: true, sport: true, settings: true, timezone: true, waiverHours: true, platform: true, irSlots: true },
     }),
     (prisma as any).waiverClaim.findMany({
       where: { leagueId, status: 'pending' },
@@ -232,6 +235,7 @@ async function processWaiverClaimsForLeagueLocked(
           select: {
             id: true,
             platformUserId: true,
+            redraftRosterId: true,
             playerData: true,
             faabRemaining: true,
             waiverPriority: true,
@@ -807,7 +811,19 @@ async function processWaiverClaimsForLeagueLocked(
     const redraftMoveWrites = league.leagueVariant === 'survivor_guillotine' || pirate
       ? [] : await planRedraftRosterMoveWrites(prisma, rosterMoves)
 
+    // While a dynasty draft is pending the permanent link still names last
+    // season. Settle the debit and priority with the incoming roster move.
+    const target = league.leagueVariant !== 'survivor_guillotine' && isDynastyFamilyLeague(league)
+      && (faabSpent != null || newWaiverPriority != null)
+      ? await currentSeasonRosterId(prisma, league, roster.redraftRosterId ?? null) : null
     const settlementWrites = (db: any) => [
+      ...(target ? [db.redraftRoster.updateMany({
+        where: { id: target, leagueId, season: { status: { not: 'complete' } } },
+        data: {
+          ...(faabSpent != null && { faabBalance: Math.max(0, faabRem - faabSpent) }),
+          ...(newWaiverPriority != null && { waiverPriority: newWaiverPriority }),
+        },
+      })] : []),
       db.waiverClaim.update({
         where: claimSnapshotWhere(claim),
         data: { status: 'processed', processedAt: new Date(), resultMessage: 'Awarded' },
@@ -881,7 +897,7 @@ async function processWaiverClaimsForLeagueLocked(
     }
 
     // Survivor Guilly wrote faabBalance itself, above; every other native league copies it across.
-    if (faabSpent != null && league.leagueVariant !== 'survivor_guillotine') {
+    if (!target && faabSpent != null && league.leagueVariant !== 'survivor_guillotine') {
       await copyGenericFaabToRedraft(prisma, [claim.rosterId])
     }
 

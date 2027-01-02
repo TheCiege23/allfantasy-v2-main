@@ -36,6 +36,8 @@ export type DynastyRolloverInput = {
   /** Next season is being played. */
   started: boolean
   champion: string | null
+  runnerUp?: string | null
+  faab?: { reset: boolean; budget: number; applied: boolean }
   rookieDraft: RookieDraftState
   draftOrder: {
     source: RookieOrderSource
@@ -176,7 +178,7 @@ export function buildDynastyRolloverAnnouncement(input: {
 export function describeDynastyOffseason(input: DynastyRolloverInput, viewer: 'commissioner' | 'member'): string[] {
   if (!input.seasonOver || input.started) return []
   const lines = [
-    `The ${input.season} season is over and ${input.nextSeason} has not started. Rosters carry over; nothing is reset.`,
+    `The ${input.season} season is over and ${input.nextSeason} has not started. Rosters carry over.`,
     input.rookieDraft === 'none'
       ? `The ${input.nextSeason} rookie draft has not been created yet; it will be ordered by ${rookieOrderWords(input.draftOrder.source, 'en')}.`
       : input.rookieDraft === 'open'

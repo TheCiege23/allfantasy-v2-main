@@ -10,7 +10,7 @@ import { nflImportSeason } from '@/lib/league-import/nflImportSeason'
 
 export type HostSeasonPhase = 'not_started' | 'playing' | 'over' | 'unknown'
 
-const PLAYING = new Set(['in_season', 'playoffs'])
+const PLAYING = new Set(['in_season', 'playoffs', 'post_season', 'postseason', 'drafting'])
 
 export function hostSeasonPhase(league: { status?: string | null; lifecycleState?: string | null; platform?: string | null; sport?: string | null; season?: number | null }): HostSeasonPhase {
   const status = String(league.status ?? '').trim().toLowerCase()

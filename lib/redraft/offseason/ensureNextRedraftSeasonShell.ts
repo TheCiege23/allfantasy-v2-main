@@ -1,3 +1,5 @@
+import { isDynastyFamilyLeague } from './dynastyFamily'
+import { effectiveFaabRolloverRule, faabBalanceAfterRollover, storedFaabRolloverRule } from '@/lib/waiver-wire/faab-rollover'
 import { readGamesPerWeek } from '@/lib/schedule-runtime/gamesPerWeek'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
@@ -11,7 +13,7 @@ import { noPlayoffBestBallSeasonWeeks } from '@/lib/bestball/noPlayoffSeason'
 export type NextRedraftSeasonShell = { id: string; season: number }
 
 /** The client the shell is written through: the global client, or a caller's open transaction. */
-export type ShellDb =Pick<Prisma.TransactionClient, 'redraftSeason' | 'league' | 'redraftRoster' | 'redraftMatchup'>
+export type ShellDb = Pick<Prisma.TransactionClient, 'roster' | 'redraftSeason' | 'league' | 'redraftRoster' | 'redraftMatchup'>
 
 /**
  * Ensures a "next" RedraftSeason exists for a league whose season just
@@ -33,7 +35,7 @@ export async function ensureNextRedraftSeasonShell(
 ): Promise<NextRedraftSeasonShell | null> {
   const client: ShellDb = db ?? prisma
   const completedSeason = await client.redraftSeason.findUnique({
-    where: { id: completedSeasonId },
+    where: { id: completedSeasonId, leagueId },
     select: { sport: true, season: true, totalWeeks: true, playoffStartWeek: true, medianGame: true },
   })
   if (!completedSeason) return null
@@ -56,7 +58,10 @@ export async function ensureNextRedraftSeasonShell(
 
   const league = await client.league.findFirst({
     where: { id: leagueId },
-    include: { teams: true },
+    include: {
+      teams: true,
+      waiverSettings: { select: { faabBudget: true, waiverEngineConfig: true } },
+    },
   })
   if (!league) return null
 
@@ -72,7 +77,7 @@ export async function ensureNextRedraftSeasonShell(
   const previousRosters = await client.redraftRoster.findMany({
     where: { leagueId, seasonId: completedSeasonId },
     orderBy: { id: 'asc' },
-    select: { ownerId: true, managerUserId: true, ownerName: true, teamName: true, avatarUrl: true },
+    select: { id: true, faabBalance: true, waiverPriority: true, ownerId: true, managerUserId: true, ownerName: true, teamName: true, avatarUrl: true },
   })
   const shells: Array<{ ownerId: string; managerUserId: string | null; ownerName: string; teamName: string | null; avatarUrl: string | null }> = []
   if (previousRosters.length > 0) {
@@ -147,7 +152,28 @@ export async function ensureNextRedraftSeasonShell(
     if (inserted.count === 0) return { id: rs.id, season: nextSeasonYear }
 
     const rosters: Array<{ id: string; ownerId: string }> = []
+    // Only the transaction that won the season insert can issue the new budget.
+    // A retry after an offseason claim or trade must leave the new balances alone.
+    const dynasty = isDynastyFamilyLeague(league)
+    const rule = effectiveFaabRolloverRule(storedFaabRolloverRule(league.waiverSettings?.waiverEngineConfig), 'carry_rosters')
+    const budget = league.waiverSettings?.faabBudget ?? league.waiverBudget ?? 100
+    const franchises = dynasty ? await tx.roster.findMany({
+      where: { leagueId },
+      select: { id: true, platformUserId: true, redraftRosterId: true, faabRemaining: true, waiverPriority: true },
+    }) : []
     for (const t of shells) {
+      const prior = previousRosters.find(p => p.ownerId === t.ownerId)
+      const franchise = (prior && franchises.find(r => r.redraftRosterId === prior.id))
+        ?? franchises.find(r => r.platformUserId === t.ownerId)
+      const faabBalance = faabBalanceAfterRollover(rule, budget, franchise?.faabRemaining ?? prior?.faabBalance)
+      const waiverPriority = franchise?.waiverPriority ?? prior?.waiverPriority ?? 0
+      if (franchise && (franchise.faabRemaining !== faabBalance || franchise.waiverPriority !== waiverPriority)) {
+        const changed = await tx.roster.updateMany({
+          where: { leagueId, id: franchise.id, faabRemaining: franchise.faabRemaining, waiverPriority: franchise.waiverPriority },
+          data: { faabRemaining: faabBalance, waiverPriority },
+        })
+        if (!changed.count) throw new Error('Waivers changed during rollover. Refresh and retry.')
+      }
       const r = await tx.redraftRoster.create({
         data: {
           seasonId: rs.id,
@@ -157,6 +183,7 @@ export async function ensureNextRedraftSeasonShell(
           ownerName: t.ownerName,
           teamName: t.teamName,
           avatarUrl: t.avatarUrl,
+          ...(dynasty ? { faabBalance, waiverPriority } : {}),
         },
       })
       rosters.push({ id: r.id, ownerId: t.ownerId })
