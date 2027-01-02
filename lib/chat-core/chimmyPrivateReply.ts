@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { openaiChatText } from '@/lib/openai-client'
+import { directFact } from '@/lib/chimmy/directLeagueFacts'
 import { stripChimmyMentionPrefix } from '@/lib/chat-core/mentionPrivacyFilter'
 import { loadLeagueGroundingForUser } from '@/lib/chimmy/chimmy-league-snapshot'
 import { buildHeadToHeadGrounding } from '@/lib/chimmy/headToHeadGrounding'
@@ -128,6 +129,8 @@ export async function generateChimmyPrivateReply(
    * the account's remaining daily answers too, including the two free answers for non-subscribers.
    */
   const provenLeagueId = context.leagueId && context.userId ? await provenMembership(context.userId, context.leagueId) : null
+  const greeting = directFact(userContent, null, /^(hola|gracias|buenas)/i.test(userContent))
+  if (greeting) return greeting
   const full = context.userId
     ? await answerWithToolLoop({ question: userContent, userId: context.userId, leagueId: provenLeagueId }).catch(() => null)
     : null
@@ -229,6 +232,8 @@ async function answerWithToolLoop(args: {
     context,
     enabled: true,
     budgetMs: CHAT_LOOP_BUDGET_MS,
+    costAware: true,
+    quickWriting: true,
     // Only a plan holder reaches this loop, so this is AF Pro depth (lib/chimmy/chimmyDepth.ts).
     depth: chimmyDepthForPlan(plan),
   }

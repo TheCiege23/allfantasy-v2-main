@@ -35,6 +35,7 @@ export interface DeepSeekChatOptions {
 export interface DeepSeekResult {
   content: string
   model?: string
+  cacheHit?: boolean
   usage?: { promptTokens: number; completionTokens: number }
   error?: string
   /** The provider's stop reason; `length` means the reply hit maxTokens and is cut off. */
@@ -52,7 +53,7 @@ export interface DeepSeekResult {
 export async function deepseekChat(
   options: DeepSeekChatOptions
 ): Promise<DeepSeekResult> {
-  const key = cacheKey('deepseek', options.prompt, options.systemPrompt, options.model)
+  const key = cacheKey('deepseek-v2', options.prompt, options.systemPrompt, options.model, options.temperature, options.maxTokens)
   if (options.signal || options.skipCache) return _deepseekChatUncached(options) // cancellable calls bypass the cache
   /*
    * 🛑 ONLY A WHOLE ANSWER IS CACHED. The default `shouldCache` stored every result for 30 minutes —
@@ -60,7 +61,12 @@ export async function deepseekChat(
    * transient failure then failed every identical request for half an hour, and a retry could not
    * help because it was served the stored failure. (Found 2026-11-15 chasing "Chimmy is unavailable".)
    */
-  return cachedFetch(key, 1800, () => _deepseekChatUncached(options), (r) => !r.error && Boolean(r.content?.trim()) && r.finishReason !== 'length')
+  let hit = true
+  const result = await cachedFetch(key, 1800, () => {
+    hit = false
+    return _deepseekChatUncached(options)
+  }, (r) => !r.error && Boolean(r.content?.trim()) && r.finishReason !== 'length')
+  return hit ? { ...result, cacheHit: true } : result
 }
 
 async function _deepseekChatUncached(
@@ -114,10 +120,10 @@ async function _deepseekChatUncached(
       finishReason: response.choices[0]?.finish_reason ?? null,
       reasoningChars: typeof reasoning === 'string' ? reasoning.length : 0,
       model: runtimeModel,
-      usage: {
-        promptTokens: response.usage?.prompt_tokens ?? 0,
-        completionTokens: response.usage?.completion_tokens ?? 0,
-      },
+      usage: response.usage ? {
+        promptTokens: response.usage.prompt_tokens,
+        completionTokens: response.usage.completion_tokens,
+      } : undefined,
     }
   } catch (e: any) {
     console.error('[DeepSeek] Chat error:', String(e?.message ?? e).slice(0, 240))

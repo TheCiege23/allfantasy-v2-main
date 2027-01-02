@@ -1,5 +1,6 @@
 'use client'
 
+import { Studio } from '@/components/chimmy/assist/Studio'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowRight, ChevronDown } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -477,6 +478,8 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
             </>
           )}
 
+          {scored && <Studio key={leagueId + ':' + scored.score} initial="health" language={language}
+            seed={[t('League health') + ' ' + Math.round(scored.score), ...bars.map(b => t(b.label) + ' ' + b.value)].join('\n')} />}
           {bars.length ? (
             <ul className="af-lsh-health-bars" aria-label={t('Sub-scores')} data-testid="hub-health-bars">
               {bars.map((b) => {

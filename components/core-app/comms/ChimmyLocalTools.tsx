@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { Studio } from '@/components/chimmy/assist/Studio'
 import { flushSync } from 'react-dom'
 import { defineMessages, messagesFor } from '@/lib/i18n/messages'
 import styles from './ChimmyLocalTools.module.css'
@@ -115,6 +116,7 @@ const icons = {
 }
 type Tool = keyof typeof icons
 type Props = {
+  leagueId?: string
   language?: string | null
   draft: string
   answer: string
@@ -135,7 +137,7 @@ function segments(value: string) {
   return parts
 }
 
-export function ChimmyLocalTools({ draft, answer, attached, disabled, onInsert, language }: Props) {
+export function ChimmyLocalTools({ draft, answer, attached, disabled, onInsert, language, leagueId }: Props) {
   const m = messagesFor(copy, language)
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -282,7 +284,7 @@ export function ChimmyLocalTools({ draft, answer, attached, disabled, onInsert, 
     const lines = pasted.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
     if (lines.length > 20 || lines.some(line => line.length > 600)) return setError(m.long)
     const rules = lines.length ? lines : [m.waivers, m.faab, m.trade, m.draft, m.lineup, m.scoring, m.playoffs, m.commissioner]
-    void run('search', JSON.stringify({ text: text.trim(), rules }))
+    void run('search', JSON.stringify({ text: text.trim(), rules, custom: lines.length > 0 }))
   }
 
   function read(queue: string[]) {
@@ -323,6 +325,7 @@ export function ChimmyLocalTools({ draft, answer, attached, disabled, onInsert, 
             {m[action]}
           </button>
         ))}
+        <Studio language={language} disabled={disabled} seed={draft} leagueId={leagueId} onInsert={text => onInsert(text, null)} />
       </div>
       {tool && <dialog ref={dialog} className={styles.panel} aria-label={m[tool]}
         onCancel={event => { event.preventDefault(); close() }}>

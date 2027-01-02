@@ -21,7 +21,7 @@ import 'server-only'
  * the chat row id is derived from the council id, so a retry finds its row.
  */
 import { prisma } from '@/lib/prisma'
-import { routeTextCall } from '@/lib/ai/providerRouter'
+import { routeNarrative as routeTextCall } from '@/lib/ai/routeNarrative'
 import { hasAfCommissionerPlan } from '@/lib/entitlements/afCommissionerPlan'
 import { upsertSurvivorChatMessage } from './survivorChatBridge'
 import type { RevealScroll } from './survivorVoteTallyService'

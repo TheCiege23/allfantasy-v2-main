@@ -545,3 +545,19 @@ export async function buildMatchupPreviewContext(
     return 'The matchup preview failed to load. Say that you could not read it rather than answering as though you had.'
   }
 }
+
+/** The caller supplies a membership-proven league, never a model-provided league id. */
+export async function directOpponent(leagueId: string, userId: string, deps: MatchupPreviewDeps = defaultDeps) {
+  const leagues = (await deps.loadLeagues([leagueId])).filter(league => league.id === leagueId)
+  if (leagues.length !== 1) return null
+  const board = await deps.getBoard(userId, leagues, leagueId)
+  const current = board.leagueBoard
+  if (!current?.yours || current.leagueId !== leagueId || !current.yourRosterId ||
+      board.eliminationWeeks.some(entry => entry.leagueId === leagueId)) return null
+  const next = current.yours.live?.final ? await nextGameFor(board, leagues, deps) : null
+  if (current.yours.live?.final && !next) return null
+  const opponent = next ? next.opponentName : current.yours.opponent.name
+  const week = next ? next.week : current.week
+  if (!opponent?.trim() || !week || !/^[\p{L}\p{M}\d ._’'-]{1,80}$/u.test(opponent)) return null
+  return { opponent, week }
+}

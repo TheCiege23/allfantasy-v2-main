@@ -1,3 +1,5 @@
+import { providerTokens } from './telemetry/providerTokens'
+import type { LlmTokenUsage } from './telemetry/llm-usage'
 import OpenAI from 'openai'
 import { getOpenAIConfigFromEnv } from '@/lib/provider-config'
 import { assertAiSpendAllowed } from '@/lib/ai/aiSpendGuard'
@@ -109,12 +111,17 @@ export async function openaiChatText(args: {
   skipCache?: boolean
   signal?: AbortSignal
 }): Promise<
-  | { ok: true; text: string; model: string; baseUrl: string; finishReason?: string | null }
+  | { ok: true; text: string; model: string; baseUrl: string; finishReason?: string | null; usage?: LlmTokenUsage; cacheHit?: boolean }
   | { ok: false; status: number; details: string; model: string; baseUrl: string }
 > {
-  const key = cacheKey('openai-text', args.messages, args.model, args.temperature)
+  const key = cacheKey('openai-text-v2', args.messages, args.model, args.temperature, args.maxTokens)
   if (args.skipCache || args.signal) return _openaiChatTextUncached(args)
-  return cachedFetch(key, 1800, () => _openaiChatTextUncached(args))
+  let hit = true
+  const value = await cachedFetch(key, 1800, () => {
+    hit = false
+    return _openaiChatTextUncached(args)
+  }, r => r.ok && !!r.text.trim() && r.finishReason === 'stop')
+  return hit && value.ok ? { ...value, cacheHit: true, usage: undefined } : value
 }
 
 async function _openaiChatTextUncached(args: {
@@ -124,7 +131,7 @@ async function _openaiChatTextUncached(args: {
   maxTokens?: number
   signal?: AbortSignal
 }): Promise<
-  | { ok: true; text: string; model: string; baseUrl: string; finishReason?: string | null }
+  | { ok: true; text: string; model: string; baseUrl: string; finishReason?: string | null; usage?: LlmTokenUsage; cacheHit?: boolean }
   | { ok: false; status: number; details: string; model: string; baseUrl: string }
 > {
   let model = 'unavailable'
@@ -159,7 +166,7 @@ async function _openaiChatTextUncached(args: {
     const content = response.choices?.[0]?.message?.content
     if (typeof content === 'string') {
       // `length` = the reply hit max_completion_tokens and stops mid-answer.
-      return { ok: true, text: content, model, baseUrl, finishReason: response.choices?.[0]?.finish_reason ?? null }
+      return { ok: true, text: content, model, baseUrl, usage: providerTokens(response.usage), finishReason: response.choices?.[0]?.finish_reason ?? null }
     }
     return { ok: false, status: 200, details: 'No content in response', model, baseUrl }
   } catch (e: any) {
@@ -175,7 +182,7 @@ export async function openaiChatTextStream(args: {
   temperature?: number
   maxTokens?: number
 }): Promise<
-  | { ok: true; stream: AsyncIterable<string>; model: string; baseUrl: string }
+  | { ok: true; stream: AsyncIterable<string>; model: string; baseUrl: string; usage?: LlmTokenUsage }
   | { ok: false; status: number; details: string; model: string; baseUrl: string }
 > {
   let model = 'unavailable'
@@ -203,10 +210,13 @@ export async function openaiChatTextStream(args: {
       max_completion_tokens: args.maxTokens ?? 1500,
       messages: args.messages,
       stream: true,
+      stream_options: { include_usage: true },
     })) as any
 
+    const usage: LlmTokenUsage = {}
     async function* iterateTextChunks() {
       for await (const chunk of streamResponse) {
+        if (chunk.usage) Object.assign(usage, providerTokens(chunk.usage))
         const delta = chunk?.choices?.[0]?.delta?.content
         if (typeof delta === 'string' && delta.length > 0) {
           yield delta
@@ -214,7 +224,7 @@ export async function openaiChatTextStream(args: {
       }
     }
 
-    return { ok: true, stream: iterateTextChunks(), model, baseUrl }
+    return { ok: true, stream: iterateTextChunks(), model, baseUrl, usage }
   } catch (e: any) {
     const status = e?.status ?? e?.statusCode ?? 0
     const details = String(e?.message || e || '').slice(0, 800)

@@ -100,6 +100,7 @@ const CATEGORIES: Array<{ name: string; why: string; test: RegExp }> = [
   { name: 'share-link', why: 'Stats Guy public attribution website; the separate API host is monitored', test: /^statsguyfantasy\.com$/i },
   { name: 'share-link', why: 'FantasyCalc public website, the credit link beside its trade values; the separate API host is monitored', test: /^fantasycalc\.com$/i },
   { name: 'first-party', why: 'isolated AllFantasy import browser QA', test: /^allfantasy-import-staging-staging\.up\.railway\.app$/i },
+  { name: 'first-party', why: 'private CPU text service on the Railway network', test: /^chimmy-specialists\.railway\.internal$/i },
   { name: 'first-party', why: 'private Chimmy inference service inside our Railway project', test: /^chimmy-inference\.railway\.internal$/i },
   { name: 'first-party', why: 'our own origins', test: /(^|\.)allfantasy\.(ai|app|com|io|local)$/i },
   { name: 'first-party', why: 'isolated AllFantasy Pirate rehearsal cron calls to our authenticated staging app', test: /^pirate-web-staging\.up\.railway\.app$/i },
@@ -191,6 +192,7 @@ const CATEGORIES: Array<{ name: string; why: string; test: RegExp }> = [
     test: /^(www\.myfantasyleague\.com|fantasy\.espn\.com|(?:football|baseball|basketball|hockey)\.fantasysports\.yahoo\.com|www\.leaguesafe\.com)$/i,
   },
   { name: 'oauth', why: 'authentication endpoint, not a data feed', test: /^(accounts\.spotify\.com|api\.login\.yahoo\.com|oauth2\.googleapis\.com|oauth\.reddit\.com|connect\.facebook\.net|js\.stripe\.com|appleid\.apple\.com)$/i },
+  { name: 'ai-provider', why: 'metered Qwen and FLUX calls', test: /^router\.huggingface\.co$/i },
   { name: 'ai-provider', why: 'covered by the AI spend guard, a different boundary', test: /^(api\.openai\.com|api\.anthropic\.com|api\.x\.ai|api\.deepseek\.com|google\.serper\.dev|generativelanguage\.googleapis\.com|api\.groq\.com|openrouter\.ai)$/i },
   { name: 'platform-infra', why: 'Twilio messaging transport status reads; not a fantasy data feed', test: /^api\.twilio\.com$/i },
   /*

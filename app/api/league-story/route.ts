@@ -185,7 +185,23 @@ export async function POST(req: NextRequest) {
     const aiGate = await checkLeagueStoryAiGate({ leagueId, kind: 'league_story', lang: (body as { lang?: unknown }).lang })
     if (!aiGate.ok) return leagueStoryAiRefusal(aiGate)
 
-    const result = await openaiChatText({
+    const writeWeek = async (args: Parameters<typeof openaiChatText>[0]) => {
+      if (process.env.HF_TOKEN?.trim() && session?.user?.id) {
+        const { economyWrite } = await import('@/lib/ai/economyWriter')
+        const quick = await economyWrite({
+          messages: args.messages, maxTokens: 600, feature: 'league_story', userId: session.user.id, leagueId,
+        }, true).catch(() => null)
+        if (quick) return { ok: true as const, text: quick.text }
+      }
+      const { resolveOpenAIModel } = await import('@/lib/ai/providerProfiles')
+      const { recordLlmCall } = await import('@/lib/telemetry/llm-usage')
+      const model = resolveOpenAIModel('cheap')
+      const result = await openaiChatText({ ...args, model })
+      if (!result.ok || !result.cacheHit) recordLlmCall({ provider: 'openai', model, feature: 'league_story',
+        userId: session?.user?.id, leagueId, ok: result.ok, maxTokens: 600, usage: result.ok ? result.usage : null })
+      return result
+    }
+    const result = await writeWeek({
       messages: [
         {
           role: 'system',

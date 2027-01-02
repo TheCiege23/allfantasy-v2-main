@@ -1650,6 +1650,7 @@ export function ChimmyPanel({
       )}
       {userId && !publicMode && conversationReady ? (
         <ChimmyLocalTools
+          leagueId={scope?.isCommissioner ? scope.id : undefined}
           key={JSON.stringify([userId, threadKey(scopeId)])}
           disabled={busy}
           draft={draft}
